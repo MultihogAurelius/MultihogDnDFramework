@@ -71,6 +71,8 @@ module.exports = {
         '**/.git/**',
         'public/lib/**',
         'public/scripts/extensions/third-party/**',
+        // Multihog keeps its original standalone style and its own test suite.
+        'public/scripts/extensions/multihog/**',
         'backups/**',
         'data/**',
         'cache/**',

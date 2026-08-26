@@ -186,6 +186,8 @@ import {
     createTimeout,
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
+import { appStateClient } from './scripts/app-state-client.js';
+import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
@@ -419,6 +421,7 @@ let importFlashTimeout;
 export let isChatSaving = false;
 let firstRun = false;
 export let settingsReady = false;
+let nativeSettingsSaveQueue = null;
 let currentVersion = '0.0.0';
 export let displayVersion = 'SillyTavern';
 
@@ -467,7 +470,7 @@ export const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
 /** @type {debounce_timeout} The debounce timeout used for printing. debounce_timeout.quick: 100 ms */
 export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
 
-export const saveSettingsDebounced = debounce((loopCounter = 0) => saveSettings(loopCounter), DEFAULT_SAVE_EDIT_TIMEOUT);
+export const saveSettingsDebounced = debounce(() => void saveSettings(), DEFAULT_SAVE_EDIT_TIMEOUT);
 export const saveCharacterDebounced = debounce(() => $('#create_button').trigger('click'), DEFAULT_SAVE_EDIT_TIMEOUT);
 
 /**
@@ -699,6 +702,13 @@ async function firstLoadInit() {
     } catch {
         toastr.error(t`Couldn't get CSRF token. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
         throw new Error('Initialization failed');
+    }
+
+    try {
+        await appStateClient.initialize(() => getRequestHeaders());
+    } catch (error) {
+        toastr.error(error.message, t`Application database recovery required`, { timeOut: 0, extendedTimeOut: 0 });
+        throw error;
     }
 
     const initLoaderOverlay = loader.createOverlay();
@@ -7634,6 +7644,7 @@ export async function unshallowCharacter(characterId) {
 export async function getChat() {
     try {
         await unshallowCharacter(this_chid);
+        await appStateClient.guardChatChange(characters[this_chid]?.chat);
 
         const response = await fetch('/api/chats/get', {
             method: 'POST',
@@ -7698,6 +7709,7 @@ async function getChatResult() {
     select_selected_character(this_chid);
 
     await eventSource.emit(event_types.CHAT_CHANGED, (getCurrentChatId()));
+    await appStateClient.completeChatChange(getCurrentChatId());
     if (freshChat) await eventSource.emit(event_types.CHAT_CREATED);
 
     if (chat.length === 1) {
@@ -7743,6 +7755,7 @@ function getFirstMessage() {
 
 export async function openCharacterChat(file_name) {
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    await appStateClient.guardChatChange(file_name);
     await clearChat({ clearData: true });
     characters[this_chid].chat = file_name;
     chat_metadata = {};
@@ -7926,6 +7939,18 @@ export async function getSettings(initLoaderHandle = null) {
 
     const data = await response.json();
     if (data.result != 'file not find' && data.settings) {
+        const nativeSettingsRevision = Number(data.settingsRevision);
+        if (!Number.isInteger(nativeSettingsRevision) || nativeSettingsRevision < 1) {
+            throw new Error('The server did not return a valid settings revision.');
+        }
+        nativeSettingsSaveQueue = new RevisionedSaveQueue({
+            initialRevision: nativeSettingsRevision,
+            commit: commitNativeSettings,
+            onCommitted: async payload => {
+                settings = payload;
+                await eventSource.emit(event_types.SETTINGS_UPDATED);
+            },
+        });
         settings = JSON.parse(data.settings);
         if (settings.username !== undefined && settings.username !== '') {
             name1 = settings.username;
@@ -8044,26 +8069,20 @@ export async function getSettings(initLoaderHandle = null) {
     }
     await validateDisabledSamplers();
     settingsReady = true;
+    appStateClient.markNativeLoaded();
     await eventSource.emit(event_types.SETTINGS_LOADED);
 }
 
 //MARK: saveSettings()
-export async function saveSettings(loopCounter = 0) {
+export async function saveSettings() {
     if (!settingsReady) {
-        console.warn('Settings not ready, scheduling another save');
-        saveSettingsDebounced();
+        console.warn('Settings are not ready; the save was ignored.');
         return;
     }
 
-    const MAX_RETRIES = 3;
     if (TempResponseLength.isCustomized()) {
-        if (loopCounter < MAX_RETRIES) {
-            console.warn('Response length is currently being overridden, scheduling another save');
-            saveSettingsDebounced(++loopCounter);
-            return;
-        }
-        console.error('Response length is currently being overridden, but the save loop has reached the maximum number of retries');
-        TempResponseLength.restore(null);
+        console.warn('Settings were not saved while response length is temporarily overridden.');
+        return;
     }
 
     const payload = {
@@ -8093,24 +8112,38 @@ export async function saveSettings(loopCounter = 0) {
         selected_proxy: selected_proxy,
     };
 
+    if (!appStateClient.startupReady || !appStateClient.leaseToken) {
+        console.warn('Settings changed while the application database is read-only or still bootstrapping.');
+        return;
+    }
+    appStateClient.clearWriteFailure();
+    return nativeSettingsSaveQueue.enqueue(payload);
+}
+
+async function commitNativeSettings({ snapshot, expectedRevision, mutationId }) {
+    appStateClient.beginWrite();
     try {
         const saveSettingsRequest = await compressRequest({
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify(payload),
+            body: JSON.stringify({
+                settings: snapshot,
+                expectedRevision,
+                mutationId,
+                leaseToken: appStateClient.leaseToken,
+            }),
             cache: 'no-cache',
         });
-        const result = await fetch('/api/settings/save', saveSettingsRequest);
-
-        if (!result.ok) {
-            throw new Error(`Failed to save settings: ${result.statusText}`);
-        }
-
-        settings = payload;
-        await eventSource.emit(event_types.SETTINGS_UPDATED);
+        const response = await fetch('/api/settings/save', saveSettingsRequest);
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Settings save failed with HTTP ${response.status}.`);
+        appStateClient.finishWrite();
+        return result;
     } catch (error) {
         console.error('Error saving settings:', error);
-        toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Settings could not be saved`);
+        appStateClient.failWrite(error);
+        toastr.error(t`No data was overwritten. Resolve the database warning before continuing.`, t`Settings could not be saved`, { timeOut: 0 });
+        throw error;
     }
 }
 
@@ -10623,6 +10656,7 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
 
     //Fix it; New chat doesn't create while open create character menu
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    await appStateClient.guardChatChange('');
     await clearChat({ clearData: true });
 
     chat_file_for_del = getCurrentChatDetails()?.sessionName;
@@ -10746,6 +10780,7 @@ export async function renameChat(oldFileName, newName) {
 export async function closeCurrentChat() {
     if (is_send_press == false) {
         await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+        await appStateClient.guardChatChange('');
         await clearChat({ clearData: true });
         resetSelectedGroup();
         setCharacterId(undefined);
@@ -10758,6 +10793,7 @@ export async function closeCurrentChat() {
         $('#rm_button_selected_ch').children('h2').text('');
         select_rm_characters();
         await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+        await appStateClient.completeChatChange(getCurrentChatId());
         return true;
     } else {
         toastr.info(t`Please stop the message generation first.`);

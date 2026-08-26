@@ -51,6 +51,7 @@ import { router as dataMaidRouter } from './endpoints/data-maid.js';
 import { router as backupsRouter } from './endpoints/backups.js';
 import { router as imageMetadataRouter } from './endpoints/image-metadata.js';
 import { router as volcengineRouter } from './endpoints/volcengine.js';
+import { router as appStateRouter } from './endpoints/app-state.js';
 
 /**
  * @typedef {object} ServerStartupResult
@@ -166,6 +167,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/sprites', spritesRouter);
     app.use('/api/content', contentManagerRouter);
     app.use('/api/settings', settingsRouter);
+    app.use('/api/app-state', appStateRouter);
     app.use('/api/sd', stableDiffusionRouter);
     app.use('/api/horde', hordeRouter);
     app.use('/api/vector', vectorsRouter);

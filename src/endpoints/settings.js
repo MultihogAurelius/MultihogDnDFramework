@@ -3,13 +3,15 @@ import path from 'node:path';
 
 import express from 'express';
 import _ from 'lodash';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import bytes from 'bytes';
 
-import { SETTINGS_FILE } from '../constants.js';
-import { getConfigValue, generateTimestamp, removeOldBackups } from '../util.js';
+import { getConfigValue } from '../util.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
+import { createDatabaseBackup, createScheduledBackups, listDatabaseBackups } from '../app-state/backup.js';
+import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
+import { AppStateError } from '../app-state/errors.js';
+import { getAppStateRepository } from '../app-state/registry.js';
 
 const ENABLE_EXTENSIONS = !!getConfigValue('extensions.enabled', true, 'boolean');
 const ENABLE_EXTENSIONS_AUTO_UPDATE = !!getConfigValue('extensions.autoUpdate', true, 'boolean');
@@ -23,7 +25,7 @@ const REQUEST_COMPRESSION_TIMEOUT = Number(getConfigValue('performance.requestCo
 const AUTOSAVE_INTERVAL = 10 * 60 * 1000;
 
 /**
- * Map of functions to trigger settings autosave for a user.
+ * Map of functions to trigger database backups for a user.
  * @type {Map<string, function>}
  */
 const AUTOSAVE_FUNCTIONS = new Map();
@@ -35,7 +37,14 @@ const AUTOSAVE_FUNCTIONS = new Map();
  */
 function triggerAutoSave(handle) {
     if (!AUTOSAVE_FUNCTIONS.has(handle)) {
-        const throttledAutoSave = _.throttle(() => backupUserSettings(handle, true), AUTOSAVE_INTERVAL);
+        const throttledAutoSave = _.throttle(async () => {
+            try {
+                const repository = getAppStateRepository(getUserDirectories(handle).root);
+                await createDatabaseBackup(repository, 'daily');
+            } catch (error) {
+                console.error('[App State] Scheduled backup failed:', error);
+            }
+        }, AUTOSAVE_INTERVAL);
         AUTOSAVE_FUNCTIONS.set(handle, throttledAutoSave);
     }
 
@@ -80,15 +89,6 @@ function sortByName(_) {
     return (a, b) => a.localeCompare(b);
 }
 
-/**
- * Gets backup file prefix for user settings.
- * @param {string} handle User handle
- * @returns {string} File prefix
- */
-export function getSettingsBackupFilePrefix(handle) {
-    return `settings_${handle}_`;
-}
-
 function readPresetsFromDirectory(directoryPath, options = {}) {
     const {
         sortFunction,
@@ -115,114 +115,41 @@ function readPresetsFromDirectory(directoryPath, options = {}) {
     return { fileContents, fileNames };
 }
 
-async function backupSettings() {
-    try {
-        const userHandles = await getAllUserHandles();
-
-        for (const handle of userHandles) {
-            backupUserSettings(handle, true);
-        }
-    } catch (err) {
-        console.error('Could not backup settings file', err);
-    }
-}
-
-/**
- * Makes a backup of the user's settings file.
- * @param {string} handle User handle
- * @param {boolean} preventDuplicates Prevent duplicate backups
- * @returns {void}
- */
-function backupUserSettings(handle, preventDuplicates) {
-    const userDirectories = getUserDirectories(handle);
-
-    if (!fs.existsSync(userDirectories.root)) {
-        return;
-    }
-
-    const backupFile = path.join(userDirectories.backups, `${getSettingsBackupFilePrefix(handle)}${generateTimestamp()}.json`);
-    const sourceFile = path.join(userDirectories.root, SETTINGS_FILE);
-
-    if (preventDuplicates && isDuplicateBackup(handle, sourceFile)) {
-        return;
-    }
-
-    if (!fs.existsSync(sourceFile)) {
-        return;
-    }
-
-    fs.copyFileSync(sourceFile, backupFile);
-    removeOldBackups(userDirectories.backups, `settings_${handle}`);
-}
-
-/**
- * Checks if the backup would be a duplicate.
- * @param {string} handle User handle
- * @param {string} sourceFile Source file path
- * @returns {boolean} True if the backup is a duplicate
- */
-function isDuplicateBackup(handle, sourceFile) {
-    const latestBackup = getLatestBackup(handle);
-    if (!latestBackup) {
-        return false;
-    }
-    return areFilesEqual(latestBackup, sourceFile);
-}
-
-/**
- * Returns true if the two files are equal.
- * @param {string} file1 File path
- * @param {string} file2 File path
- */
-function areFilesEqual(file1, file2) {
-    if (!fs.existsSync(file1) || !fs.existsSync(file2)) {
-        return false;
-    }
-
-    const content1 = fs.readFileSync(file1);
-    const content2 = fs.readFileSync(file2);
-    return content1.toString() === content2.toString();
-}
-
-/**
- * Gets the latest backup file for a user.
- * @param {string} handle User handle
- * @returns {string|null} Latest backup file. Null if no backup exists.
- */
-function getLatestBackup(handle) {
-    const userDirectories = getUserDirectories(handle);
-    const backupFiles = fs.readdirSync(userDirectories.backups)
-        .filter(x => x.startsWith(getSettingsBackupFilePrefix(handle)))
-        .map(x => ({ name: x, ctime: fs.statSync(path.join(userDirectories.backups, x)).ctimeMs }));
-    const latestBackup = backupFiles.sort((a, b) => b.ctime - a.ctime)[0]?.name;
-    if (!latestBackup) {
-        return null;
-    }
-    return path.join(userDirectories.backups, latestBackup);
+function sendAppStateError(response, error) {
+    const status = error instanceof AppStateError ? error.status : 500;
+    if (status >= 500) console.error('[Settings]', error);
+    response.status(status).json({ error: error.message, code: error.code || 'SETTINGS_SAVE_FAILED', details: error.details });
 }
 
 export const router = express.Router();
 
 router.post('/save', function (request, response) {
     try {
-        const pathToSettings = path.join(request.user.directories.root, SETTINGS_FILE);
-        writeFileAtomicSync(pathToSettings, JSON.stringify(request.body, null, 4), 'utf8');
+        const repository = getAppStateRepository(request.user.directories.root);
+        const result = repository.commitDocument({
+            type: DOCUMENT_TYPES.NATIVE_SETTINGS,
+            key: SINGLETON_DOCUMENT_KEY,
+            value: request.body.settings,
+            expectedRevision: request.body.expectedRevision,
+            mutationId: request.body.mutationId,
+            leaseToken: request.body.leaseToken,
+        });
         triggerAutoSave(request.user.profile.handle);
-        response.send({ result: 'ok' });
+        response.json(result);
     } catch (err) {
-        console.error(err);
-        response.send(err);
+        sendAppStateError(response, err);
     }
 });
 
 // Wintermute's code
 router.post('/get', (request, response) => {
-    let settings;
+    let settingsDocument;
     try {
-        const pathToSettings = path.join(request.user.directories.root, SETTINGS_FILE);
-        settings = fs.readFileSync(pathToSettings, 'utf8');
+        const repository = getAppStateRepository(request.user.directories.root);
+        settingsDocument = repository.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY);
+        if (!settingsDocument) throw new Error('Native settings document is missing.');
     } catch (e) {
-        return response.sendStatus(500);
+        return sendAppStateError(response, e);
     }
 
     // NovelAI Settings
@@ -266,7 +193,9 @@ router.post('/get', (request, response) => {
     const reasoning = readAndParseFromDirectory(request.user.directories.reasoning);
 
     response.send({
-        settings,
+        settings: JSON.stringify(settingsDocument.value),
+        settingsRevision: settingsDocument.revision,
+        settingsChecksum: settingsDocument.checksum,
         koboldai_settings,
         koboldai_setting_names,
         world_names,
@@ -297,85 +226,38 @@ router.post('/get', (request, response) => {
 
 router.post('/get-snapshots', async (request, response) => {
     try {
-        const snapshots = fs.readdirSync(request.user.directories.backups);
-        const userFilesPattern = getSettingsBackupFilePrefix(request.user.profile.handle);
-        const userSnapshots = snapshots.filter(x => x.startsWith(userFilesPattern));
-
-        const result = userSnapshots.map(x => {
-            const stat = fs.statSync(path.join(request.user.directories.backups, x));
-            return { date: stat.ctimeMs, name: x, size: stat.size };
-        });
-
-        response.json(result);
+        const snapshots = listDatabaseBackups(getAppStateRepository(request.user.directories.root));
+        response.json(snapshots.map(item => ({ date: item.createdAt, name: item.name, size: item.size })));
     } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
+        sendAppStateError(response, error);
     }
 });
 
 router.post('/load-snapshot', getFileNameValidationFunction('name'), async (request, response) => {
-    try {
-        const userFilesPattern = getSettingsBackupFilePrefix(request.user.profile.handle);
-
-        if (!request.body.name || !request.body.name.startsWith(userFilesPattern)) {
-            return response.status(400).send({ error: 'Invalid snapshot name' });
-        }
-
-        const snapshotName = request.body.name;
-        const snapshotPath = path.join(request.user.directories.backups, snapshotName);
-
-        if (!fs.existsSync(snapshotPath)) {
-            return response.sendStatus(404);
-        }
-
-        const content = fs.readFileSync(snapshotPath, 'utf8');
-
-        response.send(content);
-    } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
-    }
+    response.status(410).json({ error: 'Database backups are restored only from the App State recovery screen.' });
 });
 
 router.post('/make-snapshot', async (request, response) => {
     try {
-        backupUserSettings(request.user.profile.handle, false);
+        const repository = getAppStateRepository(request.user.directories.root);
+        repository.assertWriterLease(request.body.leaseToken);
+        await createDatabaseBackup(repository, 'manual');
         response.sendStatus(204);
     } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
+        sendAppStateError(response, error);
     }
 });
 
 router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (request, response) => {
-    try {
-        const userFilesPattern = getSettingsBackupFilePrefix(request.user.profile.handle);
-
-        if (!request.body.name || !request.body.name.startsWith(userFilesPattern)) {
-            return response.status(400).send({ error: 'Invalid snapshot name' });
-        }
-
-        const snapshotName = request.body.name;
-        const snapshotPath = path.join(request.user.directories.backups, snapshotName);
-
-        if (!fs.existsSync(snapshotPath)) {
-            return response.sendStatus(404);
-        }
-
-        const pathToSettings = path.join(request.user.directories.root, SETTINGS_FILE);
-        fs.rmSync(pathToSettings, { force: true });
-        fs.copyFileSync(snapshotPath, pathToSettings);
-
-        response.sendStatus(204);
-    } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
-    }
+    response.status(410).json({ error: 'Database backups are restored only from the App State recovery screen.' });
 });
 
 /**
  * Initializes the settings endpoint
  */
 export async function init() {
-    await backupSettings();
+    for (const handle of await getAllUserHandles()) {
+        const repository = getAppStateRepository(getUserDirectories(handle).root);
+        await createScheduledBackups(repository);
+    }
 }

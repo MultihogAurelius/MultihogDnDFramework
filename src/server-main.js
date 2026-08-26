@@ -70,6 +70,7 @@ import { router as usersPublicRouter } from './endpoints/users-public.js';
 import { init as statsInit, onExit as statsOnExit } from './endpoints/stats.js';
 import { checkForNewContent } from './endpoints/content-manager.js';
 import { init as settingsInit } from './endpoints/settings.js';
+import { closeAllAppStateRepositories, initializeAppState } from './app-state/registry.js';
 import { redirectDeprecatedEndpoints, ServerStartup, setupPrivateEndpoints } from './server-startup.js';
 import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
@@ -306,6 +307,7 @@ async function preSetupTasks() {
     cleanUploads();
     migrateAccessLog();
 
+    await initializeAppState();
     await settingsInit();
     await statsInit();
 
@@ -322,6 +324,7 @@ async function preSetupTasks() {
             await cleanupPlugins();
         }
         diskCache.dispose();
+        closeAllAppStateRepositories();
         setWindowTitle(consoleTitle);
         process.exit();
     };

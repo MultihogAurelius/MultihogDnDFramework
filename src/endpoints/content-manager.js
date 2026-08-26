@@ -193,7 +193,14 @@ async function seedContentForUser(contentIndex, directories, forceCategories) {
     }
 
     const contentLogPath = path.join(directories.root, 'content.log');
-    return seedContent(contentIndex, contentLogPath, (type) => getUserTargetByType(type, directories), forceCategories);
+    const hasApplicationDatabase = fs.existsSync(path.join(directories.root, 'app-state.sqlite3'));
+    const filteredIndex = hasApplicationDatabase
+        ? contentIndex.filter(item => item.type !== CONTENT_TYPES.SETTINGS)
+        : contentIndex;
+    const filteredForceCategories = hasApplicationDatabase
+        ? forceCategories.filter(type => type !== CONTENT_TYPES.SETTINGS)
+        : forceCategories;
+    return seedContent(filteredIndex, contentLogPath, (type) => getUserTargetByType(type, directories), filteredForceCategories);
 }
 
 /**

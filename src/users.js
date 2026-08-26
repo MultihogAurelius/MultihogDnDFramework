@@ -16,13 +16,16 @@ import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import sanitize from 'sanitize-filename';
 import ipMatching from 'ip-matching';
 
-import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, SETTINGS_FILE, UPLOADS_DIRECTORY } from './constants.js';
+import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, UPLOADS_DIRECTORY } from './constants.js';
 import { getConfigValue, color, delay, generateTimestamp, invalidateFirefoxCache, isPathUnderParent, setPermissionsSync } from './util.js';
 import { allowKeysExposure, readSecret, writeSecret, SECRETS_FILE } from './endpoints/secrets.js';
 import { getContentOfType } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
 import { filterValidIpPatterns, getIpFromRequest } from './express-common.js';
 import { extensionsEnabledFeatureGuard } from './endpoints/extensions.js';
+import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from './app-state/document-types.js';
+import { getAppStateRepository } from './app-state/registry.js';
+import { createDatabaseBackup } from './app-state/backup.js';
 
 export const KEY_PREFIX = 'user:';
 const AVATAR_PREFIX = 'avatar:';
@@ -713,8 +716,8 @@ export async function getUserAvatar(handle) {
 
         // Fallback to reading from files if custom avatar is not set
         const directory = getUserDirectories(handle);
-        const pathToSettings = path.join(directory.root, SETTINGS_FILE);
-        const settings = fs.existsSync(pathToSettings) ? JSON.parse(fs.readFileSync(pathToSettings, 'utf8')) : {};
+        const settings = getAppStateRepository(directory.root)
+            .getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY)?.value || {};
         const avatarFile = settings?.power_user?.default_persona || settings?.user_avatar;
         if (!avatarFile) {
             return PUBLIC_USER_AVATAR;
@@ -1149,6 +1152,7 @@ export async function createBackupArchive(handle, response) {
     const directories = getUserDirectories(handle);
 
     console.info('Backup requested for', handle);
+    await createDatabaseBackup(getAppStateRepository(directories.root), 'manual');
     const archive = archiver('zip');
 
     archive.on('error', function (err) {
@@ -1171,7 +1175,12 @@ export async function createBackupArchive(handle, response) {
     archive.pipe(response);
 
     // Append files from a sub-directory, putting its contents at the root of archive
-    const ignore = allowKeysExposure ? [] : [SECRETS_FILE, 'backups/secrets_migration_*.json'];
+    const ignore = [
+        'app-state.sqlite3',
+        'app-state.sqlite3-wal',
+        'app-state.sqlite3-shm',
+        ...(allowKeysExposure ? [] : [SECRETS_FILE, 'backups/secrets_migration_*.json']),
+    ];
     archive.glob('**/*', {
         cwd: directories.root,
         follow: false,

@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import mime from 'mime-types';
-import { getSettingsBackupFilePrefix } from './settings.js';
 import { CHAT_BACKUPS_PREFIX } from './chats.js';
 import { isPathUnderParent, tryParse } from '../util.js';
-import { SETTINGS_FILE } from '../constants.js';
+import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
+import { getAppStateRepository } from '../app-state/registry.js';
 
 const sha256 = str => crypto.createHash('sha256').update(str).digest('hex');
 
@@ -270,33 +270,30 @@ export class DataMaidService {
                     }
                 }
             }
-            const pathToSettings = path.join(this.directories.root, SETTINGS_FILE);
-            if (fs.existsSync(pathToSettings)) {
-                try {
-                    const settingsContent = await fs.promises.readFile(pathToSettings, 'utf-8');
-                    const settings = tryParse(settingsContent);
-                    if (Array.isArray(settings?.extension_settings?.attachments)) {
-                        for (const file of settings.extension_settings.attachments) {
+            try {
+                const settings = getAppStateRepository(this.directories.root)
+                    .getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY)?.value;
+                if (Array.isArray(settings?.extension_settings?.attachments)) {
+                    for (const file of settings.extension_settings.attachments) {
+                        if (file?.url) {
+                            knownFiles.add(file.url);
+                        }
+                    }
+                }
+                if (typeof settings?.extension_settings?.character_attachments === 'object') {
+                    for (const files of Object.values(settings.extension_settings.character_attachments)) {
+                        if (!Array.isArray(files)) {
+                            continue;
+                        }
+                        for (const file of files) {
                             if (file?.url) {
                                 knownFiles.add(file.url);
                             }
                         }
                     }
-                    if (typeof settings?.extension_settings?.character_attachments === 'object') {
-                        for (const files of Object.values(settings.extension_settings.character_attachments)) {
-                            if (!Array.isArray(files)) {
-                                continue;
-                            }
-                            for (const file of files) {
-                                if (file?.url) {
-                                    knownFiles.add(file.url);
-                                }
-                            }
-                        }
-                    }
-                } catch (error) {
-                    console.error('[Data Maid] Error reading settings file:', error);
                 }
+            } catch (error) {
+                console.error('[Data Maid] Error reading settings database:', error);
             }
             const knownFileFullPaths = new Set();
             knownFiles.forEach(file => {
@@ -506,21 +503,8 @@ export class DataMaidService {
      * @returns {Promise<string[]>} List of paths to settings backups
      */
     async #collectSettingsBackups() {
-        const result = [];
-
-        try {
-            const prefix = getSettingsBackupFilePrefix(this.handle);
-            const backups = await fs.promises.readdir(this.directories.backups, { withFileTypes: true });
-            for (const file of backups) {
-                if (file.isFile() && file.name.startsWith(prefix)) {
-                    result.push(path.join(this.directories.backups, file.name));
-                }
-            }
-        } catch (error) {
-            console.error('[Data Maid] Error collecting settings backups:', error);
-        }
-
-        return result;
+        // Recovery databases are deliberately excluded from generic cleanup.
+        return [];
     }
 
     /**

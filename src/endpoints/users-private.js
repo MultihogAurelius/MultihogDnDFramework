@@ -1,5 +1,5 @@
-import path from 'node:path';
 import { promises as fsPromises } from 'node:fs';
+import fs from 'node:fs';
 import crypto from 'node:crypto';
 
 import storage from 'node-persist';
@@ -7,8 +7,10 @@ import express from 'express';
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 
 import { getUserAvatar, toKey, getPasswordHash, getPasswordSalt, createBackupArchive, ensurePublicDirectoriesExist, toAvatarKey, getAccountVersion } from '../users.js';
-import { SETTINGS_FILE } from '../constants.js';
-import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
+import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
+import { closeAppStateRepository, getAppStateRepository } from '../app-state/registry.js';
+import { serverDirectory } from '../server-directory.js';
+import { checkForNewContent } from './content-manager.js';
 import { color, Cache, getConfigValue } from '../util.js';
 import { getIpAddress, retryAfter } from '../express-common.js';
 
@@ -190,9 +192,18 @@ router.post('/reset-settings', async (request, response) => {
             return response.status(403).json({ error: 'Incorrect password' });
         }
 
-        const pathToFile = path.join(request.user.directories.root, SETTINGS_FILE);
-        await fsPromises.rm(pathToFile, { force: true });
-        await checkForNewContent([request.user.directories], [CONTENT_TYPES.SETTINGS]);
+        const defaults = JSON.parse(fs.readFileSync(`${serverDirectory}/default/content/settings.json`, 'utf8'));
+        const repository = getAppStateRepository(request.user.directories.root);
+        const current = repository.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY);
+        repository.commitDocument({
+            type: DOCUMENT_TYPES.NATIVE_SETTINGS,
+            key: SINGLETON_DOCUMENT_KEY,
+            value: defaults,
+            expectedRevision: current.revision,
+            mutationId: `settings-reset:${crypto.randomUUID()}`,
+            system: true,
+            checkpointReason: 'manual',
+        });
 
         return response.sendStatus(204);
     } catch (error) {
@@ -286,6 +297,7 @@ router.post('/reset-step2', async (request, response) => {
         }
 
         console.info('Resetting account data:', request.user.profile.handle);
+        closeAppStateRepository(request.user.directories.root);
         await fsPromises.rm(request.user.directories.root, { recursive: true, force: true });
 
         await ensurePublicDirectoriesExist();

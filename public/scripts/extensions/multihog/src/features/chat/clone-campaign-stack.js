@@ -5,6 +5,7 @@ import {
     plannedCloneDestinations,
     renameBookForPrefix,
 } from './clone-campaign-stack-utils.js';
+import { getEntryReference } from '../../state/lorebook-identifiers.js';
 
 export {
     bookBelongsToPrefix,
@@ -105,11 +106,12 @@ export async function deleteWorldInfoBooks(ctx, bookNames) {
  *   collisions?: string[],
  * }>}
  */
-export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix) {
+export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix, options = {}) {
     const ctx = SillyTavern.getContext();
     const bookRenameMap = /** @type {Record<string, string>} */ ({});
     const createdBookNames = [];
     const errors = [];
+    const entryIdMap = {};
 
     if (!currentPrefix || !newPrefix) {
         return {
@@ -118,6 +120,7 @@ export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix) {
             matchingCount: 0,
             bookRenameMap,
             createdBookNames,
+            entryIdMap,
             errors: ['Missing current or new campaign prefix.'],
         };
     }
@@ -128,6 +131,7 @@ export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix) {
             matchingCount: 0,
             bookRenameMap,
             createdBookNames,
+            entryIdMap,
             errors: ['New prefix is the same as the current prefix.'],
         };
     }
@@ -142,6 +146,7 @@ export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix) {
             matchingCount: 0,
             bookRenameMap,
             createdBookNames,
+            entryIdMap,
             errors: [],
         };
     }
@@ -155,6 +160,7 @@ export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix) {
             matchingCount: matchingBooks.length,
             bookRenameMap,
             createdBookNames,
+            entryIdMap,
             collisions,
             errors: [
                 `Aborted: destination lorebook(s) already exist — cloning would overwrite them: ${collisions.join(', ')}. `
@@ -185,14 +191,19 @@ export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix) {
             const res = await fetch('/api/worldinfo/edit', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({ name: newBookName, data: cloneData }),
+                body: JSON.stringify({ name: newBookName, data: cloneData, scopeId: options.scopeId || '' }),
             });
             if (!res.ok) {
                 errors.push(`HTTP ${res.status} saving "${newBookName}"`);
                 continue;
             }
-            if (typeof ctx.saveWorldInfo === 'function') {
-                try { await ctx.saveWorldInfo(newBookName, cloneData); } catch (_) { /* non-fatal */ }
+            const saveResult = await res.json();
+            const canonical = saveResult?.data || cloneData;
+            for (const [uid, sourceEntry] of Object.entries(bookData.entries || {})) {
+                const oldId = getEntryReference(bookName, uid, sourceEntry);
+                const newEntry = canonical.entries?.[uid];
+                const newId = newEntry ? getEntryReference(newBookName, uid, newEntry) : '';
+                if (oldId && newId) entryIdMap[oldId] = newId;
             }
             bookRenameMap[bookName] = newBookName;
             createdBookNames.push(newBookName);
@@ -213,6 +224,7 @@ export async function cloneCampaignStackToPrefix(currentPrefix, newPrefix) {
         matchingCount: matchingBooks.length,
         bookRenameMap,
         createdBookNames,
+        entryIdMap,
         errors,
     };
 }

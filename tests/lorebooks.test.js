@@ -1,0 +1,248 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { LorebookMutationReuseError, LorebookRevisionConflictError } from '../src/lorebooks/errors.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+
+describe('SQLite lorebook repository', () => {
+    let root;
+    let repository;
+
+    beforeEach(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-lorebooks-'));
+        repository = new LorebookRepository(root, { importExisting: false });
+    });
+
+    afterEach(() => {
+        repository?.close();
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('round-trips book and entry fields while assigning an immutable compact ID', () => {
+        const first = repository.replaceBook('Campaign_NPCs', {
+            name: 'NPC display name',
+            customBookField: { preserve: true },
+            entries: {
+                7: {
+                    uid: 7,
+                    key: ['Sera', 'Captain Venn'],
+                    keysecondary: ['the captain'],
+                    comment: 'Sera Venn',
+                    content: 'Conceals a shipment.',
+                    constant: false,
+                    customEntryField: 42,
+                    extensions: { rpgCategory: 'NPC', other: { preserve: true } },
+                },
+            },
+        }, { scopeId: 'scope-a' });
+
+        const id = first.data.entries[7].extensions.multihogStableId;
+        expect(id).toMatch(/^NPC:\d+$/);
+        expect(repository.catalog({ scopeId: 'scope-a' })).toEqual([expect.objectContaining({
+            id,
+            label: 'Sera Venn',
+            keys: ['Sera', 'Captain Venn'],
+        })]);
+        expect(first.data).toMatchObject({
+            name: 'NPC display name',
+            customBookField: { preserve: true },
+            entries: {
+                7: {
+                    customEntryField: 42,
+                    extensions: { rpgCategory: 'NPC', other: { preserve: true }, multihogStableId: id },
+                },
+            },
+        });
+
+        const changed = structuredClone(first.data);
+        changed.entries[7].comment = 'Commander Sera';
+        changed.entries[7].extensions.rpgCategory = 'FAC';
+        const second = repository.replaceBook('Campaign_NPCs', changed, { expectedRevision: 1 });
+        expect(second.data.entries[7].extensions.multihogStableId).toBe(id);
+    });
+
+    test('uses revision checks for whole-book writes', () => {
+        repository.replaceBook('One', { entries: {} });
+        expect(() => repository.replaceBook('One', { entries: {} }, { expectedRevision: 0 }))
+            .toThrow(LorebookRevisionConflictError);
+        expect(repository.replaceBook('One', { entries: {} }, { expectedRevision: 1 }).revision).toBe(2);
+    });
+
+    test('moves without changing identity and copies with a new identity', () => {
+        const source = repository.replaceBook('Source', {
+            entries: { 0: { uid: 0, key: ['Gate'], keysecondary: [], comment: 'Gate', content: 'Stone.', extensions: { rpgCategory: 'LOC' } } },
+        });
+        repository.replaceBook('Target', { entries: {} });
+        const id = source.data.entries[0].extensions.multihogStableId;
+        const copied = repository.moveEntry({ id, targetBook: 'Target', copy: true });
+        expect(copied.id).not.toBe(id);
+        expect(copied.id).toMatch(/^LOC:\d+$/);
+        const moved = repository.moveEntry({ id, targetBook: 'Target' });
+        expect(moved.id).toBe(id);
+        expect(repository.getBook('Source').entries).toEqual({});
+        expect(Object.values(repository.getBook('Target').entries).map(entry => entry.extensions.multihogStableId))
+            .toEqual(expect.arrayContaining([id, copied.id]));
+    });
+
+    test('normalizes custom prefixes and never reuses an allocated global number', () => {
+        const first = repository.replaceBook('Custom', {
+            entries: { 0: { uid: 0, comment: 'Cipher', content: '', extensions: { rpgCategory: 'secret society' } } },
+        });
+        const firstId = first.data.entries[0].extensions.multihogStableId;
+        expect(firstId).toMatch(/^SECRETSOCIETY:\d+$/);
+        const usedNumber = Number(firstId.split(':')[1]);
+
+        repository.replaceBook('Custom', { entries: {} }, { expectedRevision: first.revision });
+        const imported = repository.replaceBook('Imported', {
+            entries: {
+                0: {
+                    uid: 0,
+                    comment: 'Attempted reuse',
+                    content: '',
+                    extensions: { rpgCategory: 'NPC', multihogStableId: `NPC:${usedNumber}` },
+                },
+            },
+        });
+        const importedId = imported.data.entries[0].extensions.multihogStableId;
+        expect(importedId).not.toBe(`NPC:${usedNumber}`);
+        expect(Number(importedId.split(':')[1])).toBeGreaterThan(usedNumber);
+    });
+
+    test('returns every scoped entry exactly once when scope and explicit books overlap', () => {
+        repository.replaceBook('NPCs', {
+            entries: {
+                0: { uid: 0, key: ['Sera'], comment: 'Sera', content: '', extensions: { rpgCategory: 'NPC' } },
+                1: { uid: 1, key: ['Rook'], comment: 'Rook', content: '', extensions: { rpgCategory: 'NPC' } },
+            },
+        }, { scopeId: 'campaign-a' });
+        const rows = repository.catalog({ scopeId: 'campaign-a', bookNames: ['NPCs'] });
+        expect(rows).toHaveLength(2);
+        expect(new Set(rows.map(row => row.id)).size).toBe(2);
+    });
+
+    test('keeps external-content FTS synchronized through SQL triggers', () => {
+        const result = repository.replaceBook('NPCs', {
+            entries: { 0: { uid: 0, key: ['Captain Venn'], keysecondary: [], comment: 'Sera', content: 'Conceals cargo.', extensions: { rpgCategory: 'NPC' } } },
+        }, { scopeId: 'scope' });
+        const id = result.data.entries[0].extensions.multihogStableId;
+        expect(repository.searchEntries('Captain', { scopeId: 'scope' })[0].id).toBe(id);
+
+        const row = repository.database.prepare('SELECT id FROM entries WHERE public_id = ?').get(id);
+        repository.database.prepare('UPDATE entries SET content = ? WHERE id = ?').run('Knows the obsidian password.', row.id);
+        expect(repository.searchEntries('obsidian', { scopeId: 'scope' })[0].id).toBe(id);
+        repository.database.prepare('DELETE FROM entry_keywords WHERE entry_id = ?').run(row.id);
+        expect(repository.searchEntries('Captain', { scopeId: 'scope' })).toEqual([]);
+
+        const bookId = repository.database.prepare('SELECT id FROM lorebooks WHERE name = ?').get('NPCs').id;
+        const now = Date.now();
+        repository.database.prepare(`INSERT INTO entries(public_id, id_prefix, lorebook_id, uid, category, label,
+            normalized_label, content, search_keywords, extra_json, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+            'FAC:9000', 'FAC', bookId, 9, 'FAC', 'Night Ledger', 'night ledger', 'Tracks silver debts.', '', '{}', now, now,
+        );
+        const directId = repository.database.prepare('SELECT id FROM entries WHERE public_id = ?').get('FAC:9000').id;
+        repository.database.prepare(`INSERT INTO entry_keywords(entry_id, kind, ordinal, value, normalized_value)
+            VALUES (?, 0, 0, ?, ?)`).run(directId, 'Moon brokers', 'moon brokers');
+        expect(repository.searchEntries('brokers', { scopeId: 'scope' })[0].id).toBe('FAC:9000');
+        repository.database.prepare('DELETE FROM entries WHERE id = ?').run(directId);
+        expect(repository.searchEntries('brokers', { scopeId: 'scope' })).toEqual([]);
+    });
+
+    test('detects and repairs deliberate FTS index drift', () => {
+        const result = repository.replaceBook('NPCs', {
+            entries: { 0: { uid: 0, key: ['Sera'], comment: 'Sera', content: 'Carries a moonstone.', extensions: { rpgCategory: 'NPC' } } },
+        }, { scopeId: 'scope' });
+        const id = result.data.entries[0].extensions.multihogStableId;
+        const row = repository.database.prepare('SELECT * FROM entries WHERE public_id = ?').get(id);
+        repository.database.prepare(`INSERT INTO entry_fts(entry_fts, rowid, public_id, label, content, search_keywords)
+            VALUES ('delete', ?, ?, ?, ?, ?)`).run(row.id, row.public_id, row.label, row.content, row.search_keywords);
+        expect(repository.database.prepare('SELECT rowid FROM entry_fts WHERE entry_fts MATCH ?').all('moonstone')).toEqual([]);
+        expect(repository.verifySearchIndex()).toBe(false);
+        expect(repository.repairSearchIndexIfNeeded()).toBe(true);
+        expect(repository.verifySearchIndex()).toBe(true);
+        expect(repository.database.prepare('SELECT rowid FROM entry_fts WHERE entry_fts MATCH ?').all('moonstone')).toHaveLength(1);
+        expect(repository.searchEntries('moonstone', { scopeId: 'scope' })[0].id).toBe(id);
+    });
+
+    test('makes entry commits atomic and idempotent', () => {
+        const book = repository.replaceBook('NPCs', {
+            entries: { 0: { uid: 0, key: ['Sera'], keysecondary: [], comment: 'Sera', content: 'Known.', extensions: { rpgCategory: 'NPC' } } },
+        });
+        const id = book.data.entries[0].extensions.multihogStableId;
+        const request = {
+            scopeId: 'scope',
+            mutationId: 'mutation-1',
+            operations: [{ op: 'append', id, content: 'A new fact.' }],
+        };
+        expect(repository.commitEntries(request)).toMatchObject({ ok: true, idempotent: false, updated: [id] });
+        expect(repository.commitEntries(request)).toMatchObject({ ok: true, idempotent: true, updated: [id] });
+        expect(repository.readEntries([id])[0].entry.content.match(/A new fact/g)).toHaveLength(1);
+        expect(() => repository.commitEntries({ ...request, operations: [{ op: 'delete', id }] }))
+            .toThrow(LorebookMutationReuseError);
+
+        expect(() => repository.commitEntries({
+            scopeId: 'scope',
+            mutationId: 'rollback',
+            operations: [{ op: 'append', id, content: 'Must roll back.' }, { op: 'delete', id: 'NPC:999999' }],
+        })).toThrow();
+        expect(repository.readEntries([id])[0].entry.content).not.toContain('Must roll back.');
+    });
+
+    test('bounds idempotency receipts to the newest 100 mutations per campaign scope', () => {
+        const book = repository.replaceBook('NPCs', {
+            entries: { 0: { uid: 0, comment: 'Sera', content: '', extensions: { rpgCategory: 'NPC' } } },
+        });
+        const id = book.data.entries[0].extensions.multihogStableId;
+        for (let index = 0; index < 105; index++) {
+            repository.commitEntries({
+                scopeId: 'bounded-scope',
+                mutationId: `mutation-${index}`,
+                operations: [{ op: 'replace', id, content: `revision ${index}` }],
+            });
+        }
+        expect(repository.database.prepare(`SELECT count(*) AS count FROM mutation_receipts
+            WHERE scope_id = ?`).get('bounded-scope').count).toBe(100);
+        expect(repository.database.prepare(`SELECT 1 FROM mutation_receipts
+            WHERE scope_id = ? AND mutation_id = ?`).get('bounded-scope', 'mutation-0')).toBeUndefined();
+        expect(repository.database.prepare(`SELECT 1 FROM mutation_receipts
+            WHERE scope_id = ? AND mutation_id = ?`).get('bounded-scope', 'mutation-104')).toBeTruthy();
+    });
+
+    test('repairs a dirty projection left by a publish failure', () => {
+        repository.close();
+        repository = new LorebookRepository(root, {
+            importExisting: false,
+            testHooks: { beforeProjectionPublish: () => { throw new Error('injected publish failure'); } },
+        });
+        const result = repository.replaceBook('Dirty', { entries: {} });
+        expect(result.projection).toBe('dirty');
+        expect(repository.getStatus()).toMatchObject({ writable: false, dirtyBooks: 1 });
+        repository.close();
+        repository = new LorebookRepository(root, { importExisting: false });
+        expect(repository.getStatus()).toMatchObject({ writable: true, dirtyBooks: 0 });
+        expect(JSON.parse(fs.readFileSync(path.join(root, 'worlds', 'Dirty.json'), 'utf8'))).toEqual({ entries: {} });
+    });
+
+    test('rolls back the database and prepared projection when failure occurs before commit', () => {
+        repository.close();
+        repository = new LorebookRepository(root, {
+            importExisting: false,
+            testHooks: { beforeDatabaseCommit: () => { throw new Error('injected pre-commit failure'); } },
+        });
+        expect(() => repository.replaceBook('Never Committed', { entries: {} })).toThrow('injected pre-commit failure');
+        expect(repository.getBook('Never Committed')).toBeNull();
+        expect(fs.readdirSync(path.join(root, 'worlds'))).toEqual([]);
+    });
+
+    test('uses a tombstone until a deleted projection is removed', () => {
+        repository.replaceBook('Delete Me', { entries: {} });
+        repository.testHooks.beforeProjectionDelete = () => { throw new Error('injected delete failure'); };
+        expect(repository.deleteBook('Delete Me')).toMatchObject({ deleted: true, projection: 'dirty' });
+        expect(repository.getStatus().tombstones).toBe(1);
+        repository.close();
+        repository = new LorebookRepository(root, { importExisting: false });
+        expect(repository.getStatus().tombstones).toBe(0);
+        expect(fs.existsSync(path.join(root, 'worlds', 'Delete Me.json'))).toBe(false);
+    });
+});

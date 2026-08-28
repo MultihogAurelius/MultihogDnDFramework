@@ -8085,6 +8085,11 @@ export async function saveSettings() {
         return;
     }
 
+    // Multihog owns its revisioned global/campaign documents. Keeping its live
+    // projection in native settings duplicates every campaign and checkpoint.
+    const nativeExtensionSettings = { ...extension_settings };
+    delete nativeExtensionSettings.rpg_tracker;
+
     const payload = {
         firstRun: firstRun,
         accountStorage: accountStorage.getState(),
@@ -8101,7 +8106,7 @@ export async function saveSettings() {
         swipes: swipes,
         horde_settings: horde_settings,
         power_user: power_user,
-        extension_settings: extension_settings,
+        extension_settings: nativeExtensionSettings,
         tags: tags,
         tag_map: tag_map,
         nai_settings: nai_settings,
@@ -8112,8 +8117,8 @@ export async function saveSettings() {
         selected_proxy: selected_proxy,
     };
 
-    if (!appStateClient.startupReady || !appStateClient.leaseToken) {
-        console.warn('Settings changed while the application database is read-only or still bootstrapping.');
+    if (!appStateClient.startupReady) {
+        console.warn('Settings changed while the application database is still bootstrapping.');
         return;
     }
     appStateClient.clearWriteFailure();
@@ -8130,7 +8135,6 @@ async function commitNativeSettings({ snapshot, expectedRevision, mutationId }) 
                 settings: snapshot,
                 expectedRevision,
                 mutationId,
-                leaseToken: appStateClient.leaseToken,
             }),
             cache: 'no-cache',
         });

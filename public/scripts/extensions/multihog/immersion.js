@@ -9,6 +9,8 @@ import { buildDungeonMapGraph, renderDungeonMapEmbedHtml } from './dungeon-map-g
 import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dungeon-map-panel.js';
 import { isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { runtimeState } from './src/app/runtime-state.js';
+import { getEntryReference } from './src/state/lorebook-identifiers.js';
+import { readLorebookEntryMap, readLorebookEntryRows } from './src/state/lorebook-api.js';
 
 /**
  * Parse current location from recent chat status footer, then memo [TIME] block.
@@ -138,7 +140,7 @@ export async function loadLocationEntryByPath(path, settings) {
         const book = await ctx.loadWorldInfo(bookName);
         const match = findLocationEntryInBook(book, normPath);
         if (!match) return null;
-        const fullId = `${bookName}::${match.uid}`;
+        const fullId = getEntryReference(bookName, match.uid, match.entry);
         return {
             id: fullId,
             label: match.entry.comment || match.label,
@@ -154,28 +156,25 @@ export async function loadLocationEntryByPath(path, settings) {
 }
 
 /**
- * @param {string} entryId Book::uid
+ * @param {string} entryId compact lorebook ID
  * @param {object} [settings]
  * @returns {Promise<object|null>}
  */
 export async function loadNpcEntryByKey(entryId, settings) {
     if (!entryId) return null;
     const s = settings || getSettings();
-    const ctx = SillyTavern.getContext();
-    const [bookName, uid] = entryId.split('::');
-    if (!bookName || !uid) return null;
 
     try {
-        const book = await ctx.loadWorldInfo(bookName);
-        const entry = book?.entries?.[uid];
-        if (!entry) return null;
+        const row = (await readLorebookEntryRows([entryId]))[0];
+        if (!row) return null;
+        const entry = row.entry;
         return {
             id: entryId,
-            label: entry.comment || entry.key?.[0] || uid,
+            label: entry.comment || entry.key?.[0] || entryId,
             content: entry.content || '',
             keys: entry.key,
             is_active: (s.activeRouterKeys || []).includes(entryId),
-            book: bookName,
+            book: row.book,
         };
     } catch (err) {
         console.error('[RPG Tracker] loadNpcEntryByKey error:', err);
@@ -208,10 +207,11 @@ export async function buildImmersionSceneState(memo, settings) {
     const allLocationPaths = getLocationPathsFromBook(locationBook);
 
     const activeLocLabels = [];
+    const activeRows = await readLorebookEntryMap(s.activeRouterKeys || []);
     for (const k of s.activeRouterKeys || []) {
-        const [bookName, uid] = k.split('::');
-        if (String(bookName || '').toLowerCase() !== locationBookName.toLowerCase()) continue;
-        const entry = locationBook?.entries?.[uid];
+        const row = activeRows.get(k);
+        if (String(row?.book || '').toLowerCase() !== locationBookName.toLowerCase()) continue;
+        const entry = row.entry;
         const label = normalizeLocationPath((entry?.comment || '').trim());
         if (label) activeLocLabels.push(label);
     }

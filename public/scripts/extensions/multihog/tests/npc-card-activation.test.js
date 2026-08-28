@@ -40,8 +40,9 @@ describe('NPC card / lore activation after a newly created entry', () => {
         expect(creator).not.toContain('setTimeout(r, 300)');
     });
 
-    it('writes disk-fresh lorebooks back into ST worldInfoCache on a full manifest refresh', () => {
-        expect(router).toContain('if (!skipUpdate) await updateWorldInfoCache(n, b)');
+    it('uses the SQLite catalog as the authoritative full manifest source', () => {
+        expect(router).toContain('const catalog = await fetchLorebookCatalog(bookNames, []);');
+        expect(router).toContain('const rows = await readCompactLorebookEntries(catalog.map(row => row.id));');
         expect(router).toContain('export async function updateWorldInfoCache');
         expect(router).toContain('export function rememberCampaignBook');
         expect(router).toContain('resolveBooksToScan(knownBooks, registryNames, prefix');

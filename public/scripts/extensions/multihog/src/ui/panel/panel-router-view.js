@@ -1,5 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { stripDungeonMapSection } from '../../../dungeon-reality.js';
+import { readLorebookEntryRows } from '../../state/lorebook-api.js';
 
 /**
  * Renders the Lorebook Agent's active-key pills, router log, and World Progression status.
@@ -13,6 +14,7 @@ export function createRouterViewRenderer({
     parseInWorldTime,
     saveSettings,
     setLorebookEntryPinned,
+    readLorebookEntries = readLorebookEntryRows,
 }) {
     return async function renderRouterUI() {
         const s = getSettings();
@@ -26,27 +28,13 @@ export function createRouterViewRenderer({
             chevron.style.transform = s.agentKeysCollapsed ? 'rotate(-90deg)' : '';
         }
 
-        const ctx = SillyTavern.getContext();
-        const books = {};
         const activeKeys = s.activeRouterKeys || [];
         const pinnedSet = new Set(s.pinnedRouterKeys || []);
-
-        // Collect needed lorebooks to minimize loads
-        const neededBooks = new Set();
-        for (const k of activeKeys) {
-            const parts = k.split('::');
-            if (parts.length > 1) neededBooks.add(parts[0]);
-        }
-
-        const bookLoads = await Promise.all([...neededBooks].map(async (bookName) => {
+        const activeRows = new Map();
+        if (activeKeys.length) {
             try {
-                return [bookName, await ctx.loadWorldInfo(bookName)];
-            } catch (_) {
-                return [bookName, null];
-            }
-        }));
-        for (const [bookName, book] of bookLoads) {
-            if (book) books[bookName] = book;
+                for (const row of await readLorebookEntries(activeKeys)) activeRows.set(row.id, row);
+            } catch (_) { /* render unresolved pills below */ }
         }
 
         // Match the actual active-lore injection, which never includes a stored
@@ -54,8 +42,7 @@ export function createRouterViewRenderer({
         // footer is inside that root or the player names the exact root this turn.
         let activeTokens = 0;
         for (const k of activeKeys) {
-            const [bookName, uid] = k.split('::');
-            const entry = books[bookName]?.entries?.[uid];
+            const entry = activeRows.get(k)?.entry;
             if (entry) {
                 activeTokens += Math.round(stripDungeonMapSection(entry.content || '').length / 4);
             }
@@ -70,14 +57,15 @@ export function createRouterViewRenderer({
         const keywordTriggeredSet = new Set(s.keywordActivatedKeys || []);
 
         keysContainer.innerHTML = activeKeys.map(k => {
-            const [bookName, uid] = k.split('::');
-            const entry = books[bookName]?.entries?.[uid];
+            const row = activeRows.get(k);
+            const bookName = row?.book || '';
+            const entry = row?.entry;
 
             const shortBook = bookName.split('_').pop() || bookName;
-            let label = `${shortBook}/${uid}`;
+            let label = k;
             let title = "No entry found.";
             if (entry) {
-                label = entry.comment || (entry.key?.[0]) || uid;
+                label = entry.comment || (entry.key?.[0]) || k;
                 title = `[${bookName}] ${entry.key?.join(', ')}\n\n${(entry.content || '').substring(0, 500)}${entry.content?.length > 500 ? '...' : ''}`;
             }
 

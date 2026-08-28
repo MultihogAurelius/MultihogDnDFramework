@@ -144,7 +144,10 @@ export async function branchCampaignChat(deps) {
     _pendingBranchSeeds.add(String(newChatId));
     const newPrefix = sanitizeCampaignPrefixString(newChatId);
     let bookRenameMap = {};
+    let entryIdMap = {};
     let createdBookNames = [];
+    const branchLorebookScopeId = globalThis.crypto?.randomUUID?.()
+        || `scope-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     try {
         // ── Clone lore stack (optional if no books) ────────────────────────────
@@ -156,7 +159,7 @@ export async function branchCampaignChat(deps) {
                 ? s.chatStates[oldId].campaignBooks
                 : [];
             toastr['info'](`Cloning lorebooks ${sourcePrefix} → ${newPrefix}…`, title);
-            const cloneResult = await cloneCampaignStackToPrefix(sourcePrefix, newPrefix);
+            const cloneResult = await cloneCampaignStackToPrefix(sourcePrefix, newPrefix, { scopeId: branchLorebookScopeId });
             // Fail closed: a campaign with linked books must not branch while still
             // pointing at the source stack (shared mutations / silent data coupling).
             if (sourceBooks.length > 0 && cloneResult.matchingCount === 0) {
@@ -176,11 +179,12 @@ export async function branchCampaignChat(deps) {
                 );
             }
             bookRenameMap = cloneResult.bookRenameMap || {};
+            entryIdMap = cloneResult.entryIdMap || {};
             createdBookNames = cloneResult.createdBookNames || [];
         }
 
         // ── Deep-copy Multihog partition ───────────────────────────────────────
-        copyChatStatePartition(s, oldId, newChatId, newPrefix, bookRenameMap);
+        copyChatStatePartition(s, oldId, newChatId, newPrefix, bookRenameMap, entryIdMap, branchLorebookScopeId);
         copyLocalChatMapEntry(COMPANION_BY_CHAT_KEY, oldId, newChatId);
         copyLocalChatMapEntry(MEMO_RECOVERY_KEY, oldId, newChatId);
 

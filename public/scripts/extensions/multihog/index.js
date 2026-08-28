@@ -94,6 +94,8 @@ import { captureBarChangeAnimationState, playBarChangeAnimations } from './src/u
 import { buildCombatDisplayMemo } from './src/state/combat-persistence.js';
 import { isRealtimeVisualizationDisabled } from './src/state/realtime-visualization-guard.js';
 import { normalizeActivePersonaIdentity } from './src/state/player-identity.js';
+import { readLorebookEntryMap } from './src/state/lorebook-api.js';
+import { getEntryReference } from './src/state/lorebook-identifiers.js';
 import { replacePromptArray, stripSupersededChoicesFromChatPrompt, stripSupersededChoicesFromTextPromptMessages } from './src/features/cyoa-prompt-history.js';
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from './map-architect-prompt.js';
 import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from './map-updater-prompt.js';
@@ -843,7 +845,7 @@ async function syncCampaignPrefixAndWorldsForChat(newChatId, source) {
             if (worldBook?.entries) {
                 const sorted = Object.entries(worldBook.entries)
                     .sort(([a], [b]) => Number(a) - Number(b));
-                const allWorldIds = sorted.map(([uid]) => `${worldBookName}::${uid}`);
+                const allWorldIds = sorted.map(([uid, entry]) => getEntryReference(worldBookName, uid, entry));
                 const keepActive = s2.worldProgressionKeepActive || 1;
                 s2.activeWorldKeys = allWorldIds.slice(-keepActive);
             } else {
@@ -898,7 +900,6 @@ let _saveSettingsInFlight = false;
 let _saveSettingsDrainPromise = null;
 /** If a save is requested while one is in flight, run again after (keeps deletes durable). */
 let _saveSettingsPending = false;
-let _saveSettingsPendingForce = false;
 let _saveSettingsPendingCheckpointReason = null;
 /**
  * Persistence stays closed while extension bootstrap is projecting the active
@@ -992,11 +993,10 @@ export function saveSettings(force = false, delay = 0, checkpointReason = null) 
         return;
     }
 
-    const doSave = async (forceWrite) => {
+    const doSave = async () => {
         _saveSettingsTimer = null;
         if (_saveSettingsDrainPromise) {
             _saveSettingsPending = true;
-            _saveSettingsPendingForce = _saveSettingsPendingForce || !!forceWrite;
             _saveSettingsPendingCheckpointReason = checkpointReason || _saveSettingsPendingCheckpointReason;
             return _saveSettingsDrainPromise;
         }
@@ -1004,8 +1004,6 @@ export function saveSettings(force = false, delay = 0, checkpointReason = null) 
         _saveSettingsDrainPromise = (async () => {
             do {
                 _saveSettingsPending = false;
-                const pendingForce = _saveSettingsPendingForce;
-                _saveSettingsPendingForce = false;
                 const pendingReason = _saveSettingsPendingCheckpointReason;
                 _saveSettingsPendingCheckpointReason = null;
                 const useForce = !!forceWrite || pendingForce;
@@ -1024,8 +1022,7 @@ export function saveSettings(force = false, delay = 0, checkpointReason = null) 
                 // Stamp before the write so a successful disk save carries its own time;
                 // the revisioned campaign document carries its own acknowledgement.
                 s.memoPersistedAt = Date.now();
-                await checkpointMultihogState(s, { reason: pendingReason || checkpointReason || (useForce ? 'manual' : 'interval') });
-                forceWrite = false;
+                await checkpointMultihogState(s, { reason: pendingReason || checkpointReason || 'interval' });
                 checkpointReason = null;
             } while (_saveSettingsPending);
         })().finally(() => {
@@ -1038,11 +1035,11 @@ export function saveSettings(force = false, delay = 0, checkpointReason = null) 
     if (force || delay <= 0) {
         if (_saveSettingsTimer) clearTimeout(_saveSettingsTimer);
         _saveSettingsTimer = null;
-        return doSave(force);
+        return doSave();
     }
 
     if (_saveSettingsTimer) clearTimeout(_saveSettingsTimer);
-    _saveSettingsTimer = setTimeout(() => { void doSave(false); }, delay);
+    _saveSettingsTimer = setTimeout(() => { void doSave(); }, delay);
 }
 
 let _mapThemePreviewTimer = null;
@@ -2267,39 +2264,22 @@ async function refreshExtensionPrompt() {
 
     try {
         let injectedContext = "";
-        const books = {};
-        for (const k of s.activeRouterKeys) {
-            const [bookName] = k.split('::');
-            const isWorld = bookName.toLowerCase().endsWith('_world') || bookName.toLowerCase() === 'world';
-            if (isWorld) continue;
-            if (!books[bookName]) books[bookName] = await ctx.loadWorldInfo(bookName);
-        }
+        const allActiveIds = [...(s.activeRouterKeys || []), ...(s.activeWorldKeys || [])];
+        const activeRows = await readLorebookEntryMap(allActiveIds);
 
         for (const k of s.activeRouterKeys) {
-            const [bookName, uid] = k.split('::');
-            const isWorld = bookName.toLowerCase().endsWith('_world') || bookName.toLowerCase() === 'world';
-            if (isWorld) continue;
-            const entry = books[bookName]?.entries?.[uid];
+            if (k.startsWith('WORLD:')) continue;
+            const entry = activeRows.get(k)?.entry;
             if (entry && entry.content) {
-                injectedContext += `### [${entry.key?.[0] || entry.comment || uid}]\n${stripDungeonMapSection(entry.content)}\n\n`;
+                injectedContext += `### [${entry.key?.[0] || entry.comment || k}]\n${stripDungeonMapSection(entry.content)}\n\n`;
             }
         }
 
         let worldBlock = "";
         if (s.worldProgressionEnabled && s.activeWorldKeys?.length) {
-            const worldBooks = {};
-            for (const k of s.activeWorldKeys) {
-                const [bookName] = k.split('::');
-                if (!worldBooks[bookName]) worldBooks[bookName] = await ctx.loadWorldInfo(bookName);
-            }
-            const sortedKeys = [...s.activeWorldKeys].sort((a, b) => {
-                const [, uidA] = a.split('::');
-                const [, uidB] = b.split('::');
-                return Number(uidA) - Number(uidB);
-            });
+            const sortedKeys = [...s.activeWorldKeys].sort((a, b) => Number(a.split(':')[1]) - Number(b.split(':')[1]));
             for (const k of sortedKeys) {
-                const [bookName, uid] = k.split('::');
-                const entry = worldBooks[bookName]?.entries?.[uid];
+                const entry = activeRows.get(k)?.entry;
                 if (entry && entry.content) {
                     worldBlock += `### [${entry.key?.[0] || entry.comment || 'World Report'}]\n${entry.content}\n\n`;
                 }
@@ -7607,7 +7587,7 @@ function organizeConnectionSettingsUI() {
             try {
                 await purgeAllPortraitData(s);
                 s.portraitsFileStorageVersion = 1;
-                await saveSettings(true);
+                await saveSettings(true, 0, 'purge-portraits');
                 refreshRenderedView();
                 toastr['success']('All portraits purged. Restart SillyTavern if the UI still feels sluggish.', 'RPG Tracker');
             } catch (err) {
@@ -12120,7 +12100,7 @@ RULES:
                 updateUIMemo('');
                 resetAutoGenerationTracking();
                 resetImmersionSceneArtTracking();
-                await saveSettings(true);
+                await saveSettings(true, 0, 'factory-reset');
                 toastr['success']('Framework reset to factory defaults. Reloading in 2 seconds…', 'RPG Tracker');
                 setTimeout(() => location.reload(), 2000);
             } catch (err) {

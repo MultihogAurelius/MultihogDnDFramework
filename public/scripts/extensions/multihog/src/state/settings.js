@@ -609,6 +609,20 @@ function getSettingsInternal(extensionSettings) {
         );
     }
 
+    // Stage 1 compact-ID migration. Replace only shipped phrases so unrelated
+    // user-authored instructions remain byte-for-byte intact.
+    const compactIdPromptReplacements = new Map([
+        ['Complete catalog of inactive entries — Book::UID, labels, and keywords only.', 'Complete catalog of inactive entries — compact IDs, labels, and keywords only.'],
+        ['Always use exact Book::UID format (e.g. "Eldoria_NPCs::0") for activate/update/deactivate/delete_ids.', 'Always use the exact compact ID from context (e.g. "NPC:104") for activate/update/deactivate/delete_ids.'],
+        ['with the Book::UID from that ARCHIVE INDEX line', 'with the compact ID from that ARCHIVE INDEX line'],
+        ['Book::UID or NPC Name', 'NPC:104 or NPC Name'],
+        ['Book::UID or Name', 'NPC:104 or Name'],
+    ]);
+    for (const key of ['routerAgentSharedContextTemplate', 'routerBasicSystemPromptTemplate']) {
+        if (typeof s[key] !== 'string') continue;
+        for (const [before, after] of compactIdPromptReplacements) s[key] = s[key].replaceAll(before, after);
+    }
+
     // ── MIGRATION: Update World Progression System Prompt with Quests/Events rule (v3.4.4+) ──────
     if (s.worldProgressionSystemPrompt && !s.worldProgressionSystemPrompt.includes('QUESTS and EVENTS are historical records')) {
         s.worldProgressionSystemPrompt = s.worldProgressionSystemPrompt.replace(

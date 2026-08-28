@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import {
     loadPortraitMapsForChat,
     migrateLegacyPortraitMapsToChat,
+    notePortraitMapsMutated,
+    getPortraitMapMutationEpoch,
     snapshotPortraitMapsForChat,
 } from '../src/state/portrait-chat-scope.js';
 
@@ -62,7 +64,18 @@ describe('per-chat portrait ownership', () => {
         expect(indexSource).toContain('snapshotPortraitMapsForChat(s, oldChatId)');
         expect(indexSource).toContain('loadPortraitMapsForChat(s, resolvedId)');
         expect(indexSource).toContain('migrateLegacyPortraitMapsToChat(settings, bootChatId)');
-        expect(portraitsSource).toContain('snapshotPortraitMapsForChat(s, getActiveChatId())');
+        expect(portraitsSource).toContain('const chatId = getActiveChatId()');
+        expect(portraitsSource).toContain('snapshotPortraitMapsForChat(s, chatId)');
+        expect(portraitsSource).toContain('notePortraitMapsMutated(chatId)');
         expect(portraitsSource).not.toContain('part.customPortraits[newKey] = part.customPortraits[oldKey]');
+    });
+
+    it('counts explicit portrait mutations per chat', () => {
+        const before = getPortraitMapMutationEpoch('chat-a');
+        notePortraitMapsMutated('chat-a');
+        notePortraitMapsMutated('chat-a');
+        notePortraitMapsMutated('chat-b');
+        expect(getPortraitMapMutationEpoch('chat-a')).toBe(before + 2);
+        expect(getPortraitMapMutationEpoch('chat-b')).toBeGreaterThan(0);
     });
 });

@@ -242,7 +242,7 @@ export function buildGameSystemWizardStoryContext(chat, settings) {
  * @param {any} ctx
  */
 export async function buildGameSystemWizardLoreContext(settings, ctx) {
-    if (!settings?.gameSystemWizardInjectLore || typeof ctx?.loadWorldInfo !== 'function') return '';
+    if (!settings?.gameSystemWizardInjectLore) return '';
     const ids = [...new Set([
         ...(settings.activeRouterKeys || []),
         ...(settings.keywordActivatedKeys || []),
@@ -250,21 +250,14 @@ export async function buildGameSystemWizardLoreContext(settings, ctx) {
     ])];
     if (!ids.length) return '';
 
-    const books = {};
+    const readEntries = ctx?.readLorebookEntryMap
+        || (await import('../state/lorebook-api.js')).readLorebookEntryMap;
+    const rows = await readEntries(ids);
     const blocks = [];
     for (const id of ids) {
-        const [bookName, uid] = String(id).split('::');
-        if (!bookName || !uid) continue;
-        if (!(bookName in books)) {
-            try {
-                books[bookName] = await ctx.loadWorldInfo(bookName);
-            } catch {
-                books[bookName] = null;
-            }
-        }
-        const entry = books[bookName]?.entries?.[uid];
+        const entry = rows.get(id)?.entry;
         if (!entry?.content) continue;
-        const title = String(entry.comment || uid).replace(/^\[.*?\]\s*/i, '').trim();
+        const title = String(entry.comment || id).replace(/^\[.*?\]\s*/i, '').trim();
         blocks.push(`### ${title}\n${String(entry.content).trim()}`);
     }
     return blocks.join('\n\n');

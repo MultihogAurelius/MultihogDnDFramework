@@ -4,8 +4,8 @@ import path from 'node:path';
 import express from 'express';
 import sanitize from 'sanitize-filename';
 import _ from 'lodash';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
-import { tryParse } from '../util.js';
+import { getLorebookRepository, getLorebookStatus } from '../lorebooks/registry.js';
+import { LorebookError } from '../lorebooks/errors.js';
 
 /**
  * Reads a World Info file and returns its contents
@@ -21,50 +21,37 @@ export function readWorldInfoFile(directories, worldInfoName, allowDummy) {
         return dummyObject;
     }
 
-    const filename = sanitize(`${worldInfoName}.json`);
-    const pathToWorldInfo = path.join(directories.worlds, filename);
-
-    if (!fs.existsSync(pathToWorldInfo)) {
-        console.error(`World info file ${filename} doesn't exist.`);
+    const repository = getLorebookRepository(directories.root, directories.worlds);
+    const worldInfo = repository.getBook(worldInfoName);
+    if (!worldInfo) {
+        console.error(`World info ${worldInfoName} doesn't exist.`);
         return dummyObject;
     }
-
-    const worldInfoText = fs.readFileSync(pathToWorldInfo, 'utf8');
-    const worldInfo = JSON.parse(worldInfoText);
     return worldInfo;
+}
+
+function sendLorebookError(response, error) {
+    if (error instanceof LorebookError) {
+        return response.status(error.status).json({ error: error.message, code: error.code, details: error.details });
+    }
+    console.error('Lorebook request failed:', error);
+    return response.status(500).json({ error: error?.message || 'Lorebook request failed.', code: 'LOREBOOK_ERROR' });
 }
 
 export const router = express.Router();
 
 router.post('/list', async (request, response) => {
     try {
-        const data = [];
-        const jsonFiles = (await fs.promises.readdir(request.user.directories.worlds, { withFileTypes: true }))
-            .filter((file) => file.isFile() && path.extname(file.name).toLowerCase() === '.json')
-            .sort((a, b) => a.name.localeCompare(b.name));
-
-        for (const file of jsonFiles) {
-            try {
-                const filePath = path.join(request.user.directories.worlds, file.name);
-                const fileContents = await fs.promises.readFile(filePath, 'utf8');
-                const fileContentsParsed = tryParse(fileContents) || {};
-                const fileExtensions = fileContentsParsed?.extensions || {};
-                const fileNameWithoutExt = path.parse(file.name).name;
-                const fileData = {
-                    file_id: fileNameWithoutExt,
-                    name: fileContentsParsed?.name || fileNameWithoutExt,
-                    extensions: _.isObjectLike(fileExtensions) ? fileExtensions : {},
-                };
-                data.push(fileData);
-            } catch (err) {
-                console.warn(`Error reading or parsing World Info file ${file.name}:`, err);
-            }
-        }
-
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const data = repository.listBooks().map(book => ({
+            file_id: book.name,
+            name: book.metadata?.name || book.name,
+            extensions: _.isObjectLike(book.metadata?.extensions) ? book.metadata.extensions : {},
+            revision: book.revision,
+        }));
         return response.send(data);
     } catch (err) {
-        console.error('Error reading World Info directory:', err);
-        return response.sendStatus(500);
+        return sendLorebookError(response, err);
     }
 });
 
@@ -73,9 +60,14 @@ router.post('/get', (request, response) => {
         return response.sendStatus(400);
     }
 
-    const file = readWorldInfoFile(request.user.directories, request.body.name, true);
-
-    return response.send(file);
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const file = repository.getBook(request.body.name) || { entries: {} };
+        response.setHeader('X-Lorebook-Revision', String(repository.getBookRevision(request.body.name)));
+        return response.send(file);
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
 });
 
 router.post('/delete', (request, response) => {
@@ -83,17 +75,14 @@ router.post('/delete', (request, response) => {
         return response.sendStatus(400);
     }
 
-    const worldInfoName = request.body.name;
-    const filename = sanitize(`${worldInfoName}.json`);
-    const pathToWorldInfo = path.join(request.user.directories.worlds, filename);
-
-    if (!fs.existsSync(pathToWorldInfo)) {
-        throw new Error(`World info file ${filename} doesn't exist.`);
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const result = repository.deleteBook(request.body.name);
+        if (!result.deleted) return response.sendStatus(404);
+        return response.sendStatus(200);
+    } catch (error) {
+        return sendLorebookError(response, error);
     }
-
-    fs.unlinkSync(pathToWorldInfo);
-
-    return response.sendStatus(200);
 });
 
 router.post('/import', (request, response) => {
@@ -120,15 +109,19 @@ router.post('/import', (request, response) => {
         return response.status(400).send('Is not a valid world info file');
     }
 
-    const pathToNewFile = path.join(request.user.directories.worlds, filename);
-    const worldName = path.parse(pathToNewFile).name;
+    const worldName = path.parse(filename).name;
 
     if (!worldName) {
         return response.status(400).send('World file must have a name');
     }
 
-    writeFileAtomicSync(pathToNewFile, fileContents);
-    return response.send({ name: worldName });
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const result = repository.replaceBook(worldName, JSON.parse(fileContents));
+        return response.send({ name: worldName, revision: result.revision });
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
 });
 
 router.post('/edit', (request, response) => {
@@ -148,10 +141,75 @@ router.post('/edit', (request, response) => {
         return response.status(400).send('Is not a valid world info file');
     }
 
-    const filename = sanitize(`${request.body.name}.json`);
-    const pathToFile = path.join(request.user.directories.worlds, filename);
-
-    writeFileAtomicSync(pathToFile, JSON.stringify(request.body.data, null, 4));
-
-    return response.send({ ok: true });
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const result = repository.replaceBook(request.body.name, request.body.data, {
+            expectedRevision: Number.isInteger(request.body.expectedRevision) ? request.body.expectedRevision : undefined,
+            scopeId: request.body.scopeId,
+            categoryByUid: request.body.categoryByUid,
+        });
+        return response.send({ ok: true, revision: result.revision, data: result.data, projection: result.projection });
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
 });
+
+router.post('/catalog', (request, response) => {
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        return response.json({ entries: repository.catalog({
+            scopeId: request.body?.scopeId,
+            bookNames: request.body?.bookNames,
+            excludeIds: request.body?.excludeIds,
+        }) });
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
+router.post('/entries/read', (request, response) => {
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const ids = Array.isArray(request.body?.ids) ? request.body.ids : [request.body?.id].filter(Boolean);
+        return response.json({ entries: repository.readEntries(ids) });
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
+router.post('/entries/search', (request, response) => {
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        return response.json({ entries: repository.searchEntries(request.body?.query, {
+            scopeId: request.body?.scopeId,
+            bookNames: request.body?.bookNames,
+            limit: request.body?.limit,
+        }) });
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
+router.post('/entries/commit', (request, response) => {
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        return response.json(repository.commitEntries({
+            scopeId: request.body?.scopeId,
+            mutationId: request.body?.mutationId,
+            operations: request.body?.operations,
+        }));
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
+router.post('/entries/move', (request, response) => {
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        return response.json(repository.moveEntry(request.body || {}));
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
+router.get('/status', (request, response) => response.json(getLorebookStatus(request.user.directories.root)));

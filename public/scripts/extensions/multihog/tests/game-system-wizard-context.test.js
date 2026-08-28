@@ -53,23 +53,22 @@ describe('Game System Wizard context controls', () => {
     });
 
     it('loads only active Lorebook Agent entries when lore injection is enabled', async () => {
-        const loadWorldInfo = vi.fn(async () => ({
-            entries: {
-                7: { comment: '[Active] Frost Court', content: 'Winter spirits rule the valley.' },
-            },
-        }));
+        const readLorebookEntryMap = vi.fn(async () => new Map([['NPC:7', {
+            id: 'NPC:7',
+            entry: { comment: '[Active] Frost Court', content: 'Winter spirits rule the valley.' },
+        }]]));
         const context = await buildGameSystemWizardLoreContext({
             gameSystemWizardInjectLore: true,
-            activeRouterKeys: ['Campaign_NPCs::7'],
-        }, { loadWorldInfo });
+            activeRouterKeys: ['NPC:7'],
+        }, { readLorebookEntryMap });
 
         expect(context).toContain('### Frost Court');
         expect(context).toContain('Winter spirits rule the valley.');
-        expect(loadWorldInfo).toHaveBeenCalledWith('Campaign_NPCs');
+        expect(readLorebookEntryMap).toHaveBeenCalledWith(['NPC:7']);
         expect(await buildGameSystemWizardLoreContext({
             gameSystemWizardInjectLore: false,
-            activeRouterKeys: ['Campaign_NPCs::7'],
-        }, { loadWorldInfo })).toBe('');
+            activeRouterKeys: ['NPC:7'],
+        }, { readLorebookEntryMap })).toBe('');
     });
 
     it('normalizes all persisted context preferences', () => {

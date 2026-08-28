@@ -46,9 +46,9 @@ ${sectionsTemplate}
 After the [/CORE] block, append timestamped narrative updates as usual ([${useDdMmYy ? 'DD/MM/YYYY' : 'Day X'}, HH:MM] ...).
 </CORE_FORMAT>
 ## CORE IDENTITY UPDATES
-- Body: use [[UPDATE_APPEARANCE: Book::UID or Name | new body text]] (or commit.appearance). Body is the character's signature/default physical look — not a transient outfit-of-the-scene.
-- Worn Equipment: use [[UPDATE_EQUIPMENT: Book::UID or Name | new worn gear text]] (or commit.equipment) whenever the narrative explicitly shows a change to what they're wearing/wielding. Worn Equipment is visibly worn/carried gear only — not coins, loot piles, or inventory lists.
-- Combat Profile: use [[UPDATE_CORE: Book::UID or Name | Combat Profile | new text]] when ## ACTIVE COMBAT STATE provides updated stats.
+- Body: use [[UPDATE_APPEARANCE: NPC:104 or Name | new body text]] (or commit.appearance). Body is the character's signature/default physical look — not a transient outfit-of-the-scene.
+- Worn Equipment: use [[UPDATE_EQUIPMENT: NPC:104 or Name | new worn gear text]] (or commit.equipment) whenever the narrative explicitly shows a change to what they're wearing/wielding. Worn Equipment is visibly worn/carried gear only — not coins, loot piles, or inventory lists.
+- Combat Profile: use [[UPDATE_CORE: NPC:104 or Name | Combat Profile | new text]] when ## ACTIVE COMBAT STATE provides updated stats.
 - Species, Personality, Brief Background, Habits/Behaviors, Strengths, Flaws: do NOT spontaneously rewrite these on an automatic pass. Only update them when the user gave an explicit Direct Prompt / instruction this turn (they require broader context than a two-message window provides). Species in particular should almost never change after an NPC is first recorded.
 Do NOT log core updates as normal event/update entries.
 For notable existing-NPC moments that do not change any [CORE] field, still append a timestamped chronicle/EVENT line so the beat is not lost.

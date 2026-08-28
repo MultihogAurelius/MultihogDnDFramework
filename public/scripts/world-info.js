@@ -880,6 +880,8 @@ export const wi_anchor_position = {
  * @type {StructuredCloneMap<string,object>}
  * */
 export const worldInfoCache = new StructuredCloneMap({ cloneOnGet: true, cloneOnSet: false });
+/** Server-side SQLite revision for each cached lorebook. */
+export const worldInfoRevisions = new Map();
 
 /**
  * Gets the world info based on chat messages.
@@ -2051,6 +2053,8 @@ export async function loadWorldInfo(name) {
 
     if (response.ok) {
         const data = await response.json();
+        const revision = Number(response.headers.get('X-Lorebook-Revision'));
+        if (Number.isInteger(revision) && revision >= 0) worldInfoRevisions.set(name, revision);
         worldInfoCache.set(name, data);
         return data;
     }
@@ -4152,12 +4156,29 @@ async function _save(name, data) {
     // Prevent double saving if both immediate and debounced save are called
     cancelDebounce(saveWorldDebounced);
 
-    await fetch('/api/worldinfo/edit', {
+    const response = await fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name: name, data: data }),
+        body: JSON.stringify({
+            name: name,
+            data: data,
+            expectedRevision: worldInfoRevisions.has(name) ? worldInfoRevisions.get(name) : undefined,
+        }),
     });
-    await eventSource.emit(event_types.WORLDINFO_UPDATED, name, data);
+    if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        if (response.status === 409) {
+            worldInfoCache.delete(name);
+            worldInfoRevisions.delete(name);
+        }
+        throw new Error(error.error || `Failed to save lorebook "${name}" (HTTP ${response.status}).`);
+    }
+    const result = await response.json();
+    const canonical = result?.data || data;
+    if (Number.isInteger(result?.revision)) worldInfoRevisions.set(name, result.revision);
+    worldInfoCache.set(name, canonical);
+    await eventSource.emit(event_types.WORLDINFO_UPDATED, name, canonical);
+    return result;
 }
 
 
@@ -4361,6 +4382,7 @@ export async function deleteWorldInfo(worldInfoName) {
     if (worldInfoCache.has(worldInfoName)) {
         worldInfoCache.delete(worldInfoName);
     }
+    worldInfoRevisions.delete(worldInfoName);
 
     const existingWorldIndex = selected_world_info.findIndex((e) => e === worldInfoName);
     if (existingWorldIndex !== -1) {
@@ -6018,53 +6040,34 @@ export async function moveWorldInfoEntry(sourceName, targetName, uid, { deleteOr
 
     try {
         const sourceData = await loadWorldInfo(sourceName);
-        const targetData = await loadWorldInfo(targetName);
 
         if (!sourceData || !sourceData.entries) {
             toastr.error(t`Failed to load data for source lorebook '${sourceName}'.`);
             console.error(`[WI Move] Could not load source data for '${sourceName}'.`);
             return false;
         }
-        if (!targetData || !targetData.entries) {
-            toastr.error(t`Failed to load data for target lorebook '${targetName}'.`);
-            console.error(`[WI Move] Could not load target data for '${targetName}'.`);
-            return false;
-        }
-
         if (!sourceData.entries[entryUidString]) {
             toastr.error(t`Entry not found in source lorebook '${sourceName}'.`);
             console.error(`[WI Move] Entry UID ${entryUidString} not found in '${sourceName}'.`);
             return false;
         }
 
-        const entryToMove = structuredClone(sourceData.entries[entryUidString]);
-
-        const newUid = getFreeWorldEntryUid(targetData);
-        if (newUid === null) {
-            console.error(`[WI Move] Failed to get a free UID in '${targetName}'.`);
-            return false;
+        const entryToMove = sourceData.entries[entryUidString];
+        const stableId = entryToMove?.extensions?.multihogStableId;
+        if (!stableId) throw new Error('The entry has no stable database identifier. Reload the lorebook and try again.');
+        const response = await fetch('/api/worldinfo/entries/move', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ id: stableId, targetBook: targetName, copy: !deleteOriginal }),
+        });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error || `HTTP ${response.status}`);
         }
-
-        entryToMove.uid = newUid;
-        // Place the entry at the end of the target lorebook
-        const maxDisplayIndex = Object.values(targetData.entries).reduce((max, entry) => Math.max(max, entry.displayIndex ?? -1), -1);
-        entryToMove.displayIndex = maxDisplayIndex + 1;
-
-        targetData.entries[newUid] = entryToMove;
-
-        if (deleteOriginal) {
-            delete sourceData.entries[entryUidString];
-            // Remove from originalData if it exists
-            deleteWIOriginalDataValue(sourceData, entryUidString);
-            // TODO: setWIOriginalDataValue
-            console.debug(`[WI Move] Removed entry UID ${entryUidString} from source '${sourceName}'.`);
-        }
-
-        await saveWorldInfo(targetName, targetData, true);
-        console.debug(`[WI Move] Saved target lorebook '${targetName}'.`);
-        await saveWorldInfo(sourceName, sourceData, true);
-        console.debug(`[WI Move] Saved source lorebook '${sourceName}'.`);
-
+        worldInfoCache.delete(sourceName);
+        worldInfoCache.delete(targetName);
+        worldInfoRevisions.delete(sourceName);
+        worldInfoRevisions.delete(targetName);
         console.log(`[WI Move] ${entryToMove.comment} ${deleteOriginal ? 'moved' : 'copied'} successfully to '${targetName}'.`);
 
         // Check if the currently viewed book in the editor is the source or target and reload it

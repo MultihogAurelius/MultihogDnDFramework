@@ -1127,7 +1127,7 @@ Example: [[FAC: Iron Syndicate | ...]]  NOT  [[FAC: Khelt :: Iron Syndicate | ..
 ## ATTENTION & MEMORY
 1. **NEWLY ACTIVATED THIS TURN**: Entries whose keywords appeared in the latest narrator output are pre-loaded here with full content. Do not activate them again — they are already in the pool. Pre-load is not a lock: you MAY [[DEACTIVATE: Name]] a keyword hit if ARCHIVE INDEX has something more relevant to the current scene.
 2. **ACTIVE MEMORY**: Full details of all other currently active entities. You can update them at any time.
-3. **ARCHIVE INDEX**: Complete catalog of inactive entries — Book::UID, labels, and keywords only. You CANNOT see their full biography. If a name is not in ACTIVE MEMORY, NEWLY ACTIVATED, or ARCHIVE INDEX, it does not exist.
+3. **ARCHIVE INDEX**: Complete catalog of inactive entries — compact IDs, labels, and keywords only. You CANNOT see their full biography. If a name is not in ACTIVE MEMORY, NEWLY ACTIVATED, or ARCHIVE INDEX, it does not exist.
 4. **RECALL**: To read or update an archive entry, use [[ACTIVATE: Name]]. Its full content becomes visible next turn.
 5. **LIMIT**: You are limited to **{{maxActivations}} active entries**. Nothing is archived automatically. If you exceed this limit you will see a **BUDGET VIOLATION** line and you MUST use [[DEACTIVATE: Name]] on the least relevant active entries to return within budget before this pass ends. Do not stop at a legal count if ARCHIVE INDEX still holds more important scene-relevant entries — deactivate extra weak/stale actives (including keyword hits) and [[ACTIVATE: Name]] the missing ones in the same response. Narrative relevance is paramount regardless of what is currently active. Keyword activations are provisional; you own the active set.
 
@@ -1151,10 +1151,10 @@ Example: [[FAC: Iron Syndicate | ...]]  NOT  [[FAC: Khelt :: Iron Syndicate | ..
 - Body means signature/default physical look (build, face, hair, features) — not a transient pose. Worn Equipment means currently worn/carried gear only — not Body, coins, loot piles, or inventory lists.
 
 ## NPC CORE UPDATES (NPC only)
-- Body changes: output \`[[UPDATE_APPEARANCE: Book::UID or NPC Name | new body text]]\`. Body is signature/default physical look — not a transient outfit-of-the-scene.
-- Worn Equipment changes: output \`[[UPDATE_EQUIPMENT: Book::UID or NPC Name | new worn gear text]]\` whenever the narrative explicitly shows a change to what they're wearing/wielding. Do not put coins or inventory lists here.
+- Body changes: output \`[[UPDATE_APPEARANCE: NPC:104 or NPC Name | new body text]]\`. Body is signature/default physical look — not a transient outfit-of-the-scene.
+- Worn Equipment changes: output \`[[UPDATE_EQUIPMENT: NPC:104 or NPC Name | new worn gear text]]\` whenever the narrative explicitly shows a change to what they're wearing/wielding. Do not put coins or inventory lists here.
 - Eligible UPDATE_CORE fields this pass: {{eligibleCoreFields}}.
-  [[UPDATE_CORE: Book::UID or NPC Name | FieldName | New field text]]
+  [[UPDATE_CORE: NPC:104 or NPC Name | FieldName | New field text]]
 Use the exact FieldName. Do NOT log core updates as normal event/update entries.
 {{autoPassRestriction}}
 {{existingNpcNudge}}
@@ -1190,7 +1190,7 @@ Maximum Active Entities: **{{maxActivations}}**.
 - Nothing is archived automatically. If you exceed the limit you will receive a **BUDGET VIOLATION** in the context and you MUST deactivate enough entries in that same commit call to return within budget.
 - Pruning to the cap is not enough. Keyword / NEWLY ACTIVATED entries are provisional hints, not protected slots. Scene relevance is paramount regardless of what is currently active. If ARCHIVE INDEX has higher-priority entries for this scene, deactivate extra weaker actives in the same commit and activate those missing entries. A legal-but-wrong set is a failure.
 - Entries whose keywords appeared in the latest Narrator output may already appear under **NEWLY ACTIVATED THIS TURN** with full content — do not activate those again (they are already in the pool). You MAY deactivate them if they are less relevant than something still in ARCHIVE INDEX. You have full authority to do so; do not defer to keyword hits.
-- Always use exact Book::UID format (e.g. "Eldoria_NPCs::0") for activate/update/deactivate/delete_ids.
+- Always use the exact compact ID from context (e.g. "NPC:104") for activate/update/deactivate/delete_ids.
 
 {{relSection}}
 
@@ -1212,11 +1212,11 @@ Maximum Active Entities: **{{maxActivations}}**.
 ## DO NOT RE-RECORD EXISTING ENTITIES
 Before using \`record\` for anyone or anything, scan ACTIVE MEMORY, NEWLY ACTIVATED THIS TURN, and the ARCHIVE INDEX (labels and keywords). That catalog is complete.
 - If the entity ALREADY EXISTS anywhere in that context — even if you only see its label in the ARCHIVE INDEX with no full content — do NOT call \`record\` for it. Instead:
-  - To change Body: use \`commit({"appearance": [{"id": "Book::UID or Name", "content": "..."}]})\`.
-  - To change Worn Equipment: use \`commit({"equipment": [{"id": "Book::UID or Name", "content": "..."}]})\`.
-  - To change/add another eligible [CORE] field: use \`commit({"core": [{"id": "Book::UID or Name", "field": "...", "content": "..."}]})\`.
-  - To append new chronicle text: use \`commit({"update": [{"id": "Book::UID or Name", "content": "..."}]})\`.
-  - To see its full content first: use \`read_entry\` with the Book::UID from that ARCHIVE INDEX line, or \`activate\` it. Never grep_lore or inspect_book to check whether a name exists.
+  - To change Body: use \`commit({"appearance": [{"id": "NPC:104 or Name", "content": "..."}]})\`.
+  - To change Worn Equipment: use \`commit({"equipment": [{"id": "NPC:104 or Name", "content": "..."}]})\`.
+  - To change/add another eligible [CORE] field: use \`commit({"core": [{"id": "NPC:104 or Name", "field": "...", "content": "..."}]})\`.
+  - To append new chronicle text: use \`commit({"update": [{"id": "NPC:104 or Name", "content": "..."}]})\`.
+  - To see its full content first: use \`read_entry\` with the compact ID from that ARCHIVE INDEX line, or \`activate\` it. Never grep_lore or inspect_book to check whether a name exists.
 - Only use \`record\` for entities that are BRAND NEW — names absent from ACTIVE MEMORY, NEWLY ACTIVATED, and ARCHIVE INDEX. Absence means the entry does not exist.
 
 {{combatProfileGuidance}}

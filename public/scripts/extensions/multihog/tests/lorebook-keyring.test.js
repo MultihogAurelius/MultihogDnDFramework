@@ -10,12 +10,12 @@ import {
 const books = {
     Campaign_NPCs: {
         entries: {
-            0: { comment: 'Odran', key: ['Odran', 'chaplain'], content: 'Tends the chapel.' },
+            0: { comment: 'Odran', key: ['Odran', 'chaplain'], content: 'Tends the chapel.', extensions: { multihogStableId: 'NPC:104' } },
         },
     },
     Campaign_Locations: {
         entries: {
-            3: { comment: "Elder's Stone Lodge", key: ["Elder's Stone Lodge", "Elder's Rise"], content: 'A timber hall.' },
+            3: { comment: "Elder's Stone Lodge", key: ["Elder's Stone Lodge", "Elder's Rise"], content: 'A timber hall.', extensions: { multihogStableId: 'LOC:105' } },
         },
     },
     Campaign_Skeleton: {
@@ -26,10 +26,10 @@ const books = {
 };
 
 describe('lorebook keyring', () => {
-    it('lists inactive entries with Book::UID and skips active plus skeleton books', () => {
-        const text = buildKeyringText(books, ['Campaign_NPCs::0']);
-        expect(text).toContain("Campaign_Locations::3 | Label: Elder's Stone Lodge");
-        expect(text).toContain("Keys: [Elder's Stone Lodge, Elder's Rise]");
+    it('lists every inactive compact ID and skips active plus skeleton books', () => {
+        const text = buildKeyringText(books, ['NPC:104']);
+        expect(text).toContain('[LOC]');
+        expect(text).toContain("LOC:105 | Elder's Stone Lodge | Elder's Stone Lodge; Elder's Rise");
         expect(text).not.toContain('Odran');
         expect(text).not.toContain('Hidden seed');
         expect(text).not.toContain('_Skeleton');
@@ -43,13 +43,13 @@ describe('lorebook keyring', () => {
         expect(isConcatenatedNameDump("Elder's Stone Lodge")).toBe(false);
         const hits = grepLoreInBooks(books, dump);
         expect(hits).toHaveLength(1);
-        expect(hits[0]).toContain('Do not grep to check whether entries exist');
+        expect(hits[0]).toContain('Do not search to check whether entries exist');
         expect(hits[0]).not.toContain('Tends the chapel');
     });
 
     it('still searches a single phrase in labels, keys, and bodies', () => {
         const hits = grepLoreInBooks(books, 'chaplain');
-        expect(hits.some(hit => hit.includes('Campaign_NPCs::0'))).toBe(true);
+        expect(hits.some(hit => hit.includes('NPC:104'))).toBe(true);
     });
 });
 
@@ -81,7 +81,7 @@ describe('Lorebook Agent existence catalog wiring', () => {
     it('does not tell the agent to grep before recording', () => {
         const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
         expect(router).not.toContain('look up existing data before recording');
-        expect(router).toContain('do not grep to confirm');
+        expect(router).toContain('do not search to confirm');
         expect(router).toContain('Do not call grep_lore, inspect_book, or read_entry to check whether an entry exists');
     });
 });

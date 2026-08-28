@@ -1,12 +1,6 @@
-const LEASE_RENEWAL_MS = 10_000;
-
 class AppStateClient {
     #headers = null;
-    #ownerId = crypto.randomUUID();
-    #leaseToken = null;
-    #leaseTimer = null;
     #healthy = false;
-    #writable = false;
     #nativeLoaded = false;
     #multihogLoaded = false;
     #pendingWrites = 0;
@@ -28,19 +22,7 @@ class AppStateClient {
             throw new Error(status.error || 'The application database is unavailable.');
         }
         this.#healthy = true;
-        const leaseResponse = await this.post('/api/app-state/lease/acquire', { ownerId: this.#ownerId });
-        if (!leaseResponse.ok) throw new Error('Unable to acquire the writer lease.');
-        const lease = await leaseResponse.json();
-        this.#writable = Boolean(lease.writable);
-        this.#leaseToken = lease.token || null;
-        if (this.#writable) {
-            this.#leaseTimer = setInterval(() => void this.#renewLease(), LEASE_RENEWAL_MS);
-            this.#renderStatus('Database connected; finishing startup…', 'pending');
-        } else {
-            this.#installReadOnlyGuard();
-            this.#renderStatus('Read-only: another browser tab is the active writer.', 'readonly');
-        }
-        window.addEventListener('pagehide', () => void this.releaseLease(), { once: true });
+        this.#renderStatus('Database connected; finishing startup…', 'pending');
         window.addEventListener('beforeunload', event => {
             if (this.#pendingWrites > 0 || this.#failed) {
                 event.preventDefault();
@@ -49,8 +31,7 @@ class AppStateClient {
         });
     }
 
-    get leaseToken() { return this.#leaseToken; }
-    get writable() { return this.#writable && this.#healthy && this.#nativeLoaded && this.#multihogLoaded && !this.#failed; }
+    get writable() { return this.#healthy && this.#nativeLoaded && this.#multihogLoaded && !this.#failed; }
     get startupReady() { return this.#healthy && this.#nativeLoaded && this.#multihogLoaded; }
 
     markNativeLoaded() { this.#nativeLoaded = true; this.#renderReadyState(); }
@@ -80,7 +61,7 @@ class AppStateClient {
     }
 
     beginWrite() {
-        if (!this.writable) throw new Error('Writes are blocked until database startup and the writer lease are ready.');
+        if (!this.writable) throw new Error('Writes are blocked until database startup is complete.');
         this.#pendingWrites++;
         this.#renderStatus(`Saving ${this.#pendingWrites} change${this.#pendingWrites === 1 ? '' : 's'}…`, 'pending');
     }
@@ -105,29 +86,8 @@ class AppStateClient {
         });
     }
 
-    async releaseLease() {
-        if (!this.#leaseToken) return;
-        clearInterval(this.#leaseTimer);
-        const token = this.#leaseToken;
-        this.#leaseToken = null;
-        try { await this.post('/api/app-state/lease/release', { leaseToken: token }, { keepalive: true }); } catch { /* expiry is fallback */ }
-    }
-
-    async #renewLease() {
-        try {
-            const response = await this.post('/api/app-state/lease/renew', { leaseToken: this.#leaseToken });
-            if (!response.ok) throw new Error('Writer lease renewal was rejected.');
-        } catch (error) {
-            this.#writable = false;
-            this.#failed = true;
-            this.#installReadOnlyGuard();
-            this.#renderStatus(error.message, 'error');
-        }
-    }
-
     #renderReadyState() {
         if (this.#failed || this.#pendingWrites > 0) return;
-        if (!this.#writable) return this.#renderStatus('Read-only: another browser tab is the active writer.', 'readonly');
         if (!this.startupReady) return this.#renderStatus('Database connected; finishing startup…', 'pending');
         this.#renderStatus('All changes saved', 'saved');
         setTimeout(() => { if (this.#banner?.dataset.state === 'saved') this.#banner.hidden = true; }, 2500);
@@ -145,26 +105,11 @@ class AppStateClient {
             });
             document.body.append(this.#banner);
         }
-        const colors = { error: '#9d2424', readonly: '#725b12', pending: '#315f88', saved: '#267147' };
+        const colors = { error: '#9d2424', pending: '#315f88', saved: '#267147' };
         this.#banner.style.background = colors[state] || colors.pending;
         this.#banner.dataset.state = state;
         this.#banner.textContent = message;
         this.#banner.hidden = false;
-    }
-
-    #installReadOnlyGuard() {
-        if (document.documentElement.dataset.appStateReadonly === 'true') return;
-        document.documentElement.dataset.appStateReadonly = 'true';
-        const block = event => {
-            const target = event.target;
-            if (!(target instanceof Element) || target.closest('[data-app-state-readonly-allowed="true"]')) return;
-            if (target.matches('input, textarea, select, [contenteditable="true"]')) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
-            }
-        };
-        document.addEventListener('beforeinput', block, true);
-        document.addEventListener('change', block, true);
     }
 
     async #renderRecovery(status) {

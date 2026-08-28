@@ -795,24 +795,13 @@ async function buildLoreContext() {
     ])];
     if (!ids.length) return '';
 
-    const ctx = SillyTavern.getContext();
-    if (!ctx?.loadWorldInfo) return '';
-
-    const bookCache = {};
+    const { readLorebookEntryMap } = await import('./src/state/lorebook-api.js');
+    const rows = await readLorebookEntryMap(ids);
     const blocks = [];
     for (const id of ids) {
-        const [bookName, uid] = String(id).split('::');
-        if (!bookName || !uid) continue;
-        if (!bookCache[bookName]) {
-            try {
-                bookCache[bookName] = await ctx.loadWorldInfo(bookName);
-            } catch (_) {
-                bookCache[bookName] = null;
-            }
-        }
-        const entry = bookCache[bookName]?.entries?.[uid];
+        const entry = rows.get(id)?.entry;
         if (!entry?.content) continue;
-        const title = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').trim() || uid;
+        const title = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').trim() || id;
         const visible = stripDungeonMapSection(String(entry.content).trim());
         if (!visible) continue;
         blocks.push(`### ${title}\n${visible}`);

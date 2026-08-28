@@ -19,6 +19,7 @@ import { createCoalescedRefresh } from './refresh-coalescer.js';
 import { getCardAppearanceSynopsis as buildCardAppearanceSynopsis, getCardLibraryBlurb } from './card-synopsis.js';
 import { bindAdventureCompanion, closeAdventureCompanion, refreshAdventureCompanionLayout } from '../../../adventure-companion.js';
 import { NEW_NPC_NAMING_RULE } from '../../state/defaults.js';
+import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { clearMemoAndMapHistory, getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
@@ -1305,16 +1306,11 @@ export function createPanel(dependencies) {
                         const textarea = document.getElementById('rt-entry-clean-instructions');
                         const customInstructions = textarea ? textarea.value.trim() : '';
 
-                        const parts = item.id.split('::');
-                        if (parts.length >= 2) {
-                            const b = parts[0];
-                            const u = parts[1];
-                            let manualPrompt = `__CLEANUP__::${b}::${u}`;
-                            if (customInstructions) {
-                                manualPrompt += `::${customInstructions}`;
-                            }
-                            runRouterPass(null, manualPrompt, null, true);
+                        let manualPrompt = `__CLEANUP__::${item.id}`;
+                        if (customInstructions) {
+                            manualPrompt += `::${customInstructions}`;
                         }
+                        runRouterPass(null, manualPrompt, null, true);
                     }
                 });
             }
@@ -3352,8 +3348,7 @@ export function createPanel(dependencies) {
                                     if (cleanBtn) cleanBtn.addEventListener('click', async (e) => {
                                         e.stopPropagation();
                                         if (isRouterRunning()) { toastr['warning']('Agent is busy.'); return; }
-                                        const [bk, uid] = item.id.split('::');
-                                        await runRouterPass(null, `__CLEANUP__::${bk}::${uid}`, null, true);
+                                        await runRouterPass(null, `__CLEANUP__::${item.id}`, null, true);
                                         await refreshManifest();
                                     });
 
@@ -4066,6 +4061,8 @@ export function createPanel(dependencies) {
                 toastr['error']('Failed to save NPC entry.', 'NPC Import');
                 return false;
             }
+            const saveResult = await saveRes.json();
+            bookData = saveResult?.data || bookData;
 
             // Sync in-memory cache (HTTP edit bypasses ST's worldInfoCache).
             const cacheUpdated = await updateWorldInfoCache(bookName, bookData);
@@ -4076,7 +4073,7 @@ export function createPanel(dependencies) {
             rememberCampaignBook(bookName, s);
 
             // Activate the new entry key
-            const fullId = `${bookName}::${nextUid}`;
+            const fullId = getEntryReference(bookName, nextUid, bookData.entries[nextUid]);
             if (!Array.isArray(s.activeRouterKeys)) s.activeRouterKeys = [];
             if (!s.activeRouterKeys.includes(fullId)) {
                 s.activeRouterKeys.push(fullId);
@@ -4238,12 +4235,11 @@ RULES:
             try {
                 if (s.activeRouterKeys?.length > 0) {
                     const summaries = [];
-                    const loaded = {};
+                    const manifest = await getLorebookManifest(true);
+                    const byId = new Map(manifest.map(item => [item.id, item]));
                     for (const k of s.activeRouterKeys.slice(0, 15)) {
-                        const [bk, uid] = k.split('::');
-                        if (!loaded[bk]) loaded[bk] = await ctx.loadWorldInfo(bk);
-                        const entry = loaded[bk]?.entries?.[uid];
-                        if (entry) summaries.push(`[${entry.comment || 'Entry'}]: ${(entry.content || '')}`);
+                        const entry = byId.get(k);
+                        if (entry) summaries.push(`[${entry.label || 'Entry'}]: ${(entry.content || '')}`);
                     }
                     if (summaries.length > 0) {
                         contextParts.push(`ACTIVE LOREBOOK ENTRIES (world context):\n${summaries.join('\n')}`);
@@ -4330,12 +4326,11 @@ Rules:
             try {
                 if (s.activeRouterKeys?.length > 0) {
                     const summaries = [];
-                    const loaded = {};
+                    const manifest = await getLorebookManifest(true);
+                    const byId = new Map(manifest.map(item => [item.id, item]));
                     for (const k of s.activeRouterKeys.slice(0, 12)) {
-                        const [bk, uid] = k.split('::');
-                        if (!loaded[bk]) loaded[bk] = await ctx.loadWorldInfo(bk);
-                        const entry = loaded[bk]?.entries?.[uid];
-                        if (entry) summaries.push(`[${entry.comment || 'Entry'}]: ${(entry.content || '')}`);
+                        const entry = byId.get(k);
+                        if (entry) summaries.push(`[${entry.label || 'Entry'}]: ${(entry.content || '')}`);
                     }
                     if (summaries.length > 0) {
                         parts.push(`ACTIVE LOREBOOK ENTRIES (world context):\n${summaries.join('\n')}`);

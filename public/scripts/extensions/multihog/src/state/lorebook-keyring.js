@@ -1,4 +1,5 @@
 import { bookBelongsToCampaignPrefix } from './lorebook-history.js';
+import { getEntryReference } from './lorebook-identifiers.js';
 
 /** World Skeleton lorebooks are hidden from Lorebook Agent tools and the keyring. */
 export function isSkeletonBookName(bookName) {
@@ -48,28 +49,39 @@ export function isConcatenatedNameDump(query) {
     return titled.length >= 5 && lowercase.length <= 2;
 }
 
-const EXISTENCE_GREP_HINT = 'Do not grep to check whether entries exist. ACTIVE MEMORY, NEWLY ACTIVATED THIS TURN, and ARCHIVE INDEX are the complete catalog (ARCHIVE INDEX includes Book::UID, label, and keywords). If a name is not listed, it does not exist — record it. grep_lore takes one keyword or phrase, not a list of names.';
+const EXISTENCE_GREP_HINT = 'Do not search to check whether entries exist. ACTIVE MEMORY, NEWLY ACTIVATED THIS TURN, and ARCHIVE INDEX are the complete catalog (ARCHIVE INDEX includes compact ID, label, and keywords). If a name is not listed, it does not exist — record it. grep_lore takes one keyword or phrase, not a list of names.';
 
 /**
  * Builds the summary "Keyring" text for archive (inactive) entries only.
  * Active entries are excluded to avoid double-listing them in the agent context.
- * @param {object} allBooks
- * @param {string[]} activeKeys - IDs currently in activeRouterKeys (Book::uid format).
+ * Accepts either normalized catalog rows or compatibility world-info books.
+ * @param {object|Array<{id:string,category:string,label:string,keys:string[]} >} source
+ * @param {string[]} activeKeys - Immutable compact IDs currently active.
  */
-export function buildKeyringText(allBooks, activeKeys = []) {
+export function buildKeyringText(source, activeKeys = []) {
     const activeSet = new Set(activeKeys);
-    const lines = [];
-    for (const [bookName, bookData] of Object.entries(allBooks || {})) {
-        if (isSkeletonBookName(bookName)) continue;
-        if (!bookData || !bookData.entries) continue;
-        for (const [uid, entry] of Object.entries(bookData.entries)) {
-            if (activeSet.has(`${bookName}::${uid}`)) continue;
-            const keys = (entry.key || []).join(', ');
-            const label = entry.comment || entry.key?.[0] || 'Unnamed';
-            lines.push(`[ARCHIVE] ${bookName}::${uid} | Label: ${label} | Keys: [${keys}]`);
+    const groups = new Map();
+    const add = (category, id, label, keys) => {
+        if (!id || activeSet.has(id)) return;
+        const group = String(category || id.split(':')[0] || 'WI').toUpperCase();
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(`${id} | ${label || 'Unnamed'} | ${(keys || []).join('; ')}`.trimEnd());
+    };
+    if (Array.isArray(source)) {
+        for (const row of source) add(row.category, row.id, row.label, row.keys);
+    } else {
+        for (const [bookName, bookData] of Object.entries(source || {})) {
+            if (isSkeletonBookName(bookName) || !bookData?.entries) continue;
+            for (const [uid, entry] of Object.entries(bookData.entries)) {
+                const id = getEntryReference(bookName, uid, entry);
+                add(id.split(':')[0], id, entry.comment || entry.key?.[0], entry.key || []);
+            }
         }
     }
-    return lines.join('\n');
+    return [...groups.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([category, lines]) => `[${category}]\n${lines.join('\n')}`)
+        .join('\n\n');
 }
 
 /**
@@ -89,7 +101,7 @@ export function grepLoreInBooks(allBooks, query) {
             const keys = Array.isArray(entry.key) ? entry.key.join(' ') : '';
             const haystack = `${entry.content || ''} ${entry.comment || ''} ${keys}`.toLowerCase();
             if (haystack.includes(q)) {
-                hits.push(`[${name}::${uid}] "${entry.comment || uid}": ${(entry.content || '').substring(0, 120)}...`);
+                hits.push(`[${getEntryReference(name, uid, entry)}] "${entry.comment || uid}": ${(entry.content || '').substring(0, 120)}...`);
             }
         }
     }

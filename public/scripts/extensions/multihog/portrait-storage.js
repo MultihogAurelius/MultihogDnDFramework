@@ -34,11 +34,22 @@ function normalizeEntityName(name) {
 }
 
 export { normalizeEntityName };
+import {
+    snapshotPortraitMapsForChat,
+    loadPortraitMapsForChat,
+    migrateLegacyPortraitMapsToChat,
+    notePortraitMapsMutated,
+    noteAllPortraitMapsMutated,
+    getPortraitMapMutationEpoch,
+} from './src/state/portrait-chat-scope.js';
 export {
     snapshotPortraitMapsForChat,
     loadPortraitMapsForChat,
     migrateLegacyPortraitMapsToChat,
-} from './src/state/portrait-chat-scope.js';
+    notePortraitMapsMutated,
+    noteAllPortraitMapsMutated,
+    getPortraitMapMutationEpoch,
+};
 
 /** Resolve a stored portrait ref for an entity label (handles HTML entities + class suffix). */
 export function lookupCustomPortraitSrc(settings, entityName, portraitsMap) {
@@ -48,9 +59,11 @@ export function lookupCustomPortraitSrc(settings, entityName, portraitsMap) {
     // Lorebook Agent cards and tracker cards share this portrait map. Their names
     // are usually identical, but a case-insensitive fallback makes a tracker card
     // resilient to normal narrator formatting differences ("ALICE" vs "Alice").
-    const raw = map?.[key] || Object.entries(map || {}).find(([storedName]) =>
-        normalizeEntityName(storedName).localeCompare(key, undefined, { sensitivity: 'accent' }) === 0,
-    )?.[1];
+    const raw = map?.[key] || Object.entries(map || {}).find(([storedName]) => {
+        const stored = normalizeEntityName(storedName);
+        return stored.localeCompare(key, undefined, { sensitivity: 'accent' }) === 0
+            || sanitizeStorageSegment(stored, '') === sanitizeStorageSegment(key, '');
+    })?.[1];
     return raw ? resolvePortraitDisplaySrc(raw) : '';
 }
 
@@ -72,7 +85,7 @@ export function resolvePortraitDisplaySrc(src) {
     return src || '';
 }
 
-function sanitizeStorageSegment(value, fallback = 'unknown') {
+export function sanitizeStorageSegment(value, fallback = 'unknown') {
     const cleaned = String(value || '')
         .replace(/[^a-zA-Z0-9._-]+/g, '_')
         .replace(/^_+|_+$/g, '')
@@ -299,4 +312,5 @@ export async function purgeAllPortraitData(settings) {
         if (cs.customPortraits) cs.customPortraits = {};
         if (cs.customLocationImages) cs.customLocationImages = {};
     }
+    noteAllPortraitMapsMutated(settings);
 }

@@ -26,6 +26,8 @@ import { extensionsEnabledFeatureGuard } from './endpoints/extensions.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from './app-state/document-types.js';
 import { getAppStateRepository } from './app-state/registry.js';
 import { createDatabaseBackup } from './app-state/backup.js';
+import { createLorebookBackup } from './lorebooks/backup.js';
+import { getLorebookRepository } from './lorebooks/registry.js';
 
 export const KEY_PREFIX = 'user:';
 const AVATAR_PREFIX = 'avatar:';
@@ -1153,6 +1155,7 @@ export async function createBackupArchive(handle, response) {
 
     console.info('Backup requested for', handle);
     await createDatabaseBackup(getAppStateRepository(directories.root), 'manual');
+    await createLorebookBackup(getLorebookRepository(directories.root, directories.worlds), 'manual');
     const archive = archiver('zip');
 
     archive.on('error', function (err) {
@@ -1179,6 +1182,9 @@ export async function createBackupArchive(handle, response) {
         'app-state.sqlite3',
         'app-state.sqlite3-wal',
         'app-state.sqlite3-shm',
+        'lorebooks.sqlite3',
+        'lorebooks.sqlite3-wal',
+        'lorebooks.sqlite3-shm',
         ...(allowKeysExposure ? [] : [SECRETS_FILE, 'backups/secrets_migration_*.json']),
     ];
     archive.glob('**/*', {

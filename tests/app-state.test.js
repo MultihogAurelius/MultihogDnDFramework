@@ -1,11 +1,18 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { createDatabaseBackup, restoreDatabaseBackup, verifyDatabaseFile } from '../src/app-state/backup.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../src/app-state/document-types.js';
-import { MutationReuseError, RevisionConflictError, WriterLeaseError } from '../src/app-state/errors.js';
+import { MutationReuseError, RevisionConflictError } from '../src/app-state/errors.js';
 import { splitLegacySettings } from '../src/app-state/migration.js';
+import {
+    absorbPortraitFilesIntoCampaigns,
+    absorbPortraitFilesIntoRepository,
+    parseManagedPortraitFilename,
+    preserveCampaignImageMaps,
+} from '../src/app-state/portrait-file-links.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 
 describe('race-proof application state', () => {
@@ -23,14 +30,12 @@ describe('race-proof application state', () => {
     });
 
     test('accepts exactly one writer for a shared expected revision', () => {
-        const lease = repository.acquireLease('tab-a');
         const first = repository.commitDocument({
             type: DOCUMENT_TYPES.NATIVE_SETTINGS,
             key: SINGLETON_DOCUMENT_KEY,
             value: { winner: 'first' },
             expectedRevision: 0,
             mutationId: 'first',
-            leaseToken: lease.token,
         });
 
         expect(first.revision).toBe(1);
@@ -40,21 +45,18 @@ describe('race-proof application state', () => {
             value: { winner: 'stale' },
             expectedRevision: 0,
             mutationId: 'stale',
-            leaseToken: lease.token,
         })).toThrow(RevisionConflictError);
         expect(repository.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY).value)
             .toEqual({ winner: 'first' });
     });
 
     test('makes identical mutation retries idempotent and rejects mismatched reuse', () => {
-        const lease = repository.acquireLease('tab-a');
         const request = {
             type: DOCUMENT_TYPES.MULTIHOG_GLOBAL,
             key: SINGLETON_DOCUMENT_KEY,
             value: { theme: 'night' },
             expectedRevision: 0,
             mutationId: 'same-mutation',
-            leaseToken: lease.token,
         };
         const first = repository.commitDocument(request);
         const retry = repository.commitDocument(request);
@@ -65,52 +67,57 @@ describe('race-proof application state', () => {
     test('rolls back a failure between the document write and receipt', () => {
         repository.close();
         repository = new AppStateRepository(directory, { testHooks: { afterDocumentWrite: () => { throw new Error('injected'); } } });
-        const lease = repository.acquireLease('tab-a');
         expect(() => repository.commitDocument({
             type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN,
             key: 'chat-a',
             value: { memo: 'must not survive' },
             expectedRevision: 0,
             mutationId: 'rollback',
-            leaseToken: lease.token,
         })).toThrow('injected');
         expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'chat-a')).toBeNull();
     });
 
-    test('allows one tab to write and rejects a second tab', () => {
-        const first = repository.acquireLease('tab-a');
-        const second = repository.acquireLease('tab-b');
-        expect(first.writable).toBe(true);
-        expect(second.writable).toBe(false);
-        expect(() => repository.commitDocument({
-            type: 'test', key: 'one', value: {}, expectedRevision: 0, mutationId: 'blocked', leaseToken: 'wrong',
-        })).toThrow(WriterLeaseError);
-    });
-
-    test('permits safe writer takeover after lease expiry', () => {
-        repository.acquireLease('tab-a');
-        repository.database.prepare('UPDATE writer_lease SET expires_at = ? WHERE singleton = 1').run(Date.now() - 1);
-        const takeover = repository.acquireLease('tab-b');
-        expect(takeover).toMatchObject({ writable: true, ownerId: 'tab-b' });
-    });
-
     test('retains only 25 ordinary checkpoints per document', () => {
-        const lease = repository.acquireLease('tab-a');
         repository.commitDocument({
-            type: 'test', key: 'checkpointed', value: { a: 1 }, expectedRevision: 0, mutationId: 'seed', leaseToken: lease.token,
+            type: 'test', key: 'checkpointed', value: { a: 1 }, expectedRevision: 0, mutationId: 'seed',
         });
         for (let index = 0; index < 30; index++) repository.createCheckpoint('test', 'checkpointed', 'manual');
         expect(repository.listCheckpoints('test', 'checkpointed')).toHaveLength(25);
     });
 
-    test('verifies, restores, and quarantines a whole-database backup', async () => {
-        const lease = repository.acquireLease('tab-a');
+    test('bounds ordinary checkpoints by compressed bytes while retaining the newest one', () => {
+        repository.close();
+        repository = new AppStateRepository(directory, { checkpointRetentionBytes: 2500 });
         repository.commitDocument({
-            type: 'test', key: 'restored', value: { version: 1 }, expectedRevision: 0, mutationId: 'one', leaseToken: lease.token,
+            type: 'test', key: 'large-checkpoints', value: { data: crypto.randomBytes(1024).toString('hex') },
+            expectedRevision: 0, mutationId: 'seed',
+        });
+        for (let index = 0; index < 5; index++) repository.createCheckpoint('test', 'large-checkpoints', 'manual');
+        const checkpoints = repository.listCheckpoints('test', 'large-checkpoints');
+        expect(checkpoints.length).toBeGreaterThanOrEqual(1);
+        expect(checkpoints.reduce((total, checkpoint) => total + checkpoint.compressedBytes, 0)).toBeLessThanOrEqual(2500);
+    });
+
+    test('does not duplicate separately managed Multihog state in native settings', () => {
+        repository.commitDocument({
+            type: DOCUMENT_TYPES.NATIVE_SETTINGS,
+            key: SINGLETON_DOCUMENT_KEY,
+            value: { extension_settings: { rpg_tracker: { chatStates: { huge: 'payload' } }, other: { keep: true } } },
+            expectedRevision: 0,
+            mutationId: 'native-with-tracker',
+        });
+        expect(repository.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY).value).toEqual({
+            extension_settings: { other: { keep: true } },
+        });
+    });
+
+    test('verifies, restores, and quarantines a whole-database backup', async () => {
+        repository.commitDocument({
+            type: 'test', key: 'restored', value: { version: 1 }, expectedRevision: 0, mutationId: 'one',
         });
         const backup = await createDatabaseBackup(repository, 'manual');
         repository.commitDocument({
-            type: 'test', key: 'restored', value: { version: 2 }, expectedRevision: 1, mutationId: 'two', leaseToken: lease.token,
+            type: 'test', key: 'restored', value: { version: 2 }, expectedRevision: 1, mutationId: 'two',
         });
         const result = await restoreDatabaseBackup(directory, backup.name, () => {
             repository.close();
@@ -126,6 +133,29 @@ describe('race-proof application state', () => {
         const corrupt = path.join(directory, 'corrupt.sqlite3');
         fs.writeFileSync(corrupt, 'not a database');
         await expect(verifyDatabaseFile(corrupt)).rejects.toThrow();
+    });
+
+    test('writes absorbed portrait links into SQLite campaign documents', () => {
+        repository.commitDocument({
+            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN,
+            key: 'My Chat',
+            value: { currentMemo: 'keep me', customPortraits: {} },
+            expectedRevision: 0,
+            mutationId: 'seed',
+        });
+        const portraitsDir = path.join(directory, 'user', 'images', 'multihogframework_portraits');
+        fs.mkdirSync(portraitsDir, { recursive: true });
+        fs.writeFileSync(path.join(portraitsDir, 'My_Chat__Drazog_the_Bold__1700000000000.png'), 'png');
+
+        const first = absorbPortraitFilesIntoRepository(repository, directory);
+        expect(first.added).toBe(1);
+        expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'My Chat').value).toMatchObject({
+            currentMemo: 'keep me',
+            customPortraits: {
+                'Drazog the Bold': 'user/images/multihogframework_portraits/My_Chat__Drazog_the_Bold__1700000000000.png',
+            },
+        });
+        expect(absorbPortraitFilesIntoRepository(repository, directory).added).toBe(0);
     });
 });
 
@@ -159,5 +189,53 @@ describe('legacy Multihog split', () => {
         expect(() => splitLegacySettings({
             extension_settings: { rpg_tracker: { currentMemo: 'unknown owner', chatStates: { a: {}, b: {} } } },
         })).toThrow(/Refusing to guess/);
+    });
+});
+
+describe('portrait file absorption', () => {
+    test('relinks surviving portrait files into empty campaign maps without clobbering existing links', () => {
+        expect(parseManagedPortraitFilename('My_Chat__Drazog_the_Bold__1700000000000.png')).toMatchObject({
+            chatSegment: 'My_Chat',
+            isLocation: false,
+            key: 'Drazog the Bold',
+            timestamp: 1700000000000,
+        });
+        expect(parseManagedPortraitFilename('My_Chat__loc__Forest____Clearing__1700000000001.png')).toMatchObject({
+            isLocation: true,
+            key: 'Forest :: Clearing',
+        });
+
+        const files = [
+            { filename: 'My_Chat__Drazog_the_Bold__1700000000000.png', storedPath: 'user/images/multihogframework_portraits/new.png', timestamp: 1700000000000 },
+            { filename: 'My_Chat__Drazog_the_Bold__1600000000000.png', storedPath: 'user/images/multihogframework_portraits/old.png', timestamp: 1600000000000 },
+            { filename: 'Other_Chat__Alice.png', storedPath: 'user/images/multihogframework_portraits/alice.png', timestamp: 0 },
+        ];
+        const { campaigns, added } = absorbPortraitFilesIntoCampaigns({
+            'My Chat': { currentMemo: 'keep me', customPortraits: { Hero: 'keep.png' } },
+        }, files, ['My Chat', 'Other Chat']);
+
+        expect(added).toBe(2);
+        expect(campaigns['My Chat'].currentMemo).toBe('keep me');
+        expect(campaigns['My Chat'].customPortraits).toEqual({
+            Hero: 'keep.png',
+            'Drazog the Bold': 'user/images/multihogframework_portraits/new.png',
+        });
+        expect(campaigns['Other Chat'].customPortraits.Alice).toBe('user/images/multihogframework_portraits/alice.png');
+    });
+
+    test('refuses empty portrait maps that would wipe stored campaign links', () => {
+        const existing = {
+            currentMemo: 'keep me',
+            customPortraits: { Drazog: 'keep.png' },
+            customLocationImages: { Camp: 'camp.png' },
+        };
+        const incoming = { currentMemo: 'new memo', customPortraits: {}, customLocationImages: {} };
+        expect(preserveCampaignImageMaps(incoming, existing)).toMatchObject({
+            currentMemo: 'new memo',
+            customPortraits: { Drazog: 'keep.png' },
+            customLocationImages: { Camp: 'camp.png' },
+        });
+        expect(preserveCampaignImageMaps(incoming, existing, { allowEmpty: true }).customPortraits).toEqual({});
+        expect(preserveCampaignImageMaps(incoming, existing, { checkpointReason: 'purge-portraits' }).customPortraits).toEqual({});
     });
 });

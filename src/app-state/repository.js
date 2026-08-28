@@ -4,11 +4,22 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 
-import { MutationReuseError, RevisionConflictError, WriterLeaseError } from './errors.js';
+import { MutationReuseError, RevisionConflictError } from './errors.js';
 
 const CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
 const CHECKPOINT_RETENTION = 25;
-const LEASE_DURATION_MS = 30 * 1000;
+const CHECKPOINT_RETENTION_BYTES = 16 * 1024 * 1024;
+const WRITE_RECEIPT_RETENTION = 100;
+
+function documentValueForStorage(type, value) {
+    if (type !== 'native-settings' || !value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const extensionSettings = value.extension_settings;
+    if (!extensionSettings || typeof extensionSettings !== 'object' || Array.isArray(extensionSettings)
+        || !Object.hasOwn(extensionSettings, 'rpg_tracker')) return value;
+    const sanitizedExtensions = { ...extensionSettings };
+    delete sanitizedExtensions.rpg_tracker;
+    return { ...value, extension_settings: sanitizedExtensions };
+}
 
 export function serializeDocument(value) {
     return JSON.stringify(value ?? null);
@@ -35,6 +46,7 @@ export class AppStateRepository {
     constructor(userRoot, options = {}) {
         this.userRoot = userRoot;
         this.testHooks = options.testHooks || {};
+        this.checkpointRetentionBytes = options.checkpointRetentionBytes ?? CHECKPOINT_RETENTION_BYTES;
         this.databasePath = options.databasePath || path.join(userRoot, 'app-state.sqlite3');
         fs.mkdirSync(path.dirname(this.databasePath), { recursive: true });
         this.database = new DatabaseSync(this.databasePath, {
@@ -47,6 +59,8 @@ export class AppStateRepository {
         this.database.exec('PRAGMA synchronous = FULL');
         this.database.exec('PRAGMA foreign_keys = ON');
         this.database.exec('PRAGMA busy_timeout = 5000');
+        this.database.exec('PRAGMA wal_autocheckpoint = 256');
+        this.database.exec('PRAGMA journal_size_limit = 33554432');
         this.#migrateSchema();
         this.assertHealthy();
     }
@@ -75,10 +89,6 @@ export class AppStateRepository {
             ) STRICT;
             CREATE INDEX IF NOT EXISTS checkpoints_document_created
                 ON checkpoints(document_type, document_key, created_at DESC);
-            CREATE TABLE IF NOT EXISTS writer_lease (
-                singleton INTEGER PRIMARY KEY CHECK (singleton = 1), token TEXT NOT NULL, owner_id TEXT NOT NULL,
-                acquired_at INTEGER NOT NULL, renewed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
-            ) STRICT;
             INSERT INTO app_metadata(key, value) VALUES ('schema-version', '1') ON CONFLICT(key) DO NOTHING;
         `);
     }
@@ -139,16 +149,15 @@ export class AppStateRepository {
         }
     }
 
-    commitDocument({ type, key, value, expectedRevision, mutationId, leaseToken, checkpointReason = 'interval', system = false }) {
+    commitDocument({ type, key, value, expectedRevision, mutationId, checkpointReason = 'interval' }) {
         if (!type || !key || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
             throw new TypeError('A type, key, mutationId, and non-negative expectedRevision are required.');
         }
-        const payload = serializeDocument(value);
+        const payload = serializeDocument(documentValueForStorage(type, value));
         const requestChecksum = checksumDocument(payload);
         const now = Date.now();
         this.database.exec('BEGIN IMMEDIATE');
         try {
-            if (!system) this.#assertLease(leaseToken, now);
             const receipt = this.database.prepare(`SELECT request_checksum, expected_revision, result_revision,
                 result_checksum, committed_at FROM write_receipts
                 WHERE document_type = ? AND document_key = ? AND mutation_id = ?`).get(type, key, mutationId);
@@ -173,6 +182,10 @@ export class AppStateRepository {
             this.database.prepare(`INSERT INTO write_receipts(document_type, document_key, mutation_id, request_checksum,
                 expected_revision, result_revision, result_checksum, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(type, key, mutationId, requestChecksum, expectedRevision, revision, requestChecksum, now);
+            this.database.prepare(`DELETE FROM write_receipts WHERE document_type = ? AND document_key = ?
+                AND mutation_id NOT IN (SELECT mutation_id FROM write_receipts
+                    WHERE document_type = ? AND document_key = ? ORDER BY committed_at DESC, rowid DESC LIMIT ?)`)
+                .run(type, key, type, key, WRITE_RECEIPT_RETENTION);
             this.#checkpointWithinTransaction(type, key, revision, requestChecksum, payload, checkpointReason, false, now);
             this.database.exec('COMMIT');
             return { revision, checksum: requestChecksum, committedAt: now, idempotent: false };
@@ -207,10 +220,18 @@ export class AppStateRepository {
         const info = this.database.prepare(`INSERT INTO checkpoints(document_type, document_key, revision, checksum,
             compressed_payload, reason, pinned, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(type, key, revision, checksum, zlib.gzipSync(payload), reason, pinned ? 1 : 0, now);
-        this.database.prepare(`DELETE FROM checkpoints WHERE id IN (SELECT id FROM checkpoints
-            WHERE document_type = ? AND document_key = ? AND pinned = 0
-            ORDER BY created_at DESC LIMIT -1 OFFSET ?)`)
-            .run(type, key, CHECKPOINT_RETENTION);
+        const ordinary = this.database.prepare(`SELECT id, length(compressed_payload) AS compressed_bytes
+            FROM checkpoints WHERE document_type = ? AND document_key = ? AND pinned = 0
+            ORDER BY created_at DESC, id DESC`).all(type, key);
+        let retainedBytes = 0;
+        const removeCheckpoint = this.database.prepare('DELETE FROM checkpoints WHERE id = ?');
+        for (const [index, checkpoint] of ordinary.entries()) {
+            const compressedBytes = Number(checkpoint.compressed_bytes);
+            const exceedsCount = index >= CHECKPOINT_RETENTION;
+            const exceedsBytes = index > 0 && retainedBytes + compressedBytes > this.checkpointRetentionBytes;
+            if (exceedsCount || exceedsBytes) removeCheckpoint.run(checkpoint.id);
+            else retainedBytes += compressedBytes;
+        }
         return Number(info.lastInsertRowid);
     }
 
@@ -220,56 +241,5 @@ export class AppStateRepository {
             FROM checkpoints WHERE document_type = ? AND document_key = ? ORDER BY created_at DESC`)
             .all(type, key).map(row => ({ ...row, id: Number(row.id), revision: Number(row.revision),
                 createdAt: Number(row.createdAt), pinned: Boolean(row.pinned) }));
-    }
-
-    acquireLease(ownerId) {
-        if (!ownerId) throw new TypeError('ownerId is required.');
-        const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const lease = this.database.prepare('SELECT * FROM writer_lease WHERE singleton = 1').get();
-            if (lease && Number(lease.expires_at) > now && lease.owner_id !== ownerId) {
-                this.database.exec('COMMIT');
-                return { writable: false, ownerId: lease.owner_id, expiresAt: Number(lease.expires_at) };
-            }
-            const token = crypto.randomUUID();
-            const acquiredAt = lease?.owner_id === ownerId ? Number(lease.acquired_at) : now;
-            const expiresAt = now + LEASE_DURATION_MS;
-            this.database.prepare(`INSERT INTO writer_lease(singleton, token, owner_id, acquired_at, renewed_at, expires_at)
-                VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(singleton) DO UPDATE SET token = excluded.token,
-                    owner_id = excluded.owner_id, acquired_at = excluded.acquired_at,
-                    renewed_at = excluded.renewed_at, expires_at = excluded.expires_at`)
-                .run(token, ownerId, acquiredAt, now, expiresAt);
-            this.database.exec('COMMIT');
-            return { writable: true, token, ownerId, acquiredAt, renewedAt: now, expiresAt };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
-    }
-
-    renewLease(token) {
-        const now = Date.now();
-        const expiresAt = now + LEASE_DURATION_MS;
-        const result = this.database.prepare(`UPDATE writer_lease SET renewed_at = ?, expires_at = ?
-            WHERE singleton = 1 AND token = ? AND expires_at > ?`).run(now, expiresAt, token, now);
-        if (Number(result.changes) !== 1) throw new WriterLeaseError('The writer lease expired or belongs to another tab.');
-        return { writable: true, renewedAt: now, expiresAt };
-    }
-
-    releaseLease(token) {
-        return Number(this.database.prepare('DELETE FROM writer_lease WHERE singleton = 1 AND token = ?').run(token).changes) === 1;
-    }
-
-    assertWriterLease(token) {
-        this.#assertLease(token, Date.now());
-    }
-
-    #assertLease(token, now) {
-        if (!token) throw new WriterLeaseError();
-        const lease = this.database.prepare('SELECT expires_at FROM writer_lease WHERE singleton = 1 AND token = ?').get(token);
-        if (!lease || Number(lease.expires_at) <= now) {
-            throw new WriterLeaseError('The writer lease expired or belongs to another tab.');
-        }
     }
 }

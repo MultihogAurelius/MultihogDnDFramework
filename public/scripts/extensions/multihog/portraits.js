@@ -16,6 +16,7 @@ import {
     normalizeEntityName,
     lookupCustomPortraitSrc,
     snapshotPortraitMapsForChat,
+    notePortraitMapsMutated,
 } from './portrait-storage.js';
 import { buildPortraitStoryContext, portraitStoryLookbackCount } from './src/state/portrait-story-lookback.js';
 
@@ -65,6 +66,7 @@ export async function applyPortraitData(entityName, src) {
     const chatId = getActiveChatId();
     const previous = s.customPortraits[normName];
 
+    notePortraitMapsMutated(chatId);
     if (!src) {
         delete s.customPortraits[normName];
         snapshotPortraitMapsForChat(s, chatId);
@@ -107,7 +109,9 @@ function migratePortraitMapKey(oldName, newName) {
     const displaced = s.customPortraits[newKey] || null;
     s.customPortraits[newKey] = src;
     delete s.customPortraits[oldKey];
-    snapshotPortraitMapsForChat(s, getActiveChatId());
+    const chatId = getActiveChatId();
+    notePortraitMapsMutated(chatId);
+    snapshotPortraitMapsForChat(s, chatId);
 
     return { moved: true, displaced: displaced && displaced !== src ? displaced : null, src };
 }
@@ -484,19 +488,13 @@ export async function generatePortraitPrompt(entityName) {
 
         try {
             if (s.activeRouterKeys?.length > 0) {
-                const agentBooks = {};
-                for (const k of s.activeRouterKeys) {
-                    const [bookName] = k.split('::');
-                    if (!agentBooks[bookName]) agentBooks[bookName] = await ctx.loadWorldInfo(bookName);
-                }
+                const activeSet = new Set(s.activeRouterKeys);
+                const manifest = typeof getLorebookManifest === 'function' ? await getLorebookManifest(true) : [];
                 const agentEntries = [];
-                for (const k of s.activeRouterKeys) {
-                    const [bookName, uid] = k.split('::');
-                    const entry = agentBooks[bookName]?.entries?.[uid];
-                    if (entry && entry.content) {
-                        const keywords = (entry.key || []).filter(Boolean).join(', ');
-                        const label = entry.comment || entry.key?.[0] || uid;
-                        agentEntries.push(`[Agent Entry: "${label}" | Keywords: ${keywords || 'none'}]\n${(entry.content || '').substring(0, 600)}`);
+                for (const entry of manifest.filter(row => activeSet.has(row.id))) {
+                    if (entry.content) {
+                        const keywords = (entry.keys || []).filter(Boolean).join(', ');
+                        agentEntries.push(`[Agent Entry: "${entry.label || entry.id}" | Keywords: ${keywords || 'none'}]\n${entry.content.substring(0, 600)}`);
                     }
                 }
                 if (agentEntries.length > 0) {
@@ -1261,7 +1259,7 @@ export async function autoGenerateEnemyPortraits(refresh) {
 export async function removeAllPortraits(refresh) {
     const s = getSettings();
     await purgeAllPortraitData(s);
-    await saveSettings(true);
+    await saveSettings(true, 0, 'purge-portraits');
     toastr['success']('All custom portraits removed (including saved chat copies).', 'RPG Tracker');
     if (typeof refresh === 'function') refresh();
 }
@@ -1309,9 +1307,7 @@ function enqueueImageGen(job) {
  * @returns {boolean}
  */
 export function hasPortrait(name) {
-    const s = getSettings();
-    const normName = normalizeEntityName(name);
-    return !!(s.customPortraits && s.customPortraits[normName]);
+    return !!lookupCustomPortraitSrc(getSettings(), name);
 }
 
 /**
@@ -1658,7 +1654,12 @@ export function buildLocationPath(parts) {
 export function resolveLocationImageWithMeta(fullPath) {
     const s = getSettings();
     const norm = normalizeLocationPath(fullPath);
-    const src = s.customLocationImages?.[norm];
+    const map = s.customLocationImages || {};
+    const src = map[norm] || Object.entries(map).find(([storedPath]) =>
+        normalizeLocationPath(storedPath) === norm
+        || storedPath.replace(/_/g, ' ') === norm
+        || storedPath.replace(/_/g, ' :: ') === norm
+    )?.[1];
     return {
         src: src ? resolvePortraitDisplaySrc(src) : '',
         resolvedPath: norm,
@@ -1682,9 +1683,7 @@ export function resolveLocationImage(path) {
 
 /** @param {string} path */
 export function hasLocationImage(path) {
-    const s = getSettings();
-    const norm = normalizeLocationPath(path);
-    return !!(s.customLocationImages && s.customLocationImages[norm]);
+    return !!resolveLocationImageWithMeta(path).src;
 }
 
 /**
@@ -1699,6 +1698,7 @@ export async function applyLocationImageData(locationPath, src) {
     const previous = s.customLocationImages[normPath];
     const storageKey = `loc__${normPath}`;
 
+    notePortraitMapsMutated(chatId);
     if (!src) {
         delete s.customLocationImages[normPath];
         snapshotPortraitMapsForChat(s, chatId);

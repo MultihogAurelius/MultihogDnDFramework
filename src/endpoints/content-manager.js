@@ -13,6 +13,7 @@ import { write } from '../character-card-parser.js';
 import { serverDirectory } from '../server-directory.js';
 import { Jimp, JimpMime } from '../jimp.js';
 import { DEFAULT_AVATAR_PATH } from '../constants.js';
+import { getLorebookRepository } from '../lorebooks/registry.js';
 
 const contentDirectory = path.join(serverDirectory, 'default/content');
 const scaffoldDirectory = path.join(serverDirectory, 'default/scaffold');
@@ -200,7 +201,38 @@ async function seedContentForUser(contentIndex, directories, forceCategories) {
     const filteredForceCategories = hasApplicationDatabase
         ? forceCategories.filter(type => type !== CONTENT_TYPES.SETTINGS)
         : forceCategories;
-    return seedContent(filteredIndex, contentLogPath, (type) => getUserTargetByType(type, directories), filteredForceCategories);
+    const ordinaryContent = filteredIndex.filter(item => item.type !== CONTENT_TYPES.WORLD);
+    const lorebookContent = filteredIndex.filter(item => item.type === CONTENT_TYPES.WORLD);
+    const ordinaryAdded = seedContent(ordinaryContent, contentLogPath,
+        (type) => getUserTargetByType(type, directories), filteredForceCategories);
+    const lorebooksAdded = seedLorebookContent(lorebookContent, contentLogPath, directories, filteredForceCategories);
+    return ordinaryAdded || lorebooksAdded;
+}
+
+function seedLorebookContent(contentIndex, contentLogPath, directories, forceCategories) {
+    let anyContentAdded = false;
+    const contentLog = getContentLog(contentLogPath);
+    const repository = getLorebookRepository(directories.root, directories.worlds);
+    for (const contentItem of contentIndex) {
+        if (contentLog.includes(contentItem.filename) && !forceCategories?.includes(contentItem.type)) continue;
+        if (!contentItem.folder) continue;
+        const contentPath = path.join(contentItem.folder, contentItem.filename);
+        if (!fs.existsSync(contentPath)) continue;
+        const name = path.parse(contentItem.filename).name;
+        contentLog.push(contentItem.filename);
+        if (repository.getBook(name)) continue;
+        try {
+            const data = JSON.parse(fs.readFileSync(contentPath, 'utf8'));
+            if (!data?.entries || typeof data.entries !== 'object') throw new TypeError('Missing lorebook entries.');
+            repository.replaceBook(name, data);
+            console.info(`Lorebook ${contentItem.filename} seeded into SQLite.`);
+            anyContentAdded = true;
+        } catch (error) {
+            console.warn(`Failed to seed lorebook ${contentItem.filename}:`, error.message);
+        }
+    }
+    writeFileAtomicSync(contentLogPath, [...new Set(contentLog)].join('\n'));
+    return anyContentAdded;
 }
 
 /**

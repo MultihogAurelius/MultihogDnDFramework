@@ -29,6 +29,7 @@ import { isPercentFormula, resolveDiceCompare } from './src/state/dice-compare.j
 import { buildCyoaModeBlock, STATE_MEMO_INJECT_PREAMBLE } from './constants.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { buildNarrativeModeTags, hasInjectableNarrativePacing } from './src/state/narrative-pacing.js';
+import { readLorebookEntryMap } from './src/state/lorebook-api.js';
 import {
     buildDungeonRealityInjection,
     buildMappedSitesInjection,
@@ -1008,7 +1009,7 @@ function buildInjectedEntryText(id, entry, settings) {
         const affection = rel.affection ?? 0;
         content = substituteLoreMacros(`Relationship with {{user}}: Friendship: ${friendship}/${relMax}, Affection: ${affection}/${relMax}\n${content}`);
     }
-const label = entry.key?.[0] || entry.comment || id.split('::')[1];
+    const label = entry.key?.[0] || entry.comment || id;
     return `### [${label}]\n${content}\n\n`;
 }
 
@@ -1036,19 +1037,13 @@ async function buildNpcRelationsBlock(settings) {
         return `[NPC_RELATIONS]\nNo established relationships yet.\n[/NPC_RELATIONS]\n\n`;
     }
 
-    const ctx = SillyTavern.getContext();
     const lines = [];
-    const bookCache = {};
+    const rowMap = await readLorebookEntryMap(activeKeys);
 
     for (const id of activeKeys) {
-        const [bookName, uid] = id.split('::');
-        if (!bookName || !uid) continue;
-
-        if (!bookCache[bookName]) {
-            try { bookCache[bookName] = await ctx.loadWorldInfo(bookName); } catch (_) { bookCache[bookName] = null; }
-        }
-        const entry = bookCache[bookName]?.entries?.[uid];
-        if (!entry) continue;
+        const row = rowMap.get(id);
+        if (!row || row.category !== 'NPC') continue;
+        const entry = row.entry;
 
         // Strip any bracketed prefixes from the comment to get a clean display name
         const rawComment = entry.comment || '';
@@ -1401,13 +1396,10 @@ export function installInterceptor() {
             if (!settings.routerNativeKeywordActivation) {
                 if (triggered.length > 0) {
                     try {
-                        const ctx = SillyTavern.getContext();
                         let loreBlock = '';
-                        const bookCache = {};
+                        const rows = await readLorebookEntryMap(triggered);
                         for (const id of triggered) {
-                            const [bookName, uid] = id.split('::');
-                            if (!bookCache[bookName]) bookCache[bookName] = await ctx.loadWorldInfo(bookName);
-                            const entry = bookCache[bookName]?.entries?.[uid];
+                            const entry = rows.get(id)?.entry;
                             if (entry?.content) {
                                 loreBlock += buildInjectedEntryText(id, entry, settings);
                             }
@@ -1425,13 +1417,10 @@ export function installInterceptor() {
                 const persistent = (settings.keywordActivatedKeys || []).filter(id => !triggeredSet.has(id));
                 if (persistent.length > 0) {
                     try {
-                        const ctx = SillyTavern.getContext();
                         let persistBlock = '';
-                        const bookCache = {};
+                        const rows = await readLorebookEntryMap(persistent);
                         for (const id of persistent) {
-                            const [bookName, uid] = id.split('::');
-                            if (!bookCache[bookName]) bookCache[bookName] = await ctx.loadWorldInfo(bookName);
-                            const entry = bookCache[bookName]?.entries?.[uid];
+                            const entry = rows.get(id)?.entry;
                             if (entry?.content) {
                                 persistBlock += buildInjectedEntryText(id, entry, settings);
                             }
@@ -1452,20 +1441,13 @@ export function installInterceptor() {
                 : new Set([...triggered, ...(settings.keywordActivatedKeys || [])]);
             const agentOwned = (settings.activeRouterKeys || [])
                 .filter(id => !alreadyInjected.has(id))
-                .filter(id => {
-                    const [bookName] = id.split('::');
-                    const isWorld = bookName.toLowerCase().endsWith('_world') || bookName.toLowerCase() === 'world';
-                    return !isWorld;
-                });
+                .filter(id => !id.startsWith('WORLD:'));
             if (agentOwned.length > 0) {
                 try {
-                    const ctx = SillyTavern.getContext();
                     let agentBlock = '';
-                    const bookCache = {};
+                    const rows = await readLorebookEntryMap(agentOwned);
                     for (const id of agentOwned) {
-                        const [bookName, uid] = id.split('::');
-                        if (!bookCache[bookName]) bookCache[bookName] = await ctx.loadWorldInfo(bookName);
-                        const entry = bookCache[bookName]?.entries?.[uid];
+                        const entry = rows.get(id)?.entry;
                         if (entry?.content) {
                             agentBlock += buildInjectedEntryText(id, entry, settings);
                         }
@@ -1480,18 +1462,11 @@ export function installInterceptor() {
 
             if (settings.worldProgressionEnabled && (settings.activeWorldKeys || []).length > 0) {
                 try {
-                    const ctx = SillyTavern.getContext();
                     let worldBlock = '';
-                    const bookCache = {};
-                    const sortedKeys = [...settings.activeWorldKeys].sort((a, b) => {
-                        const [, uidA] = a.split('::');
-                        const [, uidB] = b.split('::');
-                        return Number(uidA) - Number(uidB);
-                    });
+                    const rows = await readLorebookEntryMap(settings.activeWorldKeys);
+                    const sortedKeys = [...settings.activeWorldKeys].sort((a, b) => Number(a.split(':')[1]) - Number(b.split(':')[1]));
                     for (const id of sortedKeys) {
-                        const [bookName, uid] = id.split('::');
-                        if (!bookCache[bookName]) bookCache[bookName] = await ctx.loadWorldInfo(bookName);
-                        const entry = bookCache[bookName]?.entries?.[uid];
+                        const entry = rows.get(id)?.entry;
                         if (entry?.content) {
                             worldBlock += `### [${entry.key?.[0] || entry.comment || 'World Report'}]\n${substituteLoreMacros(entry.content)}\n\n`;
                         }
@@ -1631,12 +1606,12 @@ export function installInterceptor() {
 }
 
 /**
- * Fuzzy-resolves an NPC name from narrative text to a Book::UID.
+ * Fuzzy-resolves an NPC name from narrative text to a compact lorebook ID.
  * Handles partial matches (e.g. "Holdyn" matches "Ser Holdyn"),
  * bracket-prefix stripping (e.g. "[Active] Elena" → "Elena"),
  * and picks the shortest label that contains the query for precision.
  * @param {string} name - The NPC name from the narrative annotation.
- * @returns {Promise<string|null>} The resolved Book::UID or null.
+ * @returns {Promise<string|null>} The resolved compact ID or null.
  */
 async function fuzzyResolveNpcName(name) {
     const query = name.toLowerCase().trim();
@@ -1648,8 +1623,7 @@ async function fuzzyResolveNpcName(name) {
 
     // Only consider NPC entries (books ending in _npcs or _npc)
     const npcEntries = manifest.filter(e => {
-        const bookName = (e.id || '').split('::')[0] || '';
-        return /_npcs?$/i.test(bookName);
+        return /_npcs?$/i.test(e.book || '') || String(e.id || '').startsWith('NPC:');
     });
 
     let bestMatch = null;

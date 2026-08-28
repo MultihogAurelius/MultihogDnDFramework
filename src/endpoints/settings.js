@@ -12,6 +12,8 @@ import { createDatabaseBackup, createScheduledBackups, listDatabaseBackups } fro
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { AppStateError } from '../app-state/errors.js';
 import { getAppStateRepository } from '../app-state/registry.js';
+import { getLorebookRepository } from '../lorebooks/registry.js';
+import { createLorebookBackup, createScheduledLorebookBackups } from '../lorebooks/backup.js';
 
 const ENABLE_EXTENSIONS = !!getConfigValue('extensions.enabled', true, 'boolean');
 const ENABLE_EXTENSIONS_AUTO_UPDATE = !!getConfigValue('extensions.autoUpdate', true, 'boolean');
@@ -40,7 +42,9 @@ function triggerAutoSave(handle) {
         const throttledAutoSave = _.throttle(async () => {
             try {
                 const repository = getAppStateRepository(getUserDirectories(handle).root);
+                const lorebookRepository = getLorebookRepository(getUserDirectories(handle).root);
                 await createDatabaseBackup(repository, 'daily');
+                await createLorebookBackup(lorebookRepository, 'daily');
             } catch (error) {
                 console.error('[App State] Scheduled backup failed:', error);
             }
@@ -132,7 +136,6 @@ router.post('/save', function (request, response) {
             value: request.body.settings,
             expectedRevision: request.body.expectedRevision,
             mutationId: request.body.mutationId,
-            leaseToken: request.body.leaseToken,
         });
         triggerAutoSave(request.user.profile.handle);
         response.json(result);
@@ -177,11 +180,8 @@ router.post('/get', (request, response) => {
             sortFunction: sortByName(request.user.directories.koboldAI_Settings), removeFileExtension: true,
         });
 
-    const worldFiles = fs
-        .readdirSync(request.user.directories.worlds)
-        .filter(file => path.extname(file).toLowerCase() === '.json')
-        .sort((a, b) => a.localeCompare(b));
-    const world_names = worldFiles.map(item => path.parse(item).name);
+    const world_names = getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+        .listBooks().map(book => book.name);
 
     const themes = readAndParseFromDirectory(request.user.directories.themes);
     const movingUIPresets = readAndParseFromDirectory(request.user.directories.movingUI);
@@ -240,8 +240,9 @@ router.post('/load-snapshot', getFileNameValidationFunction('name'), async (requ
 router.post('/make-snapshot', async (request, response) => {
     try {
         const repository = getAppStateRepository(request.user.directories.root);
-        repository.assertWriterLease(request.body.leaseToken);
+        const lorebookRepository = getLorebookRepository(request.user.directories.root);
         await createDatabaseBackup(repository, 'manual');
+        await createLorebookBackup(lorebookRepository, 'manual');
         response.sendStatus(204);
     } catch (error) {
         sendAppStateError(response, error);
@@ -258,6 +259,8 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
 export async function init() {
     for (const handle of await getAllUserHandles()) {
         const repository = getAppStateRepository(getUserDirectories(handle).root);
+        const lorebookRepository = getLorebookRepository(getUserDirectories(handle).root);
         await createScheduledBackups(repository);
+        await createScheduledLorebookBackups(lorebookRepository);
     }
 }

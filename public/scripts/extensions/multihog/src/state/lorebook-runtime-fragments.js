@@ -57,7 +57,7 @@ ${COMBAT_SCOPE_RULE}
 
 export const DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_AGENT = `
 ## COMBAT PROFILE (ACTIVE COMBAT STATE provided this turn)
-- **Existing NPCs** (listed in ACTIVE MEMORY with an ID): use \`commit({"core": [{"id": "Book::UID or NPC Name", "field": "Combat Profile", "content": "verbatim stats from [COMBAT]"}]})\`. Do NOT re-record the full NPC via \`record\` or embed a new \`[CORE]\` block in \`update\`.
+- **Existing NPCs** (listed in ACTIVE MEMORY with an ID): use \`commit({"core": [{"id": "NPC:104 or NPC Name", "field": "Combat Profile", "content": "verbatim stats from [COMBAT]"}]})\`. Do NOT re-record the full NPC via \`record\` or embed a new \`[CORE]\` block in \`update\`.
 - **Brand-new combatants** with no lorebook entry yet: include \`Combat Profile:\` inside \`[CORE]\` in a \`record\` item.
 - Copy stats verbatim from ## ACTIVE COMBAT STATE only — never infer from GM prose.
 ${COMBAT_SCOPE_RULE}

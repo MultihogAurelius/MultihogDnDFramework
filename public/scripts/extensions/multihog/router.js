@@ -20,7 +20,14 @@ import {
     isLoreRedoEntryForChat,
     trimLoreHistoryForRollback,
 } from './src/state/lorebook-history.js';
-import { buildKeyringText, grepLoreInBooks, isSkeletonBookName, resolveBooksToScan } from './src/state/lorebook-keyring.js';
+import { buildKeyringText, grepLoreInBooks, isConcatenatedNameDump, isSkeletonBookName, resolveBooksToScan } from './src/state/lorebook-keyring.js';
+import {
+    buildLorebookEntryIndex,
+    compactLorebookId,
+    getEntryReference,
+    isCompactLorebookId,
+    resolveLorebookEntry,
+} from './src/state/lorebook-identifiers.js';
 import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks } from './src/state/present-now.js';
 import {
     applyDungeonMapTransaction,
@@ -152,7 +159,8 @@ function applyPcCoreUpdate(pc, field, content) {
  */
 async function resolveLoreEntryId(id, allBooks, newlyCreatedMap = {}) {
     if (!id || typeof id !== 'string') return null;
-    if (id.includes('::')) return id;
+    const indexed = resolveLorebookEntry(id, allBooks);
+    if (indexed) return indexed.publicId;
 
     const cleanId = id.toLowerCase().trim();
     if (newlyCreatedMap[cleanId]) return newlyCreatedMap[cleanId];
@@ -167,7 +175,7 @@ async function resolveLoreEntryId(id, allBooks, newlyCreatedMap = {}) {
     if (npcBook?.entries) {
         for (const [uid, entry] of Object.entries(npcBook.entries)) {
             const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-            if (label === cleanId) return `${npcBookName}::${uid}`;
+            if (label === cleanId) return getEntryReference(npcBookName, uid, entry);
         }
     }
 
@@ -175,7 +183,7 @@ async function resolveLoreEntryId(id, allBooks, newlyCreatedMap = {}) {
         if (!bookData?.entries) continue;
         for (const [uid, entry] of Object.entries(bookData.entries)) {
             const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-            if (label === cleanId) return `${bookName}::${uid}`;
+            if (label === cleanId) return getEntryReference(bookName, uid, entry);
         }
     }
 
@@ -265,7 +273,7 @@ function parseTextAction(text) {
         if (!cleaned.startsWith('{') && !cleaned.startsWith('[')) {
             // Bare string argument like grep_lore("Iron Syndicate")
             cleaned = cleaned.replace(/^['"]|['"]$/g, '');
-            const argNames = { grep_lore: 'query', inspect_book: 'book_name', read_entry: 'uid' };
+            const argNames = { grep_lore: 'query', inspect_book: 'book_name', read_entry: 'id' };
             args = { [argNames[name] || 'value']: cleaned };
         } else {
             cleaned = cleaned.replace(/,\s*\}/g, '}').replace(/,\s*\]/g, ']');
@@ -378,6 +386,88 @@ function getRouterChatId(ctx = SillyTavern.getContext()) {
         || null;
 }
 
+function ensureLorebookScopeId(settings = getSettings(), ctx = SillyTavern.getContext()) {
+    const chatId = getRouterChatId(ctx);
+    if (!chatId) return '';
+    settings.chatStates = settings.chatStates || {};
+    settings.chatStates[chatId] = settings.chatStates[chatId] || {};
+    const chatState = settings.chatStates[chatId];
+    if (!chatState.lorebookScopeId) {
+        chatState.lorebookScopeId = globalThis.crypto?.randomUUID?.()
+            || `scope-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+    return chatState.lorebookScopeId;
+}
+
+async function fetchLorebookCatalog(bookNames, activeIds = []) {
+    const response = await fetch('/api/worldinfo/catalog', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({
+            scopeId: ensureLorebookScopeId(),
+            bookNames,
+            excludeIds: activeIds,
+        }),
+    });
+    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
+    const result = await response.json();
+    return Array.isArray(result?.entries) ? result.entries : [];
+}
+
+async function readCompactLorebookEntries(ids) {
+    const response = await fetch('/api/worldinfo/entries/read', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ ids }),
+    });
+    if (!response.ok) throw new Error(`Could not read lore entries (HTTP ${response.status}).`);
+    const result = await response.json();
+    return Array.isArray(result?.entries) ? result.entries : [];
+}
+
+async function readCompactLorebookEntry(id) {
+    return (await readCompactLorebookEntries([id]))[0] || null;
+}
+
+async function searchCompactLorebookEntries(query, bookNames) {
+    const response = await fetch('/api/worldinfo/entries/search', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ query, scopeId: ensureLorebookScopeId(), bookNames, limit: 20 }),
+    });
+    if (!response.ok) throw new Error(`Lorebook search unavailable (HTTP ${response.status}).`);
+    const result = await response.json();
+    return Array.isArray(result?.entries) ? result.entries : [];
+}
+
+async function commitCompactLorebookOperations(operations, mutationId = globalThis.crypto?.randomUUID?.() || `mutation-${Date.now()}-${Math.random()}`) {
+    const response = await fetch('/api/worldinfo/entries/commit', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ scopeId: ensureLorebookScopeId(), mutationId, operations }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result?.error || `Lorebook commit failed (HTTP ${response.status}).`);
+    return result;
+}
+
+function normalizeStoredLorebookIds(settings, allBooks) {
+    const index = buildLorebookEntryIndex(allBooks);
+    const normalizeList = value => [...new Set((Array.isArray(value) ? value : [])
+        .map(id => compactLorebookId(id, index)).filter(Boolean))];
+    for (const key of ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys']) {
+        settings[key] = normalizeList(settings[key]);
+    }
+    for (const key of ['npcRelationshipValues', 'npcRelationshipLog']) {
+        const source = settings[key];
+        if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+        const normalized = {};
+        for (const [id, value] of Object.entries(source)) normalized[compactLorebookId(id, index)] = value;
+        settings[key] = normalized;
+    }
+    return index;
+}
+
 /**
  * Record a lorebook on the active chat's campaignBooks list so boot / chat-switch
  * `/world state=on` and the keyword scanner's fast path can find it. Newly created
@@ -479,15 +569,18 @@ async function saveWorldInfoSnapshot(bookName, bookData, ctx, operationLabel) {
     const response = await fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name: bookName, data: bookData }),
+        body: JSON.stringify({ name: bookName, data: bookData, scopeId: ensureLorebookScopeId() }),
     });
     if (!response.ok) {
         throw new Error(`${operationLabel}: failed to restore ${bookName}: HTTP ${response.status}`);
     }
-    const cacheUpdated = await updateWorldInfoCache(bookName, bookData);
+    const result = await response.json();
+    const canonical = result?.data || bookData;
+    const cacheUpdated = await updateWorldInfoCache(bookName, canonical);
     if (!cacheUpdated && typeof ctx.saveWorldInfo === 'function') {
-        try { await ctx.saveWorldInfo(bookName, bookData); } catch (_) { /* backend write already succeeded */ }
+        try { await ctx.saveWorldInfo(bookName, canonical); } catch (_) { /* backend write already succeeded */ }
     }
+    return canonical;
 }
 
 /**
@@ -733,7 +826,7 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
         if (!hostContext) {
             return {
                 bookName,
-                entryId: `${bookName}::${rootEntry.uid}`,
+                entryId: getEntryReference(bookName, rootEntry.uid, rootEntry),
                 created: false,
                 existing: true,
                 document: parseDungeonMapDocument(existingAttachment.content, existingAttachment.siteRoot).document,
@@ -859,8 +952,9 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
         peerEntry.disable = true;
     }
     rootEntry.disable = true;
-    await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Map Architect persistence');
-    recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(bookData.entries, bookName));
+    const savedBook = await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Map Architect persistence');
+    rootEntry = savedBook.entries[rootEntry.uid];
+    recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(savedBook.entries, bookName));
 
     const chatId = ctx.chatId || (typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : '');
     if (chatId) {
@@ -879,7 +973,7 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
 
     return {
         bookName,
-        entryId: `${bookName}::${rootEntry.uid}`,
+        entryId: getEntryReference(bookName, rootEntry.uid, rootEntry),
         created: !existingAttachment,
         existing: !!existingAttachment,
         document: persistedDocument,
@@ -931,8 +1025,9 @@ export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
     reconcileDungeonMapAreaKnowledge(rootEntry, bookData.entries);
     rootEntry.disable = true;
 
-    await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Manual map JSON edit');
-    recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(bookData.entries, bookName));
+    const savedBook = await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Manual map JSON edit');
+    const savedRootEntry = savedBook.entries[rootEntry.uid];
+    recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(savedBook.entries, bookName));
 
     const chatId = ctx.chatId || (typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : '');
     if (chatId) {
@@ -948,7 +1043,7 @@ export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
 
     return {
         bookName,
-        entryId: `${bookName}::${rootEntry.uid}`,
+        entryId: getEntryReference(bookName, rootEntry.uid, savedRootEntry),
         document: mapDocument,
     };
 }
@@ -1205,8 +1300,8 @@ export function resolveActiveDungeonContext(allBooks, prefix, currentLocation) {
     const state = { version: 3, sites: buildDungeonSitesFromLocationEntries(book.entries, bookName) };
     const site = resolveActiveDungeonSite(state, currentLocation);
     if (!site?.entryId) return null;
-    const separator = site.entryId.lastIndexOf('::');
-    const uid = separator >= 0 ? site.entryId.slice(separator + 2) : '';
+    const resolved = resolveLorebookEntry(site.entryId, allBooks, { allowLabel: false });
+    const uid = resolved?.uid || '';
     const rootEntry = book.entries[uid];
     const mapBody = extractDungeonMapSection(rootEntry?.content);
     if (!rootEntry || !mapBody) return null;
@@ -1236,10 +1331,10 @@ function formatCurrentLocationSection(hierarchy) {
 }
 
 function formatArchiveIndexSection(keyringText) {
-    return `## ARCHIVE INDEX\nComplete catalog of inactive entries (Book::UID, label, keywords). If a name is not here, in ACTIVE MEMORY, or in NEWLY ACTIVATED, it does not exist — do not grep to confirm.\n${keyringText || 'Empty.'}`;
+    return `## ARCHIVE INDEX\nComplete catalog of inactive entries (compact ID, label, keywords). If a name is not here, in ACTIVE MEMORY, or in NEWLY ACTIVATED, it does not exist — do not search to confirm.\n${keyringText || 'Empty.'}`;
 }
 
-const LORE_EXISTENCE_RULE = 'ACTIVE MEMORY, NEWLY ACTIVATED THIS TURN, and ARCHIVE INDEX together are the complete catalog of existing entries. ARCHIVE INDEX lists Book::UID, label, and keywords for every inactive entry. If a name is not in that catalog, it does not exist — record it. Do not call grep_lore, inspect_book, or read_entry to check whether an entry exists. Use read_entry only when you need the full body of an archived entry already identified on ARCHIVE INDEX. Use grep_lore only to search entry bodies for a fact that labels/keywords do not answer, with one short query per call.';
+const LORE_EXISTENCE_RULE = 'ACTIVE MEMORY, NEWLY ACTIVATED THIS TURN, and ARCHIVE INDEX together are the complete catalog of existing entries. ARCHIVE INDEX lists compact ID, label, and keywords for every inactive entry. If a name is not in that catalog, it does not exist — record it. Do not call grep_lore, inspect_book, or read_entry to check whether an entry exists. Use read_entry only when you need the full body of an archived entry already identified on ARCHIVE INDEX. Use grep_lore only to search entry bodies for a fact that labels/keywords do not answer, with one short query per call.';
 
 function formatMappedSiteAgentNote(context) {
     if (!context) return '';
@@ -1436,6 +1531,8 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
         }
 
         let archiveBooks = await fetchArchiveBooks();
+        normalizeStoredLorebookIds(settings, archiveBooks);
+        let archiveCatalog = await fetchLorebookCatalog(Object.keys(archiveBooks), settings.activeRouterKeys);
         let _routerTriggerMsg = null;
         let _routerSnapshotRunId = null;
         let _routerPrePassWatermark = 0;
@@ -1479,7 +1576,7 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
             for (const [name, book] of Object.entries(archiveBooks)) {
                 if (isSkeletonBookName(name)) continue;
                 for (const [uid, entry] of Object.entries(book.entries)) {
-                    const fullId = `${name}::${uid}`;
+                    const fullId = getEntryReference(name, uid, entry);
                     if (settings.activeRouterKeys?.includes(fullId)) {
                         const label = entry.comment || entry.key?.[0] || fullId;
                         const entryContent = getDungeonMapAttachment(entry)
@@ -1517,7 +1614,7 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
         }
         updateActiveEntries();
 
-        let keyringText = buildKeyringText(archiveBooks, settings.activeRouterKeys);
+        let keyringText = buildKeyringText(archiveCatalog, settings.activeRouterKeys);
         const { chat } = ctx;
         
         let recentChatString = "";
@@ -1679,13 +1776,17 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
             let customInstructions = null;
 
             // Format parser:
-            // __CLEANUP__::[BookName]::[UID]::[Instructions]
+            // __CLEANUP__::[CompactID]::[Instructions]
+            // Legacy BookName::UID input remains accepted at this UI boundary.
             // Or: __CLEANUP__::::[Instructions]
             const cleanupParts = manualPrompt.split('::');
             if (cleanupParts.length > 1) {
                 const b = cleanupParts[1]?.trim();
                 const u = cleanupParts[2]?.trim();
-                if (b && u) {
+                if (isCompactLorebookId(b)) {
+                    targetEntryId = b;
+                    customInstructions = cleanupParts.slice(2).join('::').trim() || null;
+                } else if (b && u) {
                     targetEntryId = `${b}::${u}`;
                 }
                 // Custom instructions is everything after target, or after double colon
@@ -1695,6 +1796,7 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
                     customInstructions = cleanupParts.slice(2).join('::').trim();
                 }
             }
+            if (targetEntryId) targetEntryId = compactLorebookId(targetEntryId, entryIndex);
 
             if (targetEntryId) {
                 broadcastStep('thought', `Cleanup mode: targeted compression for "${targetEntryId}"...`);
@@ -1710,7 +1812,7 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
                 if (isWorldBook) continue;
 
                 for (const [uid, entry] of Object.entries(book.entries)) {
-                    const fullId = `${bookName}::${uid}`;
+                    const fullId = getEntryReference(bookName, uid, entry);
                     const tokens = estimateTokens(stripDungeonMapSection(entry.content));
                     const useThreshold = settings.routerCleanupUseThreshold !== false;
                     const isTarget = targetEntryId && fullId === targetEntryId;
@@ -1823,11 +1925,11 @@ You do NOT have access to native function calling. Output exactly ONE action per
   Action: toolname({"arg": "value"})
 
 Available actions:
-- read_entry({"uid": "Book::0"}) — read the full content of an entry
+- read_entry({"id": "NPC:104"}) — read the full content of an entry
 - commit({"rewrite": [...], "consolidate": [...]}) — write all cleanup changes and finish
 
-commit rewrite items: {"id": "Book::UID", "content": "compressed content"}
-commit consolidate items: {"targets": ["Book::UID1"], "survivor": "Book::UID2", "content": "merged content"}
+commit rewrite items: {"id": "NPC:104", "content": "compressed content"}
+commit consolidate items: {"targets": ["NPC:104"], "survivor": "NPC:105", "content": "merged content"}
 
 ## EXAMPLE
 Thought: The entry is verbose. I will rewrite it with the key facts.
@@ -1883,7 +1985,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                     type: 'function',
                     function: {
                         name: 'inspect_book',
-                        description: 'List all entry labels and UIDs in a specific lorebook.',
+                        description: 'List entry labels and compact IDs in a specific lorebook. ARCHIVE INDEX normally makes this unnecessary.',
                         parameters: { type: 'object', properties: { book_name: { type: 'string' } }, required: ['book_name'] }
                     }
                 },
@@ -1892,7 +1994,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                     function: {
                         name: 'read_entry',
                         description: 'Read the full content of a lorebook entry.',
-                        parameters: { type: 'object', properties: { uid: { type: 'string', description: 'Entry UID in "BookName::0" format.' } }, required: ['uid'] }
+                        parameters: { type: 'object', properties: { id: { type: 'string', description: 'Immutable compact entry ID, for example NPC:104.' } }, required: ['id'] }
                     }
                 },
                 {
@@ -1909,7 +2011,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                                     items: {
                                         type: 'object',
                                         properties: {
-                                            id:      { type: 'string', description: 'Book::UID of the entry to rewrite.' },
+                                            id:      { type: 'string', description: 'Compact ID of the entry to rewrite.' },
                                             content: { type: 'string', description: 'New canonical content. Replaces the entire entry.' }
                                         },
                                         required: ['id', 'content']
@@ -1921,8 +2023,8 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                                     items: {
                                         type: 'object',
                                         properties: {
-                                            targets:  { type: 'array', items: { type: 'string' }, description: 'Book::UID IDs to delete after merging. Must be the same category as survivor.' },
-                                            survivor: { type: 'string', description: 'Book::UID to keep.' },
+                                            targets:  { type: 'array', items: { type: 'string' }, description: 'Compact IDs to delete after merging. Must be the same category as survivor.' },
+                                            survivor: { type: 'string', description: 'Compact ID to keep.' },
                                             content:  { type: 'string', description: 'Merged content for survivor. You MUST compile and preserve all unique facts/details from the targets. Generic placeholders (e.g. "Merged data") are forbidden.' }
                                         },
                                         required: ['targets', 'survivor', 'content']
@@ -1934,7 +2036,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                                     items: {
                                         type: 'object',
                                         properties: {
-                                            id:    { type: 'string', description: 'Book::UID of the entry to rename.' },
+                                            id:    { type: 'string', description: 'Compact ID of the entry to rename.' },
                                             label: { type: 'string', description: 'New display label. Omit to keep the current label.' },
                                             keys:  { type: 'array', items: { type: 'string' }, description: 'Full replacement keyword list (max 6). Omit to keep current keywords.' }
                                         },
@@ -2014,24 +2116,30 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                         observation = `Committed successfully. ${details.join(' | ')}`;
                     }
                 } else if (toolName === 'read_entry') {
-                    const uid = args.uid || '';
-                    if (isSkeletonEntryId(uid)) {
+                    const id = args.id || args.uid || '';
+                    const resolved = resolveLorebookEntry(id, archiveBooks, { allowLabel: false });
+                    if (resolved && isSkeletonBookName(resolved.bookName)) {
                         observation = 'World Skeleton entries are not accessible to the Lorebook Agent.';
                     } else {
-                        const [bookName, id] = uid.split('::');
-                        const book = await ctx.loadWorldInfo(bookName);
-                        observation = book?.entries?.[id] ? book.entries[id].content : `Entry "${uid}" not found.`;
+                        const row = await readCompactLorebookEntry(id);
+                        observation = row?.entry?.content || `Entry "${id}" not found.`;
                     }
                 } else if (toolName === 'grep_lore') {
-                    const hits = grepLoreInBooks(archiveBooks, args.query);
-                    observation = hits.length > 0 ? hits.join('\n') : `No entries found for "${args.query}".`;
+                    if (isConcatenatedNameDump(args.query)) {
+                        observation = grepLoreInBooks({}, args.query)[0];
+                    } else {
+                        const hits = await searchCompactLorebookEntries(args.query, Object.keys(archiveBooks));
+                        observation = hits.length > 0
+                            ? hits.map(row => `[${row.id}] "${row.label}": ${row.excerpt}...`).join('\n')
+                            : `No entries found for "${args.query}".`;
+                    }
                 } else if (toolName === 'inspect_book') {
                     const bookName = args.book_name || '';
                     if (isSkeletonBookName(bookName)) {
                         observation = 'World Skeleton lorebooks are not accessible to the Lorebook Agent.';
                     } else if (archiveBooks[bookName]) {
                         observation = Object.entries(archiveBooks[bookName].entries)
-                            .map(([uid, e]) => `${bookName}::${uid} -- ${e.comment || e.key?.[0] || uid}`)
+                            .map(([uid, e]) => `${getEntryReference(bookName, uid, e)} -- ${e.comment || e.key?.[0] || uid}`)
                             .join('\n');
                     } else {
                         observation = `Book "${bookName}" not found.`;
@@ -2186,22 +2294,22 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                     items: {
                         type: 'object',
                         properties: {
-                            id:      { type: 'string', description: 'Book::UID format (e.g. "Eldoria_NPCs::0").' },
+                            id:      { type: 'string', description: 'Immutable compact ID (for example NPC:104).' },
                             content: { type: 'string', description: 'New information to append.' }
                         },
                         required: ['id', 'content']
                     }
                 },
-                activate:   { type: 'array', items: { type: 'string' }, description: 'Book::UID IDs to move into active context.' },
-                deactivate: { type: 'array', items: { type: 'string' }, description: 'Book::UID IDs to remove from active context.' },
-                delete_ids: { type: 'array', items: { type: 'string' }, description: 'Book::UID IDs to permanently delete.' },
+                activate:   { type: 'array', items: { type: 'string' }, description: 'Compact IDs to move into active context.' },
+                deactivate: { type: 'array', items: { type: 'string' }, description: 'Compact IDs to remove from active context.' },
+                delete_ids: { type: 'array', items: { type: 'string' }, description: 'Compact IDs to permanently delete.' },
                 rewrite: {
                     type: 'array',
                     description: 'Replace the entire content of existing entries. Use for compressing bloated entries.',
                     items: {
                         type: 'object',
                         properties: {
-                            id:      { type: 'string', description: 'Book::UID of the entry to rewrite.' },
+                            id:      { type: 'string', description: 'Compact ID of the entry to rewrite.' },
                             content: { type: 'string', description: 'New canonical content. Replaces everything.' }
                         },
                         required: ['id', 'content']
@@ -2216,9 +2324,9 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                             targets:  {
                                 type: 'array',
                                 items: { type: 'string' },
-                                description: 'One or more Book::UID IDs to delete after merging.'
+                                description: 'One or more compact IDs to delete after merging.'
                             },
-                            survivor: { type: 'string', description: 'Book::UID of the entry to keep, with merged content.' },
+                            survivor: { type: 'string', description: 'Compact ID of the entry to keep, with merged content.' },
                             content:  { type: 'string', description: 'Full merged canonical content for the survivor.' }
                         },
                         required: ['targets', 'survivor', 'content']
@@ -2230,7 +2338,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                     items: {
                         type: 'object',
                         properties: {
-                            id:    { type: 'string', description: 'Book::UID of the entry to rename/rekey.' },
+                            id:    { type: 'string', description: 'Compact ID of the entry to rename/rekey.' },
                             label: { type: 'string', description: 'New display label. Omit to keep the current label.' },
                             keys:  { type: 'array', items: { type: 'string' }, description: 'Full replacement keyword list (max 6). Replaces existing keywords entirely. Omit to keep current keywords.' }
                         },
@@ -2247,7 +2355,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                     items: {
                         type: 'object',
                         properties: {
-                            id:    { type: 'string', description: 'Book::UID or plain NPC name.' },
+                            id:    { type: 'string', description: 'Compact ID or plain NPC name.' },
                             field: { type: 'string', enum: ['friendship', 'affection'], description: 'Which relationship axis to update.' },
                             delta: { type: 'integer', description: `Signed integer delta (e.g. 15 or -20). Range: -${relMax} to +${relMax}.` }
                         },
@@ -2262,7 +2370,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                 items: {
                     type: 'object',
                     properties: {
-                        id:      { type: 'string', description: 'Book::UID / NPC name, or "{{user}}" / "player" / "pc" / PC name for the Player Character card.' },
+                        id:      { type: 'string', description: 'Compact ID / NPC name, or "{{user}}" / "player" / "pc" / PC name for the Player Character card.' },
                         content: { type: 'string', description: 'New Body text. Replaces only the Body field.' }
                     },
                     required: ['id', 'content']
@@ -2275,7 +2383,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                 items: {
                     type: 'object',
                     properties: {
-                        id:      { type: 'string', description: 'Book::UID / NPC name, or "{{user}}" / "player" / "pc" / PC name for the Player Character card.' },
+                        id:      { type: 'string', description: 'Compact ID / NPC name, or "{{user}}" / "player" / "pc" / PC name for the Player Character card.' },
                         content: { type: 'string', description: 'New Equipment text. Replaces only the Equipment field.' }
                     },
                     required: ['id', 'content']
@@ -2288,7 +2396,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                 items: {
                     type: 'object',
                     properties: {
-                        id:      { type: 'string', description: 'Book::UID or plain NPC name from ACTIVE MEMORY, NEWLY ACTIVATED, or ARCHIVE INDEX. Not used for the Player Character — PC Body/Equipment use commit.appearance/commit.equipment.' },
+                        id:      { type: 'string', description: 'Compact ID or plain NPC name from ACTIVE MEMORY, NEWLY ACTIVATED, or ARCHIVE INDEX. Not used for the Player Character — PC Body/Equipment use commit.appearance/commit.equipment.' },
                         field:   { type: 'string', enum: eligibleCoreFields, description: 'The exact eligible [CORE] field to update this pass.' },
                         content: { type: 'string', description: 'New field content. To color text, write <font color=#RRGGBB>text</font> with an UNQUOTED hex (never color="#RRGGBB" — quotes break JSON). Preserve existing font/hex color markup.' }
                     },
@@ -2314,7 +2422,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                     type: 'function',
                     function: {
                         name: 'inspect_book',
-                        description: 'List UIDs in one lorebook. Usually unnecessary: ARCHIVE INDEX already lists every inactive entry as Book::UID.',
+                        description: 'List compact IDs in one lorebook. Usually unnecessary: ARCHIVE INDEX already lists every inactive entry.',
                         parameters: {
                             type: 'object',
                             properties: { book_name: { type: 'string', description: 'Exact lorebook name (e.g. "Eldoria_Factions").' } },
@@ -2326,11 +2434,11 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
                     type: 'function',
                     function: {
                         name: 'read_entry',
-                        description: 'Read the full body of an archived entry using Book::UID from ARCHIVE INDEX. Not for existence checks.',
+                        description: 'Read the full body of an archived entry using its compact ID from ARCHIVE INDEX. Not for existence checks.',
                         parameters: {
                             type: 'object',
-                            properties: { uid: { type: 'string', description: 'Entry UID in "BookName::0" format from ARCHIVE INDEX.' } },
-                            required: ['uid']
+                            properties: { id: { type: 'string', description: 'Compact ID from ARCHIVE INDEX, for example NPC:104.' } },
+                            required: ['id']
                         }
                     }
                 },
@@ -2400,7 +2508,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
             ].join(', ');
 
             const commitRelDescription = settings.npcRelationshipBars
-                ? `\ncommit rel items: {"id": "Book::UID or NPC Name", "field": "friendship"|"affection", "delta": ±N} — set INITIAL relationship values for newly recorded NPCs only (signed integer delta)`
+                ? `\ncommit rel items: {"id": "NPC:104 or NPC Name", "field": "friendship"|"affection", "delta": ±N} — set INITIAL relationship values for newly recorded NPCs only (signed integer delta)`
                 : ``;
 
             const adjustedSharedContext = `${stripStaticDungeonAgentGuidance(sharedContext)}${formatMappedSiteAgentNote(activeDungeonContext)}`;
@@ -2429,18 +2537,18 @@ Output exactly ONE action per turn in this format (do NOT use markdown bold/ital
 
 Available actions:
 - grep_lore({"query": "..."}) — search entry bodies for one keyword/phrase; not an existence check
-- inspect_book({"book_name": "..."}) — list UIDs in a lorebook (usually unnecessary; ARCHIVE INDEX has Book::UID)
-- read_entry({"uid": "Book::0"}) — read full body of an archived entry already on ARCHIVE INDEX
+- inspect_book({"book_name": "..."}) — list compact IDs in a lorebook (usually unnecessary; ARCHIVE INDEX is complete)
+- read_entry({"id": "NPC:104"}) — read full body of an archived entry already on ARCHIVE INDEX
 - commit({${commitFieldNames}}) ? write all changes and finish
 
 ${categoryEnum.length
     ? `commit record items: {"label": "Name only (NO tag prefix)", "keys": ["kw1","kw2"], "content": "...", "category": ${categoryExampleValue}} — category is REQUIRED and must use one of these enabled values: ${categoryChoiceText}.`
     : `commit record items: unavailable because no record categories are enabled.`}
-commit update items: {"id": "Book::UID", "content": "new text to append"}
-commit rename items: {"id": "Book::UID", "label": "New Name (optional)", "keys": ["kw1","kw2"] (optional, max 6)}${commitRelDescription}
-commit appearance items: {"id": "Book::UID or NPC Name or {{user}}", "content": "new body text"} — surgically updates Body (NPC [CORE] or linked PC card)
-commit equipment items: {"id": "Book::UID or NPC Name or {{user}}", "content": "new equipment text"} — surgically updates Equipment (NPC [CORE] or linked PC card)
-commit core items: {"id": "Book::UID or NPC Name", "field": "${eligibleCoreFields.join('|')}", "content": "new field content"} — surgically updates an eligible [CORE] field on NPC entries only (Body/Equipment use commit.appearance/commit.equipment; automatic passes = Combat Profile only)
+commit update items: {"id": "NPC:104", "content": "new text to append"}
+commit rename items: {"id": "NPC:104", "label": "New Name (optional)", "keys": ["kw1","kw2"] (optional, max 6)}${commitRelDescription}
+commit appearance items: {"id": "NPC:104 or NPC Name or {{user}}", "content": "new body text"} — surgically updates Body (NPC [CORE] or linked PC card)
+commit equipment items: {"id": "NPC:104 or NPC Name or {{user}}", "content": "new equipment text"} — surgically updates Equipment (NPC [CORE] or linked PC card)
+commit core items: {"id": "NPC:104 or NPC Name", "field": "${eligibleCoreFields.join('|')}", "content": "new field content"} — surgically updates an eligible [CORE] field on NPC entries only (Body/Equipment use commit.appearance/commit.equipment; automatic passes = Combat Profile only)
 
 ## EXAMPLE
 ${categoryEnum.length
@@ -2563,34 +2671,42 @@ ${recordCategoryGuidance}`;
                         ? `Committed with warnings: ${commitResult.errors.join(', ')}${details.length ? ` | ${details.join(' | ')}` : ''}`
                         : `Committed successfully. ${details.join(' | ')}`;
                     archiveBooks = await fetchArchiveBooks();
-                    keyringText = buildKeyringText(archiveBooks, settings.activeRouterKeys);
+                    normalizeStoredLorebookIds(settings, archiveBooks);
+                    archiveCatalog = await fetchLorebookCatalog(Object.keys(archiveBooks), settings.activeRouterKeys);
+                    keyringText = buildKeyringText(archiveCatalog, settings.activeRouterKeys);
                     activeDungeonContext = dungeonRealityEnabled
                         ? resolveActiveDungeonContext(archiveBooks, prefix, currentHierarchy)
                         : null;
                     activeDungeonEntryId = activeDungeonContext?.entryId || '';
                     updateActiveEntries();
                 } else if (toolName === 'grep_lore') {
-                    const hits = grepLoreInBooks(archiveBooks, args.query);
-                    observation = hits.length > 0 ? hits.join('\n') : `No entries found for "${args.query}".`;
+                    if (isConcatenatedNameDump(args.query)) {
+                        observation = grepLoreInBooks({}, args.query)[0];
+                    } else {
+                        const hits = await searchCompactLorebookEntries(args.query, Object.keys(archiveBooks));
+                        observation = hits.length > 0
+                            ? hits.map(row => `[${row.id}] "${row.label}": ${row.excerpt}...`).join('\n')
+                            : `No entries found for "${args.query}".`;
+                    }
                 } else if (toolName === 'inspect_book') {
                     const bookName = args.book_name || '';
                     if (isSkeletonBookName(bookName)) {
                         observation = 'World Skeleton lorebooks are not accessible to the Lorebook Agent.';
                     } else if (archiveBooks[bookName]) {
                         observation = Object.entries(archiveBooks[bookName].entries)
-                            .map(([uid, e]) => `${bookName}::${uid} -- ${e.comment || e.key?.[0] || uid}`)
+                            .map(([uid, e]) => `${getEntryReference(bookName, uid, e)} -- ${e.comment || e.key?.[0] || uid}`)
                             .join('\n');
                     } else {
                         observation = `Book "${bookName}" not found. Available: ${Object.keys(archiveBooks).join(', ') || 'none'}`;
                     }
                 } else if (toolName === 'read_entry') {
-                    const uid = args.uid || '';
-                    if (isSkeletonEntryId(uid)) {
+                    const id = args.id || args.uid || '';
+                    const resolved = resolveLorebookEntry(id, archiveBooks, { allowLabel: false });
+                    if (resolved && isSkeletonBookName(resolved.bookName)) {
                         observation = 'World Skeleton entries are not accessible to the Lorebook Agent.';
                     } else {
-                        const [bookName, id] = uid.split('::');
-                        const book = await ctx.loadWorldInfo(bookName);
-                        observation = book?.entries?.[id] ? book.entries[id].content : `Entry "${uid}" not found.`;
+                        const row = await readCompactLorebookEntry(id);
+                        observation = row?.entry?.content || `Entry "${id}" not found.`;
                     }
                 } else {
                     observation = `Unknown tool: ${toolName}`;
@@ -2718,6 +2834,7 @@ ${recordCategoryGuidance}`;
 async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb = '', isManual = false) {
     const settings = getSettings();
     const ctx = SillyTavern.getContext();
+    let entryIndex = normalizeStoredLorebookIds(settings, allBooks);
     let changed = false;
     const errors = [];
     const allBookNames = Object.keys(allBooks);
@@ -2728,8 +2845,9 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
     const timePrefix = currentTime ? `[${currentTime}] ` : '';
 
     // 1. Activate/Deactivate
-    const activate = action.activate || [];
-    const deactivate = action.deactivate || [];
+    const normalizeRequestedId = id => compactLorebookId(id, entryIndex);
+    const activate = (action.activate || []).map(normalizeRequestedId);
+    const deactivate = (action.deactivate || []).map(normalizeRequestedId);
     let newActive = [...(settings.activeRouterKeys || [])];
     let newWorldActive = [...(settings.activeWorldKeys || [])];
     const pinnedSet = new Set(settings.pinnedRouterKeys || []);
@@ -2740,18 +2858,19 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
     
     // Add activations
     for (const k of activate) {
-        if (typeof k !== 'string' || !k.includes('::')) {
+        if (!isCompactLorebookId(k)) {
             errors.push(`Invalid ID format: ${k}`);
             continue;
         }
-        if (isSkeletonEntryId(k)) {
+        const resolved = resolveLorebookEntry(k, entryIndex, { allowLabel: false });
+        if (resolved && isSkeletonBookName(resolved.bookName)) {
             errors.push(`Cannot activate World Skeleton entry (hidden from Lorebook Agent): ${k}`);
             continue;
         }
-        const [bookName, uid] = k.split('::');
-        const exists = allBooks[bookName]?.entries?.[uid];
+        const exists = resolved?.entry;
         
         if (exists) {
+            const bookName = resolved.bookName;
             const isWorld = bookName.toLowerCase().endsWith('_world') || bookName.toLowerCase() === 'world';
             if (isWorld) {
                 if (!newWorldActive.includes(k)) {
@@ -2787,15 +2906,16 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
     const updates = action.update || [];
     for (const up of updates) {
         if (!up || typeof up !== 'object') continue;
-        if (typeof up.id !== 'string' || !up.id.includes('::')) {
+        const resolved = resolveLorebookEntry(up.id, entryIndex, { allowLabel: false });
+        if (!resolved) {
             errors.push(`Invalid update ID format: ${up ? up.id : 'undefined'}`);
             continue;
         }
-        if (isSkeletonEntryId(up.id)) {
+        if (isSkeletonBookName(resolved.bookName)) {
             errors.push(`Cannot update World Skeleton entry: ${up.id}`);
             continue;
         }
-        const [bookName, uid] = up.id.split('::');
+        const { bookName, uid } = resolved;
         const book = await ctx.loadWorldInfo(bookName);
         if (book?.entries?.[uid]) {
             // Strip [ID:] stamp from anywhere in the delta (model sometimes echoes it)
@@ -2819,21 +2939,22 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
     const rewriteIds = [];
     for (const rw of (action.rewrite || [])) {
         if (!rw || typeof rw !== 'object') continue;
-        if (typeof rw.id !== 'string' || !rw.id.includes('::')) {
+        const resolved = resolveLorebookEntry(rw.id, entryIndex, { allowLabel: false });
+        if (!resolved) {
             errors.push(`Invalid rewrite ID format: ${rw ? rw.id : 'undefined'}`);
             continue;
         }
-        if (isSkeletonEntryId(rw.id)) {
+        if (isSkeletonBookName(resolved.bookName)) {
             errors.push(`Cannot rewrite World Skeleton entry: ${rw.id}`);
             continue;
         }
-        const [bookName, uid] = rw.id.split('::');
+        const { bookName, uid, publicId } = resolved;
         const book = await ctx.loadWorldInfo(bookName);
         if (book?.entries?.[uid]) {
             const originalContent = book.entries[uid].content || '';
             book.entries[uid].content = protectCoreBlock(originalContent, rw.content);
             await ctx.saveWorldInfo(bookName, book);
-            rewriteIds.push(rw.id);
+            rewriteIds.push(publicId);
             changed = true;
         } else {
             errors.push(`Rewrite target not found: ${rw.id}`);
@@ -2844,15 +2965,16 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
     const renameIds = [];
     for (const rn of (action.rename || [])) {
         if (!rn || typeof rn !== 'object') continue;
-        if (typeof rn.id !== 'string' || !rn.id.includes('::')) {
+        const resolved = resolveLorebookEntry(rn.id, entryIndex, { allowLabel: false });
+        if (!resolved) {
             errors.push(`Invalid rename ID format: ${rn ? rn.id : 'undefined'}`);
             continue;
         }
-        if (isSkeletonEntryId(rn.id)) {
+        if (isSkeletonBookName(resolved.bookName)) {
             errors.push(`Cannot rename World Skeleton entry: ${rn.id}`);
             continue;
         }
-        const [bookName, uid] = rn.id.split('::');
+        const { bookName, uid, publicId } = resolved;
         const book = await ctx.loadWorldInfo(bookName);
         if (book?.entries?.[uid]) {
             const oldLabel = book.entries[uid].comment || '';
@@ -2864,7 +2986,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
                 const { renamePortraitEntity } = await import('./portraits.js');
                 await renamePortraitEntity(oldLabel, rn.label);
             }
-            renameIds.push(rn.id);
+            renameIds.push(publicId);
             changed = true;
         } else {
             errors.push(`Rename target not found: ${rn.id}`);
@@ -2875,22 +2997,24 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
     const consolidateIds = [];
     for (const op of (action.consolidate || [])) {
         if (!op || typeof op !== 'object') continue;
-        if (typeof op.survivor !== 'string' || !op.survivor.includes('::')) {
+        const survivor = resolveLorebookEntry(op.survivor, entryIndex, { allowLabel: false });
+        if (!survivor) {
             errors.push(`Invalid survivor ID format: ${op ? op.survivor : 'undefined'}`);
             continue;
         }
-        if (isSkeletonEntryId(op.survivor) || (op.targets || []).some(isSkeletonEntryId)) {
+        const targetRows = (op.targets || []).map(id => resolveLorebookEntry(id, entryIndex, { allowLabel: false }));
+        if (isSkeletonBookName(survivor.bookName) || targetRows.some(row => row && isSkeletonBookName(row.bookName))) {
             errors.push('Cannot consolidate World Skeleton entries.');
             continue;
         }
         // Update the survivor with merged content
-        const [sBook, sUid] = op.survivor.split('::');
+        const { bookName: sBook, uid: sUid, publicId: survivorPublicId } = survivor;
         const sBookData = await ctx.loadWorldInfo(sBook);
         if (sBookData?.entries?.[sUid]) {
             const originalContent = sBookData.entries[sUid].content || '';
             sBookData.entries[sUid].content = protectCoreBlock(originalContent, op.content);
             await ctx.saveWorldInfo(sBook, sBookData);
-            consolidateIds.push(op.survivor);
+            consolidateIds.push(survivorPublicId);
         } else {
             errors.push(`Consolidate survivor not found: ${op.survivor}`);
             continue;
@@ -2898,9 +3022,9 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
 
         // Delete each target and scrub from active/keyword key lists
         for (const targetId of (op.targets || [])) {
-            if (targetId === op.survivor) continue; // Do not delete the survivor entry!
-            if (typeof targetId !== 'string' || !targetId.includes('::')) continue;
-            const [tBook, tUid] = targetId.split('::');
+            const target = resolveLorebookEntry(targetId, entryIndex, { allowLabel: false });
+            if (!target || target.publicId === survivorPublicId) continue;
+            const { bookName: tBook, uid: tUid, publicId: targetPublicId } = target;
             const tBookData = await ctx.loadWorldInfo(tBook);
             if (tBookData?.entries?.[tUid]) {
                 delete tBookData.entries[tUid];
@@ -2909,16 +3033,16 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
                 errors.push(`Consolidate target not found: ${targetId}`);
             }
             settings.activeRouterKeys = (settings.activeRouterKeys || [])
-                .filter(k => k !== targetId);
+                .filter(k => k !== targetPublicId);
             settings.activeWorldKeys = (settings.activeWorldKeys || [])
-                .filter(k => k !== targetId);
+                .filter(k => k !== targetPublicId);
             settings.pinnedRouterKeys = (settings.pinnedRouterKeys || [])
-                .filter(k => k !== targetId);
-            newActive = newActive.filter(k => k !== targetId);
-            newWorldActive = newWorldActive.filter(k => k !== targetId);
+                .filter(k => k !== targetPublicId);
+            newActive = newActive.filter(k => k !== targetPublicId);
+            newWorldActive = newWorldActive.filter(k => k !== targetPublicId);
             if (Array.isArray(settings.keywordActivatedKeys)) {
                 settings.keywordActivatedKeys = settings.keywordActivatedKeys
-                    .filter(k => k !== targetId);
+                    .filter(k => k !== targetPublicId);
             }
         }
         changed = true;
@@ -3045,6 +3169,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
             bookData = { entries: {}, name: targetBook, scan_depth: 4, token_budget: 400, recursive: false, extensions: {} };
         }
 
+        const categoryByUid = {};
         for (const rec of recs) {
             // Deduplication: skip if an entry with this label already exists
             const cleanLabel = (rec.label || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
@@ -3056,7 +3181,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
 
             const isWorldBook = targetBook.toLowerCase().endsWith('_world') || targetBook.toLowerCase() === 'world';
             if (existingUid) {
-                const fullId = `${targetBook}::${existingUid}`;
+                const fullId = getEntryReference(targetBook, existingUid, bookData.entries[existingUid]);
                 // Strip [ID:] stamp from anywhere in the delta (model sometimes echoes it)
                 let delta = (rec.content || '').replace(/\[ID:[^\]]+\]\n?/gi, '').trim();
                 
@@ -3137,7 +3262,9 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
                     depth: settings.routerDefaultDepth ?? 4,
                     role: (settings.routerDefaultPosition === 4) ? (settings.routerDefaultRole ?? 0) : null,
                     group: '', groupOverride: false, groupWeight: 100,
+                    extensions: { rpgCategory: rec.category || 'WI' },
                 };
+                categoryByUid[nextUid] = rec.category || 'WI';
                 if (isWorldBook) {
                     if (!newWorldActive.includes(fullId)) newWorldActive.push(fullId);
                 } else {
@@ -3156,18 +3283,33 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
         const saveRes = await fetch('/api/worldinfo/edit', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ name: targetBook, data: bookData })
+            body: JSON.stringify({
+                name: targetBook,
+                data: bookData,
+                scopeId: ensureLorebookScopeId(settings, ctx),
+                categoryByUid,
+            })
         });
         if (!saveRes.ok) {
             console.error(`[RPG Tracker] Failed to save ${targetBook}: HTTP ${saveRes.status}`);
         } else {
-            if (settings.debugMode) console.log(`[RPG Tracker] Saved ${recs.length} entries to ${targetBook}`);
-            // Cache bust: write bookData into ST's in-memory registry so that the
-            // subsequent renderRouterUI -> loadWorldInfo call sees fresh entries immediately
-            // (the raw HTTP API bypasses the in-memory cache; this syncs them up).
-            if (typeof ctx.saveWorldInfo === 'function') {
-                try { await ctx.saveWorldInfo(targetBook, bookData); } catch (_) { /* non-fatal */ }
+            const saveResult = await saveRes.json();
+            bookData = saveResult?.data || bookData;
+            allBooks[targetBook] = bookData;
+            entryIndex = buildLorebookEntryIndex(allBooks);
+            const compactList = values => values.map(value => compactLorebookId(value, entryIndex));
+            newActive = compactList(newActive);
+            newWorldActive = compactList(newWorldActive);
+            for (let i = 0; i < recordedIds.length; i++) {
+                const updated = recordedIds[i].endsWith(' (updated)');
+                const raw = updated ? recordedIds[i].slice(0, -10) : recordedIds[i];
+                recordedIds[i] = `${compactLorebookId(raw, entryIndex)}${updated ? ' (updated)' : ''}`;
             }
+            for (const [label, value] of Object.entries(newlyCreatedMap)) {
+                newlyCreatedMap[label] = compactLorebookId(value, entryIndex);
+            }
+            if (settings.debugMode) console.log(`[RPG Tracker] Saved ${recs.length} entries to ${targetBook}`);
+            await updateWorldInfoCache(targetBook, bookData);
             booksWritten.add(targetBook);
         }
     }
@@ -3194,14 +3336,19 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
 
     // 4. Delete
     const deleteIds = action.delete_ids || [];
-    for (const id of deleteIds) {
-        if (isSkeletonEntryId(id)) {
+    const deletedPublicIds = [];
+    for (const requestedId of deleteIds) {
+        const resolved = resolveLorebookEntry(requestedId, entryIndex, { allowLabel: false });
+        if (!resolved) {
+            errors.push(`Delete target not found: ${requestedId}`);
+            continue;
+        }
+        const id = resolved.publicId;
+        if (isSkeletonBookName(resolved.bookName)) {
             errors.push(`Cannot delete World Skeleton entry: ${id}`);
             continue;
         }
-        const parts = id.split('::');
-        if (parts.length < 2) continue;
-        const [bookName, uid] = parts;
+        const { bookName, uid } = resolved;
         const book = await ctx.loadWorldInfo(bookName);
         if (book?.entries?.[uid]) {
             delete book.entries[uid];
@@ -3210,6 +3357,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
             settings.activeRouterKeys = settings.activeRouterKeys.filter(k => k !== id);
             settings.activeWorldKeys = (settings.activeWorldKeys || []).filter(k => k !== id);
             settings.pinnedRouterKeys = (settings.pinnedRouterKeys || []).filter(k => k !== id);
+            deletedPublicIds.push(id);
             changed = true;
         }
     }
@@ -3221,7 +3369,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
             activate: activate,
             deactivate: deactivate,
             record: recordedIds,
-            delete: deleteIds,
+            delete: deletedPublicIds,
             rewrite: rewriteIds,
             consolidate: consolidateIds,
             rename: renameIds,
@@ -3277,8 +3425,8 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
             continue;
         }
 
-        let resolvedId = id;
-        if (!resolvedId.includes('::')) {
+        let resolvedId = compactLorebookId(id, entryIndex);
+        if (!isCompactLorebookId(resolvedId) && !resolvedId.includes('::')) {
             const cleanId = resolvedId.toLowerCase().trim();
             if (newlyCreatedMap[cleanId]) {
                 resolvedId = newlyCreatedMap[cleanId];
@@ -3295,13 +3443,13 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
                     for (const [uid, entry] of Object.entries(npcBook.entries)) {
                         const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
                         if (label === cleanId) {
-                            foundUid = uid;
+                            foundUid = getEntryReference(npcBookName, uid, entry);
                             break;
                         }
                     }
                 }
                 if (foundUid !== null) {
-                    resolvedId = `${npcBookName}::${foundUid}`;
+                    resolvedId = foundUid;
                 } else {
                     let fallbackFound = null;
                     for (const [bookName, bookData] of Object.entries(allBooks)) {
@@ -3309,7 +3457,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
                         for (const [uid, entry] of Object.entries(bookData.entries)) {
                             const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
                             if (label === cleanId) {
-                                fallbackFound = `${bookName}::${uid}`;
+                                fallbackFound = getEntryReference(bookName, uid, entry);
                                 break;
                             }
                         }
@@ -3318,7 +3466,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
                     if (fallbackFound) {
                         resolvedId = fallbackFound;
                     } else {
-                        errors.push(`Could not resolve NPC name "${id}" to a Book::UID`);
+                        errors.push(`Could not resolve NPC name "${id}" to a compact lorebook ID`);
                         continue;
                     }
                 }
@@ -3386,14 +3534,19 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
 
         const resolvedId = await resolveLoreEntryId(id, allBooks, newlyCreatedMap);
         if (!resolvedId) {
-            errors.push(`Could not resolve core update target "${id}" to a Book::UID`);
+            errors.push(`Could not resolve core update target "${id}" to a compact lorebook ID`);
             continue;
         }
-        if (isSkeletonEntryId(resolvedId)) {
+        const resolved = resolveLorebookEntry(resolvedId, entryIndex);
+        if (!resolved) {
+            errors.push(`Core update target not found: ${resolvedId}`);
+            continue;
+        }
+        if (isSkeletonBookName(resolved.bookName)) {
             errors.push(`Cannot update core on World Skeleton entry: ${resolvedId}`);
             continue;
         }
-        const [bookName, uid] = resolvedId.split('::');
+        const { bookName, uid } = resolved;
         const book = await ctx.loadWorldInfo(bookName);
         if (!book?.entries?.[uid]) {
             errors.push(`Core update target not found: ${resolvedId}`);
@@ -3757,7 +3910,7 @@ function parseBasicTags(text, archiveBooks) {
             for (const [uid, entry] of Object.entries(book.entries)) {
                 const entryComment = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
                 if (entryComment === cleanName) {
-                    existingId = `${bookName}::${uid}`;
+                    existingId = getEntryReference(bookName, uid, entry);
                     break;
                 }
             }
@@ -3792,7 +3945,7 @@ function parseBasicTags(text, archiveBooks) {
             for (const [bookName, book] of Object.entries(archiveBooks)) {
                 for (const [uid, entry] of Object.entries(book.entries)) {
                     if ((entry.comment || '').toLowerCase() === name) {
-                        targetList.push(`${bookName}::${uid}`);
+                        targetList.push(getEntryReference(bookName, uid, entry));
                         break;
                     }
                 }
@@ -3876,9 +4029,10 @@ async function addLorebookEntry(lorebookName, entryData, allNames) {
         group: '',
         groupOverride: false,
         groupWeight: 100,
+        extensions: { rpgCategory: entryData.category || 'WI' },
     };
-    
-    await ctx.saveWorldInfo(lorebookName, writeTarget);
+
+    const savedBook = await saveWorldInfoSnapshot(lorebookName, writeTarget, ctx, 'Lorebook entry creation');
     
     // Update allNames cache so subsequent calls know this book now exists
     if (!allNames.includes(lorebookName)) allNames.push(lorebookName);
@@ -3889,7 +4043,7 @@ async function addLorebookEntry(lorebookName, entryData, allNames) {
         ctx.eventSource.emit(ctx.event_types.WORLD_INFO_UPDATED, lorebookName);
     }
     
-    return `${lorebookName}::${nextUid}`;
+    return getEntryReference(lorebookName, nextUid, savedBook.entries[nextUid]);
 }
 
 /**
@@ -3962,42 +4116,23 @@ Output a JSON object:
  */
 export async function getLorebookManifest(skipUpdate = false) {
     const settings = getSettings();
-    const ctx = SillyTavern.getContext();
     const prefix = getLivePrefix();
     sanitizeRouterState(settings);
-    
+
     const names = await getWorldInfoNamesSafe({ fullProbe: !skipUpdate });
-    // With no prefix, show nothing ? the user hasn't set a campaign yet.
     if (!prefix) return [];
-    const scopedSet = new Set(names.filter(n => bookBelongsToPrefix(n, prefix)));
-    
-    // The fast path may supplement a lagging frontend registry with active IDs.
-    // Full refreshes use backend names only; historical fallbacks there would
-    // resurrect books that rollback already deleted.
-    if (skipUpdate) {
-        const activeBookNames = (settings.activeRouterKeys || [])
-            .map(k => k.split('::')[0])
-            .filter(Boolean);
-        for (const n of activeBookNames) {
-            if (isSkeletonBookName(n)) continue;
-            if (!scopedSet.has(n) && bookBelongsToPrefix(n, prefix)) {
-                scopedSet.add(n);
-            }
-        }
-    }
+    const bookNames = names.filter(name => bookBelongsToPrefix(name, prefix) && !isSkeletonBookName(name));
+    const catalog = await fetchLorebookCatalog(bookNames, []);
+    const rows = await readCompactLorebookEntries(catalog.map(row => row.id));
 
     const activeRouterSet = new Set(settings.activeRouterKeys || []);
     const activeWorldSet = new Set(settings.activeWorldKeys || []);
     const pinnedSet = new Set(settings.pinnedRouterKeys || []);
-
-    // Reconcile pinned entries into the active pools so pins survive manual pill
-    // removal, rollbacks, or any other path that drops them from activeRouterKeys.
     let pinReconciled = false;
     for (const id of pinnedSet) {
-        if (isSkeletonEntryId(id)) continue;
-        const [bookName] = id.split('::');
-        if (!bookName) continue;
-        const isWorld = bookName.toLowerCase().endsWith('_world') || bookName.toLowerCase() === 'world';
+        const row = rows.find(item => item.id === id);
+        if (!row) continue;
+        const isWorld = row.book.toLowerCase().endsWith('_world') || row.book.toLowerCase() === 'world';
         if (isWorld) {
             if (!activeWorldSet.has(id)) {
                 activeWorldSet.add(id);
@@ -4013,57 +4148,23 @@ export async function getLorebookManifest(skipUpdate = false) {
         }
     }
     if (pinReconciled) void saveSettings();
-
-    const booksToLoad = [...scopedSet].filter(n => !isSkeletonBookName(n));
-    const loadedBooks = await Promise.all(booksToLoad.map(async (n) => {
-        try {
-            const b = skipUpdate ? await ctx.loadWorldInfo(n) : await loadWorldInfoFresh(n, ctx);
-            if (!b?.entries) return null;
-            // Full refreshes read disk; write that back so the interceptor's
-            // ctx.loadWorldInfo() sees the same entries the Agent UI just showed.
-            if (!skipUpdate) await updateWorldInfoCache(n, b);
-            return { bookName: n, entries: b.entries };
-        } catch (_) {
-            return null;
-        }
+    return rows.map(row => ({
+        id: row.id,
+        book: row.book,
+        uid: String(row.entry.uid),
+        label: row.entry.comment || row.entry.key?.[0] || row.id,
+        keys: row.entry.key || [],
+        content: row.entry.content,
+        is_active: activeRouterSet.has(row.id) || activeWorldSet.has(row.id),
+        is_pinned: pinnedSet.has(row.id),
+        has_dungeon_map: !!getDungeonMapAttachment(row.entry),
     }));
-
-    const manifest = [];
-    for (const row of loadedBooks) {
-        if (!row) continue;
-        const { bookName, entries } = row;
-        for (const [uid, entry] of Object.entries(entries)) {
-            const id = `${bookName}::${uid}`;
-            manifest.push({
-                id,
-                book: bookName,
-                uid: uid,
-                label: entry.comment || (entry.key?.[0]) || uid,
-                keys: entry.key || [],
-                content: entry.content,
-                is_active: activeRouterSet.has(id) || activeWorldSet.has(id),
-                is_pinned: pinnedSet.has(id),
-                has_dungeon_map: !!getDungeonMapAttachment(entry),
-            });
-        }
-    }
-    return manifest;
 }
 
-/**
- * Deletes a lorebook entry by ID (Book::UID).
- */
+/** Delete a lorebook entry by immutable compact ID. */
 export async function deleteLorebookEntry(id) {
-    const [bookName, uid] = id.split('::');
-    if (!bookName || !uid) return false;
-    
-    const ctx = SillyTavern.getContext();
-    const book = await ctx.loadWorldInfo(bookName);
-    if (!book?.entries || !book.entries[uid]) return false;
-    
-    delete book.entries[uid];
-    await ctx.saveWorldInfo(bookName, book);
-    
+    if (!isCompactLorebookId(id)) return false;
+    await commitCompactLorebookOperations([{ op: 'delete', id }]);
     // Also remove from active/pinned lists if it was there
     const settings = getSettings();
     if (settings.activeRouterKeys?.includes(id)) {
@@ -4083,17 +4184,16 @@ export async function deleteLorebookEntry(id) {
  * Pin or unpin a lorebook entry so it stays permanently active for the Lorebook Agent.
  * Pinning always activates the entry immediately. Unpinning only removes the pin —
  * it does not force-deactivate the entry.
- * @param {string} id Book::uid
+ * @param {string} id compact lorebook ID
  * @param {boolean} pinned
  * @returns {boolean}
  */
 export function setLorebookEntryPinned(id, pinned) {
-    if (typeof id !== 'string' || !id.includes('::') || isSkeletonEntryId(id)) return false;
+    if (!isCompactLorebookId(id)) return false;
     const settings = getSettings();
     if (!Array.isArray(settings.pinnedRouterKeys)) settings.pinnedRouterKeys = [];
 
-    const [bookName] = id.split('::');
-    const isWorld = bookName.toLowerCase().endsWith('_world') || bookName.toLowerCase() === 'world';
+    const isWorld = id.startsWith('WORLD:');
 
     if (pinned) {
         if (!settings.pinnedRouterKeys.includes(id)) {
@@ -4122,25 +4222,24 @@ export function setLorebookEntryPinned(id, pinned) {
 /**
  * Updates editable fields on a single lorebook entry in-place.
  * Reads the book first so other fields (disable, extensions, etc.) are preserved.
- * @param {string} id - "BookName::uid"
+ * @param {string} id - immutable compact ID
  * @param {{ content?: string, key?: string[], comment?: string }} fields
  * @returns {Promise<boolean>}
  */
 export async function updateLorebookEntry(id, fields) {
-    const [bookName, uid] = id.split('::');
-    if (!bookName || !uid) return false;
-
-    const ctx = SillyTavern.getContext();
-    const book = await ctx.loadWorldInfo(bookName);
-    if (!book?.entries || !book.entries[uid]) return false;
-
-    const entry = book.entries[uid];
-    if (fields.content  !== undefined) entry.content = fields.content;
-    if (fields.comment  !== undefined) entry.comment = fields.comment;
-    if (fields.key      !== undefined) entry.key     = cleanKeys(fields.key);
-
+    if (!isCompactLorebookId(id)) return false;
     try {
-        await ctx.saveWorldInfo(bookName, book);
+        const operations = [];
+        if (fields.content !== undefined) operations.push({ op: 'replace', id, content: fields.content });
+        if (fields.comment !== undefined || fields.key !== undefined) {
+            operations.push({
+                op: 'patch',
+                id,
+                ...(fields.comment !== undefined ? { label: fields.comment } : {}),
+                ...(fields.key !== undefined ? { keys: cleanKeys(fields.key) } : {}),
+            });
+        }
+        if (operations.length) await commitCompactLorebookOperations(operations);
         return true;
     } catch (e) {
         console.error('[RPG Tracker] updateLorebookEntry failed:', e);
@@ -4157,7 +4256,7 @@ export async function updateLorebookEntry(id, fields) {
  *
  * @param {string} narrativeText - The assistant message that just generated.
  * @param {{ sweepEnabled?: boolean }} [opts]
- * @returns {Promise<string[]>} IDs (Book::uid) of entries newly activated this pass.
+ * @returns {Promise<string[]>} compact IDs of entries newly activated this pass.
  */
 export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
     if (!narrativeText) return [];
@@ -4176,10 +4275,7 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
     const chatId = typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : null;
     const knownBooks = chatId ? (settings.chatStates?.[chatId]?.campaignBooks || []) : [];
     const registryNames = await getWorldInfoNamesSafe({ fullProbe: knownBooks.length === 0 });
-    const logBookNames = (settings.routerLog || [])
-        .flatMap(e => [...(e.record || []), ...(e.activate || [])].map(id => id.split('::')[0]))
-        .filter(Boolean);
-    const booksToScan = resolveBooksToScan(knownBooks, registryNames, prefix, logBookNames);
+    const booksToScan = resolveBooksToScan(knownBooks, registryNames, prefix);
 
     // ── Forward pass: activate entries whose keywords appear in the new narrative ──
     // ── or in the recent history window (Retroactive Lookback).            ──
@@ -4211,7 +4307,7 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
             // Mapped roots are activated exclusively by the authoritative
             // current-location hierarchy, never by incidental keyword mentions.
             if (getDungeonMapAttachment(entry)) continue;
-            const fullId = `${bookName}::${uid}`;
+            const fullId = getEntryReference(bookName, uid, entry);
             const keywords = Array.isArray(entry.key) ? entry.key : [];
             if (keywords.length === 0) continue;
 
@@ -4305,15 +4401,10 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
             if (newlyTriggered.includes(id)) continue;
             if (pinnedSet.has(id)) continue; // user-pinned entries never auto-expire
 
-            const [bookName, uid] = id.split('::');
-            if (!bookName || uid === undefined) { autoExpired.push(id); continue; }
-
-            let book = bookCache.get(bookName);
-            if (!book) {
-                book = await ctx.loadWorldInfo(bookName);
-                if (book) bookCache.set(bookName, book);
-            }
-            const entry = book?.entries?.[uid];
+            const resolved = resolveLorebookEntry(id, Object.fromEntries(bookCache), { allowLabel: false });
+            if (!resolved) { autoExpired.push(id); continue; }
+            const book = bookCache.get(resolved.bookName);
+            const entry = resolved.entry;
             if (!entry) { autoExpired.push(id); continue; }
 
             const keywords = Array.isArray(entry.key) ? entry.key : [];
@@ -4376,9 +4467,7 @@ function getRecentlyRecordedNpcIds(settings) {
         const raw = String(item || '').trim();
         if (!raw || /\(updated\)/i.test(raw)) continue;
         const id = raw.replace(/\s*\(.*\)\s*$/g, '').trim();
-        if (!id.includes('::')) continue;
-        const bookName = id.split('::')[0];
-        if (isNpcBookName(bookName)) ids.add(id);
+        if (id.startsWith('NPC:')) ids.add(id);
     }
     return ids;
 }
@@ -4452,7 +4541,7 @@ export async function scanRecentOutputForPresentNpcs(narrativeText) {
         if (!book?.entries) continue;
 
         for (const [uid, entry] of Object.entries(book.entries)) {
-            const fullId = `${bookName}::${uid}`;
+            const fullId = getEntryReference(bookName, uid, entry);
             // Name-only: use the entry label (comment), never lorebook key[] keywords.
             const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').trim();
             if (!label) continue;
@@ -4465,7 +4554,7 @@ export async function scanRecentOutputForPresentNpcs(narrativeText) {
             seenLabels.add(labelKey);
 
             matched.push({
-                id: `${bookName}::${uid}`,
+                id: fullId,
                 label,
                 content: (entry.content || '').trim(),
             });
@@ -4721,7 +4810,7 @@ async function clearWorldInfoBookEntries(bookName) {
     await fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name: bookName, data: emptyBook }),
+        body: JSON.stringify({ name: bookName, data: emptyBook, scopeId: ensureLorebookScopeId() }),
     });
     if (typeof ctx.saveWorldInfo === 'function') {
         try { await ctx.saveWorldInfo(bookName, emptyBook); } catch (_) { /* non-fatal */ }
@@ -4990,8 +5079,8 @@ ${rawDump}`;
                     // Delete the raw entries that were consolidated
                     const toDeleteUids = toConsolidate.map(([uid]) => uid);
                     for (const uid of toDeleteUids) {
+                        const fullId = getEntryReference(worldBookName, uid, freshBook.entries[uid]);
                         delete freshBook.entries[uid];
-                        const fullId = `${worldBookName}::${uid}`;
                         settings.activeWorldKeys = (settings.activeWorldKeys || []).filter(k => k !== fullId);
                     }
 
@@ -4999,7 +5088,7 @@ ${rawDump}`;
                     await fetch('/api/worldinfo/edit', {
                         method: 'POST',
                         headers: getRequestHeaders(),
-                        body: JSON.stringify({ name: worldBookName, data: freshBook })
+                        body: JSON.stringify({ name: worldBookName, data: freshBook, scopeId: ensureLorebookScopeId() })
                     });
                     try { await ctx.saveWorldInfo(worldBookName, freshBook); } catch (_) {}
 
@@ -5171,7 +5260,7 @@ ${historicalDump}`;
         );
         if (reportPair) {
             const [uid, entry] = reportPair;
-            reportId = `${worldBookName}::${uid}`;
+            reportId = getEntryReference(worldBookName, uid, entry);
             entry.extensions = {
                 ...(entry.extensions || {}),
                 [WORLD_REPORT_METADATA_KEY]: {
@@ -5184,7 +5273,7 @@ ${historicalDump}`;
                 const response = await fetch('/api/worldinfo/edit', {
                     method: 'POST',
                     headers: getRequestHeaders(),
-                    body: JSON.stringify({ name: worldBookName, data: freshWorldBook }),
+                    body: JSON.stringify({ name: worldBookName, data: freshWorldBook, scopeId: ensureLorebookScopeId() }),
                 });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
             } catch (error) {
@@ -5192,7 +5281,7 @@ ${historicalDump}`;
             }
             try { await ctx.saveWorldInfo(worldBookName, freshWorldBook); } catch (_) {}
         }
-        const allWorldIds = sorted.map(([uid]) => `${worldBookName}::${uid}`);
+        const allWorldIds = sorted.map(([uid, entry]) => getEntryReference(worldBookName, uid, entry));
         const toActivate = allWorldIds.slice(-keepActive);
         const toDeactivate = allWorldIds.slice(0, Math.max(0, allWorldIds.length - keepActive));
 
@@ -5495,7 +5584,7 @@ Only output factions, locations, and conflicts explicitly mentioned in the suppl
     const saveRes = await fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name: skeletonBookName, data: skeletonBook })
+        body: JSON.stringify({ name: skeletonBookName, data: skeletonBook, scopeId: ensureLorebookScopeId() })
     });
     if (!saveRes.ok) {
         broadcastStep('error', `World Skeleton: Failed to save lorebook (HTTP ${saveRes.status})`);
@@ -5670,15 +5759,15 @@ ${rawDump}`;
 
     const toDeleteUids = toConsolidate.map(([uid]) => uid);
     for (const uid of toDeleteUids) {
+        const fullId = getEntryReference(worldBookName, uid, freshBook.entries[uid]);
         delete freshBook.entries[uid];
-        const fullId = `${worldBookName}::${uid}`;
         settings.activeWorldKeys = (settings.activeWorldKeys || []).filter(k => k !== fullId);
     }
 
     await fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name: worldBookName, data: freshBook })
+        body: JSON.stringify({ name: worldBookName, data: freshBook, scopeId: ensureLorebookScopeId() })
     });
     try { await ctx.saveWorldInfo(worldBookName, freshBook); } catch (_) {}
 

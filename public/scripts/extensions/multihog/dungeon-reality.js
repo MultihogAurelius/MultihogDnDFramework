@@ -6,6 +6,8 @@
  * chat message remaining in context.
  */
 
+import { getEntryReference } from './src/state/lorebook-identifiers.js';
+
 // Some models incorrectly emit `</div hidden>`. Accept that legacy/malformed
 // closing tag so an otherwise valid hidden map is not silently lost.
 const DIV_RE = /<div\b([^>]*)>([\s\S]*?)<\/div(?:\s+hidden)?>/gi;
@@ -2687,13 +2689,13 @@ export function buildDungeonSitesFromLocationEntries(entries, bookName = '') {
                 return locationContainsSiteRoot(label, rootLabel);
             })
             .map(([childUid, candidate]) => ({
-                id: bookName ? `${bookName}::${childUid}` : String(childUid),
+                id: bookName ? getEntryReference(bookName, childUid, candidate) : String(childUid),
                 label: String(candidate.comment || childUid),
                 content: stripDungeonMapSection(candidate.content),
             }));
         sites[normalizeDungeonLabel(rootLabel)] = {
             siteRoot: attachment.siteRoot || rootLabel,
-            entryId: bookName ? `${bookName}::${uid}` : String(uid),
+            entryId: bookName ? getEntryReference(bookName, uid, entry) : String(uid),
             mapChunks: [attachment.content],
             locationEntries,
             statusLog: [],
@@ -2716,7 +2718,7 @@ export function listMappedSiteDocuments(entries, bookName = '') {
         if (!parsed?.document) continue;
         records.push({
             uid,
-            entryId: bookName ? `${bookName}::${uid}` : String(uid),
+            entryId: bookName ? getEntryReference(bookName, uid, entry) : String(uid),
             siteRoot: parsed.document.site || rootLabel,
             kind: normalizeMapSiteKind(parsed.document.kind),
             document: parsed.document,

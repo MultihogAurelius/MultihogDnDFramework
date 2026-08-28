@@ -1,0 +1,892 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import sanitize from 'sanitize-filename';
+import { sync as writeFileAtomicSync } from 'write-file-atomic';
+
+import {
+    LorebookMutationReuseError,
+    LorebookNotFoundError,
+    LorebookProjectionError,
+    LorebookRevisionConflictError,
+} from './errors.js';
+
+const STABLE_ID_EXTENSION = 'multihogStableId';
+const RECEIPT_RETENTION = 100;
+const PUBLIC_ID_PATTERN = /^([A-Z][A-Z0-9_]{0,31}):([1-9]\d*)$/;
+const STOCK_PREFIXES = new Set(['NPC', 'LOC', 'FAC', 'QUEST', 'EVENT', 'WORLD']);
+
+function json(value) {
+    return JSON.stringify(value ?? null);
+}
+
+function checksum(value) {
+    return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function normalize(value) {
+    return String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase();
+}
+
+function normalizePrefix(value) {
+    const prefix = String(value || 'WI').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 32);
+    return /^[A-Z]/.test(prefix) ? prefix : 'WI';
+}
+
+function categoryForEntry(entry, explicitCategory) {
+    const category = explicitCategory || entry?.extensions?.rpgCategory || 'WI';
+    return normalizePrefix(category);
+}
+
+function categoryForBookName(name) {
+    const lower = String(name || '').toLowerCase();
+    if (/(?:^|_)npcs?$/.test(lower)) return 'NPC';
+    if (/(?:^|_)locations?$/.test(lower)) return 'LOC';
+    if (/(?:^|_)factions?$/.test(lower)) return 'FAC';
+    if (/(?:^|_)quests?$/.test(lower)) return 'QUEST';
+    if (/(?:^|_)events?$/.test(lower)) return 'EVENT';
+    if (/(?:^|_)world$/.test(lower)) return 'WORLD';
+    return 'WI';
+}
+
+function safeBookFilename(name) {
+    const base = sanitize(`${name}.json`);
+    if (!base || base === '.json') throw new TypeError('Invalid lorebook name.');
+    return base;
+}
+
+function splitBookData(data) {
+    const source = data && typeof data === 'object' && !Array.isArray(data) ? structuredClone(data) : { entries: {} };
+    const entries = source.entries && typeof source.entries === 'object' && !Array.isArray(source.entries)
+        ? source.entries
+        : {};
+    delete source.entries;
+    return { metadata: source, entries };
+}
+
+function splitEntryData(entry, uid) {
+    const source = entry && typeof entry === 'object' && !Array.isArray(entry) ? structuredClone(entry) : {};
+    const primary = Array.isArray(source.key) ? source.key.map(String) : [];
+    const secondary = Array.isArray(source.keysecondary) ? source.keysecondary.map(String) : [];
+    const label = String(source.comment || primary[0] || uid);
+    const content = String(source.content || '');
+    delete source.uid;
+    delete source.key;
+    delete source.keysecondary;
+    delete source.comment;
+    delete source.content;
+    return { label, content, primary, secondary, extra: source };
+}
+
+function stableIdFromExtra(extra) {
+    const value = extra?.extensions?.[STABLE_ID_EXTENSION];
+    return typeof value === 'string' && PUBLIC_ID_PATTERN.test(value) ? value : null;
+}
+
+function withStableId(extra, publicId) {
+    const result = structuredClone(extra || {});
+    const extensions = result.extensions && typeof result.extensions === 'object' && !Array.isArray(result.extensions)
+        ? { ...result.extensions }
+        : {};
+    extensions[STABLE_ID_EXTENSION] = publicId;
+    result.extensions = extensions;
+    return result;
+}
+
+function parseExtra(row) {
+    try {
+        return JSON.parse(row.extra_json || '{}');
+    } catch {
+        return {};
+    }
+}
+
+function publicEntry(row, keywords = []) {
+    const primary = keywords.filter(item => Number(item.kind) === 0).sort((a, b) => a.ordinal - b.ordinal).map(item => item.value);
+    const secondary = keywords.filter(item => Number(item.kind) === 1).sort((a, b) => a.ordinal - b.ordinal).map(item => item.value);
+    return {
+        uid: Number(row.uid),
+        key: primary,
+        keysecondary: secondary,
+        comment: row.label,
+        content: row.content,
+        ...withStableId(parseExtra(row), row.public_id),
+    };
+}
+
+function prepareSearchQuery(query) {
+    const tokens = String(query || '').normalize('NFKC').trim().match(/[\p{L}\p{N}_]+/gu) || [];
+    if (!tokens.length) return '';
+    return tokens.map(token => `"${token.replaceAll('"', '""')}"*`).join(' AND ');
+}
+
+export class LorebookRepository {
+    constructor(userRoot, options = {}) {
+        this.userRoot = userRoot;
+        this.worldsDirectory = options.worldsDirectory || path.join(userRoot, 'worlds');
+        this.databasePath = options.databasePath || path.join(userRoot, 'lorebooks.sqlite3');
+        this.testHooks = options.testHooks || {};
+        this.projectionError = null;
+        fs.mkdirSync(this.worldsDirectory, { recursive: true });
+        this.database = new DatabaseSync(this.databasePath, {
+            allowExtension: false,
+            enableForeignKeyConstraints: true,
+            timeout: 5000,
+        });
+        this.database.enableDefensive(true);
+        this.database.exec('PRAGMA journal_mode = WAL');
+        this.database.exec('PRAGMA synchronous = FULL');
+        this.database.exec('PRAGMA foreign_keys = ON');
+        this.database.exec('PRAGMA recursive_triggers = ON');
+        this.database.exec('PRAGMA busy_timeout = 5000');
+        this.database.exec('PRAGMA wal_autocheckpoint = 128');
+        this.database.exec('PRAGMA journal_size_limit = 8388608');
+        this.#migrateSchema();
+        this.assertHealthy();
+        this.repairSearchIndexIfNeeded();
+        if (options.importExisting !== false) this.#importUnknownProjectionFiles();
+        this.reconcileProjections();
+    }
+
+    #migrateSchema() {
+        this.database.exec(`
+            CREATE TABLE IF NOT EXISTS lorebook_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS lorebooks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                metadata_json TEXT NOT NULL CHECK (json_valid(metadata_json)),
+                revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+                projection_dirty INTEGER NOT NULL DEFAULT 1 CHECK (projection_dirty IN (0, 1)),
+                projected_revision INTEGER NOT NULL DEFAULT 0 CHECK (projected_revision >= 0),
+                projection_checksum TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                public_id TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                id_prefix TEXT NOT NULL,
+                lorebook_id INTEGER NOT NULL REFERENCES lorebooks(id) ON DELETE CASCADE,
+                uid INTEGER NOT NULL CHECK (uid >= 0),
+                category TEXT NOT NULL,
+                label TEXT NOT NULL,
+                normalized_label TEXT NOT NULL,
+                content TEXT NOT NULL,
+                search_keywords TEXT NOT NULL DEFAULT '',
+                extra_json TEXT NOT NULL CHECK (json_valid(extra_json)),
+                revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE (lorebook_id, uid)
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS entries_lorebook_label ON entries(lorebook_id, normalized_label);
+            CREATE TABLE IF NOT EXISTS entry_keywords (
+                entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+                kind INTEGER NOT NULL CHECK (kind IN (0, 1)),
+                ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+                value TEXT NOT NULL,
+                normalized_value TEXT NOT NULL,
+                PRIMARY KEY (entry_id, kind, ordinal)
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS entry_keywords_normalized ON entry_keywords(normalized_value, entry_id);
+            CREATE TABLE IF NOT EXISTS scope_books (
+                scope_id TEXT NOT NULL,
+                lorebook_id INTEGER NOT NULL REFERENCES lorebooks(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (scope_id, lorebook_id)
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS scope_books_book ON scope_books(lorebook_id, scope_id);
+            CREATE TABLE IF NOT EXISTS mutation_receipts (
+                scope_id TEXT NOT NULL,
+                mutation_id TEXT NOT NULL,
+                request_checksum TEXT NOT NULL,
+                response_json TEXT NOT NULL CHECK (json_valid(response_json)),
+                committed_at INTEGER NOT NULL,
+                PRIMARY KEY (scope_id, mutation_id)
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS projection_tombstones (
+                filename TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL
+            ) STRICT;
+            CREATE VIRTUAL TABLE IF NOT EXISTS entry_fts USING fts5(
+                public_id,
+                label,
+                content,
+                search_keywords,
+                content=entries,
+                content_rowid=id,
+                tokenize='unicode61 remove_diacritics 2'
+            );
+            CREATE TRIGGER IF NOT EXISTS entries_fts_insert AFTER INSERT ON entries BEGIN
+                INSERT INTO entry_fts(rowid, public_id, label, content, search_keywords)
+                VALUES (new.id, new.public_id, new.label, new.content, new.search_keywords);
+            END;
+            CREATE TRIGGER IF NOT EXISTS entries_fts_delete AFTER DELETE ON entries BEGIN
+                INSERT INTO entry_fts(entry_fts, rowid, public_id, label, content, search_keywords)
+                VALUES ('delete', old.id, old.public_id, old.label, old.content, old.search_keywords);
+            END;
+            CREATE TRIGGER IF NOT EXISTS entries_fts_update
+            AFTER UPDATE OF public_id, label, content, search_keywords ON entries BEGIN
+                INSERT INTO entry_fts(entry_fts, rowid, public_id, label, content, search_keywords)
+                VALUES ('delete', old.id, old.public_id, old.label, old.content, old.search_keywords);
+                INSERT INTO entry_fts(rowid, public_id, label, content, search_keywords)
+                VALUES (new.id, new.public_id, new.label, new.content, new.search_keywords);
+            END;
+            CREATE TRIGGER IF NOT EXISTS entry_keywords_insert AFTER INSERT ON entry_keywords BEGIN
+                UPDATE entries SET search_keywords = coalesce((
+                    SELECT group_concat(value, ' ') FROM (
+                        SELECT value FROM entry_keywords WHERE entry_id = new.entry_id ORDER BY kind, ordinal
+                    )
+                ), '') WHERE id = new.entry_id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS entry_keywords_delete AFTER DELETE ON entry_keywords BEGIN
+                UPDATE entries SET search_keywords = coalesce((
+                    SELECT group_concat(value, ' ') FROM (
+                        SELECT value FROM entry_keywords WHERE entry_id = old.entry_id ORDER BY kind, ordinal
+                    )
+                ), '') WHERE id = old.entry_id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS entry_keywords_update AFTER UPDATE ON entry_keywords BEGIN
+                UPDATE entries SET search_keywords = coalesce((
+                    SELECT group_concat(value, ' ') FROM (
+                        SELECT value FROM entry_keywords WHERE entry_id = old.entry_id ORDER BY kind, ordinal
+                    )
+                ), '') WHERE id = old.entry_id;
+                UPDATE entries SET search_keywords = coalesce((
+                    SELECT group_concat(value, ' ') FROM (
+                        SELECT value FROM entry_keywords WHERE entry_id = new.entry_id ORDER BY kind, ordinal
+                    )
+                ), '') WHERE id = new.entry_id;
+            END;
+            INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '1') ON CONFLICT(key) DO NOTHING;
+        `);
+    }
+
+    assertHealthy() {
+        const failures = this.database.prepare('PRAGMA quick_check').all()
+            .map(row => Object.values(row)[0])
+            .filter(value => value !== 'ok');
+        if (failures.length) throw new Error(`Lorebook SQLite quick_check failed: ${JSON.stringify(failures)}`);
+        return true;
+    }
+
+    close() {
+        this.database.close();
+    }
+
+    getStatus() {
+        const dirtyBooks = Number(this.database.prepare('SELECT COUNT(*) AS count FROM lorebooks WHERE projection_dirty = 1').get().count);
+        const tombstones = Number(this.database.prepare('SELECT COUNT(*) AS count FROM projection_tombstones').get().count);
+        return {
+            healthy: !this.projectionError,
+            writable: !this.projectionError,
+            databasePath: this.databasePath,
+            dirtyBooks,
+            tombstones,
+            error: this.projectionError?.message || null,
+        };
+    }
+
+    #assertWritable() {
+        if (this.projectionError) {
+            throw new LorebookProjectionError('Lorebook projections require recovery before writes can continue.', {
+                reason: this.projectionError.message,
+            });
+        }
+    }
+
+    listBooks() {
+        return this.database.prepare(`SELECT id, name, metadata_json AS metadataJson, revision, projected_revision AS projectedRevision,
+            projection_dirty AS projectionDirty, projection_checksum AS projectionChecksum, updated_at AS updatedAt
+            FROM lorebooks ORDER BY name COLLATE NOCASE`).all().map(row => ({
+            ...row,
+            metadata: JSON.parse(row.metadataJson || '{}'),
+            id: Number(row.id),
+            revision: Number(row.revision),
+            projectedRevision: Number(row.projectedRevision),
+            projectionDirty: Boolean(row.projectionDirty),
+            updatedAt: Number(row.updatedAt),
+        }));
+    }
+
+    getBook(name) {
+        const book = this.database.prepare('SELECT * FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+        return book ? this.#renderBook(Number(book.id)) : null;
+    }
+
+    getBookRevision(name) {
+        const row = this.database.prepare('SELECT revision FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+        return row ? Number(row.revision) : 0;
+    }
+
+    replaceBook(name, data, options = {}) {
+        this.#assertWritable();
+        if (!name) throw new TypeError('Lorebook name is required.');
+        const expectedRevision = options.expectedRevision;
+        const scopeId = String(options.scopeId || '').trim();
+        const now = Date.now();
+        const { metadata, entries } = splitBookData(data);
+        const affected = new Set();
+        const result = this.#projectedTransaction(() => {
+            let book = this.database.prepare('SELECT * FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+            const actualRevision = Number(book?.revision || 0);
+            if (Number.isInteger(expectedRevision) && expectedRevision !== actualRevision) {
+                throw new LorebookRevisionConflictError(expectedRevision, actualRevision);
+            }
+            if (!book) {
+                const info = this.database.prepare(`INSERT INTO lorebooks(name, metadata_json, revision,
+                    projection_dirty, created_at, updated_at) VALUES (?, ?, 1, 1, ?, ?)`).run(name, json(metadata), now, now);
+                book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(info.lastInsertRowid);
+            } else {
+                this.database.prepare(`UPDATE lorebooks SET metadata_json = ?, revision = revision + 1,
+                    projection_dirty = 1, updated_at = ? WHERE id = ?`).run(json(metadata), now, book.id);
+                book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(book.id);
+            }
+            const bookId = Number(book.id);
+            affected.add(bookId);
+            if (scopeId) this.#attachScopeWithinTransaction(scopeId, bookId, now);
+            const existing = new Map(this.database.prepare('SELECT * FROM entries WHERE lorebook_id = ?').all(bookId)
+                .map(row => [Number(row.uid), row]));
+            const seen = new Set();
+            for (const [rawUid, rawEntry] of Object.entries(entries)) {
+                const uid = Number(rawUid);
+                if (!Number.isInteger(uid) || uid < 0) throw new TypeError(`Invalid lorebook entry UID: ${rawUid}`);
+                seen.add(uid);
+                const parts = splitEntryData(rawEntry, uid);
+                const current = existing.get(uid);
+                if (current) {
+                    const category = categoryForEntry(rawEntry, options.categoryByUid?.[uid] || current.category);
+                    const extra = withStableId(parts.extra, current.public_id);
+                    this.database.prepare(`UPDATE entries SET category = ?, label = ?, normalized_label = ?, content = ?,
+                        extra_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?`)
+                        .run(category, parts.label, normalize(parts.label), parts.content, json(extra), now, current.id);
+                    this.#replaceKeywords(Number(current.id), parts.primary, parts.secondary);
+                } else {
+                    this.#insertEntry(bookId, uid, rawEntry,
+                        options.categoryByUid?.[uid] || rawEntry?.extensions?.rpgCategory || categoryForBookName(name), now);
+                }
+            }
+            for (const [uid, current] of existing) {
+                if (!seen.has(uid)) this.database.prepare('DELETE FROM entries WHERE id = ?').run(current.id);
+            }
+            return { name: book.name, revision: Number(book.revision), bookId };
+        }, affected);
+        return { ...result, data: this.getBook(name) };
+    }
+
+    deleteBook(name) {
+        this.#assertWritable();
+        const filename = safeBookFilename(name);
+        const now = Date.now();
+        return this.#projectedTransaction(() => {
+            const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+            if (!book) return { deleted: false, deletedProjection: null };
+            this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
+                ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
+            this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
+            return { deleted: true, deletedProjection: filename };
+        }, new Set());
+    }
+
+    attachBookToScope(scopeId, bookName) {
+        this.#assertWritable();
+        const scope = String(scopeId || '').trim();
+        if (!scope) throw new TypeError('scopeId is required.');
+        this.#immediateTransaction(() => {
+            const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(bookName);
+            if (!book) throw new LorebookNotFoundError(bookName);
+            this.#attachScopeWithinTransaction(scope, Number(book.id), Date.now());
+        });
+    }
+
+    #attachScopeWithinTransaction(scopeId, bookId, now) {
+        this.database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)
+            ON CONFLICT(scope_id, lorebook_id) DO NOTHING`).run(scopeId, bookId, now);
+    }
+
+    catalog({ scopeId = '', bookNames = [], excludeIds = [] } = {}) {
+        const names = Array.isArray(bookNames) ? bookNames.map(String).filter(Boolean) : [];
+        const excluded = new Set(Array.isArray(excludeIds) ? excludeIds.map(String) : []);
+        const bookIds = this.#resolveBookIds(scopeId, names);
+        if (!bookIds.length) return [];
+        const placeholders = bookIds.map(() => '?').join(',');
+        const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.label, e.lorebook_id, b.name AS book
+            FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
+            WHERE e.lorebook_id IN (${placeholders}) ORDER BY e.category, e.id`).all(...bookIds);
+        const keywordStatement = this.database.prepare(`SELECT kind, ordinal, value FROM entry_keywords
+            WHERE entry_id = ? ORDER BY kind, ordinal`);
+        return rows.filter(row => !excluded.has(row.public_id)).map(row => ({
+            id: row.public_id,
+            category: row.category,
+            label: row.label,
+            book: row.book,
+            keys: keywordStatement.all(row.id).filter(item => Number(item.kind) === 0).map(item => item.value),
+        }));
+    }
+
+    readEntries(ids) {
+        const values = Array.isArray(ids) ? ids.map(String).filter(Boolean) : [];
+        if (!values.length) return [];
+        const placeholders = values.map(() => '?').join(',');
+        const rows = this.database.prepare(`SELECT e.*, b.name AS book FROM entries e
+            JOIN lorebooks b ON b.id = e.lorebook_id WHERE e.public_id COLLATE NOCASE IN (${placeholders})`).all(...values);
+        const keywordStatement = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
+        const byId = new Map(rows.map(row => [String(row.public_id).toLowerCase(), {
+            id: row.public_id,
+            book: row.book,
+            category: row.category,
+            revision: Number(row.revision),
+            entry: publicEntry(row, keywordStatement.all(row.id)),
+        }]));
+        return values.map(id => byId.get(id.toLowerCase())).filter(Boolean);
+    }
+
+    searchEntries(query, { scopeId = '', bookNames = [], limit = 20 } = {}) {
+        const raw = String(query || '').trim();
+        if (!raw) return [];
+        const cap = Math.max(1, Math.min(100, Number(limit) || 20));
+        const scopeBookIds = this.#resolveBookIds(scopeId, bookNames);
+        if (!scopeBookIds.length) return [];
+        const placeholders = scopeBookIds.map(() => '?').join(',');
+        const ftsQuery = prepareSearchQuery(raw);
+        let rows = [];
+        if (ftsQuery) {
+            try {
+                rows = this.database.prepare(`SELECT e.id, e.public_id, e.label, e.content, e.category, b.name AS book,
+                    bm25(entry_fts) AS rank FROM entry_fts
+                    JOIN entries e ON e.id = entry_fts.rowid JOIN lorebooks b ON b.id = e.lorebook_id
+                    WHERE entry_fts MATCH ? AND e.lorebook_id IN (${placeholders}) ORDER BY rank LIMIT ?`)
+                    .all(ftsQuery, ...scopeBookIds, cap);
+            } catch {
+                rows = [];
+            }
+        }
+        if (!rows.length || raw.length < 3 || /[^\p{L}\p{N}_\s-]/u.test(raw)) {
+            const needle = `%${normalize(raw)}%`;
+            rows = this.database.prepare(`SELECT e.id, e.public_id, e.label, e.content, e.category, b.name AS book,
+                0 AS rank FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
+                WHERE e.lorebook_id IN (${placeholders}) AND (lower(e.public_id) LIKE ? OR lower(e.label) LIKE ?
+                    OR lower(e.content) LIKE ? OR lower(e.search_keywords) LIKE ?) ORDER BY e.id LIMIT ?`)
+                .all(...scopeBookIds, needle, needle, needle, needle, cap);
+        }
+        return rows.map(row => ({
+            id: row.public_id,
+            book: row.book,
+            category: row.category,
+            label: row.label,
+            excerpt: String(row.content || '').slice(0, 240),
+            rank: Number(row.rank || 0),
+        }));
+    }
+
+    commitEntries({ scopeId = 'global', mutationId, operations = [] }) {
+        this.#assertWritable();
+        if (!mutationId || !Array.isArray(operations)) throw new TypeError('mutationId and operations are required.');
+        const scope = String(scopeId || 'global');
+        const requestChecksum = checksum(json(operations));
+        const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
+            WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
+        if (receipt) {
+            if (receipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            if (this.getStatus().dirtyBooks || this.getStatus().tombstones) this.reconcileProjections();
+            return { ...JSON.parse(receipt.response_json), idempotent: true, projection: this.getStatus() };
+        }
+        const affected = new Set();
+        const now = Date.now();
+        const response = this.#projectedTransaction(() => {
+            const created = [];
+            const updated = [];
+            const deleted = [];
+            for (const [operationIndex, operation] of operations.entries()) {
+                if (!operation || typeof operation !== 'object') throw new TypeError(`Invalid operation at index ${operationIndex}.`);
+                const op = String(operation.op || '').toLowerCase();
+                if (op === 'create') {
+                    const book = this.#ensureBookWithinTransaction(operation.book, operation.bookMetadata, now);
+                    affected.add(Number(book.id));
+                    if (scope && scope !== 'global') this.#attachScopeWithinTransaction(scope, Number(book.id), now);
+                    const uid = operation.uid === undefined ? this.#nextUid(Number(book.id)) : Number(operation.uid);
+                    const entry = operation.entry || {
+                        uid,
+                        comment: operation.label,
+                        key: operation.keys || [],
+                        keysecondary: operation.secondaryKeys || [],
+                        content: operation.content || '',
+                        extensions: { ...(operation.extensions || {}), rpgCategory: operation.category || 'WI' },
+                    };
+                    const row = this.#insertEntry(Number(book.id), uid, entry, operation.category, now, true);
+                    created.push({ operationIndex, id: row.public_id, book: book.name, uid });
+                } else if (['append', 'replace', 'patch', 'delete'].includes(op)) {
+                    const row = this.#getEntryRow(operation.id);
+                    affected.add(Number(row.lorebook_id));
+                    if (op === 'append') {
+                        const addition = String(operation.content || '').trim();
+                        const existing = String(row.content || '').trimEnd();
+                        const content = addition && !existing.includes(addition)
+                            ? (existing ? `${existing}\n${addition}` : addition)
+                            : existing;
+                        this.database.prepare('UPDATE entries SET content = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
+                            .run(content, now, row.id);
+                        updated.push(row.public_id);
+                    } else if (op === 'replace') {
+                        this.database.prepare('UPDATE entries SET content = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
+                            .run(String(operation.content || ''), now, row.id);
+                        updated.push(row.public_id);
+                    } else if (op === 'patch') {
+                        const label = operation.label === undefined ? row.label : String(operation.label);
+                        const category = operation.category === undefined ? row.category : normalizePrefix(operation.category);
+                        this.database.prepare(`UPDATE entries SET label = ?, normalized_label = ?, category = ?,
+                            revision = revision + 1, updated_at = ? WHERE id = ?`)
+                            .run(label, normalize(label), category, now, row.id);
+                        if (operation.keys !== undefined || operation.secondaryKeys !== undefined) {
+                            const currentKeywords = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal').all(row.id);
+                            const primary = operation.keys === undefined
+                                ? currentKeywords.filter(item => Number(item.kind) === 0).map(item => item.value)
+                                : operation.keys;
+                            const secondary = operation.secondaryKeys === undefined
+                                ? currentKeywords.filter(item => Number(item.kind) === 1).map(item => item.value)
+                                : operation.secondaryKeys;
+                            this.#replaceKeywords(Number(row.id), primary, secondary);
+                        }
+                        updated.push(row.public_id);
+                    } else {
+                        this.database.prepare('DELETE FROM entries WHERE id = ?').run(row.id);
+                        deleted.push(row.public_id);
+                    }
+                } else if (op === 'consolidate') {
+                    const survivor = this.#getEntryRow(operation.survivorId);
+                    affected.add(Number(survivor.lorebook_id));
+                    if (operation.content !== undefined) {
+                        this.database.prepare('UPDATE entries SET content = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
+                            .run(String(operation.content), now, survivor.id);
+                    }
+                    updated.push(survivor.public_id);
+                    for (const id of operation.targetIds || []) {
+                        if (String(id).toLowerCase() === String(survivor.public_id).toLowerCase()) continue;
+                        const target = this.#getEntryRow(id);
+                        affected.add(Number(target.lorebook_id));
+                        this.database.prepare('DELETE FROM entries WHERE id = ?').run(target.id);
+                        deleted.push(target.public_id);
+                    }
+                } else {
+                    throw new TypeError(`Unsupported lorebook operation: ${operation.op}`);
+                }
+            }
+            for (const bookId of affected) {
+                this.database.prepare(`UPDATE lorebooks SET revision = revision + 1, projection_dirty = 1,
+                    updated_at = ? WHERE id = ?`).run(now, bookId);
+            }
+            const result = { ok: true, created, updated: [...new Set(updated)], deleted: [...new Set(deleted)] };
+            this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
+                response_json, committed_at) VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);
+            this.database.prepare(`DELETE FROM mutation_receipts WHERE scope_id = ? AND mutation_id NOT IN (
+                SELECT mutation_id FROM mutation_receipts WHERE scope_id = ? ORDER BY committed_at DESC, rowid DESC LIMIT ?
+            )`).run(scope, scope, RECEIPT_RETENTION);
+            return result;
+        }, affected);
+        return { ...response, idempotent: false };
+    }
+
+    moveEntry({ id, targetBook, copy = false, targetUid, scopeId = '' }) {
+        this.#assertWritable();
+        const affected = new Set();
+        const now = Date.now();
+        return this.#projectedTransaction(() => {
+            const source = this.#getEntryRow(id);
+            const sourceKeywords = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal').all(source.id);
+            const target = this.#ensureBookWithinTransaction(targetBook, {}, now);
+            affected.add(Number(source.lorebook_id));
+            affected.add(Number(target.id));
+            if (scopeId) this.#attachScopeWithinTransaction(scopeId, Number(target.id), now);
+            const uid = targetUid === undefined ? this.#nextUid(Number(target.id)) : Number(targetUid);
+            if (copy) {
+                const entry = publicEntry(source, sourceKeywords);
+                delete entry.extensions?.[STABLE_ID_EXTENSION];
+                const created = this.#insertEntry(Number(target.id), uid, entry, source.category, now, true);
+                this.#touchBooks(affected, now);
+                return { ok: true, id: created.public_id, sourceId: source.public_id, copied: true, targetBook, uid };
+            }
+            this.database.prepare(`UPDATE entries SET lorebook_id = ?, uid = ?, revision = revision + 1,
+                updated_at = ? WHERE id = ?`).run(target.id, uid, now, source.id);
+            this.#touchBooks(affected, now);
+            return { ok: true, id: source.public_id, copied: false, targetBook, uid };
+        }, affected);
+    }
+
+    rebuildSearchIndex() {
+        this.#immediateTransaction(() => {
+            this.database.exec("INSERT INTO entry_fts(entry_fts) VALUES('rebuild')");
+        });
+    }
+
+    verifySearchIndex() {
+        try {
+            this.database.exec("INSERT INTO entry_fts(entry_fts, rank) VALUES('integrity-check', 1)");
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    repairSearchIndexIfNeeded() {
+        if (this.verifySearchIndex()) return false;
+        this.rebuildSearchIndex();
+        if (!this.verifySearchIndex()) throw new Error('Lorebook FTS5 integrity repair failed.');
+        return true;
+    }
+
+    reconcileProjections() {
+        try {
+            const tombstones = this.database.prepare('SELECT filename FROM projection_tombstones').all();
+            for (const row of tombstones) {
+                fs.rmSync(path.join(this.worldsDirectory, row.filename), { force: true });
+                this.#immediateTransaction(() => {
+                    this.database.prepare('DELETE FROM projection_tombstones WHERE filename = ?').run(row.filename);
+                });
+            }
+            const books = this.database.prepare('SELECT * FROM lorebooks ORDER BY id').all();
+            for (const book of books) {
+                const rendered = json(this.#renderBook(Number(book.id), book));
+                const renderedChecksum = checksum(rendered);
+                const destination = path.join(this.worldsDirectory, safeBookFilename(book.name));
+                let currentChecksum = null;
+                try {
+                    currentChecksum = checksum(fs.readFileSync(destination, 'utf8'));
+                } catch {
+                    currentChecksum = null;
+                }
+                const requiresWrite = Number(book.projection_dirty) === 1
+                    || Number(book.projected_revision) !== Number(book.revision)
+                    || book.projection_checksum !== renderedChecksum
+                    || currentChecksum !== renderedChecksum;
+                if (requiresWrite) writeFileAtomicSync(destination, rendered, 'utf8');
+                if (requiresWrite || Number(book.projection_dirty) === 1) {
+                    this.#immediateTransaction(() => {
+                        this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0, projected_revision = revision,
+                            projection_checksum = ? WHERE id = ?`).run(renderedChecksum, book.id);
+                    });
+                }
+            }
+            this.projectionError = null;
+            return true;
+        } catch (error) {
+            this.projectionError = error;
+            return false;
+        }
+    }
+
+    #immediateTransaction(callback) {
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const result = callback();
+            this.database.exec('COMMIT');
+            return result;
+        } catch (error) {
+            try { this.database.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+            throw error;
+        }
+    }
+
+    #projectedTransaction(callback, affectedBookIds) {
+        const temporaryFiles = [];
+        let result;
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            result = callback();
+            for (const bookId of affectedBookIds) {
+                const book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(bookId);
+                if (!book) continue;
+                const destination = path.join(this.worldsDirectory, safeBookFilename(book.name));
+                const temporary = path.join(this.worldsDirectory, `.${path.basename(destination)}.${crypto.randomUUID()}.pending`);
+                const serialized = json(this.#renderBook(Number(book.id), book));
+                writeFileAtomicSync(temporary, serialized, 'utf8');
+                temporaryFiles.push({ bookId: Number(book.id), destination, temporary, serialized });
+            }
+            this.testHooks.beforeDatabaseCommit?.();
+            this.database.exec('COMMIT');
+        } catch (error) {
+            try { this.database.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+            for (const item of temporaryFiles) fs.rmSync(item.temporary, { force: true });
+            throw error;
+        }
+
+        const projectionFailures = [];
+        for (const item of temporaryFiles) {
+            try {
+                this.testHooks.beforeProjectionPublish?.(item);
+                fs.renameSync(item.temporary, item.destination);
+                this.database.exec('BEGIN IMMEDIATE');
+                try {
+                    this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0,
+                        projected_revision = revision, projection_checksum = ? WHERE id = ?`)
+                        .run(checksum(item.serialized), item.bookId);
+                    this.database.exec('COMMIT');
+                } catch (error) {
+                    this.database.exec('ROLLBACK');
+                    throw error;
+                }
+            } catch (error) {
+                projectionFailures.push({ bookId: item.bookId, error });
+                fs.rmSync(item.temporary, { force: true });
+            }
+        }
+        const tombstones = this.database.prepare('SELECT filename FROM projection_tombstones').all();
+        for (const row of tombstones) {
+            try {
+                this.testHooks.beforeProjectionDelete?.(row.filename);
+                fs.rmSync(path.join(this.worldsDirectory, row.filename), { force: true });
+                this.#immediateTransaction(() => {
+                    this.database.prepare('DELETE FROM projection_tombstones WHERE filename = ?').run(row.filename);
+                });
+            } catch (error) {
+                projectionFailures.push({ filename: row.filename, error });
+            }
+        }
+        if (projectionFailures.length) {
+            this.projectionError = new Error(projectionFailures.map(item => item.error.message).join('; '));
+        }
+        const revisions = [...affectedBookIds].map(bookId => {
+            const row = this.database.prepare('SELECT name, revision, projection_dirty FROM lorebooks WHERE id = ?').get(bookId);
+            return row ? { name: row.name, revision: Number(row.revision), projectionDirty: Boolean(row.projection_dirty) } : null;
+        }).filter(Boolean);
+        return {
+            ...result,
+            revisions,
+            projection: projectionFailures.length ? 'dirty' : 'current',
+            projectionWarnings: projectionFailures.map(item => item.error.message),
+        };
+    }
+
+    #ensureBookWithinTransaction(name, metadata = {}, now = Date.now()) {
+        if (!name) throw new TypeError('Target lorebook name is required.');
+        let book = this.database.prepare('SELECT * FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+        if (!book) {
+            const info = this.database.prepare(`INSERT INTO lorebooks(name, metadata_json, revision,
+                projection_dirty, created_at, updated_at) VALUES (?, ?, 1, 1, ?, ?)`).run(name, json(metadata || {}), now, now);
+            book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(info.lastInsertRowid);
+        }
+        return book;
+    }
+
+    #getEntryRow(id) {
+        const row = this.database.prepare('SELECT * FROM entries WHERE public_id = ? COLLATE NOCASE').get(id);
+        if (!row) throw new LorebookNotFoundError(id);
+        return row;
+    }
+
+    #nextUid(bookId) {
+        return Number(this.database.prepare('SELECT coalesce(max(uid), -1) + 1 AS uid FROM entries WHERE lorebook_id = ?').get(bookId).uid);
+    }
+
+    #insertEntry(bookId, uid, entry, explicitCategory, now, managed = false) {
+        const parts = splitEntryData(entry, uid);
+        const category = categoryForEntry(entry, explicitCategory);
+        if (managed) {
+            const duplicate = this.database.prepare(`SELECT public_id FROM entries
+                WHERE lorebook_id = ? AND normalized_label = ?`).get(bookId, normalize(parts.label));
+            if (duplicate) throw new TypeError(`An entry named "${parts.label}" already exists as ${duplicate.public_id}.`);
+        }
+        const requestedId = stableIdFromExtra(parts.extra);
+        const requestedMatch = requestedId?.match(PUBLIC_ID_PATTERN);
+        let numericId = requestedMatch ? Number(requestedMatch[2]) : null;
+        let prefix = requestedMatch ? requestedMatch[1] : category;
+        if (numericId) {
+            const allocated = Number(this.database.prepare("SELECT coalesce(seq, 0) AS seq FROM sqlite_sequence WHERE name = 'entries'").get()?.seq || 0);
+            const collision = this.database.prepare('SELECT 1 FROM entries WHERE id = ? OR public_id = ? COLLATE NOCASE').get(numericId, requestedId);
+            if (collision || numericId <= allocated) {
+                numericId = null;
+                prefix = category;
+            }
+        }
+        let info;
+        const placeholder = `PENDING:${crypto.randomUUID()}`;
+        const extraWithoutStaleId = withStableId(parts.extra, placeholder);
+        if (numericId) {
+            info = this.database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category,
+                label, normalized_label, content, extra_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(numericId, requestedId, prefix, bookId, uid, category, parts.label, normalize(parts.label),
+                    parts.content, json(extraWithoutStaleId), now, now);
+        } else {
+            info = this.database.prepare(`INSERT INTO entries(public_id, id_prefix, lorebook_id, uid, category,
+                label, normalized_label, content, extra_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(placeholder, prefix, bookId, uid, category, parts.label, normalize(parts.label), parts.content,
+                    json(extraWithoutStaleId), now, now);
+            numericId = Number(info.lastInsertRowid);
+        }
+        const publicId = requestedId && Number(requestedMatch?.[2]) === numericId ? requestedId : `${normalizePrefix(prefix)}:${numericId}`;
+        this.database.prepare('UPDATE entries SET public_id = ?, id_prefix = ?, extra_json = ? WHERE id = ?')
+            .run(publicId, normalizePrefix(prefix), json(withStableId(parts.extra, publicId)), numericId);
+        this.#replaceKeywords(numericId, parts.primary, parts.secondary);
+        return this.database.prepare('SELECT * FROM entries WHERE id = ?').get(numericId);
+    }
+
+    #replaceKeywords(entryId, primary, secondary) {
+        this.database.prepare('DELETE FROM entry_keywords WHERE entry_id = ?').run(entryId);
+        const insert = this.database.prepare(`INSERT INTO entry_keywords(entry_id, kind, ordinal, value, normalized_value)
+            VALUES (?, ?, ?, ?, ?)`);
+        for (const [kind, values] of [[0, primary], [1, secondary]]) {
+            const list = Array.isArray(values) ? values : [];
+            for (const [ordinal, value] of list.entries()) insert.run(entryId, kind, ordinal, String(value), normalize(value));
+        }
+    }
+
+    #touchBooks(bookIds, now) {
+        for (const bookId of bookIds) {
+            this.database.prepare(`UPDATE lorebooks SET revision = revision + 1, projection_dirty = 1,
+                updated_at = ? WHERE id = ?`).run(now, bookId);
+        }
+    }
+
+    #resolveBookIds(scopeId, bookNames) {
+        const ids = new Set();
+        if (scopeId) {
+            for (const row of this.database.prepare('SELECT lorebook_id AS id FROM scope_books WHERE scope_id = ?').all(String(scopeId))) {
+                ids.add(Number(row.id));
+            }
+        }
+        const names = Array.isArray(bookNames) ? bookNames.map(String).filter(Boolean) : [];
+        if (names.length) {
+            const placeholders = names.map(() => '?').join(',');
+            for (const row of this.database.prepare(`SELECT id FROM lorebooks WHERE name COLLATE NOCASE IN (${placeholders})`).all(...names)) {
+                ids.add(Number(row.id));
+            }
+        }
+        return [...ids];
+    }
+
+    #renderBook(bookId, existingBook = null) {
+        const book = existingBook || this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(bookId);
+        if (!book) return null;
+        const metadata = JSON.parse(book.metadata_json || '{}');
+        const rows = this.database.prepare('SELECT * FROM entries WHERE lorebook_id = ? ORDER BY uid').all(bookId);
+        const keywordStatement = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
+        const entries = {};
+        for (const row of rows) entries[row.uid] = publicEntry(row, keywordStatement.all(row.id));
+        return { ...metadata, entries };
+    }
+
+    #importUnknownProjectionFiles() {
+        const files = fs.readdirSync(this.worldsDirectory, { withFileTypes: true })
+            .filter(item => item.isFile() && path.extname(item.name).toLowerCase() === '.json');
+        for (const file of files) {
+            const name = path.parse(file.name).name;
+            if (this.database.prepare('SELECT 1 FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name)) continue;
+            try {
+                const data = JSON.parse(fs.readFileSync(path.join(this.worldsDirectory, file.name), 'utf8'));
+                if (data && typeof data === 'object' && data.entries && typeof data.entries === 'object') {
+                    this.replaceBook(name, data);
+                }
+            } catch (error) {
+                console.warn(`[Lorebooks] Failed to import projection ${file.name}:`, error.message);
+            }
+        }
+    }
+}
+
+export { STABLE_ID_EXTENSION, checksum as checksumLorebookProjection, safeBookFilename };

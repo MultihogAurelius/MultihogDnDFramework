@@ -7,8 +7,9 @@
  * @param {string} key
  * @param {Record<string, string>} bookRenameMap
  */
-export function remapBookKeyedKey(key, bookRenameMap) {
+export function remapBookKeyedKey(key, bookRenameMap, entryIdMap = {}) {
     const k = String(key || '');
+    if (entryIdMap?.[k]) return entryIdMap[k];
     if (!bookRenameMap || !Object.keys(bookRenameMap).length) return k;
     const idx = k.indexOf('::');
     if (idx < 0) return bookRenameMap[k] || k;
@@ -23,9 +24,9 @@ export function remapBookKeyedKey(key, bookRenameMap) {
  * @param {string[]} list
  * @param {Record<string, string>} bookRenameMap
  */
-export function remapBookKeyedList(list, bookRenameMap) {
+export function remapBookKeyedList(list, bookRenameMap, entryIdMap = {}) {
     if (!Array.isArray(list)) return [];
-    return list.map((k) => remapBookKeyedKey(k, bookRenameMap));
+    return list.map((k) => remapBookKeyedKey(k, bookRenameMap, entryIdMap));
 }
 
 /**
@@ -33,11 +34,11 @@ export function remapBookKeyedList(list, bookRenameMap) {
  * @param {Record<string, any>|null|undefined} map
  * @param {Record<string, string>} bookRenameMap
  */
-export function remapBookKeyedMap(map, bookRenameMap) {
+export function remapBookKeyedMap(map, bookRenameMap, entryIdMap = {}) {
     if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
     const out = {};
     for (const [k, v] of Object.entries(map)) {
-        out[remapBookKeyedKey(k, bookRenameMap)] = JSON.parse(JSON.stringify(v));
+        out[remapBookKeyedKey(k, bookRenameMap, entryIdMap)] = JSON.parse(JSON.stringify(v));
     }
     return out;
 }
@@ -46,7 +47,7 @@ export function remapBookKeyedMap(map, bookRenameMap) {
  * @param {any[]} log
  * @param {Record<string, string>} bookRenameMap
  */
-function remapRouterLog(log, bookRenameMap) {
+function remapRouterLog(log, bookRenameMap, entryIdMap = {}) {
     if (!Array.isArray(log) || !bookRenameMap || !Object.keys(bookRenameMap).length) {
         return Array.isArray(log) ? JSON.parse(JSON.stringify(log)) : [];
     }
@@ -54,7 +55,7 @@ function remapRouterLog(log, bookRenameMap) {
     return log.map((entry) => {
         const copy = { ...entry };
         for (const f of keyFields) {
-            if (Array.isArray(copy[f])) copy[f] = remapBookKeyedList(copy[f], bookRenameMap);
+            if (Array.isArray(copy[f])) copy[f] = remapBookKeyedList(copy[f], bookRenameMap, entryIdMap);
         }
         return copy;
     });
@@ -69,7 +70,7 @@ function remapRouterLog(log, bookRenameMap) {
  * @param {string} newPrefix
  * @param {Record<string, string>} bookRenameMap
  */
-export function copyChatStatePartition(s, oldId, newId, newPrefix, bookRenameMap = {}) {
+export function copyChatStatePartition(s, oldId, newId, newPrefix, bookRenameMap = {}, entryIdMap = {}, lorebookScopeId = '') {
     if (!s.chatStates) s.chatStates = {};
     const source = s.chatStates[oldId];
     if (!source) {
@@ -81,10 +82,11 @@ export function copyChatStatePartition(s, oldId, newId, newPrefix, bookRenameMap
     if (Array.isArray(copy.campaignBooks) && Object.keys(bookRenameMap).length) {
         copy.campaignBooks = copy.campaignBooks.map((n) => bookRenameMap[n] || n);
     }
-    copy.activeRouterKeys = remapBookKeyedList(copy.activeRouterKeys, bookRenameMap);
-    copy.activeWorldKeys = remapBookKeyedList(copy.activeWorldKeys, bookRenameMap);
-    copy.keywordActivatedKeys = remapBookKeyedList(copy.keywordActivatedKeys, bookRenameMap);
-    copy.routerLog = remapRouterLog(copy.routerLog, bookRenameMap);
+    copy.activeRouterKeys = remapBookKeyedList(copy.activeRouterKeys, bookRenameMap, entryIdMap);
+    copy.activeWorldKeys = remapBookKeyedList(copy.activeWorldKeys, bookRenameMap, entryIdMap);
+    copy.keywordActivatedKeys = remapBookKeyedList(copy.keywordActivatedKeys, bookRenameMap, entryIdMap);
+    copy.pinnedRouterKeys = remapBookKeyedList(copy.pinnedRouterKeys, bookRenameMap, entryIdMap);
+    copy.routerLog = remapRouterLog(copy.routerLog, bookRenameMap, entryIdMap);
 
     // Relationship stats are keyed by Book::UID. Cloned lorebooks get new names, so
     // the maps must follow the rename or the branch renders every NPC at 0/0.
@@ -94,8 +96,9 @@ export function copyChatStatePartition(s, oldId, newId, newPrefix, bookRenameMap
     const relLogSource = Object.prototype.hasOwnProperty.call(copy, 'npcRelationshipLog')
         ? copy.npcRelationshipLog
         : (s.npcRelationshipLog || {});
-    copy.npcRelationshipValues = remapBookKeyedMap(relValuesSource, bookRenameMap);
-    copy.npcRelationshipLog = remapBookKeyedMap(relLogSource, bookRenameMap);
+    copy.npcRelationshipValues = remapBookKeyedMap(relValuesSource, bookRenameMap, entryIdMap);
+    copy.npcRelationshipLog = remapBookKeyedMap(relLogSource, bookRenameMap, entryIdMap);
+    copy.lorebookScopeId = lorebookScopeId || `scope-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     s.chatStates[newId] = copy;
     return copy;

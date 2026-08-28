@@ -127,6 +127,7 @@
         "start:no-csrf": "node server.js --disableCsrf",
         "lint": "eslint \"src/**/*.js\" \"public/**/*.js\" ./*.js",
         "lint:fix": "eslint \"src/**/*.js\" \"public/**/*.js\" ./*.js --fix",
+        "reset:user-content": "node scripts/reset-user-content.js",
         "plugins:update": "node plugins update",
         "plugins:install": "node plugins install"
     },

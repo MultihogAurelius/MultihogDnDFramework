@@ -20,12 +20,6 @@ export class MutationReuseError extends AppStateError {
     }
 }
 
-export class WriterLeaseError extends AppStateError {
-    constructor(message = 'This browser tab does not hold the writer lease.') {
-        super(message, 'WRITER_LEASE_REQUIRED', 423);
-    }
-}
-
 export class MigrationError extends AppStateError {
     constructor(message, details = undefined) {
         super(message, 'MIGRATION_FAILED', 503, details);

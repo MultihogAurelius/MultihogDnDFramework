@@ -73,18 +73,11 @@ describe('panel router view', () => {
         ]);
         const content = `[CORE]\nA compact location premise.\n[/CORE]\n\n[MAP]\n${'private-map-data '.repeat(200)}\n[/MAP]`;
         const settings = {
-            activeRouterKeys: ['Campaign_Locations::7'],
+            activeRouterKeys: ['LOC:7'],
             pinnedRouterKeys: [],
             keywordActivatedKeys: [],
             routerLog: [],
             worldProgressionEnabled: false,
-        };
-        globalThis.SillyTavern = {
-            getContext: () => ({
-                loadWorldInfo: vi.fn().mockResolvedValue({
-                    entries: { 7: { key: ['Old Keep'], comment: 'Old Keep', content } },
-                }),
-            }),
         };
         const render = createRouterViewRenderer({
             agentPanel: { querySelector: (selector) => elements.get(selector) || null },
@@ -94,6 +87,10 @@ describe('panel router view', () => {
             getSettings: () => settings,
             parseInWorldTime: () => null,
             saveSettings: vi.fn(),
+            readLorebookEntries: vi.fn().mockResolvedValue([{
+                id: 'LOC:7',
+                entry: { uid: 7, key: ['Old Keep'], comment: 'Old Keep', content },
+            }]),
         });
 
         await render();

@@ -18,6 +18,11 @@ describe('startup settings persistence gate', () => {
         expect(indexSource.slice(gateCheck, doSaveStart)).toContain('_startupSavePendingForce');
     });
 
+    it('does not turn an immediate forced save into an unthrottled manual checkpoint', () => {
+        expect(indexSource).toContain("reason: pendingReason || checkpointReason || 'interval'");
+        expect(indexSource).not.toContain("useForce ? 'manual' : 'interval'");
+    });
+
     it('releases persistence only after both core settings and a real chat projection are ready', () => {
         const bootLoad = indexSource.indexOf('const restoredBootChat = preserveLiveBootState');
         const portraitMigration = indexSource.indexOf('await runPortraitMigrationIfNeeded()', bootLoad);

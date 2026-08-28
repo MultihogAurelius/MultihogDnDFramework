@@ -96,7 +96,7 @@ const KNOWN_PARTITION_KEYS = new Set([
     'worldProgressionExclusionList', 'use24hTime', 'useDdMmYyFormat',
     'mapEvolutionWorldReportLookback', 'mapEvolutionWorldReportApplications',
     'initialDate', 'initialTime', 'npcRelationshipMax', 'npcRelationshipValues',
-    'npcRelationshipLog', 'setup', 'campaignBooks',
+    'npcRelationshipLog', 'setup', 'campaignBooks', 'lorebookScopeId',
     'lastImmersionSceneArtPath', 'lastImmersionSceneArtChatLen',
     'playerCharacter', 'dungeonReality', 'adventureCompanion',
 ]);

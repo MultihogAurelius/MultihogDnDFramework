@@ -1,4 +1,10 @@
 import { appStateClient } from '../../../../app-state-client.js';
+import {
+    mergeLiveProjectionIntoCampaign,
+    preserveStoredImageMaps,
+    shouldPreserveStoredImageMaps,
+} from './campaign-split.js';
+import { getPortraitMapMutationEpoch } from './portrait-chat-scope.js';
 
 const CAMPAIGN_KEYS = [
     'currentMemo', 'combatDefeatedUi', 'memoPersistedAt', 'memoPersistedBy', 'memoHistory',
@@ -36,6 +42,7 @@ let globalRevision = 0;
 let globalSerialized = '';
 const campaignRevisions = new Map();
 const campaignSerialized = new Map();
+const persistedPortraitEpoch = new Map();
 let drainPromise = null;
 let pendingSnapshot = null;
 let pendingReason = null;
@@ -51,11 +58,34 @@ function clone(value) {
 function splitRuntime(settings, chatId) {
     const global = clone(settings);
     const states = global.chatStates && typeof global.chatStates === 'object' ? global.chatStates : {};
-    const campaign = chatId ? clone(states[chatId] || {}) : null;
+    const campaign = chatId ? mergeLiveProjectionIntoCampaign(global, states[chatId], CAMPAIGN_KEYS) : null;
     delete global.chatStates;
     delete global.chatStateProjectionOwner;
     for (const key of CAMPAIGN_KEYS) delete global[key];
     return { global, campaign };
+}
+
+function parseSerializedCampaign(serialized) {
+    if (!serialized) return {};
+    try {
+        const value = JSON.parse(serialized);
+        return value && typeof value === 'object' ? value : {};
+    } catch {
+        return {};
+    }
+}
+
+function restoreImageMapsToLive(chatId, campaign) {
+    const live = settingsRoot?.[moduleName];
+    if (!live || !chatId || !campaign) return;
+    if (!live.chatStates || typeof live.chatStates !== 'object') live.chatStates = {};
+    const partition = live.chatStates[chatId] && typeof live.chatStates[chatId] === 'object'
+        ? live.chatStates[chatId]
+        : {};
+    preserveStoredImageMaps(partition, campaign);
+    live.chatStates[chatId] = partition;
+    const active = String(live.chatStateProjectionOwner || SillyTavern.getContext().getCurrentChatId?.() || '');
+    if (active === chatId) preserveStoredImageMaps(live, campaign);
 }
 
 function projectCampaign(settings, chatId, campaign) {
@@ -76,7 +106,6 @@ async function sendDocument(url, value, expectedRevision, checkpointReason, extr
             value,
             expectedRevision,
             mutationId: crypto.randomUUID(),
-            leaseToken: appStateClient.leaseToken,
             checkpointReason,
         });
         const result = await response.json().catch(() => ({}));
@@ -101,13 +130,24 @@ async function persistSnapshot(settings, checkpointReason = 'interval') {
         globalSerialized = nextGlobalSerialized;
     }
     if (chatId && split.campaign) {
+        const mutationEpoch = getPortraitMapMutationEpoch(chatId);
+        const allowEmptyImageMaps = !shouldPreserveStoredImageMaps({
+            checkpointReason,
+            mutationEpoch,
+            persistedEpoch: persistedPortraitEpoch.get(chatId) || 0,
+        });
+        if (!allowEmptyImageMaps) {
+            const restored = preserveStoredImageMaps(split.campaign, parseSerializedCampaign(campaignSerialized.get(chatId)));
+            if (restored) restoreImageMapsToLive(chatId, split.campaign);
+        }
         const nextCampaignSerialized = JSON.stringify(split.campaign);
         if (nextCampaignSerialized !== campaignSerialized.get(chatId)) {
             const result = await sendDocument('/api/app-state/multihog/campaign/save', split.campaign,
-                campaignRevisions.get(chatId) || 0, checkpointReason, { chatId });
+                campaignRevisions.get(chatId) || 0, checkpointReason, { chatId, allowEmptyImageMaps });
             campaignRevisions.set(chatId, Number(result.revision));
             campaignSerialized.set(chatId, nextCampaignSerialized);
         }
+        persistedPortraitEpoch.set(chatId, mutationEpoch);
     }
     dirty = false;
     failed = null;
@@ -130,6 +170,7 @@ export async function initializeDurablePersistence(options) {
         runtime.chatStates[document.key] = clone(document.value);
         campaignRevisions.set(document.key, Number(document.revision));
         campaignSerialized.set(document.key, JSON.stringify(document.value));
+        persistedPortraitEpoch.set(document.key, getPortraitMapMutationEpoch(document.key));
     }
     projectCampaign(runtime, options.chatId, runtime.chatStates[options.chatId]);
     settingsRoot[moduleName] = runtime;
@@ -144,13 +185,6 @@ export function shouldBlockPersistenceUnload() { return Boolean(dirty || drainPr
 export function getPersistenceStatus() { return { unsafe: Boolean(failed), dirty, pending: Boolean(drainPromise), error: failed?.message || null }; }
 
 export function checkpointMultihogState(settings, options = {}) {
-    // A non-writer tab still receives the authoritative projection for display,
-    // but startup normalization and UI hooks must never turn into write attempts.
-    if (!appStateClient.leaseToken) {
-        dirty = false;
-        statusListener({ unsafe: false, readonly: true });
-        return Promise.resolve({ readonly: true });
-    }
     dirty = true;
     pendingSnapshot = clone(settings);
     pendingReason = options.reason || options.checkpointReason || pendingReason || 'interval';

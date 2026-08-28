@@ -1,5 +1,6 @@
 import { AppStateError } from './errors.js';
 import { migrateLegacySettings } from './migration.js';
+import { absorbPortraitFilesIntoRepository } from './portrait-file-links.js';
 import { AppStateRepository } from './repository.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 
@@ -26,6 +27,9 @@ export function initializeAppStateRoot(userRoot) {
     try {
         const repository = new AppStateRepository(userRoot);
         migrateLegacySettings(repository, userRoot);
+        try { absorbPortraitFilesIntoRepository(repository, userRoot); } catch (error) {
+            console.warn('[App State] Portrait file absorption failed:', error);
+        }
         repositories.set(userRoot, repository);
         failures.delete(userRoot);
         return repository;

@@ -45,8 +45,8 @@ describe('router.js pin enforcement', () => {
     });
 
     it('getLorebookManifest exposes is_pinned and reconciles pinned into active pools', () => {
-        expect(routerSource).toContain('is_pinned: pinnedSet.has(id)');
-        expect(routerSource).toContain('// Reconcile pinned entries into the active pools');
+        expect(routerSource).toContain('is_pinned: pinnedSet.has(row.id)');
+        expect(routerSource).toContain('for (const id of pinnedSet)');
     });
 
     it('applyAction silently ignores deactivate for pinned entries', () => {
@@ -81,7 +81,7 @@ describe('router.js pin enforcement', () => {
 
     it('delete/consolidate paths strip pinnedRouterKeys', () => {
         expect(routerSource).toContain('settings.pinnedRouterKeys = settings.pinnedRouterKeys.filter(k => k !== id);');
-        expect(routerSource).toMatch(/settings\.pinnedRouterKeys\s*=\s*\(settings\.pinnedRouterKeys\s*\|\|\s*\[\]\)\s*\n?\s*\.filter\(k\s*=>\s*k\s*!==\s*targetId\)/);
+        expect(routerSource).toMatch(/settings\.pinnedRouterKeys\s*=\s*\(settings\.pinnedRouterKeys\s*\|\|\s*\[\]\)\s*\n?\s*\.filter\(k\s*=>\s*k\s*!==\s*targetPublicId\)/);
     });
 });
 

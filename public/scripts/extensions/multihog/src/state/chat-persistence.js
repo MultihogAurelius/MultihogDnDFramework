@@ -585,6 +585,8 @@ export function saveChatState(chatId, opts = {}) {
 
         // Preserve lorebook stack link — written by Link button and router, not by normal state saves
         campaignBooks: existing.campaignBooks || [],
+        // Immutable database scope for this campaign. Branching deliberately assigns a new UUID.
+        lorebookScopeId: existing.lorebookScopeId || '',
 
         // Real-Time Mode: last scene location we generated art for (survives F5)
         lastImmersionSceneArtPath: existing.lastImmersionSceneArtPath || null,

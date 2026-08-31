@@ -25,12 +25,8 @@ const FOLDER_NAME = (function () {
 })();
 
 const DOC_URL = `/scripts/extensions/${FOLDER_NAME}/docs/multihogDnDdoc.md`;
-const PREFS_STORAGE_KEY = 'rpg_tracker_chat_prefs_v1';
-/** Per-chat Adventure Companion sessions (always keyed by ST chat id). */
-const COMPANION_BY_CHAT_KEY = 'rpg_tracker_companion_by_chat_v1';
-/** Legacy keys migrated once into PREFS_STORAGE_KEY */
-const LEGACY_HISTORY_KEY = 'rpg_tracker_tutorial_chat';
-const LEGACY_LOOKBACK_KEY = 'rpg_tracker_tutorial_lookback';
+const MAX_TRANSCRIPT_MESSAGES = 100;
+const MAX_TRANSCRIPT_BYTES = 512 * 1024;
 
 const SHELL_VERSION = '9';
 const DETACHED_CHAT_KEY = 'rpg_tracker_adventure_companion_detached';
@@ -193,62 +189,7 @@ function defaultPrefs() {
  * @returns {ChatPrefs}
  */
 function loadPrefs() {
-    const base = defaultPrefs();
-    try {
-        const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            return mergePrefs(base, parsed);
-        }
-    } catch (_) { /* migrate below */ }
-
-    // One-time migrate legacy tutorial-only storage
-    try {
-        const legacyHist = localStorage.getItem(LEGACY_HISTORY_KEY);
-        const legacyLook = localStorage.getItem(LEGACY_LOOKBACK_KEY);
-        if (legacyHist || legacyLook != null) {
-            if (legacyHist) {
-                const parsed = JSON.parse(legacyHist);
-                if (Array.isArray(parsed)) {
-                    base.companion.history = parsed
-                        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-                        .map((m) => ({ role: m.role, content: m.content }));
-                }
-            }
-            if (legacyLook != null && legacyLook !== '') {
-                const n = parseInt(legacyLook, 10);
-                if (Number.isFinite(n) && n >= 0) base.companion.lookback = Math.min(100, n);
-            }
-            savePrefs(base);
-            localStorage.removeItem(LEGACY_HISTORY_KEY);
-            localStorage.removeItem(LEGACY_LOOKBACK_KEY);
-        }
-    } catch (_) { /* ignore */ }
-
-    return base;
-}
-
-/**
- * @param {ChatPrefs} base
- * @param {any} parsed
- * @returns {ChatPrefs}
- */
-function mergePrefs(base, parsed) {
-    if (!parsed || typeof parsed !== 'object') return base;
-    const legacyCompanion = mergeModePrefs(base.companion, parsed.companion);
-    const legacyTutorial = mergeModePrefs(base.companion, parsed.tutorial);
-    const companion = legacyCompanion.history.length
-        ? legacyCompanion
-        : (parsed.mode === 'tutorial' && legacyTutorial.history.length ? legacyTutorial : legacyCompanion);
-    return {
-        tutorialMode: typeof parsed.tutorialMode === 'boolean'
-            ? parsed.tutorialMode
-            : parsed.mode === 'tutorial',
-        injectLore: !!parsed.injectLore,
-        injectMemo: !!parsed.injectMemo,
-        injectMap: !!parsed.injectMap,
-        companion,
-    };
+    return defaultPrefs();
 }
 
 /**
@@ -275,20 +216,15 @@ function mergeModePrefs(base, parsed) {
 
 /** @param {ChatPrefs} prefs */
 function savePrefs(prefs) {
-    try {
-        // Companion history is per-chat — strip it from the global prefs blob.
-        const toStore = {
-            ...prefs,
-            companion: {
-                lookback: prefs.companion.lookback,
-                lookbackAll: prefs.companion.lookbackAll,
-                history: [],
-            },
-        };
-        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(toStore));
-    } catch (err) {
-        console.warn('[CHAT] Could not persist prefs:', err);
-    }
+    const settings = getSettings();
+    settings.adventureCompanionPreferences = {
+        tutorialMode: !!prefs.tutorialMode,
+        injectLore: !!prefs.injectLore,
+        injectMemo: !!prefs.injectMemo,
+        injectMap: !!prefs.injectMap,
+        lookback: prefs.companion.lookback,
+        lookbackAll: prefs.companion.lookbackAll,
+    };
     persistCompanionSnapshot(prefs.companion);
     syncCompanionSettingsDrawerUi(prefs);
 }
@@ -306,26 +242,12 @@ function resolveActiveChatId() {
 /**
  * @returns {Record<string, any>}
  */
-function readCompanionByChatMap() {
-    try {
-        const raw = localStorage.getItem(COMPANION_BY_CHAT_KEY);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch (_) {
-        return {};
-    }
-}
-
-/**
- * @param {Record<string, any>} map
- */
-function writeCompanionByChatMap(map) {
-    try {
-        localStorage.setItem(COMPANION_BY_CHAT_KEY, JSON.stringify(map));
-    } catch (err) {
-        console.warn('[CHAT] Could not persist companion-by-chat map:', err);
-    }
+function boundTranscript(history) {
+    const result = (Array.isArray(history) ? history : [])
+        .filter(message => message && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string')
+        .slice(-MAX_TRANSCRIPT_MESSAGES).map(message => ({ role: message.role, content: message.content }));
+    while (result.length && new TextEncoder().encode(JSON.stringify(result)).byteLength > MAX_TRANSCRIPT_BYTES) result.shift();
+    return result;
 }
 
 /**
@@ -336,21 +258,21 @@ function snapshotCompanion(companion) {
     return {
         lookback: companion?.lookback ?? 5,
         lookbackAll: !!companion?.lookbackAll,
-        history: JSON.parse(JSON.stringify(companion?.history || [])),
+        history: boundTranscript(companion?.history),
     };
 }
 
-/** Keep global lookback prefs; only the conversation history is per-chat. */
+/** Keep global lookback prefs; only the conversation history is campaign-owned. */
 function companionWithPreservedLookback(history) {
     return {
         lookback: _prefs.companion?.lookback ?? 5,
         lookbackAll: !!_prefs.companion?.lookbackAll,
-        history: Array.isArray(history) ? history : [],
+        history: boundTranscript(history),
     };
 }
 
 /**
- * Snapshot of Adventure Companion state for the active chat (Chat Link + local map).
+ * Snapshot of Adventure Companion state for the active SQLite campaign.
  */
 export function getAdventureCompanionSnapshot() {
     return snapshotCompanion(_prefs.companion);
@@ -362,18 +284,13 @@ export function getAdventureCompanionSnapshot() {
  */
 export function applyAdventureCompanionSnapshot(snap, opts = {}) {
     if (snap && typeof snap === 'object') {
-        // Lookback is global (localStorage prefs). Chat-linked snaps only restore history.
+        // Lookback is global configuration. Campaign documents restore only history.
         const merged = mergeModePrefs(defaultCompanionPrefs(), snap);
         _prefs.companion = companionWithPreservedLookback(merged.history);
     } else if (opts.resetIfMissing) {
         _prefs.companion = companionWithPreservedLookback([]);
     }
-    const chatId = resolveActiveChatId();
-    if (chatId) {
-        const map = readCompanionByChatMap();
-        map[chatId] = snapshotCompanion(_prefs.companion);
-        writeCompanionByChatMap(map);
-    }
+    getSettings().adventureCompanion = snapshotCompanion(_prefs.companion);
     if (_chatOpen) {
         syncChromeFromPrefs();
         renderTranscript();
@@ -387,20 +304,12 @@ function persistCompanionSnapshot(companion) {
     const chatId = resolveActiveChatId();
     if (!chatId) return;
     const snap = snapshotCompanion(companion);
-    const map = readCompanionByChatMap();
-    map[chatId] = snap;
-    writeCompanionByChatMap(map);
-
     const s = getSettings();
-    if (s.chatLinkEnabled) {
-        if (!s.chatStates) s.chatStates = {};
-        if (!s.chatStates[chatId]) s.chatStates[chatId] = {};
-        s.chatStates[chatId].adventureCompanion = snap;
-    }
+    s.adventureCompanion = snap;
 }
 
 /**
- * Load Adventure Companion session for a chat id (Chat Link partition first, then local map).
+ * Load Adventure Companion state from the already-active SQLite campaign.
  * @param {string|null|undefined} chatId
  */
 function loadCompanionForChat(chatId) {
@@ -409,23 +318,24 @@ function loadCompanionForChat(chatId) {
         return;
     }
     const s = getSettings();
-    const fromLink = s.chatLinkEnabled ? s.chatStates?.[chatId]?.adventureCompanion : null;
+    const preferences = s.adventureCompanionPreferences;
+    if (preferences && typeof preferences === 'object') {
+        _prefs.tutorialMode = !!preferences.tutorialMode;
+        _prefs.injectLore = !!preferences.injectLore;
+        _prefs.injectMemo = !!preferences.injectMemo;
+        _prefs.injectMap = !!preferences.injectMap;
+        _prefs.companion.lookback = Math.max(0, Math.min(100, Number(preferences.lookback) || 0));
+        _prefs.companion.lookbackAll = !!preferences.lookbackAll;
+    }
+    const fromLink = s.adventureCompanion;
     if (fromLink && typeof fromLink === 'object') {
         const merged = mergeModePrefs(defaultCompanionPrefs(), fromLink);
-        _prefs.companion = companionWithPreservedLookback(merged.history);
-        return;
-    }
-    const map = readCompanionByChatMap();
-    if (map[chatId] && typeof map[chatId] === 'object') {
-        const merged = mergeModePrefs(defaultCompanionPrefs(), map[chatId]);
         _prefs.companion = companionWithPreservedLookback(merged.history);
         return;
     }
     // An unseen chat must always begin clean. At this point `_prefs.companion`
     // still holds the departing chat's live session, so using it as a "legacy"
     // seed here would copy that conversation into every newly visited ChatID.
-    // The only legacy migration is handled by loadPrefs(), before any per-chat
-    // Companion session has been loaded.
     // Lookback prefs are global and preserved; history always starts empty.
     _prefs.companion = companionWithPreservedLookback([]);
 }
@@ -438,15 +348,8 @@ function loadCompanionForChat(chatId) {
 export function flushAdventureCompanionForChat(chatId) {
     if (!chatId) return;
     const snap = snapshotCompanion(_prefs.companion);
-    const map = readCompanionByChatMap();
-    map[chatId] = snap;
-    writeCompanionByChatMap(map);
     const s = getSettings();
-    if (s.chatLinkEnabled) {
-        if (!s.chatStates) s.chatStates = {};
-        if (!s.chatStates[chatId]) s.chatStates[chatId] = {};
-        s.chatStates[chatId].adventureCompanion = snap;
-    }
+    s.adventureCompanion = snap;
 }
 
 /**
@@ -471,7 +374,7 @@ export function onChatChangedForAdventureCompanion(oldChatId, newChatId) {
     loadAdventureCompanionForChat(newChatId);
 }
 
-// Bridges for chat-persistence / chat-state-loader / index without import cycles
+// Bridges for campaign UI refreshes without import cycles.
 globalThis._rpgGetAdventureCompanionSnapshot = getAdventureCompanionSnapshot;
 globalThis._rpgApplyAdventureCompanionSnapshot = applyAdventureCompanionSnapshot;
 globalThis._rpgFlushAdventureCompanionForChat = flushAdventureCompanionForChat;
@@ -480,12 +383,11 @@ globalThis._rpgOnChatChangedForAdventureCompanion = onChatChangedForAdventureCom
 
 /** @type {ChatPrefs} */
 let _prefs = loadPrefs();
-// Hydrate per-chat companion history (Chat Link partition or local map). Safe if settings not ready yet.
+// Hydrate the active campaign transcript. Safe if settings are not ready yet.
 try {
     const startupSeed = snapshotCompanion(_prefs.companion);
     loadCompanionForChat(resolveActiveChatId());
-    // Preserve a legacy global conversation in the current chat when there is
-    // no existing per-chat Companion session to take precedence.
+    // Preserve an already-loaded campaign transcript when initialization races UI setup.
     if (!_prefs.companion.history.length && startupSeed.history.length) {
         _prefs.companion = startupSeed;
         persistCompanionSnapshot(_prefs.companion);

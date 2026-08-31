@@ -14,33 +14,33 @@ describe('pinnedRouterKeys sanitize + budget helper', () => {
 
     it('sanitizeRouterState keeps valid pinned ids and drops malformed ones', () => {
         const s = {
-            pinnedRouterKeys: ['Campaign_NPCs::12', 'bad', null, 'Also_Good::3'],
-            activeRouterKeys: ['Campaign_NPCs::12'],
+            pinnedRouterKeys: ['NPC:12', 'bad', null, 'CUSTOM_TAG:3'],
+            activeRouterKeys: ['NPC:12'],
         };
-        sanitizeRouterState(s);
-        expect(s.pinnedRouterKeys).toEqual(['Campaign_NPCs::12', 'Also_Good::3']);
+        expect(sanitizeRouterState(s)).toBe(true);
+        expect(s.pinnedRouterKeys).toEqual(['NPC:12', 'CUSTOM_TAG:3']);
     });
 
     it('sanitizeRouterState initializes pinnedRouterKeys when missing', () => {
         const s = { activeRouterKeys: [] };
-        sanitizeRouterState(s);
+        expect(sanitizeRouterState(s)).toBe(true);
         expect(s.pinnedRouterKeys).toEqual([]);
     });
 
     it('computeUnpinnedActiveCount excludes pinned ids from the budget', () => {
         expect(computeUnpinnedActiveCount(
-            ['A::1', 'B::2', 'C::3'],
-            ['B::2']
+            ['NPC:1', 'LOC:2', 'FAC:3'],
+            ['LOC:2']
         )).toBe(2);
-        expect(computeUnpinnedActiveCount(['A::1'], [])).toBe(1);
-        expect(computeUnpinnedActiveCount(null, ['A::1'])).toBe(0);
-        expect(computeUnpinnedActiveCount(['A::1', 'B::2'], ['A::1', 'B::2'])).toBe(0);
+        expect(computeUnpinnedActiveCount(['NPC:1'], [])).toBe(1);
+        expect(computeUnpinnedActiveCount(null, ['NPC:1'])).toBe(0);
+        expect(computeUnpinnedActiveCount(['NPC:1', 'LOC:2'], ['NPC:1', 'LOC:2'])).toBe(0);
     });
 });
 
 describe('router.js pin enforcement', () => {
     it('exports setLorebookEntryPinned and uses it to activate on pin', () => {
-        expect(routerSource).toContain('export function setLorebookEntryPinned(id, pinned)');
+        expect(routerSource).toContain('export async function setLorebookEntryPinned(id, pinned)');
         expect(routerSource).toContain('// Pin implies active');
     });
 
@@ -50,9 +50,8 @@ describe('router.js pin enforcement', () => {
     });
 
     it('applyAction silently ignores deactivate for pinned entries', () => {
-        expect(routerSource).toContain('// Remove deactivations — pinned entries are immune (silent no-op)');
-        expect(routerSource).toContain('newActive = newActive.filter(k => !deactivate.includes(k) || pinnedSet.has(k));');
-        expect(routerSource).toContain('newWorldActive = newWorldActive.filter(k => !deactivate.includes(k) || pinnedSet.has(k));');
+        expect(routerSource).toContain('nextActive = nextActive.filter(id => !deactivate.includes(id) || pinned.has(id));');
+        expect(routerSource).toContain('nextWorldActive = nextWorldActive.filter(id => !deactivate.includes(id) || pinned.has(id));');
     });
 
     it('budget accounting excludes the location-owned active map root', () => {
@@ -80,8 +79,9 @@ describe('router.js pin enforcement', () => {
     });
 
     it('delete/consolidate paths strip pinnedRouterKeys', () => {
-        expect(routerSource).toContain('settings.pinnedRouterKeys = settings.pinnedRouterKeys.filter(k => k !== id);');
-        expect(routerSource).toMatch(/settings\.pinnedRouterKeys\s*=\s*\(settings\.pinnedRouterKeys\s*\|\|\s*\[\]\)\s*\n?\s*\.filter\(k\s*=>\s*k\s*!==\s*targetPublicId\)/);
+        expect(routerSource).toContain('nextPinned = nextPinned.filter(id => !removed.has(id));');
+        expect(routerSource).toContain('nextPinned = nextPinned.filter(id => id !== resolved.publicId);');
+        expect(routerSource).toContain('pinnedRouterKeys: nextPinned');
     });
 });
 

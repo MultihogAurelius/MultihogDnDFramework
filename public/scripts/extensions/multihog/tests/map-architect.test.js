@@ -144,14 +144,12 @@ describe('Map Architect component', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
         const architect = readFileSync(new URL('../map-architect.js', import.meta.url), 'utf8');
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const profiles = readFileSync(new URL('../src/state/profiles.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         expect(defaults).toContain('mapArchitectMaxTokens: 25000');
         expect(architect).toContain('Number(settings.mapArchitectMaxTokens) || 25000');
         expect(architect).toContain('stream: true');
         expect(index).toContain('settings.mapArchitectMaxTokens ?? 25000');
         expect(index).toContain('Math.min(32000, parseInt(String($(this).val()), 10) || 25000)');
-        expect(profiles).toContain('mapArchitectMaxTokens: s.mapArchitectMaxTokens ?? 25000');
         expect(settingsMarkup).toMatch(/id="rpg_map_architect_max_tokens"[^>]*max="32000"/);
         expect(settingsMarkup).toContain('<b>Persistent Maps</b>');
         expect(settingsMarkup).toContain('<b>Map Architect</b>');

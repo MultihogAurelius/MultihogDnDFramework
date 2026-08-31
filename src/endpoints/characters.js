@@ -22,6 +22,7 @@ import { invalidateThumbnail } from './thumbnails.js';
 import { importRisuSprites } from './sprites.js';
 import { getUserDirectories } from '../users.js';
 import { getChatInfo } from './chats.js';
+import { getChatStateRepository } from '../chat-state/registry.js';
 import { ByafParser } from '../byaf.js';
 import { CharXParser, persistCharXAssets } from '../charx.js';
 import cacheBuster from '../middleware/cacheBuster.js';
@@ -1497,35 +1498,36 @@ router.post('/get', validateAvatarUrlMiddleware, async function (request, respon
 router.post('/chats', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         if (!request.body) return response.sendStatus(400);
-
         const characterDirectory = (request.body.avatar_url).replace('.png', '');
-        const chatsDirectory = path.join(request.user.directories.chats, characterDirectory);
-
-        if (!fs.existsSync(chatsDirectory)) {
-            return response.send({ error: true });
-        }
-
-        const files = fs.readdirSync(chatsDirectory, { withFileTypes: true });
-        const jsonFiles = files.filter(file => file.isFile() && path.extname(file.name) === '.jsonl').map(file => file.name);
-
-        if (jsonFiles.length === 0) {
-            return response.send([]);
-        }
-
+        const repository = getChatStateRepository(request.user.directories);
+        const chats = repository.listChats({ kind: 'character', ownerKey: characterDirectory });
         if (request.body.simple) {
-            return response.send(jsonFiles.map(file => ({ file_name: file, file_id: path.parse(file).name })));
+            return response.json(chats.map(chat => ({
+                file_name: `${chat.name}.jsonl`,
+                file_id: chat.chatId,
+                chat_id: chat.chatId,
+                name: chat.name,
+                revision: chat.revision,
+                load_token: chat.loadToken,
+            })));
         }
-
-        const jsonFilesPromise = jsonFiles.map((file) => {
-            const withMetadata = !!request.body.metadata;
-            const pathToFile = path.join(request.user.directories.chats, characterDirectory, file);
-            return getChatInfo(pathToFile, {}, withMetadata);
-        });
-
-        const chatData = (await Promise.allSettled(jsonFilesPromise)).filter(x => x.status === 'fulfilled').map(x => x.value);
-        const validFiles = chatData.filter(i => i.file_name);
-
-        return response.send(validFiles);
+        return response.json(chats.map(summary => {
+            const chat = repository.getChat(summary.chatId);
+            const last = chat.messages.at(-1) || {};
+            return {
+                file_name: `${chat.name}.jsonl`,
+                file_id: chat.chatId,
+                chat_id: chat.chatId,
+                name: chat.name,
+                file_size: Buffer.byteLength(JSON.stringify(chat.messages)),
+                chat_items: chat.messages.length,
+                mes: last.mes || '[The message is empty]',
+                last_mes: last.send_date || new Date(summary.updatedAt).toISOString(),
+                chat_metadata: request.body.metadata ? chat.metadata : undefined,
+                revision: chat.revision,
+                load_token: chat.loadToken,
+            };
+        }));
     } catch (error) {
         console.error(error);
         return response.send({ error: true });

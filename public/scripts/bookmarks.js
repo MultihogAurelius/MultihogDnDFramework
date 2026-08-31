@@ -37,11 +37,11 @@ import { createTagMapFromList } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 import { compressRequest } from './request-compression.js';
 import { t } from './i18n.js';
+import { branchSqliteChat } from './chat-state-client.js';
 
 import {
     getUniqueName,
     isTrueBoolean,
-    uuidv4,
 } from './utils.js';
 
 const bookmarkNameToken = 'Checkpoint #';
@@ -52,12 +52,10 @@ const bookmarkNameToken = 'Checkpoint #';
  */
 async function getExistingChatNames() {
     if (selected_group) {
-        const group = groups.find(x => x.id == selected_group);
-        if (group && Array.isArray(group.chats)) {
-            return [...group.chats];
-        }
-
-        return [];
+        const response = await fetch('/api/chats/list', { method: 'POST', headers: getRequestHeaders(),
+            body: JSON.stringify({ kind: 'group', ownerKey: selected_group }) });
+        if (!response.ok) return [];
+        return (await response.json()).chats?.map(item => item.name) || [];
     }
 
     if (this_chid === undefined) {
@@ -110,20 +108,25 @@ async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
     return name;
 }
 
-function getMainChatName() {
+function getMainChatRef() {
     if (chat_metadata) {
+        if (chat_metadata.main_chat_ref?.chatId) return chat_metadata.main_chat_ref;
         if (chat_metadata.main_chat) {
-            return chat_metadata.main_chat;
+            return { chatId: '', label: chat_metadata.main_chat };
         } else if (selected_group) {
             // groups didn't support bookmarks before chat metadata was introduced
             return null;
         } else if (characters[this_chid].chat && characters[this_chid].chat.includes(bookmarkNameToken)) {
             const tokenIndex = characters[this_chid].chat.lastIndexOf(bookmarkNameToken);
             chat_metadata.main_chat = characters[this_chid].chat.substring(0, tokenIndex).trim();
-            return chat_metadata.main_chat;
+            return { chatId: '', label: chat_metadata.main_chat };
         }
     }
     return null;
+}
+
+function getMainChatName() {
+    return getMainChatRef()?.label || null;
 }
 
 export function showBookmarksButtons() {
@@ -134,7 +137,7 @@ export function showBookmarksButtons() {
             $('#option_convert_to_group').show();
         }
 
-        if (chat_metadata.main_chat) {
+        if (chat_metadata.main_chat_ref?.chatId || chat_metadata.main_chat) {
             // In bookmark chat
             $('#option_back_to_main').show();
             $('#option_new_bookmark').show();
@@ -197,8 +200,6 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
 
     const lastMes = chat[mesId];
     const mainChatName = (getCurrentChatDetails()).sessionName;
-    // Mint a fresh integrity slug so the branch is distinguishable from its parent (#5942)
-    const newMetadata = { main_chat: mainChatName, integrity: uuidv4() };
     const selectedSwipeId = swipeId === null ? null : Number(swipeId);
 
     if (selectedSwipeId !== null && (!Number.isInteger(selectedSwipeId) || selectedSwipeId < 0 || selectedSwipeId >= (lastMes?.swipes?.length ?? 0))) {
@@ -227,11 +228,12 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
         return;
     }
 
-    if (selected_group) {
-        await saveGroupBookmarkChat(selected_group, name, newMetadata, mesId, branchChatSnapshot);
-    } else {
-        await saveChat({ chatName: name, withMetadata: newMetadata, mesId, chatData: branchChatSnapshot });
-    }
+    const created = await branchSqliteChat({
+        name,
+        throughMessageId: lastMes.message_id,
+        branchMessagePayload: branchChatSnapshot[mesId],
+        headers: getRequestHeaders(),
+    });
     // append to branches list if it exists
     // otherwise create it
     if (typeof lastMes.extra !== 'object') {
@@ -240,8 +242,9 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
     if (typeof lastMes.extra.branches !== 'object') {
         lastMes.extra.branches = [];
     }
-    lastMes.extra.branches.push(name);
-    return name;
+    const chatId = typeof created === 'string' ? created : created?.chatId;
+    lastMes.extra.branches.push({ chatId, label: name });
+    return chatId;
 }
 
 /**
@@ -279,18 +282,19 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
         return null;
     }
 
-    const mainChat = selected_group ? groups?.find(x => x.id == selected_group)?.chat_id : characters[this_chid].chat;
-    // Mint a fresh integrity slug so the checkpoint is distinguishable from its parent (#5942)
-    const newMetadata = { main_chat: mainChat, integrity: uuidv4() };
+    const main = getCurrentChatDetails();
+    const newMetadata = { main_chat_ref: { chatId: main.id, label: main.sessionName } };
     await saveItemizedPrompts(name);
 
+    let created;
     if (selected_group) {
-        await saveGroupBookmarkChat(selected_group, name, newMetadata, mesId);
+        created = await saveGroupBookmarkChat(selected_group, name, newMetadata, mesId);
     } else {
-        await saveChat({ chatName: name, withMetadata: newMetadata, mesId });
+        created = await saveChat({ chatName: name, withMetadata: newMetadata, mesId });
     }
 
-    lastMes.extra.bookmark_link = name;
+    const chatId = typeof created === 'string' ? created : created?.chatId;
+    lastMes.extra.bookmark_link = { chatId, label: name };
 
     const mes = $(`.mes[mesid="${mesId}"]`);
     updateBookmarkDisplay(mes, name);
@@ -307,22 +311,23 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
  * @param {string?} [newBookmarkLink=null] - The new bookmark link (optional)
  */
 export function updateBookmarkDisplay(mes, newBookmarkLink = null) {
-    newBookmarkLink && mes.attr('bookmark_link', newBookmarkLink);
+    if (newBookmarkLink) {
+        const ref = typeof newBookmarkLink === 'object' ? newBookmarkLink : { chatId: '', label: newBookmarkLink };
+        mes.attr('bookmark_link', ref.label).attr('bookmark_chat_id', ref.chatId || '');
+    }
     const bookmarkFlag = mes.find('.mes_bookmark');
     bookmarkFlag.attr('title', `Checkpoint\n${mes.attr('bookmark_link')}\n\n${bookmarkFlag.data('tooltip')}`);
 }
 
 async function backToMainChat() {
-    const mainChatName = getMainChatName();
-    const allChats = await getExistingChatNames();
-
-    if (allChats.includes(mainChatName)) {
+    const main = getMainChatRef();
+    if (main?.chatId || main?.label) {
         if (selected_group) {
-            await openGroupChat(selected_group, mainChatName);
+            await openGroupChat(selected_group, main.chatId || main.label);
         } else {
-            await openCharacterChat(mainChatName);
+            await openCharacterChat(main.label, main.chatId || '');
         }
-        return mainChatName;
+        return main.label;
     }
 
     return null;
@@ -356,6 +361,7 @@ export async function convertSoloToGroupChat() {
     /** @type {ChatMetadata} */
     const metadata = Object.assign({}, chat_metadata);
     delete metadata.main_chat;
+    delete metadata.main_chat_ref;
     /** @type {ChatHeader} */
     const chatHeader = {
         chat_metadata: metadata,
@@ -580,19 +586,19 @@ function registerBookmarksSlashCommands() {
             const mesId = Number(args.mesId ?? text ?? getLastMessageId());
             if (!validateMessageId(mesId, 'Open Checkpoint')) return '';
 
-            const checkPointName = chat[mesId].extra?.bookmark_link;
-            if (!checkPointName) {
+            const checkpoint = chat[mesId].extra?.bookmark_link;
+            if (!checkpoint) {
                 toastr.warning('No checkpoint is linked to the selected message', 'Open Checkpoint');
                 return '';
             }
 
             if (selected_group) {
-                await openGroupChat(selected_group, checkPointName);
+                await openGroupChat(selected_group, checkpoint.chatId || checkpoint);
             } else {
-                await openCharacterChat(checkPointName);
+                await openCharacterChat(checkpoint.label || checkpoint, checkpoint.chatId || '');
             }
 
-            return checkPointName;
+            return checkpoint.label || checkpoint;
         },
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
@@ -634,8 +640,8 @@ function registerBookmarksSlashCommands() {
             const mesId = Number(args.mesId ?? text ?? getLastMessageId());
             if (!validateMessageId(mesId, 'Get Checkpoint')) return '';
 
-            const checkPointName = chat[mesId].extra?.bookmark_link;
-            return checkPointName ?? '';
+            const checkpoint = chat[mesId].extra?.bookmark_link;
+            return checkpoint?.label || checkpoint || '';
         },
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
@@ -657,7 +663,8 @@ function registerBookmarksSlashCommands() {
         callback: async (args, _) => {
             const result = Object.entries(chat)
                 .filter(([_, message]) => message.extra?.bookmark_link)
-                .map(([mesId, message]) => isTrueBoolean(args.links) ? message.extra.bookmark_link : Number(mesId));
+                .map(([mesId, message]) => isTrueBoolean(args.links)
+                    ? (message.extra.bookmark_link?.label || message.extra.bookmark_link) : Number(mesId));
             return JSON.stringify(result);
         },
         namedArgumentList: [
@@ -697,6 +704,9 @@ export function initBookmarks() {
         const fileName = $(this).hasClass('mes_bookmark')
             ? $(this).closest('.mes').attr('bookmark_link')
             : $(this).attr('file_name');
+        const stableChatId = $(this).hasClass('mes_bookmark')
+            ? $(this).closest('.mes').attr('bookmark_chat_id')
+            : $(this).attr('chat_id');
 
         if (!fileName) {
             return;
@@ -711,9 +721,9 @@ export function initBookmarks() {
 
         try {
             if (selected_group) {
-                await openGroupChat(selected_group, fileName);
+                await openGroupChat(selected_group, stableChatId || fileName);
             } else {
-                await openCharacterChat(fileName);
+                await openCharacterChat(fileName, stableChatId || '');
             }
         } finally {
             await loaderHandle.hide();

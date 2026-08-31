@@ -4,7 +4,7 @@ import { ensureDungeonMapHistory } from '../../state/dungeon-map-history.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 import { isLorebookAgentRuntimeActive } from '../../state/section-enabled.js';
 
-/** Restores one chat-linked tracker snapshot and synchronizes dependent UI. */
+/** Applies the active SQLite campaign document to dependent UI. */
 export function createChatStateLoader({
     applyChatNpcRelMaxSettings,
     applyChatTimeFormatSettings,
@@ -15,7 +15,7 @@ export function createChatStateLoader({
     getSettings,
     hydrateImmersionSceneArtPath,
     isAgentPanelVisible,
-    loadStockPromptsFromProfile,
+    normalizeStockPromptOverrides,
     parseInWorldTime,
     refreshOrderList,
     resetAutoGenerationTracking,
@@ -34,12 +34,10 @@ export function createChatStateLoader({
     }
     resetAutoGenerationTracking();
     const s = getSettings();
-    const saved = s.chatStates?.[chatId];
-    if (!saved) return false;
-
-    // Every successful projection records its owner before any later extension
-    // can ask SillyTavern to save the shared extensionSettings object.
-    s.chatStateProjectionOwner = chatId;
+    // SQLite has already loaded the requested campaign into the live campaign
+    // view. Re-run the dependent UI/application steps without creating a second
+    // browser-side campaign copy.
+    const saved = s;
 
     if (s.chatSetupLinkEnabled) {
         if (!applyChatSetup(s, saved.setup)) resetChatSetupToStock(s);
@@ -54,16 +52,13 @@ export function createChatStateLoader({
     s.dungeonMapHistory = saved.dungeonMapHistory ?? [];
     ensureDungeonMapHistory(s);
     s.lastDelta = saved.lastDelta ?? '';
-    // Legacy Chat Link keeps these presentation fields at the partition root.
-    // Under setup lock the dedicated setup snapshot is authoritative, including
-    // for old partitions where a missing setup intentionally means factory stock.
+    // When setup lock is off, campaign-level presentation fields remain direct.
     if (!s.chatSetupLinkEnabled) {
         if (saved.modules) s.modules = { ...s.modules, ...saved.modules };
         if (saved.blockOrder) s.blockOrder = JSON.parse(JSON.stringify(saved.blockOrder));
-        if (saved.stockPrompts) s.stockPrompts = loadStockPromptsFromProfile(saved.stockPrompts);
+        if (saved.stockPrompts) s.stockPrompts = normalizeStockPromptOverrides(saved.stockPrompts);
     }
-    // Custom tracker definitions remain global under legacy Chat Link. When setup
-    // lock is enabled, the chat-specific definitions were restored above.
+    // Custom tracker definitions remain global. Campaign setup stores activation.
     s.customPortraits = JSON.parse(JSON.stringify(saved.customPortraits || {}));
     s.customLocationImages = JSON.parse(JSON.stringify(saved.customLocationImages || {}));
     // Restore persisted quests (incl. completed) so the UI can display them
@@ -128,14 +123,11 @@ export function createChatStateLoader({
     s.worldProgressionConsolidateEnabled = saved.worldProgressionConsolidateEnabled ?? false;
     s.worldProgressionConsolidateInterval = saved.worldProgressionConsolidateInterval ?? 7;
 
-    // Global UI / connection / auto-image prefs are NOT restored from chatStates —
-    // they stay on live top-level settings so Chat Link cannot clobber them on F5.
+    // Global UI, connection, and auto-image preferences remain global.
 
     applyChatTimeFormatSettings(saved);
     applyChatNpcRelMaxSettings(saved);
 
-    // Legacy partitions predate per-chat relationship maps. Leave live values
-    // alone so the next saveChatState can adopt them instead of wiping to 0.
     if (Object.prototype.hasOwnProperty.call(saved, 'npcRelationshipValues')) {
         s.npcRelationshipValues = JSON.parse(JSON.stringify(saved.npcRelationshipValues || {}));
     }
@@ -293,10 +285,7 @@ export function createChatStateLoader({
         }
     }
 
-    // Don't restore routerCampaignPrefix from per-chat saved state — the prefix
-    // is fully derivable from the chat ID and must be re-derived live by
-    // onChatChanged. Restoring a stale value (e.g. a bare "Assistant" from
-    // a previous buggy run) would cause greedy lorebook matching.
+    // The prefix remains derivable and is reconciled by onChatChanged.
 
     runtimeState.historyViewIndex = -1;
 
@@ -343,8 +332,7 @@ export function createChatStateLoader({
 
     hydrateImmersionSceneArtPath(chatId);
 
-    // Adventure Companion session is per-chat when Chat Link is on.
-    // Legacy partitions without the field fall back to the local per-chat map (do not wipe).
+    // Adventure Companion transcript belongs to this campaign document.
     if (saved.adventureCompanion != null && typeof globalThis._rpgApplyAdventureCompanionSnapshot === 'function') {
         globalThis._rpgApplyAdventureCompanionSnapshot(saved.adventureCompanion);
     } else if (typeof globalThis._rpgLoadAdventureCompanionForChat === 'function') {

@@ -62,20 +62,14 @@ function remapRouterLog(log, bookRenameMap, entryIdMap = {}) {
 }
 
 /**
- * Deep-copy Multihog chatStates[oldId] → chatStates[newId], remapping lorebook names.
- * Never mutates the source partition.
- * @param {object} s
- * @param {string} oldId
- * @param {string} newId
+ * Clone one SQLite campaign document while remapping cloned lore references.
+ * Never mutates the source document.
+ * @param {object} source
  * @param {string} newPrefix
  * @param {Record<string, string>} bookRenameMap
  */
-export function copyChatStatePartition(s, oldId, newId, newPrefix, bookRenameMap = {}, entryIdMap = {}, lorebookScopeId = '') {
-    if (!s.chatStates) s.chatStates = {};
-    const source = s.chatStates[oldId];
-    if (!source) {
-        throw new Error(`No Multihog chat state found for "${oldId}".`);
-    }
+export function cloneCampaignDocument(source, newPrefix, bookRenameMap = {}, entryIdMap = {}, lorebookScopeId = '') {
+    if (!source || typeof source !== 'object') throw new Error('No Multihog campaign document was available to clone.');
     const copy = JSON.parse(JSON.stringify(source));
     if (newPrefix) copy.routerCampaignPrefix = newPrefix;
 
@@ -90,16 +84,11 @@ export function copyChatStatePartition(s, oldId, newId, newPrefix, bookRenameMap
 
     // Relationship stats are keyed by Book::UID. Cloned lorebooks get new names, so
     // the maps must follow the rename or the branch renders every NPC at 0/0.
-    const relValuesSource = Object.prototype.hasOwnProperty.call(copy, 'npcRelationshipValues')
-        ? copy.npcRelationshipValues
-        : (s.npcRelationshipValues || {});
-    const relLogSource = Object.prototype.hasOwnProperty.call(copy, 'npcRelationshipLog')
-        ? copy.npcRelationshipLog
-        : (s.npcRelationshipLog || {});
+    const relValuesSource = copy.npcRelationshipValues || {};
+    const relLogSource = copy.npcRelationshipLog || {};
     copy.npcRelationshipValues = remapBookKeyedMap(relValuesSource, bookRenameMap, entryIdMap);
     copy.npcRelationshipLog = remapBookKeyedMap(relLogSource, bookRenameMap, entryIdMap);
     copy.lorebookScopeId = lorebookScopeId || `scope-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-    s.chatStates[newId] = copy;
     return copy;
 }

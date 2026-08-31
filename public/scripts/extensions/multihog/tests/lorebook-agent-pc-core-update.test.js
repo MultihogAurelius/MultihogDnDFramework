@@ -101,8 +101,8 @@ describe('PC Body/Worn Equipment bio patching', () => {
 describe('router.js PC core-update wiring', () => {
     it('detects PC sentinels before lorebook resolution and routes to applyPcCoreUpdate', () => {
         expect(routerSource).toContain('function applyPcCoreUpdate(pc, field, content)');
-        expect(routerSource).toContain('if (isPcCoreTarget(id, linkedPcName))');
-        expect(routerSource).toContain('const pcResult = applyPcCoreUpdate(linkedPc, field, newContent)');
+        expect(routerSource).toContain("if (isPcCoreTarget(item.id, nextPlayerCharacter?.name || ''))");
+        expect(routerSource).toContain('const result = applyPcCoreUpdate(nextPlayerCharacter, item.field, item.content)');
         expect(routerSource).toContain("PC updates are limited to Body and Worn Equipment");
     });
 

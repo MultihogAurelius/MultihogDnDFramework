@@ -6,7 +6,7 @@ import { testExtensionSettings } from './setup.js';
 
 const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-const persistenceSource = readFileSync(new URL('../src/state/chat-persistence.js', import.meta.url), 'utf8');
+const persistenceSource = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
 
 describe('World Skeleton lorebook source context', () => {
     beforeEach(() => {
@@ -77,10 +77,9 @@ describe('World Skeleton lorebook source context', () => {
         expect(routerSource).not.toContain("'NPCS': 'NPC'");
         expect(routerSource).toContain('worldProgressionSkeletonLorebookFilter');
         expect(routerSource).toContain('LOREBOOK-ONLY MODE — OVERRIDES EXACT COUNTS');
-        expect(persistenceSource).toContain('worldProgressionSkeletonUseLorebooks:');
-        expect(persistenceSource).toContain('worldProgressionSkeletonLorebookFilter:');
-        expect(persistenceSource).toContain('worldProgressionSkeletonLorebookOnly:');
-        expect(persistenceSource).not.toContain('worldProgressionSkeletonNPCs:');
+        expect(persistenceSource).toContain("'worldProgressionSkeletonUseExisting', 'worldProgressionSkeletonUseLorebooks'");
+        expect(persistenceSource).toContain("'worldProgressionSkeletonLorebookFilter', 'worldProgressionSkeletonLorebookOnly'");
+        expect(persistenceSource).not.toContain("'worldProgressionSkeletonNPCs'");
     });
 
     it('migrates the shipped NPC skeleton prompt and scrubs retired entity-focus state', () => {
@@ -106,10 +105,8 @@ Generate exactly {factionCount} factions and {npcCount} NPCs.`,
         expect(settings).not.toHaveProperty('worldProgressionSkeletonNPCs');
         expect(settings).not.toHaveProperty('worldProgressionRandomizeNPCs');
         expect(settings).not.toHaveProperty('worldProgressionRandomSkeletonFactionCount');
-        expect(settings.chatStates.campaign).not.toHaveProperty('worldProgressionSkeletonNPCs');
-        expect(settings.chatStates.campaign).not.toHaveProperty('worldProgressionRandomizeConflicts');
-        expect(settings.profiles.legacy).not.toHaveProperty('worldProgressionSkeletonNPCs');
-        expect(settings.profiles.legacy).not.toHaveProperty('worldProgressionRandomNarrativeNPCCount');
+        expect(settings).not.toHaveProperty('chatStates');
+        expect(settings).not.toHaveProperty('profiles');
     });
 
     it('keeps chat-based Skeleton Source generation free of named story entities', () => {

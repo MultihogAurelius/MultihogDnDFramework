@@ -296,11 +296,7 @@ export function setChatSetupItemEnabled(settings, kind, item, enabled) {
 }
 
 function collectLegacySetupArrays(settings, field) {
-    const lists = [];
-    for (const snapshot of Object.values(settings?.chatStates || {})) {
-        if (Array.isArray(snapshot?.setup?.[field])) lists.push(snapshot.setup[field]);
-    }
-    return lists;
+    return Array.isArray(settings?.setup?.[field]) ? [settings.setup[field]] : [];
 }
 
 function upgradeLegacySetup(setup) {
@@ -349,7 +345,7 @@ export function migrateChatSetupCatalogs(settings) {
         );
     }
 
-    for (const snapshot of Object.values(settings.chatStates || {})) upgradeLegacySetup(snapshot?.setup);
+    upgradeLegacySetup(settings.setup);
 
     for (const collection of [
         settings.trackerModuleDatabase,
@@ -455,8 +451,7 @@ export function clearChatBoundActivations(settings) {
 }
 
 /**
- * Permanently remove definitions from the global catalogs and every chat's
- * activation map. Ordinary per-chat deactivation must not call this.
+ * Permanently remove definitions from global catalogs and the active setup.
  */
 export function removeChatSetupCatalogEntries(settings, {
     customFieldTags = [],
@@ -475,9 +470,9 @@ export function removeChatSetupCatalogEntries(settings, {
     settings.customSyspromptLibrary = (settings.customSyspromptLibrary || []).filter(item => !snippetKeys.has(snippetKey(item)));
     settings.gameSystems = (settings.gameSystems || []).filter(item => !systemKeys.has(gameSystemKey(item)));
 
-    for (const snapshot of Object.values(settings.chatStates || {})) {
-        const setup = snapshot?.setup;
-        if (!setup) continue;
+    {
+        const setup = settings.setup;
+        if (setup) {
         upgradeLegacySetup(setup);
         for (const key of fieldKeys) delete setup.customFieldStates[key];
         for (const key of snippetKeys) delete setup.syspromptSnippetStates[key];
@@ -485,6 +480,7 @@ export function removeChatSetupCatalogEntries(settings, {
         if (Array.isArray(setup.blockOrder)) setup.blockOrder = setup.blockOrder.filter(tag => !fieldKeys.has(String(tag).toUpperCase()));
         if (Array.isArray(setup.syspromptSectionOrder)) {
             setup.syspromptSectionOrder = setup.syspromptSectionOrder.filter(key => !snippetKeys.has(String(key).replace(/^lib:/, '')));
+        }
         }
     }
 }

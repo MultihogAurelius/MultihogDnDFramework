@@ -6,8 +6,10 @@ import process from 'node:process';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import _ from 'lodash';
+import { getChatStateRepository, getChatStateStatus } from '../chat-state/registry.js';
+import { ChatStateError } from '../chat-state/errors.js';
+import { getLorebookRepository } from '../lorebooks/registry.js';
 
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
 import {
@@ -21,15 +23,39 @@ import {
     tryReadFileSync,
     tryDeleteFile,
     readFirstLine,
-    isPathUnderParent,
 } from '../util.js';
 
 const isBackupEnabled = !!getConfigValue('backups.chat.enabled', true, 'boolean');
 const maxTotalChatBackups = Number(getConfigValue('backups.chat.maxTotalBackups', -1, 'number'));
 const throttleInterval = Number(getConfigValue('backups.chat.throttleInterval', 10_000, 'number'));
 const checkIntegrity = !!getConfigValue('backups.chat.checkIntegrity', true, 'boolean');
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const CHAT_BACKUPS_PREFIX = 'chat_';
+
+function sqliteChats(request) {
+    return getChatStateRepository(request.user.directories);
+}
+
+function sendChatStateError(response, error) {
+    const status = error instanceof ChatStateError ? error.status : 500;
+    if (status >= 500) console.error('[Chats]', error);
+    return response.status(status).json({
+        error: error.message,
+        code: error.code || 'CHAT_STATE_ERROR',
+        details: error.details,
+    });
+}
+
+function ownerFromBody(body = {}) {
+    if (body.kind === 'group' || body.is_group || body.groupId || body.group_id) {
+        return { kind: 'group', ownerKey: String(body.ownerKey || body.groupId || body.group_id || '') };
+    }
+    return {
+        kind: 'character',
+        ownerKey: String(body.ownerKey || body.avatar_url || '').replace(/\.png$/i, ''),
+    };
+}
 
 /**
  * Builds a stable filename key for a chat's backups.
@@ -500,6 +526,94 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
 
 export const router = express.Router();
 
+router.get('/status', (request, response) => {
+    try { return response.json(getChatStateStatus(request.user.directories)); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/list', (request, response) => {
+    try {
+        const owner = ownerFromBody(request.body);
+        return response.json({ chats: sqliteChats(request).listChats({
+            kind: request.body?.allOwners ? undefined : owner.kind,
+            ownerKey: request.body?.allOwners ? undefined : owner.ownerKey,
+            includeDeleted: request.body?.includeDeleted === true,
+        }) });
+    } catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/create', (request, response) => {
+    try {
+        const owner = ownerFromBody(request.body);
+        return response.json(sqliteChats(request).createChat({
+            ...owner,
+            name: request.body?.name,
+            metadata: request.body?.metadata,
+            messages: request.body?.messages,
+            mutationId: request.body?.mutationId,
+            parentChatId: request.body?.parentChatId,
+            branchMessageId: request.body?.branchMessageId,
+        }));
+    } catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/commit', (request, response) => {
+    try { return response.json(sqliteChats(request).commitChat(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/mutation/status', (request, response) => {
+    try { return response.json(sqliteChats(request).mutationStatus(request.body?.mutationId)); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/stream/start', (request, response) => {
+    try { return response.json(sqliteChats(request).startStream(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/stream/checkpoint', (request, response) => {
+    try { return response.json(sqliteChats(request).checkpointStream(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/stream/finish', (request, response) => {
+    try { return response.json(sqliteChats(request).finishStream(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/stream/abort', (request, response) => {
+    try { return response.json(sqliteChats(request).abortStream(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/branch', (request, response) => {
+    try {
+        const result = sqliteChats(request).branchChat(request.body || {});
+        const lorebooks = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        lorebooks.reconcileProjections();
+        return response.json({ ...result, projection: {
+            chat: result.projection || { pending: false }, lorebooks: lorebooks.getStatus(),
+        } });
+    }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/restore', (request, response) => {
+    try { return response.json(sqliteChats(request).restoreChat(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/purge', (request, response) => {
+    try { return response.json(sqliteChats(request).purgeChat(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/messages/search', (request, response) => {
+    try { return response.json({ results: sqliteChats(request).search(request.body?.query, request.body || {}) }); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error
 class IntegrityMismatchError extends Error {
     constructor(...params) {
@@ -537,28 +651,32 @@ export async function trySaveChat(chatData, filePath, skipIntegrityCheck = false
 
 router.post('/save', validateAvatarUrlMiddleware, async function (request, response) {
     try {
-        const handle = request.user.profile.handle;
-        const cardName = String(request.body.avatar_url).replace('.png', '');
+        if (!request.body?.chatId || !request.body?.mutationId
+            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
+            return response.status(428).json({
+                error: 'Revisioned SQLite chat save contract is required.',
+                code: 'REVISION_CONTRACT_REQUIRED',
+            });
+        }
         const chatData = request.body.chat;
-        const chatFileName = `${String(request.body.file_name)}.jsonl`;
-        const chatFilePath = path.join(request.user.directories.chats, cardName, sanitize(chatFileName));
-        if (!isPathUnderParent(request.user.directories.chats, chatFilePath)) {
-            return response.sendStatus(400);
-        }
-
-        if (Array.isArray(chatData)) {
-            await trySaveChat(chatData, chatFilePath, request.body.force, handle, cardName, request.user.directories.backups);
-            return response.send({ ok: true });
-        } else {
-            return response.status(400).send({ error: 'The request\'s body.chat is not an array.' });
-        }
+        if (!Array.isArray(chatData)) return response.status(400).json({ error: 'chat must be an array.' });
+        const header = chatData[0]?.chat_metadata ? chatData[0] : null;
+        const messages = header ? chatData.slice(1) : chatData;
+        const result = sqliteChats(request).commitChat({
+            chatId: request.body.chatId,
+            expectedRevision: request.body.expectedRevision,
+            mutationId: request.body.mutationId,
+            loadToken: request.body.loadToken,
+            operations: [{
+                type: 'snapshot.replace',
+                metadata: header?.chat_metadata ?? request.body.metadata,
+                messages,
+                allowClear: request.body.clearConfirmation === 'CLEAR_CHAT',
+            }],
+        });
+        return response.json({ ok: true, ...result });
     } catch (error) {
-        if (error instanceof IntegrityMismatchError) {
-            console.error(error.message);
-            return response.status(400).send({ error: 'integrity' });
-        }
-        console.error(error);
-        return response.status(500).send({ error: 'An error has occurred, see the console logs for more information.' });
+        return sendChatStateError(response, error);
     }
 });
 
@@ -584,182 +702,133 @@ export function getChatData(chatFilePath) {
 
 router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
     try {
-        const dirName = String(request.body.avatar_url).replace('.png', '');
-        const directoryPath = path.join(request.user.directories.chats, dirName);
-        if (!isPathUnderParent(request.user.directories.chats, directoryPath)) {
-            return response.sendStatus(400);
-        }
-        const chatDirExists = fs.existsSync(directoryPath);
-
-        //if no chat dir for the character is found, make one with the character name
-        if (!chatDirExists) {
-            fs.mkdirSync(directoryPath);
-            return response.send({});
-        }
-
-        if (!request.body.file_name) {
-            return response.send({});
-        }
-
-        const chatFileName = `${String(request.body.file_name)}.jsonl`;
-        const chatFilePath = path.join(directoryPath, sanitize(chatFileName));
-
-        return response.send(getChatData(chatFilePath));
+        const repository = sqliteChats(request);
+        const chat = request.body?.chatId
+            ? repository.getChat(request.body.chatId)
+            : repository.findChat('character', String(request.body.avatar_url || '').replace(/\.png$/i, ''), request.body.file_name);
+        if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
+        if (request.body?.format === 'envelope' || request.body?.chatId) return response.json(chat);
+        response.setHeader('X-Chat-ID', chat.chatId);
+        response.setHeader('X-Chat-Revision', String(chat.revision));
+        response.setHeader('X-Chat-Load-Token', chat.loadToken);
+        return response.json([{
+            chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision, name: chat.name } },
+            user_name: 'unused',
+            character_name: 'unused',
+        }, ...chat.messages]);
     } catch (error) {
-        console.error(error);
-        return response.send({});
+        return sendChatStateError(response, error);
     }
 });
 
 router.post('/rename', validateAvatarUrlMiddleware, async function (request, response) {
     try {
-        if (!request.body || !request.body.original_file || !request.body.renamed_file) {
-            return response.sendStatus(400);
+        if (!request.body?.chatId || !request.body?.mutationId
+            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
+            return response.status(428).json({ error: 'Revisioned chat rename contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
         }
-
-        const pathToFolder = request.body.is_group
-            ? request.user.directories.groupChats
-            : path.join(request.user.directories.chats, String(request.body.avatar_url).replace('.png', ''));
-        if (!request.body.is_group && !isPathUnderParent(request.user.directories.chats, pathToFolder)) {
-            return response.sendStatus(400);
-        }
-        const pathToOriginalFile = path.join(pathToFolder, sanitize(request.body.original_file));
-        const pathToRenamedFile = path.join(pathToFolder, sanitize(request.body.renamed_file));
-        const sanitizedFileName = path.parse(pathToRenamedFile).name;
-        console.debug('Old chat name', pathToOriginalFile);
-        console.debug('New chat name', pathToRenamedFile);
-
-        if (!fs.existsSync(pathToOriginalFile) || fs.existsSync(pathToRenamedFile)) {
-            console.error('Either Source or Destination files are not available');
-            return response.status(400).send({ error: true });
-        }
-
-        fs.copyFileSync(pathToOriginalFile, pathToRenamedFile);
-        fs.unlinkSync(pathToOriginalFile);
-        console.info('Successfully renamed chat file.');
-        return response.send({ ok: true, sanitizedFileName });
+        const name = String(request.body.name || request.body.renamed_file || '').replace(/\.jsonl$/i, '');
+        const result = sqliteChats(request).renameChat({ ...request.body, name });
+        return response.json({ ok: true, sanitizedFileName: result.name, ...result });
     } catch (error) {
-        console.error('Error renaming chat file:', error);
-        return response.status(500).send({ error: true });
+        return sendChatStateError(response, error);
     }
 });
 
 router.post('/delete', validateAvatarUrlMiddleware, function (request, response) {
     try {
-        if (!path.extname(request.body.chatfile)) {
-            request.body.chatfile += '.jsonl';
+        if (!request.body?.chatId || !request.body?.mutationId
+            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
+            return response.status(428).json({ error: 'Revisioned chat delete contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
         }
-
-        const dirName = String(request.body.avatar_url).replace('.png', '');
-        const chatFileName = String(request.body.chatfile);
-        const chatFilePath = path.join(request.user.directories.chats, dirName, sanitize(chatFileName));
-        if (!isPathUnderParent(request.user.directories.chats, chatFilePath)) {
-            return response.sendStatus(400);
-        }
-        //Return success if the file was deleted.
-        if (tryDeleteFile(chatFilePath)) {
-            return response.send({ ok: true });
-        } else {
-            console.error('The chat file was not deleted.');
-            return response.sendStatus(400);
-        }
+        return response.json({ ok: true, ...sqliteChats(request).deleteChat(request.body) });
     } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
+        return sendChatStateError(response, error);
     }
 });
 
 router.post('/export', validateAvatarUrlMiddleware, async function (request, response) {
-    if (!request.body.file || (!request.body.avatar_url && request.body.is_group === false)) {
-        return response.sendStatus(400);
-    }
-    const pathToFolder = request.body.is_group
-        ? request.user.directories.groupChats
-        : path.join(request.user.directories.chats, String(request.body.avatar_url).replace('.png', ''));
-    const filename = path.join(pathToFolder, sanitize(request.body.file));
-    if (!request.body.is_group && !isPathUnderParent(request.user.directories.chats, filename)) {
-        return response.sendStatus(400);
-    }
-    let exportfilename = request.body.exportfilename;
-    if (!fs.existsSync(filename)) {
-        const errorMessage = {
-            message: `Could not find JSONL file to export. Source chat file: ${filename}.`,
-        };
-        console.error(errorMessage.message);
-        return response.status(404).json(errorMessage);
-    }
     try {
-        // Short path for JSONL files
+        const repository = sqliteChats(request);
+        const requestedName = String(request.body?.file || '').replace(/\.jsonl$/i, '');
+        const owner = ownerFromBody(request.body);
+        const chat = request.body?.chatId
+            ? repository.getChat(request.body.chatId)
+            : repository.findChat(owner.kind, owner.ownerKey, requestedName)
+                || (owner.kind === 'group' ? repository.findAnyChatByName('group', requestedName) : null);
+        if (!chat) return response.status(404).json({ message: 'Could not find the requested chat.' });
+        const exportfilename = request.body.exportfilename || `${sanitize(chat.name)}.${request.body.format || 'jsonl'}`;
         if (request.body.format === 'jsonl') {
-            try {
-                const rawFile = fs.readFileSync(filename, 'utf8');
-                const successMessage = {
-                    message: `Chat saved to ${exportfilename}`,
-                    result: rawFile,
-                };
-
-                console.info(`Chat exported as ${exportfilename}`);
-                return response.status(200).json(successMessage);
-            } catch (err) {
-                console.error(err);
-                const errorMessage = {
-                    message: `Could not read JSONL file to export. Source chat file: ${filename}.`,
-                };
-                console.error(errorMessage.message);
-                return response.status(500).json(errorMessage);
-            }
+            const header = { chat_metadata: { ...chat.metadata, storage: {
+                chatId: chat.chatId, revision: chat.revision, name: chat.name,
+            } }, user_name: 'unused', character_name: 'unused' };
+            const result = [header, ...chat.messages].map(item => JSON.stringify(item)).join('\n');
+            return response.status(200).json({ message: `Chat saved to ${exportfilename}`, result });
         }
-
-        const readStream = fs.createReadStream(filename);
-        const rl = readline.createInterface({
-            input: readStream,
-        });
-        let buffer = '';
-        rl.on('line', (line) => {
-            const data = JSON.parse(line);
-            // Skip non-printable/prompt-hidden messages
-            if (data.is_system) {
-                return;
-            }
-            if (data.mes) {
-                const name = data.name;
-                const message = (data?.extra?.display_text || data?.mes || '').replace(/\r?\n/g, '\n');
-                buffer += (`${name}: ${message}\n\n`);
-            }
-        });
-        rl.on('close', () => {
-            const successMessage = {
-                message: `Chat saved to ${exportfilename}`,
-                result: buffer,
-            };
-            console.info(`Chat exported as ${exportfilename}`);
-            return response.status(200).json(successMessage);
-        });
+        const result = chat.messages.filter(item => !item.is_system && item.mes)
+            .map(item => `${item.name}: ${(item?.extra?.display_text || item.mes || '').replace(/\r?\n/g, '\n')}\n`)
+            .join('\n');
+        return response.status(200).json({ message: `Chat saved to ${exportfilename}`, result });
     } catch (err) {
-        console.error('chat export failed.', err);
-        return response.sendStatus(400);
+        return sendChatStateError(response, err);
     }
 });
 
 router.post('/group/import', function (request, response) {
     try {
         const filedata = request.file;
-
-        if (!filedata) {
-            return response.sendStatus(400);
-        }
-
-        const chatname = humanizedDateTime();
+        const groupId = String(request.body?.groupId || request.body?.group_id || '');
+        if (!filedata || !groupId) return response.status(400).json({ error: 'A file and groupId are required.' });
         const pathToUpload = path.join(filedata.destination, filedata.filename);
-        const pathToNewFile = path.join(request.user.directories.groupChats, `${chatname}.jsonl`);
-        fs.copyFileSync(pathToUpload, pathToNewFile);
+        const parsed = parseImportedJsonl(fs.readFileSync(pathToUpload, 'utf8'));
+        const chatname = uniqueImportedName(sqliteChats(request), 'group', groupId, humanizedDateTime());
+        const created = sqliteChats(request).createChat({ kind: 'group', ownerKey: groupId, name: chatname,
+            metadata: parsed.metadata, messages: parsed.messages, mutationId: crypto.randomUUID() });
         fs.unlinkSync(pathToUpload);
-        return response.send({ res: chatname });
+        return response.send({ res: created.chatId, chatId: created.chatId, name: created.name });
     } catch (error) {
-        console.error(error);
-        return response.send({ error: true });
+        return sendChatStateError(response, error);
     }
 });
+
+function parseImportedJsonl(data) {
+    const values = String(data || '').split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
+    if (!values.length) throw new ChatStateError('The imported chat is empty.', 'INVALID_CHAT_IMPORT', 400);
+    const header = values[0]?.chat_metadata ? values.shift() : null;
+    if (!header && !values[0]?.name && !values[0]?.character_name) {
+        throw new ChatStateError('The imported JSONL is not a recognized chat.', 'INVALID_CHAT_IMPORT', 400);
+    }
+    return { metadata: header?.chat_metadata || {}, messages: values };
+}
+
+function getDatabaseChatInfo(repository, summary, extra = {}, withMetadata = false) {
+    const chat = repository.getChat(summary.chatId);
+    const last = chat.messages.at(-1) || {};
+    const bytes = Buffer.byteLength(JSON.stringify(chat.messages));
+    return {
+        ...extra,
+        chat_id: chat.chatId,
+        file_id: chat.chatId,
+        file_name: chat.name,
+        file_size: formatBytes(bytes),
+        chat_items: chat.messages.length,
+        message_count: chat.messages.length,
+        mes: last.mes || '[The message is empty]',
+        preview_message: getPreviewMessage(last.mes),
+        last_mes: last.send_date || new Date(summary.updatedAt).toISOString(),
+        revision: chat.revision,
+        load_token: chat.loadToken,
+        metadata: withMetadata ? chat.metadata : undefined,
+    };
+}
+
+function uniqueImportedName(repository, kind, ownerKey, preferred) {
+    const base = String(preferred || humanizedDateTime()).replace(/\.jsonl$/i, '');
+    let name = base;
+    let suffix = 2;
+    while (repository.findChat(kind, ownerKey, name)) name = `${base} (${suffix++})`;
+    return name;
+}
 
 router.post('/import', validateAvatarUrlMiddleware, function (request, response) {
     if (!request.body) return response.sendStatus(400);
@@ -774,14 +843,19 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
         return response.sendStatus(400);
     }
 
-    const directoryPath = path.join(request.user.directories.chats, avatarUrl);
-    if (!isPathUnderParent(request.user.directories.chats, directoryPath)) {
-        return response.sendStatus(400);
-    }
-
     try {
         const pathToUpload = path.join(request.file.destination, request.file.filename);
         const data = fs.readFileSync(pathToUpload, 'utf8');
+        const repository = sqliteChats(request);
+
+        const handleChat = (serialized) => {
+            const parsed = parseImportedJsonl(serialized);
+            const preferred = `${characterName} - ${humanizedDateTime()} imported`;
+            const name = uniqueImportedName(repository, 'character', avatarUrl, preferred);
+            const created = repository.createChat({ kind: 'character', ownerKey: avatarUrl, name,
+                metadata: parsed.metadata, messages: parsed.messages, mutationId: crypto.randomUUID() });
+            fileNames.push(created.name);
+        };
 
         if (format === 'json') {
             fs.unlinkSync(pathToUpload);
@@ -804,13 +878,6 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
                 console.error('Incorrect chat format .json');
                 return response.send({ error: true });
             }
-
-            const handleChat = (chat) => {
-                const fileName = `${characterName} - ${humanizedDateTime()} imported.jsonl`;
-                const filePath = path.join(directoryPath, fileName);
-                fileNames.push(fileName);
-                writeFileAtomicSync(filePath, chat, 'utf8');
-            };
 
             const chat = importFunc(userName, characterName, jsonData);
 
@@ -845,14 +912,7 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
                 console.warn('Failed to flatten Chub Chat data: ', error);
             }
 
-            const fileName = `${characterName} - ${humanizedDateTime()} imported.jsonl`;
-            const filePath = path.join(directoryPath, fileName);
-            fileNames.push(fileName);
-            if (flattenedChat !== data) {
-                writeFileAtomicSync(filePath, flattenedChat, 'utf8');
-            } else {
-                fs.copyFileSync(pathToUpload, filePath);
-            }
+            handleChat(flattenedChat);
             fs.unlinkSync(pathToUpload);
             response.send({ res: true, fileNames });
         }
@@ -863,283 +923,128 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
 });
 
 router.post('/group/get', (request, response) => {
-    if (!request.body || !request.body.id) {
-        return response.sendStatus(400);
-    }
-
-    const id = request.body.id;
-    const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
-
-    return response.send(getChatData(chatFilePath));
+    try {
+        if (!request.body?.id && !request.body?.chatId) return response.sendStatus(400);
+        const repository = sqliteChats(request);
+        const chat = request.body.chatId || UUID_PATTERN.test(String(request.body.id || ''))
+            ? repository.getChat(request.body.chatId || request.body.id)
+            : repository.findChat('group', String(request.body.groupId || ''), request.body.id)
+                || repository.findAnyChatByName('group', request.body.id);
+        if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
+        if (request.body?.format === 'envelope' || request.body?.chatId) return response.json(chat);
+        response.setHeader('X-Chat-ID', chat.chatId);
+        response.setHeader('X-Chat-Revision', String(chat.revision));
+        response.setHeader('X-Chat-Load-Token', chat.loadToken);
+        return response.json([{
+            chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision, name: chat.name } },
+            user_name: 'unused', character_name: 'unused',
+        }, ...chat.messages]);
+    } catch (error) { return sendChatStateError(response, error); }
 });
 
 router.post('/group/info', async (request, response) => {
     try {
-        if (!request.body || !request.body.id) {
-            return response.sendStatus(400);
-        }
-
-        const id = request.body.id;
-        const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
-
-        const chatInfo = await getChatInfo(chatFilePath);
-        return response.send(chatInfo);
+        if (!request.body?.id && !request.body?.chatId) return response.sendStatus(400);
+        const repository = sqliteChats(request);
+        const chat = repository.getChat(request.body.chatId || request.body.id);
+        const summary = repository.listChats({ kind: 'group', ownerKey: chat.owner.key })
+            .find(item => item.chatId === chat.chatId);
+        return response.send(getDatabaseChatInfo(repository, summary, { group: chat.owner.key }, true));
     } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
+        return sendChatStateError(response, error);
     }
 });
 
 router.post('/group/delete', (request, response) => {
     try {
-        if (!request.body || !request.body.id) {
-            return response.sendStatus(400);
+        if (!request.body?.chatId || !request.body?.mutationId
+            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
+            return response.status(428).json({ error: 'Revisioned group chat delete contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
         }
-
-        const id = request.body.id;
-        const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
-
-        //Return success if the file was deleted.
-        if (tryDeleteFile(chatFilePath)) {
-            return response.send({ ok: true });
-        } else {
-            console.error('The group chat file was not deleted.');
-            return response.sendStatus(400);
-        }
+        return response.json({ ok: true, ...sqliteChats(request).deleteChat(request.body) });
     } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
+        return sendChatStateError(response, error);
     }
 });
 
 router.post('/group/save', async function (request, response) {
     try {
-        if (!request.body || !request.body.id) {
-            return response.sendStatus(400);
-        }
-
-        const id = request.body.id;
-        const handle = request.user.profile.handle;
-        const chatFilePath = path.join(request.user.directories.groupChats, sanitize(`${id}.jsonl`));
         const chatData = request.body.chat;
-
-        if (Array.isArray(chatData)) {
-            await trySaveChat(chatData, chatFilePath, request.body.force, handle, String(id), request.user.directories.backups);
-            return response.send({ ok: true });
-        } else {
-            return response.status(400).send({ error: 'The request\'s body.chat is not an array.' });
+        if (!request.body?.chatId || !request.body?.mutationId
+            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
+            return response.status(428).json({ error: 'Revisioned SQLite chat save contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
         }
+        if (!Array.isArray(chatData)) return response.status(400).json({ error: 'chat must be an array.' });
+        const header = chatData[0]?.chat_metadata ? chatData[0] : null;
+        const result = sqliteChats(request).commitChat({
+            chatId: request.body.chatId,
+            expectedRevision: request.body.expectedRevision,
+            mutationId: request.body.mutationId,
+            loadToken: request.body.loadToken,
+            operations: [{ type: 'snapshot.replace', metadata: header?.chat_metadata,
+                messages: header ? chatData.slice(1) : chatData,
+                allowClear: request.body.clearConfirmation === 'CLEAR_CHAT' }],
+        });
+        return response.json({ ok: true, ...result });
     } catch (error) {
-        if (error instanceof IntegrityMismatchError) {
-            console.error(error.message);
-            return response.status(400).send({ error: 'integrity' });
-        }
-        console.error(error);
-        return response.status(500).send({ error: 'An error has occurred, see the console logs for more information.' });
+        return sendChatStateError(response, error);
     }
 });
 
 router.post('/search', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const { query, avatar_url, group_id } = request.body;
-
-        /** @type {string[]} */
-        let chatFiles = [];
-
-        if (group_id) {
-            // Find group's chat IDs first
-            const groupDir = path.join(request.user.directories.groups);
-            const groupFiles = fs.readdirSync(groupDir)
-                .filter(file => path.extname(file) === '.json');
-
-            let targetGroup;
-            for (const groupFile of groupFiles) {
-                try {
-                    const groupData = JSON.parse(fs.readFileSync(path.join(groupDir, groupFile), 'utf8'));
-                    if (groupData.id === group_id) {
-                        targetGroup = groupData;
-                        break;
-                    }
-                } catch (error) {
-                    console.warn(groupFile, 'group file is corrupted:', error);
-                }
-            }
-
-            if (!Array.isArray(targetGroup?.chats)) {
-                return response.send([]);
-            }
-
-            // Find group chat files for given group ID
-            const groupChatsDir = path.join(request.user.directories.groupChats);
-            chatFiles = targetGroup.chats
-                .map(chatId => path.join(groupChatsDir, `${chatId}.jsonl`))
-                .filter(fileName => fs.existsSync(fileName));
-        } else {
-            // Regular character chat directory
-            const character_name = avatar_url.replace('.png', '');
-            const directoryPath = path.join(request.user.directories.chats, character_name);
-
-            if (!fs.existsSync(directoryPath)) {
-                return response.send([]);
-            }
-
-            chatFiles = fs.readdirSync(directoryPath)
-                .filter(file => path.extname(file) === '.jsonl')
-                .map(fileName => path.join(directoryPath, fileName));
-        }
-
-        /**
-         * @type {SearchChatResult[]}
-         * @typedef {object} SearchChatResult
-         * @property {string} [file_name] - The name of the chat file
-         * @property {string} [file_size] - The size of the chat file in a human-readable format
-         * @property {number} [message_count] - The number of messages in the chat
-         * @property {number|string} [last_mes] - The timestamp of the last message
-         * @property {string} [preview_message] - A preview of the last message
-         */
+        const repository = sqliteChats(request);
+        const owner = group_id
+            ? { kind: 'group', ownerKey: String(group_id) }
+            : { kind: 'character', ownerKey: String(avatar_url || '').replace(/\.png$/i, '') };
+        const fragments = String(query || '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+        const chats = repository.listChats(owner);
         const results = [];
-
-        /** @type {string[]} */
-        const fragments = query ? query.trim().toLowerCase().split(/\s+/).filter(x => x) : [];
-
-        /** @type {ChatMatchFunction} */
-        const hasTextMatch = (textArray) => {
-            if (fragments.length === 0) {
-                return true;
-            }
-            return fragments.every(fragment => textArray.some(text => String(text ?? '').toLowerCase().includes(fragment)));
-        };
-
-        for (const chatFile of chatFiles) {
-            const matcher = query ? hasTextMatch : null;
-            const chatInfo = await getChatInfo(chatFile, {}, false, matcher);
-            const hasMatch = chatInfo.match || hasTextMatch([chatInfo.file_id ?? '']);
-
-            // Skip corrupted or invalid chat files
-            if (!chatInfo.file_name) {
-                continue;
-            }
-
-            // Empty chats without a file name match are skipped when searching with a query
-            if (query && chatInfo.chat_items === 0 && !hasMatch) {
-                continue;
-            }
-
-            // If no search query or a match was found, include the chat in results
-            if (!query || hasMatch) {
-                results.push({
-                    file_name: chatInfo.file_id,
-                    file_size: chatInfo.file_size,
-                    message_count: chatInfo.chat_items,
-                    last_mes: chatInfo.last_mes,
-                    preview_message: getPreviewMessage(chatInfo.mes),
-                });
-            }
+        for (const summary of chats) {
+            const full = repository.getChat(summary.chatId);
+            const last = full.messages.at(-1) || {};
+            const searchable = [full.name, ...full.messages.map(message => `${message.name || ''}\n${message.mes || ''}`)]
+                .join('\n').toLocaleLowerCase();
+            if (fragments.some(fragment => !searchable.includes(fragment))) continue;
+            const bytes = Buffer.byteLength(JSON.stringify(full.messages));
+            results.push({
+                chat_id: full.chatId,
+                file_name: full.name,
+                file_size: formatBytes(bytes),
+                message_count: full.messages.length,
+                last_mes: last.send_date || new Date(summary.updatedAt).toISOString(),
+                preview_message: getPreviewMessage(last.mes),
+                revision: full.revision,
+                load_token: full.loadToken,
+            });
         }
-
-        return response.send(results);
+        return response.json(results);
     } catch (error) {
-        console.error('Chat search error:', error);
-        return response.status(500).json({ error: 'Search failed' });
+        return sendChatStateError(response, error);
     }
 });
 
 router.post('/recent', async function (request, response) {
     try {
-        /** @typedef {{pngFile?: string, groupId?: string, filePath: string, mtime: number}} ChatFile */
-        /** @type {ChatFile[]} */
-        const allChatFiles = [];
-        /** @type {import('../../public/scripts/welcome-screen.js').PinnedChat[]} */
+        const repository = sqliteChats(request);
         const pinnedChats = Array.isArray(request.body.pinned) ? request.body.pinned : [];
-
-        const getCharacterChatFiles = async () => {
-            const pngDirents = await fs.promises.readdir(request.user.directories.characters, { withFileTypes: true });
-            const pngFiles = pngDirents.filter(e => e.isFile() && path.extname(e.name) === '.png').map(e => e.name);
-
-            for (const pngFile of pngFiles) {
-                const chatsDirectory = pngFile.replace('.png', '');
-                const pathToChats = path.join(request.user.directories.chats, chatsDirectory);
-                if (!fs.existsSync(pathToChats)) {
-                    continue;
-                }
-                const pathStats = await fs.promises.stat(pathToChats);
-                if (pathStats.isDirectory()) {
-                    const chatFiles = await fs.promises.readdir(pathToChats);
-                    const jsonlFiles = chatFiles.filter(file => path.extname(file) === '.jsonl');
-
-                    for (const file of jsonlFiles) {
-                        const filePath = path.join(pathToChats, file);
-                        const stats = await fs.promises.stat(filePath);
-                        allChatFiles.push({ pngFile, filePath, mtime: stats.mtimeMs });
-                    }
-                }
-            }
-        };
-
-        const getGroupChatFiles = async () => {
-            const groupDirents = await fs.promises.readdir(request.user.directories.groups, { withFileTypes: true });
-            const groups = groupDirents.filter(e => e.isFile() && path.extname(e.name) === '.json').map(e => e.name);
-
-            for (const group of groups) {
-                try {
-                    const groupPath = path.join(request.user.directories.groups, group);
-                    const groupContents = await fs.promises.readFile(groupPath, 'utf8');
-                    const groupData = JSON.parse(groupContents);
-
-                    if (Array.isArray(groupData.chats)) {
-                        for (const chat of groupData.chats) {
-                            const filePath = path.join(request.user.directories.groupChats, `${chat}.jsonl`);
-                            if (!fs.existsSync(filePath)) {
-                                continue;
-                            }
-                            const stats = await fs.promises.stat(filePath);
-                            allChatFiles.push({ groupId: groupData.id, filePath, mtime: stats.mtimeMs });
-                        }
-                    }
-                } catch (error) {
-                    // Skip group files that can't be read or parsed
-                    continue;
-                }
-            }
-        };
-
-        const getRootChatFiles = async () => {
-            const dirents = await fs.promises.readdir(request.user.directories.chats, { withFileTypes: true });
-            const chatFiles = dirents.filter(e => e.isFile() && path.extname(e.name) === '.jsonl').map(e => e.name);
-
-            for (const file of chatFiles) {
-                const filePath = path.join(request.user.directories.chats, file);
-                const stats = await fs.promises.stat(filePath);
-                allChatFiles.push({ filePath, mtime: stats.mtimeMs });
-            }
-        };
-
-        await Promise.allSettled([getCharacterChatFiles(), getGroupChatFiles(), getRootChatFiles()]);
-
+        const allChats = repository.listChats();
         const max = parseInt(request.body.max ?? Number.MAX_SAFE_INTEGER) + pinnedChats.length;
-        const isPinned = (/** @type {ChatFile} */ chatFile) => pinnedChats.some(p => p.file_name === path.basename(chatFile.filePath) && (p.avatar === chatFile.pngFile || p.group === chatFile.groupId));
-        const recentChats = allChatFiles.sort((a, b) => {
+        const isPinned = chat => pinnedChats.some(p => p.chatId === chat.chatId
+            || (String(p.file_name || '').replace(/\.jsonl$/i, '') === chat.name
+                && (p.avatar === `${chat.owner.key}.png` || String(p.group) === chat.owner.key)));
+        const recentChats = allChats.sort((a, b) => {
             const isAPinned = isPinned(a);
             const isBPinned = isPinned(b);
-
             if (isAPinned && !isBPinned) return -1;
             if (!isAPinned && isBPinned) return 1;
-
-            return b.mtime - a.mtime;
+            return b.updatedAt - a.updatedAt;
         }).slice(0, max);
-        const jsonFilesPromise = recentChats.map((file) => {
-            const withMetadata = !!request.body.metadata;
-            return file.groupId
-                ? getChatInfo(file.filePath, { group: file.groupId }, withMetadata)
-                : getChatInfo(file.filePath, { avatar: file.pngFile }, withMetadata);
-        });
-
-        const chatData = (await Promise.allSettled(jsonFilesPromise)).filter(x => x.status === 'fulfilled').map(x => x.value);
-        const validFiles = chatData.filter(i => i.file_name);
-
-        return response.send(validFiles);
+        return response.send(recentChats.map(chat => getDatabaseChatInfo(repository, chat,
+            chat.kind === 'group' ? { group: chat.owner.key } : { avatar: `${chat.owner.key}.png` },
+            !!request.body.metadata)));
     } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
+        return sendChatStateError(response, error);
     }
 });

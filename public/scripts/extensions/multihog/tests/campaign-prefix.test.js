@@ -47,14 +47,9 @@ describe('preserveCampaignPrefixAfterRename', () => {
 
     it('pins the old lorebook prefix so rename does not split the stack', () => {
         const s = getSettings();
-        s.chatStates = {
-            'Renamed Chat': {
-                currentMemo: 'alive',
-                campaignBooks: ['Old_Chat_NPCs', 'Old_Chat_Locations'],
-                routerCampaignPrefix: 'Old_Chat',
-                activeRouterKeys: ['Old_Chat_NPCs::0'],
-            },
-        };
+        s.campaignBooks = ['Old_Chat_NPCs', 'Old_Chat_Locations'];
+        s.routerCampaignPrefix = 'Old_Chat';
+        s.activeRouterKeys = ['NPC:1'];
 
         expect(preserveCampaignPrefixAfterRename(s, 'Old Chat', 'Renamed Chat')).toBe(true);
         expect(s.routerCampaignPrefixOverride).toBe('Old_Chat');
@@ -70,12 +65,8 @@ describe('preserveCampaignPrefixAfterRename', () => {
         const s = getSettings();
         s.routerCampaignPrefixOverride = 'CustomPrefix';
         s.routerCampaignPrefixOverrideAnchorChatId = '';
-        s.chatStates = {
-            'Renamed Chat': {
-                campaignBooks: ['CustomPrefix_NPCs'],
-                routerCampaignPrefix: 'CustomPrefix',
-            },
-        };
+        s.campaignBooks = ['CustomPrefix_NPCs'];
+        s.routerCampaignPrefix = 'CustomPrefix';
 
         expect(preserveCampaignPrefixAfterRename(s, 'Old Chat', 'Renamed Chat')).toBe(true);
         expect(s.routerCampaignPrefixOverrideAnchorChatId).toBe('Renamed Chat');
@@ -85,14 +76,9 @@ describe('preserveCampaignPrefixAfterRename', () => {
 
     it('does not pin when there is no linked lore stack', () => {
         const s = getSettings();
-        s.chatStates = {
-            'Renamed Chat': {
-                currentMemo: 'story only',
-                campaignBooks: [],
-                activeRouterKeys: [],
-                routerCampaignPrefix: '',
-            },
-        };
+        s.campaignBooks = [];
+        s.activeRouterKeys = [];
+        s.routerCampaignPrefix = '';
 
         expect(preserveCampaignPrefixAfterRename(s, 'Old Chat', 'Renamed Chat')).toBe(false);
         expect(s.routerCampaignPrefixOverride).toBe('');
@@ -101,10 +87,11 @@ describe('preserveCampaignPrefixAfterRename', () => {
 });
 
 describe('prefix override wiring', () => {
-    it('Branch Campaign pins an unanchored override to the source chat', () => {
+    it('Branch Campaign clones the authoritative database campaign', () => {
         const source = readFileSync(new URL('../src/features/chat/branch-campaign.js', import.meta.url), 'utf8');
-        expect(source).toContain('routerCampaignPrefixOverrideAnchorChatId = oldId');
-        expect(source).toContain('Keep Campaign Prefix Override on the SOURCE chat');
+        expect(source).toContain('cloneDatabaseCampaign(sourceChatId, targetChatId)');
+        expect(source).toContain('saveDatabaseCampaignDocument(targetChatId');
+        expect(source).not.toContain('chatStates');
     });
 
     it('settings UI anchors override edits to the current chat', () => {

@@ -88,7 +88,7 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.cyoaConfig.mechBgOpacity).toBe(0.77);
     });
 
-    it('migrates visual fields out of legacy per-chat CYOA copies', () => {
+    it('does not use retired chatStates as a configuration source', () => {
         const settings = buildDefaultSettings();
         settings.chatSetupCatalogVersion = 2;
         settings.cyoaConfig.buttonColor = '#abcdef';
@@ -118,10 +118,10 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.cyoaConfig.buttonColor).toBe('#abcdef');
         expect(settings.chatStates.alpha.setup.cyoaConfig.slots[0].text).toBe('Alpha choice');
         expect(settings.chatStates.alpha.setup.cyoaConfig.presets).toHaveProperty('Alpha');
-        expect(settings.chatStates.alpha.setup.cyoaConfig.buttonColor).toBeUndefined();
+        expect(settings.chatStates.alpha.setup.cyoaConfig.buttonColor).toBe('#111111');
         expect(settings.chatStates.beta.setup.cyoaConfig.slots[0].text).toBe('Beta choice');
         expect(settings.chatStates.beta.setup.cyoaConfig.presets).toHaveProperty('Beta');
-        expect(settings.chatStates.beta.setup.cyoaConfig.buttonColor).toBeUndefined();
+        expect(settings.chatStates.beta.setup.cyoaConfig.buttonColor).toBe('#222222');
     });
 
     it('resets setup fields to stock while keeping catalog items inactive', () => {
@@ -142,7 +142,7 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.modules).toEqual(defaults.modules);
     });
 
-    it('migrates legacy chat definitions into catalogs and removes them only explicitly', () => {
+    it('does not resurrect catalog definitions from retired chatStates', () => {
         const settings = buildDefaultSettings();
         settings.chatStates = {
             alpha: {
@@ -155,11 +155,10 @@ describe('per-chat Control Room and tracker setup', () => {
         };
 
         expect(migrateChatSetupCatalogs(settings)).toBe(true);
-        expect(settings.trackerModuleDatabase.map(item => item.tag)).toEqual(['SANITY']);
-        expect(settings.syspromptSnippetDatabase.map(item => item.id)).toEqual(['grim']);
-        expect(settings.gameSystemDatabase.map(item => item.id)).toEqual(['system-1']);
-        expect(settings.chatStates.alpha.setup.customFieldStates.SANITY).toBe(true);
-        expect(settings.chatStates.alpha.setup.customFields).toBeUndefined();
+        expect(settings.trackerModuleDatabase).toEqual([]);
+        expect(settings.syspromptSnippetDatabase).toEqual([]);
+        expect(settings.gameSystemDatabase).toEqual([]);
+        expect(settings.chatStates.alpha.setup.customFields[0].tag).toBe('SANITY');
 
         removeChatSetupCatalogEntries(settings, {
             customFieldTags: ['SANITY'],
@@ -169,7 +168,7 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.trackerModuleDatabase).toEqual([]);
         expect(settings.syspromptSnippetDatabase).toEqual([]);
         expect(settings.gameSystemDatabase).toEqual([]);
-        expect(settings.chatStates.alpha.setup.customFieldStates.SANITY).toBeUndefined();
+        expect(settings.chatStates.alpha.setup.customFields[0].tag).toBe('SANITY');
     });
 
     it('updates catalog definitions when an existing live item is edited', () => {

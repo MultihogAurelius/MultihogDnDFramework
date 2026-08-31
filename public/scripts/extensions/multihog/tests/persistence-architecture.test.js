@@ -1,0 +1,59 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { CAMPAIGN_STATE_KEYS, LORE_SCOPE_STATE_KEYS } from '../src/state/sqlite-state-store.js';
+
+function javascriptFiles(directory) {
+    return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+        if (entry.name === 'tests' || entry.name === 'node_modules') return [];
+        const url = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, directory);
+        if (entry.isDirectory()) return javascriptFiles(url);
+        return entry.name.endsWith('.js') && statSync(url).isFile() ? [url] : [];
+    });
+}
+
+const root = new URL('../', import.meta.url);
+
+describe('SQLite-only persistence architecture', () => {
+    it('has no runtime import or request for retired recovery authorities', () => {
+        const source = javascriptFiles(root).map(url => readFileSync(url, 'utf8')).join('\n');
+        for (const retired of [
+            'durable-persistence.js', 'durable-persistence-storage.js', 'durable-checkpoint-codec.js',
+            'memo-recovery.js', 'critical-settings-backup.js', 'main-sysprompt-backup.js',
+            'portrait-chat-scope.js', 'local-chat-map.js',
+        ]) expect(source).not.toContain(retired);
+        expect(source).not.toContain("'/api/files/upload'");
+        expect(source).not.toMatch(/multihog_state_[ab]\.bin/);
+    });
+
+    it('never writes campaign, prompt, lore, transcript, or recovery data to browser storage', () => {
+        const forbidden = /memo|campaign|prompt|lore|transcript|companion_by_chat|recovery|critical|schema_backup|state_[ab]/i;
+        for (const url of javascriptFiles(root)) {
+            const source = readFileSync(url, 'utf8');
+            const calls = source.matchAll(/localStorage\.setItem\(([^,\n]+)/g);
+            for (const call of calls) {
+                expect(call[1], `${url.pathname}: ${call[0]}`).not.toMatch(forbidden);
+            }
+        }
+    });
+
+    it('keeps browser-local writes limited to UI geometry and short-lived view state', () => {
+        const source = javascriptFiles(root).map(url => readFileSync(url, 'utf8')).join('\n');
+        expect(source).not.toContain("localStorage.setItem('rpg_tracker_chat_prefs_v1'");
+        expect(source).not.toContain("localStorage.setItem('rpg_tracker_companion_by_chat_v1'");
+        expect(source).not.toContain("indexedDB.open('multihog-durable-persistence'");
+    });
+
+    it('stores activation and pinning only in lorebook scope state', () => {
+        const scopeKeys = ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys',
+            'pinnedRouterKeys', 'campaignBooks', 'routerLog'];
+        expect(LORE_SCOPE_STATE_KEYS).toEqual(expect.arrayContaining(scopeKeys));
+        for (const key of scopeKeys) expect(CAMPAIGN_STATE_KEYS).not.toContain(key);
+    });
+
+    it('deletes campaign documents and lore scope when either chat kind is deleted', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        expect(source).toContain('deleteDatabaseCampaignById');
+        expect(source).toContain('event_types.CHAT_DELETED');
+        expect(source).toContain('event_types.GROUP_CHAT_DELETED');
+    });
+});

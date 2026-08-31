@@ -48,13 +48,13 @@ describe('getEligibleCoreFieldNames', () => {
 
 describe('router.js core-field gating wiring', () => {
     it('threads isManual into applyAction', () => {
-        expect(routerSource).toContain('async function applyAction(action, allBooks = {}, currentTime = \'\', breadcrumb = \'\', isManual = false)');
-        expect(routerSource).toContain('await applyAction(basicAction, archiveBooks, currentTime, breadcrumb, isManual)');
-        expect(routerSource).toContain('const commitResult = await applyAction(args, archiveBooks, currentTime, breadcrumb, isManual)');
+        expect(routerSource).toContain('async function applyAction(action, allBooks = {}, currentTime = \'\', breadcrumb = \'\', isManual = false, mutationId = \'\')');
+        expect(routerSource).toContain('await applyAction(basicAction, archiveBooks, currentTime, breadcrumb, isManual, _routerSnapshotRunId)');
+        expect(routerSource).toContain('const commitResult = await applyAction(args, archiveBooks, currentTime, breadcrumb, isManual, _routerSnapshotRunId)');
     });
 
     it('hard-rejects non-Combat-Profile core updates on automatic passes', () => {
-        expect(routerSource).toContain('if (!isManual && !isAppearanceField(field) && !isEquipmentField(field) && !isCombatProfileField(field))');
+        expect(routerSource).toMatch(/if \(!isManual && !isAppearanceField\(item\.field\) && !isEquipmentField\(item\.field\)\s*&& !isCombatProfileField\(item\.field\)\)/);
         expect(routerSource).toContain('Automatic pass rejected core update');
     });
 

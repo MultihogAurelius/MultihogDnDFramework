@@ -16,7 +16,6 @@ import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../../map-updater-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../../map-evolution-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../../map-evolution-compress-prompt.js';
 import { DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT } from '../../world-progression-prompt.js';
-import { MAIN_SYSPROMPT_BACKUP_KEY } from './main-sysprompt-backup.js';
 import { DEFAULT_MAP_THEME } from './map-themes.js';
 import {
     DEFAULT_ROUTER_AUTO_PASS_RESTRICTION,
@@ -195,18 +194,6 @@ export function buildDefaultSettings() {
 
         customSysprompt: false,
 
-        /** When true (default), snapshot Quick Prompt Main before the framework overwrites it and restore on tracker disable. */
-
-        mainSyspromptBackupEnabled: true,
-
-        stashedMainSysprompt: '',
-
-        syspromptStashArmed: false,
-
-        /** Timestamp of the last durable Main-prompt localStorage backup write. */
-
-        mainSyspromptBackupTs: 0,
-
         rngEnabled: true,
 
         diceFunctionTool: false,
@@ -214,10 +201,6 @@ export function buildDefaultSettings() {
         enablePortraits: true,
 
         portraitsFileStorageVersion: 1,
-
-        /** Migrated to 1 after legacy live portrait maps are assigned to the active chat. */
-
-        portraitChatScopeVersion: 0,
 
         portraitGeneratorSource: "native",
 
@@ -534,10 +517,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         gameCartridges: [],
 
-        profiles: {},
-
-        activeProfile: "",
-
         fullViewSections: [],
 
         blockOrder: ['COMBAT', 'CHARACTER', 'PARTY', 'INVENTORY', 'ABILITIES', 'SPELLS', 'XP', 'TIME'],
@@ -585,10 +564,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         openaiMaxTokens: 0,
 
         chatLinkEnabled: true,
-        // Identity of the chat whose linked story state is currently projected
-        // into the top-level settings fields. This is persistence provenance,
-        // not a user-facing preference.
-        chatStateProjectionOwner: '',
 
         /** Also bind Control Room sections and State Tracker module configuration to each chat. */
         chatSetupLinkEnabled: true,
@@ -598,7 +573,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         trackerModuleDatabase: [],
         syspromptSnippetDatabase: [],
         gameSystemDatabase: [],
-        chatStates: {},
         quests: [],
 
         /** Narrator <narrative> pacing mode: normal | shorter_outputs | high_agency | downtime. */
@@ -781,8 +755,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         routerModules: JSON.parse(JSON.stringify(DEFAULT_MODULES)),
 
         routerCustomTags: [],
-
-        routerHistory: [],
 
         routerCleanupTokenThreshold: 300,
 
@@ -1470,16 +1442,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         lastSeenPromptDefaultsFingerprint: "",
 
-        /** @type {ReturnType<typeof buildBundledPromptsSnapshot>|null} Last-acked shipped defaults (for upgrade diffs). */
-
-        lastSeenPromptDefaultsSnapshot: null,
-
-        /**
-         * Timestamp of the last critical-settings localStorage backup that is known
-         * to be present on disk. Used to heal displayGroups / prompt-ack after a
-         * reload cancels ST's async settings save.
-         */
-        criticalSettingsSyncedTs: 0,
+        promptDefaultsRelease: null,
 
         autoResetPromptsOnUpdate: false,
 
@@ -1566,7 +1529,7 @@ export function clearExtensionLocalStorageUiState() {
 
         // The user's original Quick Prompt Main is not UI chrome — keep it across
         // factory reset so disabling/resetting the extension cannot delete it.
-        if (key?.startsWith('rpg_tracker_') && key !== MAIN_SYSPROMPT_BACKUP_KEY) keys.push(key);
+        if (key?.startsWith('rpg_tracker_')) keys.push(key);
 
     }
 

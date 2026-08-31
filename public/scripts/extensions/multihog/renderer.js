@@ -2347,7 +2347,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <div class="rt-onboarding-divider"><span>How It Works</span></div>
 
                 <div class="rt-onboarding-prompt-backup-note" role="note" style="font-size:12px;line-height:1.4;padding:8px 10px;border-left:3px solid var(--rt-accent);background:rgba(120,80,220,0.1);border-radius:4px;">
-                    <b>NOTE:</b> Multihog D&amp;D Framework auto-applies its own system prompt. If you want to restore your old prompt, go to the extension settings: General &amp; Visuals -> Core -> Restore backup to Main.
+                    <b>NOTE:</b> In managed mode, Multihog D&amp;D Framework owns Quick Prompt Main and keeps its framework prompt there. Use Custom System Prompt mode when you want to manage Main yourself.
                     <div style="margin-top:8px;">A summarizer is <b>mandatory</b> for this extension to compress the context. I recommend <a href="https://github.com/Lodactio/Extension-Summaryception" target="_blank" rel="noopener noreferrer">Summaryception</a>, which creates a summary and auto-ghosts/hides messages. You only need to have the narrator see the last 10 messages or so verbatim; the rest can be hidden away as memory is handled by Lorebook Agent (part of Multihog) and Summaryception.</div>
                 </div>
 

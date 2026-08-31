@@ -256,10 +256,11 @@ const updateCharacterQuickReplySets = (oldAvatar, newAvatar) => {
 
 const onChatChanged = async (chatIdx) => {
     log('CHAT_CHANGED', chatIdx);
+    const chatId = chatIdx && typeof chatIdx === 'object' ? chatIdx.chatId : chatIdx;
 
     handleCharChange();
 
-    if (chatIdx) {
+    if (chatId) {
         const chatConfig = QuickReplyConfig.from(chat_metadata.quickReply ?? {});
         chatConfig.scope = 'chat';
         chatConfig.onUpdate = () => settings.save();

@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
+import { userStateDatabasePath } from '../user-state/paths.js';
 
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -15,6 +17,17 @@ import {
 
 const STABLE_ID_EXTENSION = 'multihogStableId';
 const RECEIPT_RETENTION = 100;
+const RECEIPT_GLOBAL_RETENTION = 1000;
+const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const HISTORY_RETENTION = 5;
+const HISTORY_RETENTION_BYTES = 16 * 1024 * 1024;
+const SCOPE_LOG_RETENTION = 250;
+const SCOPE_LOG_RETENTION_BYTES = 1024 * 1024;
+const SCOPE_STATE_KEYS = Object.freeze([
+    'activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys',
+    'campaignBooks', 'routerLog',
+]);
+const SCOPE_ID_PATTERN = /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/;
 const PUBLIC_ID_PATTERN = /^([A-Z][A-Z0-9_]{0,31}):([1-9]\d*)$/;
 const STOCK_PREFIXES = new Set(['NPC', 'LOC', 'FAC', 'QUEST', 'EVENT', 'WORLD']);
 
@@ -22,8 +35,36 @@ function json(value) {
     return JSON.stringify(value ?? null);
 }
 
+function sanitizeScopeState(state) {
+    const source = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
+    const clean = {};
+    for (const key of SCOPE_STATE_KEYS) {
+        if (!Object.hasOwn(source, key)) continue;
+        if (key === 'campaignBooks') {
+            clean[key] = [...new Set((Array.isArray(source[key]) ? source[key] : [])
+                .map(value => String(value || '').trim().slice(0, 255)).filter(Boolean))].slice(0, 1024);
+        } else if (key === 'routerLog') {
+            clean[key] = structuredClone(Array.isArray(source[key]) ? source[key].slice(0, SCOPE_LOG_RETENTION) : []);
+            while (clean[key].length && Buffer.byteLength(json(clean[key])) > SCOPE_LOG_RETENTION_BYTES) clean[key].pop();
+        } else {
+            clean[key] = [...new Set((Array.isArray(source[key]) ? source[key] : [])
+                .map(value => String(value || '').trim()).filter(value => SCOPE_ID_PATTERN.test(value)))];
+        }
+    }
+    return clean;
+}
+
 function checksum(value) {
     return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function directoryBytes(directory) {
+    if (!fs.existsSync(directory)) return 0;
+    return fs.readdirSync(directory, { withFileTypes: true }).reduce((total, item) => {
+        const target = path.join(directory, item.name);
+        if (item.isDirectory()) return total + directoryBytes(target);
+        return total + (item.isFile() ? fs.statSync(target).size : 0);
+    }, 0);
 }
 
 function normalize(value) {
@@ -126,7 +167,7 @@ export class LorebookRepository {
     constructor(userRoot, options = {}) {
         this.userRoot = userRoot;
         this.worldsDirectory = options.worldsDirectory || path.join(userRoot, 'worlds');
-        this.databasePath = options.databasePath || path.join(userRoot, 'lorebooks.sqlite3');
+        this.databasePath = options.databasePath || userStateDatabasePath(userRoot);
         this.testHooks = options.testHooks || {};
         this.projectionError = null;
         fs.mkdirSync(this.worldsDirectory, { recursive: true });
@@ -136,6 +177,7 @@ export class LorebookRepository {
             timeout: 5000,
         });
         this.database.enableDefensive(true);
+        this.database.exec('PRAGMA auto_vacuum = INCREMENTAL');
         this.database.exec('PRAGMA journal_mode = WAL');
         this.database.exec('PRAGMA synchronous = FULL');
         this.database.exec('PRAGMA foreign_keys = ON');
@@ -143,6 +185,7 @@ export class LorebookRepository {
         this.database.exec('PRAGMA busy_timeout = 5000');
         this.database.exec('PRAGMA wal_autocheckpoint = 128');
         this.database.exec('PRAGMA journal_size_limit = 8388608');
+        this.#createPreMigrationBackupIfNeeded();
         this.#migrateSchema();
         this.assertHealthy();
         this.repairSearchIndexIfNeeded();
@@ -209,6 +252,23 @@ export class LorebookRepository {
                 committed_at INTEGER NOT NULL,
                 PRIMARY KEY (scope_id, mutation_id)
             ) STRICT;
+            CREATE TABLE IF NOT EXISTS scope_state (
+                scope_id TEXT PRIMARY KEY,
+                state_json TEXT NOT NULL CHECK (json_valid(state_json)),
+                revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+                updated_at INTEGER NOT NULL
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS lore_change_sets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scope_id TEXT NOT NULL,
+                mutation_id TEXT NOT NULL,
+                applied INTEGER NOT NULL DEFAULT 1 CHECK (applied IN (0, 1)),
+                compressed_payload BLOB NOT NULL,
+                raw_bytes INTEGER NOT NULL CHECK (raw_bytes >= 0),
+                created_at INTEGER NOT NULL,
+                UNIQUE (scope_id, mutation_id)
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS lore_change_sets_scope ON lore_change_sets(scope_id, id DESC);
             CREATE TABLE IF NOT EXISTS projection_tombstones (
                 filename TEXT PRIMARY KEY,
                 created_at INTEGER NOT NULL
@@ -263,8 +323,30 @@ export class LorebookRepository {
                     )
                 ), '') WHERE id = new.entry_id;
             END;
-            INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '1') ON CONFLICT(key) DO NOTHING;
+            INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '2')
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         `);
+    }
+
+    #createPreMigrationBackupIfNeeded() {
+        const metadataExists = this.database.prepare(`SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'lorebook_metadata'`).get();
+        if (!metadataExists) return;
+        const version = Number(this.database.prepare(`SELECT value FROM lorebook_metadata WHERE key = 'schema-version'`).get()?.value || 0);
+        if (version >= 2) return;
+        const directory = path.join(this.userRoot, 'backups', 'lorebooks');
+        fs.mkdirSync(directory, { recursive: true });
+        const destination = path.join(directory, 'lorebooks-pre-stage-1b.sqlite3');
+        if (fs.existsSync(destination)) return;
+        this.database.exec('PRAGMA wal_checkpoint(FULL)');
+        this.database.prepare('VACUUM INTO ?').run(destination);
+        const verification = new DatabaseSync(destination, { readOnly: true });
+        try {
+            const failures = verification.prepare('PRAGMA quick_check').all().filter(row => Object.values(row)[0] !== 'ok');
+            if (failures.length) throw new Error('Pre-migration lorebook backup failed verification.');
+        } finally {
+            verification.close();
+        }
     }
 
     assertHealthy() {
@@ -282,12 +364,25 @@ export class LorebookRepository {
     getStatus() {
         const dirtyBooks = Number(this.database.prepare('SELECT COUNT(*) AS count FROM lorebooks WHERE projection_dirty = 1').get().count);
         const tombstones = Number(this.database.prepare('SELECT COUNT(*) AS count FROM projection_tombstones').get().count);
+        const walPath = `${this.databasePath}-wal`;
+        const history = this.database.prepare(`SELECT count(*) AS count,
+            coalesce(sum(length(compressed_payload)), 0) AS bytes FROM lore_change_sets`).get();
         return {
             healthy: !this.projectionError,
             writable: !this.projectionError,
             databasePath: this.databasePath,
             dirtyBooks,
             tombstones,
+            databaseBytes: fs.statSync(this.databasePath).size,
+            walBytes: fs.existsSync(walPath) ? fs.statSync(walPath).size : 0,
+            livePayloadBytes: Number(this.database.prepare(`SELECT
+                coalesce(sum(length(content) + length(label) + length(extra_json) + length(search_keywords)), 0) AS bytes
+                FROM entries`).get().bytes),
+            historyRows: Number(history.count),
+            historyBytes: Number(history.bytes),
+            receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM mutation_receipts').get().count),
+            projectionBytes: directoryBytes(this.worldsDirectory),
+            backupBytes: directoryBytes(path.join(this.userRoot, 'backups', 'lorebooks')),
             error: this.projectionError?.message || null,
         };
     }
@@ -409,6 +504,19 @@ export class LorebookRepository {
             ON CONFLICT(scope_id, lorebook_id) DO NOTHING`).run(scopeId, bookId, now);
     }
 
+    getScopeState(scopeId) {
+        const row = this.database.prepare(`SELECT state_json AS stateJson, revision
+            FROM scope_state WHERE scope_id = ?`).get(String(scopeId || 'global'));
+        return row ? { value: JSON.parse(row.stateJson), revision: Number(row.revision) } : { value: {}, revision: 0 };
+    }
+
+    #writeScopeStateWithinTransaction(scopeId, state, now) {
+        this.database.prepare(`INSERT INTO scope_state(scope_id, state_json, revision, updated_at)
+            VALUES (?, ?, 1, ?) ON CONFLICT(scope_id) DO UPDATE SET state_json = excluded.state_json,
+            revision = scope_state.revision + 1, updated_at = excluded.updated_at`)
+            .run(scopeId, json(sanitizeScopeState(state)), now);
+    }
+
     catalog({ scopeId = '', bookNames = [], excludeIds = [] } = {}) {
         const names = Array.isArray(bookNames) ? bookNames.map(String).filter(Boolean) : [];
         const excluded = new Set(Array.isArray(excludeIds) ? excludeIds.map(String) : []);
@@ -484,11 +592,66 @@ export class LorebookRepository {
         }));
     }
 
-    commitEntries({ scopeId = 'global', mutationId, operations = [] }) {
+    #snapshotEntry(row) {
+        if (!row) return null;
+        const book = this.database.prepare('SELECT name FROM lorebooks WHERE id = ?').get(row.lorebook_id);
+        const keywords = this.database.prepare(`SELECT kind, ordinal, value, normalized_value AS normalizedValue
+            FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal`).all(row.id);
+        return {
+            id: Number(row.id), publicId: row.public_id, idPrefix: row.id_prefix, book: book?.name || '',
+            uid: Number(row.uid), category: row.category, label: row.label, content: row.content,
+            extraJson: row.extra_json, revision: Number(row.revision), createdAt: Number(row.created_at), keywords,
+        };
+    }
+
+    #snapshotBookByName(name) {
+        const row = this.database.prepare(`SELECT name, metadata_json AS metadataJson, created_at AS createdAt
+            FROM lorebooks WHERE name = ? COLLATE NOCASE`).get(name);
+        return row ? { name: row.name, metadataJson: row.metadataJson, createdAt: Number(row.createdAt) } : null;
+    }
+
+    #scopeBookNames(scopeId) {
+        return this.database.prepare(`SELECT b.name FROM scope_books s JOIN lorebooks b ON b.id = s.lorebook_id
+            WHERE s.scope_id = ? ORDER BY b.name COLLATE NOCASE`).all(scopeId).map(row => row.name);
+    }
+
+    #storeHistoryWithinTransaction(scopeId, mutationId, changeSet, now) {
+        const serialized = json(changeSet);
+        const compressed = zlib.gzipSync(serialized);
+        if (compressed.length > HISTORY_RETENTION_BYTES) return { undoAvailable: false, historyId: null };
+        this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ? AND applied = 0').run(scopeId);
+        const info = this.database.prepare(`INSERT INTO lore_change_sets(scope_id, mutation_id, applied,
+            compressed_payload, raw_bytes, created_at) VALUES (?, ?, 1, ?, ?, ?)`)
+            .run(scopeId, mutationId, compressed, Buffer.byteLength(serialized), now);
+        this.database.prepare(`DELETE FROM lore_change_sets WHERE scope_id = ? AND id NOT IN (
+            SELECT id FROM lore_change_sets WHERE scope_id = ? ORDER BY id DESC LIMIT ?
+        )`).run(scopeId, scopeId, HISTORY_RETENTION);
+        let bytes = Number(this.database.prepare(`SELECT coalesce(sum(length(compressed_payload)), 0) AS bytes
+            FROM lore_change_sets`).get().bytes);
+        for (const row of this.database.prepare('SELECT id, length(compressed_payload) AS bytes FROM lore_change_sets ORDER BY id').all()) {
+            if (bytes <= HISTORY_RETENTION_BYTES) break;
+            this.database.prepare('DELETE FROM lore_change_sets WHERE id = ?').run(row.id);
+            bytes -= Number(row.bytes);
+        }
+        const retained = Boolean(this.database.prepare('SELECT 1 FROM lore_change_sets WHERE id = ?').get(info.lastInsertRowid));
+        return { undoAvailable: retained, historyId: retained ? Number(info.lastInsertRowid) : null };
+    }
+
+    #pruneReceiptsWithinTransaction(scopeId, now) {
+        this.database.prepare('DELETE FROM mutation_receipts WHERE committed_at < ?').run(now - RECEIPT_MAX_AGE_MS);
+        this.database.prepare(`DELETE FROM mutation_receipts WHERE scope_id = ? AND rowid NOT IN (
+            SELECT rowid FROM mutation_receipts WHERE scope_id = ? ORDER BY committed_at DESC, rowid DESC LIMIT ?
+        )`).run(scopeId, scopeId, RECEIPT_RETENTION);
+        this.database.prepare(`DELETE FROM mutation_receipts WHERE rowid NOT IN (
+            SELECT rowid FROM mutation_receipts ORDER BY committed_at DESC, rowid DESC LIMIT ?
+        )`).run(RECEIPT_GLOBAL_RETENTION);
+    }
+
+    commitEntries({ scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision }) {
         this.#assertWritable();
         if (!mutationId || !Array.isArray(operations)) throw new TypeError('mutationId and operations are required.');
         const scope = String(scopeId || 'global');
-        const requestChecksum = checksum(json(operations));
+        const requestChecksum = checksum(json({ operations, scopeState }));
         const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (receipt) {
@@ -502,10 +665,38 @@ export class LorebookRepository {
             const created = [];
             const updated = [];
             const deleted = [];
+            const beforeEntries = {};
+            const trackedIds = new Set();
+            const beforeBooks = {};
+            const trackedBooks = new Set();
+            const trackBook = name => {
+                const key = String(name || '');
+                if (!key || trackedBooks.has(key.toLowerCase())) return;
+                trackedBooks.add(key.toLowerCase());
+                beforeBooks[key] = this.#snapshotBookByName(key);
+            };
+            const trackEntry = id => {
+                const row = this.#getEntryRow(id);
+                const key = String(row.public_id);
+                if (!trackedIds.has(key.toLowerCase())) {
+                    trackedIds.add(key.toLowerCase());
+                    beforeEntries[key] = this.#snapshotEntry(row);
+                    const bookName = beforeEntries[key].book;
+                    trackBook(bookName);
+                }
+                return row;
+            };
+            const scopeBefore = this.getScopeState(scope).value;
+            const actualScopeRevision = this.getScopeState(scope).revision;
+            if (Number.isInteger(expectedScopeRevision) && expectedScopeRevision !== actualScopeRevision) {
+                throw new LorebookRevisionConflictError(expectedScopeRevision, actualScopeRevision);
+            }
+            const scopeBooksBefore = this.#scopeBookNames(scope);
             for (const [operationIndex, operation] of operations.entries()) {
                 if (!operation || typeof operation !== 'object') throw new TypeError(`Invalid operation at index ${operationIndex}.`);
                 const op = String(operation.op || '').toLowerCase();
                 if (op === 'create') {
+                    trackBook(operation.book);
                     const book = this.#ensureBookWithinTransaction(operation.book, operation.bookMetadata, now);
                     affected.add(Number(book.id));
                     if (scope && scope !== 'global') this.#attachScopeWithinTransaction(scope, Number(book.id), now);
@@ -519,9 +710,11 @@ export class LorebookRepository {
                         extensions: { ...(operation.extensions || {}), rpgCategory: operation.category || 'WI' },
                     };
                     const row = this.#insertEntry(Number(book.id), uid, entry, operation.category, now, true);
+                    trackedIds.add(String(row.public_id).toLowerCase());
+                    beforeEntries[row.public_id] = null;
                     created.push({ operationIndex, id: row.public_id, book: book.name, uid });
                 } else if (['append', 'replace', 'patch', 'delete'].includes(op)) {
-                    const row = this.#getEntryRow(operation.id);
+                    const row = trackEntry(operation.id);
                     affected.add(Number(row.lorebook_id));
                     if (op === 'append') {
                         const addition = String(operation.content || '').trim();
@@ -558,7 +751,7 @@ export class LorebookRepository {
                         deleted.push(row.public_id);
                     }
                 } else if (op === 'consolidate') {
-                    const survivor = this.#getEntryRow(operation.survivorId);
+                    const survivor = trackEntry(operation.survivorId);
                     affected.add(Number(survivor.lorebook_id));
                     if (operation.content !== undefined) {
                         this.database.prepare('UPDATE entries SET content = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
@@ -567,7 +760,7 @@ export class LorebookRepository {
                     updated.push(survivor.public_id);
                     for (const id of operation.targetIds || []) {
                         if (String(id).toLowerCase() === String(survivor.public_id).toLowerCase()) continue;
-                        const target = this.#getEntryRow(id);
+                        const target = trackEntry(id);
                         affected.add(Number(target.lorebook_id));
                         this.database.prepare('DELETE FROM entries WHERE id = ?').run(target.id);
                         deleted.push(target.public_id);
@@ -580,15 +773,188 @@ export class LorebookRepository {
                 this.database.prepare(`UPDATE lorebooks SET revision = revision + 1, projection_dirty = 1,
                     updated_at = ? WHERE id = ?`).run(now, bookId);
             }
-            const result = { ok: true, created, updated: [...new Set(updated)], deleted: [...new Set(deleted)] };
+            const createdByOperation = new Map(created.map(item => [Number(item.operationIndex), item.id]));
+            const resolveCreatedReferences = value => {
+                if (typeof value === 'string' && /^\$created:\d+$/.test(value)) {
+                    return createdByOperation.get(Number(value.slice(9))) || value;
+                }
+                if (Array.isArray(value)) return value.map(resolveCreatedReferences);
+                if (value && typeof value === 'object') {
+                    return Object.fromEntries(Object.entries(value)
+                        .map(([key, item]) => [key, resolveCreatedReferences(item)]));
+                }
+                return value;
+            };
+            const resolvedScopeState = scopeState === undefined ? undefined : resolveCreatedReferences(scopeState);
+            if (resolvedScopeState !== undefined) this.#writeScopeStateWithinTransaction(scope, resolvedScopeState, now);
+            const afterEntries = {};
+            for (const originalId of Object.keys(beforeEntries)) {
+                const row = this.database.prepare('SELECT * FROM entries WHERE public_id = ? COLLATE NOCASE').get(originalId);
+                afterEntries[originalId] = this.#snapshotEntry(row);
+            }
+            for (const item of created) {
+                const row = this.database.prepare('SELECT * FROM entries WHERE public_id = ? COLLATE NOCASE').get(item.id);
+                afterEntries[item.id] = this.#snapshotEntry(row);
+                if (!Object.hasOwn(beforeEntries, item.id)) beforeEntries[item.id] = null;
+            }
+            const afterBooks = {};
+            for (const name of Object.keys(beforeBooks)) afterBooks[name] = this.#snapshotBookByName(name);
+            const changeSet = {
+                before: { entries: beforeEntries, books: beforeBooks, scopeState: scopeBefore, scopeBooks: scopeBooksBefore },
+                after: { entries: afterEntries, books: afterBooks, scopeState: this.getScopeState(scope).value,
+                    scopeBooks: this.#scopeBookNames(scope) },
+            };
+            const history = this.#storeHistoryWithinTransaction(scope, mutationId, changeSet, now);
+            const affectedIds = [...new Set([...created.map(item => item.id), ...updated, ...deleted])];
+            const result = { ok: true, created, updated: [...new Set(updated)], deleted: [...new Set(deleted)],
+                affectedIds, scopeState: this.getScopeState(scope), ...history };
             this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
                 response_json, committed_at) VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);
-            this.database.prepare(`DELETE FROM mutation_receipts WHERE scope_id = ? AND mutation_id NOT IN (
-                SELECT mutation_id FROM mutation_receipts WHERE scope_id = ? ORDER BY committed_at DESC, rowid DESC LIMIT ?
-            )`).run(scope, scope, RECEIPT_RETENTION);
+            this.#pruneReceiptsWithinTransaction(scope, now);
             return result;
         }, affected);
         return { ...response, idempotent: false };
+    }
+
+    saveScopeState({ scopeId, mutationId, expectedRevision, state }) {
+        this.#assertWritable();
+        const scope = String(scopeId || '').trim();
+        if (!scope || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+            throw new TypeError('scopeId, mutationId, and a non-negative expectedRevision are required.');
+        }
+        const cleanState = sanitizeScopeState(state);
+        const requestChecksum = checksum(json(cleanState));
+        const existingReceipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
+            WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
+        if (existingReceipt) {
+            if (existingReceipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            return { ...JSON.parse(existingReceipt.response_json), idempotent: true };
+        }
+        const now = Date.now();
+        return this.#immediateTransaction(() => {
+            const actualRevision = this.getScopeState(scope).revision;
+            if (actualRevision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, actualRevision);
+            this.#writeScopeStateWithinTransaction(scope, cleanState, now);
+            const result = { ok: true, scopeState: this.getScopeState(scope) };
+            this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
+                response_json, committed_at) VALUES (?, ?, ?, ?, ?)`)
+                .run(scope, mutationId, requestChecksum, json(result), now);
+            this.#pruneReceiptsWithinTransaction(scope, now);
+            return { ...result, idempotent: false };
+        });
+    }
+
+    listHistory(scopeId = 'global') {
+        return this.database.prepare(`SELECT id, mutation_id AS mutationId, applied, raw_bytes AS rawBytes,
+            length(compressed_payload) AS compressedBytes, created_at AS createdAt
+            FROM lore_change_sets WHERE scope_id = ? ORDER BY id DESC`).all(String(scopeId || 'global')).map(row => ({
+            ...row, id: Number(row.id), applied: Boolean(row.applied), rawBytes: Number(row.rawBytes),
+            compressedBytes: Number(row.compressedBytes), createdAt: Number(row.createdAt),
+        }));
+    }
+
+    clearHistory(scopeId = 'global') {
+        const result = this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(String(scopeId || 'global'));
+        this.database.exec('PRAGMA incremental_vacuum');
+        return { cleared: Number(result.changes) };
+    }
+
+    deleteScope(scopeId) {
+        const scope = String(scopeId || '').trim();
+        if (!scope) throw new TypeError('scopeId is required.');
+        return this.#immediateTransaction(() => {
+            this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scope);
+            this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id = ?').run(scope);
+            this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scope);
+            const state = this.database.prepare('DELETE FROM scope_state WHERE scope_id = ?').run(scope);
+            return { deleted: Number(state.changes) > 0 };
+        });
+    }
+
+    undoHistory(scopeId = 'global') {
+        return this.#applyHistory(String(scopeId || 'global'), false);
+    }
+
+    redoHistory(scopeId = 'global') {
+        return this.#applyHistory(String(scopeId || 'global'), true);
+    }
+
+    #applyHistory(scopeId, redo) {
+        this.#assertWritable();
+        const row = this.database.prepare(`SELECT * FROM lore_change_sets WHERE scope_id = ? AND applied = ?
+            ORDER BY id ${redo ? 'ASC' : 'DESC'} LIMIT 1`).get(scopeId, redo ? 0 : 1);
+        if (!row) return {
+            ok: true,
+            changed: false,
+            undoAvailable: this.listHistory(scopeId).some(item => item.applied),
+            scopeState: this.getScopeState(scopeId),
+        };
+        const changeSet = JSON.parse(zlib.gunzipSync(row.compressed_payload).toString('utf8'));
+        const target = redo ? changeSet.after : changeSet.before;
+        const affected = new Set();
+        const now = Date.now();
+        const result = this.#projectedTransaction(() => {
+            const bookNames = new Set([
+                ...Object.keys(changeSet.before.books || {}), ...Object.keys(changeSet.after.books || {}),
+            ]);
+            for (const [name, state] of Object.entries(target.books || {})) {
+                if (!state) continue;
+                const book = this.#ensureBookWithinTransaction(name, JSON.parse(state.metadataJson || '{}'), now);
+                this.database.prepare('UPDATE lorebooks SET metadata_json = ?, projection_dirty = 1, updated_at = ? WHERE id = ?')
+                    .run(state.metadataJson, now, book.id);
+                affected.add(Number(book.id));
+            }
+            const entryIds = new Set([
+                ...Object.keys(changeSet.before.entries || {}), ...Object.keys(changeSet.after.entries || {}),
+            ]);
+            for (const publicId of entryIds) {
+                const current = this.database.prepare('SELECT * FROM entries WHERE public_id = ? COLLATE NOCASE').get(publicId);
+                if (current) {
+                    affected.add(Number(current.lorebook_id));
+                    this.database.prepare('DELETE FROM entries WHERE id = ?').run(current.id);
+                }
+                const snapshot = target.entries?.[publicId];
+                if (snapshot) {
+                    const book = this.#ensureBookWithinTransaction(snapshot.book, {}, now);
+                    affected.add(Number(book.id));
+                    this.database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category,
+                        label, normalized_label, content, search_keywords, extra_json, revision, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`)
+                        .run(snapshot.id, snapshot.publicId, snapshot.idPrefix, book.id, snapshot.uid, snapshot.category,
+                            snapshot.label, normalize(snapshot.label), snapshot.content, snapshot.extraJson,
+                            Math.max(1, Number(snapshot.revision) + 1), snapshot.createdAt || now, now);
+                    const insertKeyword = this.database.prepare(`INSERT INTO entry_keywords(
+                        entry_id, kind, ordinal, value, normalized_value) VALUES (?, ?, ?, ?, ?)`);
+                    for (const keyword of snapshot.keywords || []) {
+                        insertKeyword.run(snapshot.id, keyword.kind, keyword.ordinal, keyword.value,
+                            keyword.normalizedValue || normalize(keyword.value));
+                    }
+                }
+            }
+            for (const name of bookNames) {
+                if (target.books?.[name]) continue;
+                const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+                if (!book) continue;
+                this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
+                    ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(safeBookFilename(name), now);
+                this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
+                affected.delete(Number(book.id));
+            }
+            this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scopeId);
+            for (const name of target.scopeBooks || []) {
+                const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+                if (book) this.#attachScopeWithinTransaction(scopeId, Number(book.id), now);
+            }
+            this.#writeScopeStateWithinTransaction(scopeId, target.scopeState || {}, now);
+            this.#touchBooks(affected, now);
+            this.database.prepare('UPDATE lore_change_sets SET applied = ? WHERE id = ?').run(redo ? 1 : 0, row.id);
+            return {
+                ok: true, changed: true, historyId: Number(row.id), direction: redo ? 'redo' : 'undo',
+                affectedIds: [...entryIds], undoAvailable: true,
+                scopeState: this.getScopeState(scopeId),
+            };
+        }, affected);
+        return result;
     }
 
     moveEntry({ id, targetBook, copy = false, targetUid, scopeId = '' }) {

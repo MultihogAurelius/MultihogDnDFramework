@@ -1,8 +1,8 @@
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, resolveTimePromptDisplayTag, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
-import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, migrateCustomFields, saveChatState, getActiveChatId, shouldPreserveLiveChatStateOnBoot, writeModuleSchemaBackup, getPendingModuleSchemaBackup, applyModuleSchemaBackup, applyDeletedCustomTagTombstones, recordDeletedCustomTags, clearDeletedCustomTagTombstones, saveProfile, deleteProfile, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, loadStockPromptsFromProfile, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptsFingerprintForSnapshot, normalizeBundledPromptsSnapshot, buildBundledPromptsSnapshot, getSnapshotCategoryBlocks, getPromptCategoryImpactBadge, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, stripChatStateGlobalUiPrefs, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates, writeCriticalSettingsBackup, stampCriticalSettingsSynced, applyCriticalSettingsBackup, isMainSyspromptBackupEnabled, captureMainSyspromptBackup, restoreMainSyspromptStash, hydrateMainSyspromptBackup, getEffectiveBackupText, getLiveMainSyspromptText, setLiveMainSyspromptText, maybeRestoreMainIfTrackerDisabled, isMainSyspromptSourceReady } from './state-manager.js';
-import { snapshotChatSetup, chatSetupsMatch, syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
+import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, migrateCustomFields, saveChatState, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
+import { setLiveMainSyspromptText } from './src/state/main-prompt-owner.js';
+import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
-import { diffTextLines, diffHasChanges } from './prompt-diff.js';
 import { sendStateRequest, fetchOllamaModels, fetchOpenAIModels, testOpenAIConnection, getConnectionProfiles, getCurrentCompletionPreset, setCompletionPreset, syncCombatProfile, resetCombatProfileOverride, isCombatActive } from './llm-client.js';
 import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, installInterceptor, getNarrativeBlocks, onGenerationStarted, onGenerationEnded, onMapArchitectAssistantMessage, handleRelationshipSwipeChange, applyStateTrackerRelationshipCommands, resetRouterTick, getRouterTick, getMapUpdaterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
 import { deduplicateMemo, mergeMemo, computeDelta, escapeHtml, escapeRegex, highlightParens, cleanToolCallMessage, cleanMessageContent, getLastUserAction, buildLorebookContext, buildModulesInstructionText, buildModuleFormatInstruction, parseQuestsFromMemo, syncQuestsFromMemo, syncQuestsToMemo, writeQuestsToMemo, getQuestMood, extractCurrentTimeStr, stripArchivedQuestsFromMemo, stripCompletedQuestsFromMemo, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForTrackerContext, memoForGmContext } from './memo-processor.js';
@@ -11,14 +11,14 @@ import { unregisterLogQuestTool, checkQuestDeadlines, renderQuestsAsPlainText } 
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
-import { runRouterPass, rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, captureActiveDungeonMapHistory, restoreActiveDungeonMapHistory, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, disableManagedEntries, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, updateWorldInfoCache } from './router.js';
+import { runRouterPass, rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, captureActiveDungeonMapHistory, restoreActiveDungeonMapHistory, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, disableManagedEntries, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, updateWorldInfoCache, persistLorebookScopeState } from './router.js';
 import { isMapUpdaterRunning, onMapUpdaterUserMessage, runMapUpdaterPass, stopMapUpdaterPass } from './map-updater.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSite, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
 import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
-import { migrateAllEmbeddedPortraits, countEmbeddedPortraitDataUrls, purgeAllPortraitData, resolvePortraitDisplaySrc, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, isPortraitMigrationLocked, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER, snapshotPortraitMapsForChat, loadPortraitMapsForChat, migrateLegacyPortraitMapsToChat } from './portrait-storage.js';
+import { migrateAllEmbeddedPortraits, countEmbeddedPortraitDataUrls, purgeAllPortraitData, resolvePortraitDisplaySrc, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, isPortraitMigrationLocked, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, refreshSavedThemesList, handleRecolor, undoThemeChange } from './theme-manager.js';
 import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo, activateSillyTavernPersona } from './character-creator.js';
@@ -48,17 +48,17 @@ import { RENDERING_TAGS_LIBRARY, sectionPages, configureRuntimeActions } from '.
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
 import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
 import { scalePanelBackgroundImage, getPanelBgConfig, applyPanelBackgroundToDom, applyTrackerThemeToDom, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
-import { createMemoRecoveryManager } from './src/features/recovery/memo-recovery.js';
 import {
-    checkpointMultihogState,
-    flushCheckpoint,
-    getPersistenceStatus,
-    initializeDurablePersistence,
-    markPersistenceDirty,
-    recordMemoDraft,
-    shouldBlockPersistenceUnload,
+    saveStateDocuments,
+    flushStateSaves,
+    getStateStoreStatus,
+    initializeSqliteStateStore,
+    markStateDirty,
+    markMemoDirty,
     installDatabaseChatChangeGuard,
-} from './src/state/database-persistence.js';
+    ensureDatabaseCampaignLoaded,
+    deleteDatabaseCampaignById,
+} from './src/state/sqlite-state-store.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import {
     clearMemoAndMapHistory,
@@ -77,11 +77,6 @@ import { cloneCampaignStackToPrefix } from './src/features/chat/clone-campaign-s
 import { branchCampaignChat, isBranchSeedInProgress } from './src/features/chat/branch-campaign.js';
 import { onChatRenamedMigrate } from './src/features/chat/chat-rename-migrate.js';
 import {
-    COMPANION_BY_CHAT_KEY,
-    MEMO_RECOVERY_KEY,
-    localChatMapHasEntry,
-} from './src/features/chat/local-chat-map.js';
-import {
     initSettingsOverlay,
     openSettingsOverlay,
     closeSettingsOverlay,
@@ -92,7 +87,6 @@ import { restoreEscapedCyoaChoiceMarkup } from './src/ui/panel/cyoa-markup.js';
 import { captureXpGainAnimationState, playXpGainAnimation } from './src/ui/panel/xp-gain-animation.js';
 import { captureBarChangeAnimationState, playBarChangeAnimations } from './src/ui/panel/bar-change-animation.js';
 import { buildCombatDisplayMemo } from './src/state/combat-persistence.js';
-import { isRealtimeVisualizationDisabled } from './src/state/realtime-visualization-guard.js';
 import { normalizeActivePersonaIdentity } from './src/state/player-identity.js';
 import { readLorebookEntryMap } from './src/state/lorebook-api.js';
 import { getEntryReference } from './src/state/lorebook-identifiers.js';
@@ -123,24 +117,7 @@ let _prefixDeriveTimer = null; // Pending CHAT_CHANGED → prefix-derivation tim
 let _sessionBootstrapChatId = null;
 let _bootstrapSyncPromise = null;
 
-// Legacy browser-local recovery remains in the source tree for possible future use,
-// but is deliberately inactive. It must never compare, restore, or override the disk
-// state during normal operation.
-const LEGACY_LOCAL_RECOVERY_ENABLED = false;
-const memoRecovery = LEGACY_LOCAL_RECOVERY_ENABLED ? createMemoRecoveryManager({
-    getSettings,
-    saveSettings: (...args) => saveSettings(...args),
-    updateUIMemo: (...args) => updateUIMemo(...args),
-    refreshRenderedView: (...args) => refreshRenderedView(...args),
-    syncMemoView: (...args) => syncMemoView(...args),
-    escapeHtml,
-}) : null;
-const snapshotMemoToLocalStorage = (...args) => memoRecovery?.snapshotMemoToLocalStorage(...args);
-const ensureLocalMemoRecovery = (...args) => memoRecovery?.ensureLocalMemoRecovery(...args);
-const confirmLocalSettingsRecovery = (...args) => memoRecovery?.confirmLocalSettingsRecovery(...args);
-const markMemoPersistedByCurrentBrowser = (...args) => memoRecovery?.markMemoPersistedByCurrentBrowser(...args);
-
-function syncPersistenceSafetyWarning(status = getPersistenceStatus()) {
+function syncPersistenceSafetyWarning(status = getStateStoreStatus()) {
     const warningId = 'rpg-tracker-persistence-warning';
     let warning = document.getElementById(warningId);
     if (!status.unsafe) {
@@ -703,16 +680,10 @@ function resolveAllWorldNames(ctx, reg) {
  */
 function computeWorldsToDeactivate(allNames, currentPrefix, bookNames, s) {
     const currentSet = new Set(bookNames);
-    const allKnownManagedBooks = new Set(
-        Object.values(s.chatStates || {}).flatMap(cs => cs.campaignBooks || [])
-    );
+    const allKnownManagedBooks = new Set(s.campaignBooks || []);
     const managedOff = [...allKnownManagedBooks].filter(n => !currentSet.has(n));
 
-    const otherPrefixes = [...new Set(
-        Object.keys(s.chatStates || {})
-            .map(cid => getEffectiveRouterCampaignPrefix(cid))
-            .filter(p => p && p !== currentPrefix)
-    )];
+    const otherPrefixes = [];
     const otherSet = new Set(otherPrefixes);
     const crossChatOff = allNames.filter(n =>
         [...otherSet].some(op => bookBelongsToPrefix(n, op))
@@ -750,9 +721,7 @@ async function readLoreActivationDebugSnapshot(source) {
     const matchingEffective = effectivePrefix ? allNames.filter(n => bookBelongsToPrefix(n, effectivePrefix)) : [];
     const matchingForStored = storedPrefix ? allNames.filter(n => bookBelongsToPrefix(n, storedPrefix)) : [];
     const matchingDerivedOnly = derivedFromChatOnly ? allNames.filter(n => bookBelongsToPrefix(n, derivedFromChatOnly)) : [];
-    const allKnownManagedBooks = new Set(
-        Object.values(s.chatStates || {}).flatMap(cs => cs.campaignBooks || [])
-    );
+    const allKnownManagedBooks = new Set(s.campaignBooks || []);
     const toDeactivateForStored = storedPrefix
         ? [...allKnownManagedBooks].filter(n => !matchingForStored.includes(n))
         : [...allKnownManagedBooks];
@@ -787,7 +756,7 @@ async function readLoreActivationDebugSnapshot(source) {
 }
 
 /**
- * Re-runs the same prefix + chatStates + /world pipeline as CHAT_CHANGED (debounced handler),
+ * Re-runs the same prefix + active campaign + /world pipeline as CHAT_CHANGED,
  * without waiting 800ms. For troubleshooting ST worlds not toggling.
  * @param {string} newChatId
  * @param {string} source
@@ -859,9 +828,8 @@ async function syncCampaignPrefixAndWorldsForChat(newChatId, source) {
         s2.activeWorldKeys = [];
     }
 
-    if (!s2.chatStates) s2.chatStates = {};
-    if (!s2.chatStates[newChatId]) s2.chatStates[newChatId] = {};
-    s2.chatStates[newChatId].campaignBooks = matchingBooks;
+    s2.campaignBooks = matchingBooks;
+    await persistLorebookScopeState();
     saveSettings();
     try {
         await activateCampaignBooks({
@@ -896,137 +864,39 @@ async function syncCampaignPrefixAndWorldsForChat(newChatId, source) {
  */
 let _saveSettingsTimer = null;
 /** Re-entrancy guard: saveSettings → saveChatState must not call saveSettings again. */
-let _saveSettingsInFlight = false;
 let _saveSettingsDrainPromise = null;
 /** If a save is requested while one is in flight, run again after (keeps deletes durable). */
 let _saveSettingsPending = false;
-let _saveSettingsPendingCheckpointReason = null;
-/**
- * Persistence stays closed while extension bootstrap is projecting the active
- * chat partition into the live top-level settings object. Prompt/version
- * migrations and UI hydration can request saves during that window; writing
- * then can persist a half-bootstrapped or transient unseen-chat reset.
- */
-let _settingsPersistenceGateOpen = false;
-let _startupSavePending = false;
-let _startupSavePendingForce = false;
-/** Core settings and a real chat projection must both be stable before writes resume. */
-let _startupCoreSettingsReady = false;
-let _startupChatProjectionReady = false;
-let _attemptStartupPersistenceRelease = () => {};
-
-/** Mark the first real chat projection complete, including late post-APP_READY attachment. */
-function markStartupChatProjectionReady(chatId) {
-    if (!chatId) return;
-    _startupChatProjectionReady = true;
-    _attemptStartupPersistenceRelease();
-}
-
-/** Open persistence after Chat Link bootstrap and flush one coalesced save. */
-async function openSettingsPersistenceGate() {
-    if (_settingsPersistenceGateOpen) return;
-    _settingsPersistenceGateOpen = true;
-    if (!_startupSavePending) return;
-
-    const force = _startupSavePendingForce;
-    _startupSavePending = false;
-    _startupSavePendingForce = false;
-    await Promise.resolve(saveSettings(force));
-}
 
 /**
- * Force-write settings.json to disk and refresh the local memo recovery backup.
- * Must be awaited while the tab stays open (unlike unload flush races).
+ * Flush the current revisioned global/campaign documents.
  * @returns {Promise<void>}
  */
-async function forceDiskCheckpoint() {
-    if (typeof globalThis._rpgFlushRawMemoChanges === 'function') {
-        globalThis._rpgFlushRawMemoChanges();
-    }
-    const s = getSettings();
-    markMemoPersistedByCurrentBrowser(s);
-    const chatId = runtimeState.currentChatId || SillyTavern.getContext()?.chatId || null;
-    snapshotPortraitMapsForChat(s, chatId);
-    if (s.chatLinkEnabled && chatId) {
-        saveChatState(chatId, { skipDiskWrite: true });
-    }
-    s.memoPersistedAt = Date.now();
-    await Promise.resolve(saveSettings(true));
-    await flushCheckpoint({ reason: 'manual' });
-}
-
 /**
  * @param {boolean} force Skip the debounce and save immediately.
  * @param {number} delay Debounce delay in ms when not forcing (default 0 = immediate).
  * @returns {Promise<void>|void}
  */
-export function saveSettings(force = false, delay = 0, checkpointReason = null) {
+export function saveSettings(force = false, delay = 0) {
     // Keep UI synchronization immediate so toggle checkboxes and forms respond instantly
     syncOnboardingUI();
-    markPersistenceDirty();
+    markStateDirty();
 
-    // Always mirror module schema to sync localStorage first — even if a disk save is
-    // already in flight (delete/add must not be dropped by the re-entrancy guard).
-    try {
-        const s0 = getSettings();
-        syncChatSetupCatalogs(s0);
-        const chatId0 = runtimeState.currentChatId || SillyTavern.getContext()?.chatId || null;
-        snapshotPortraitMapsForChat(s0, chatId0);
-        writeModuleSchemaBackup(chatId0);
-        if (s0.chatLinkEnabled && chatId0 && !isPortraitMigrationLocked()) {
-            // Keep legacy per-chat module presentation aligned without nesting saveSettings.
-            // The optional full setup snapshot is written by saveChatState below.
-            const existing = s0.chatStates?.[chatId0];
-            if (existing) {
-                existing.blockOrder = JSON.parse(JSON.stringify(s0.blockOrder || []));
-                existing.modules = JSON.parse(JSON.stringify(s0.modules || {}));
-            }
-        }
-    } catch (_) { /* non-fatal */ }
-
-    // Never persist SillyTavern's whole settings blob while boot is still
-    // selecting/loading the active chat. Coalesce all startup requests and
-    // flush once the live chat projection is complete.
-    if (!_settingsPersistenceGateOpen) {
-        _startupSavePending = true;
-        _startupSavePendingForce = _startupSavePendingForce || !!force;
-        return;
-    }
+    try { syncChatSetupCatalogs(getSettings()); } catch { /* non-fatal */ }
 
     const doSave = async () => {
         _saveSettingsTimer = null;
         if (_saveSettingsDrainPromise) {
             _saveSettingsPending = true;
-            _saveSettingsPendingCheckpointReason = checkpointReason || _saveSettingsPendingCheckpointReason;
             return _saveSettingsDrainPromise;
         }
-        _saveSettingsInFlight = true;
         _saveSettingsDrainPromise = (async () => {
             do {
                 _saveSettingsPending = false;
-                const pendingReason = _saveSettingsPendingCheckpointReason;
-                _saveSettingsPendingCheckpointReason = null;
-                const useForce = !!forceWrite || pendingForce;
-
                 const s = getSettings();
-                markMemoPersistedByCurrentBrowser(s);
-                const ctx = SillyTavern.getContext();
-                const activeChatId = runtimeState.currentChatId || ctx.chatId;
-                snapshotPortraitMapsForChat(s, activeChatId);
-                // Snapshot chat-linked state into extension settings before persisting to disk.
-                if (s.chatLinkEnabled && activeChatId && !isPortraitMigrationLocked()) {
-                    saveChatState(activeChatId, { skipDiskWrite: true });
-                } else {
-                    writeModuleSchemaBackup(activeChatId);
-                }
-                // Stamp before the write so a successful disk save carries its own time;
-                // the revisioned campaign document carries its own acknowledgement.
-                s.memoPersistedAt = Date.now();
-                await checkpointMultihogState(s, { reason: pendingReason || checkpointReason || 'interval' });
-                checkpointReason = null;
+                await saveStateDocuments(s);
             } while (_saveSettingsPending);
         })().finally(() => {
-            _saveSettingsInFlight = false;
             _saveSettingsDrainPromise = null;
         });
         return _saveSettingsDrainPromise;
@@ -1991,9 +1861,7 @@ async function activateCampaignBooks(opts = {}) {
     if (allNames.includes(worldBookName) && !toDeactivate.includes(worldBookName)) {
         toDeactivate.push(worldBookName);
     }
-    const allKnownManagedBooks = new Set(
-        Object.values(s.chatStates || {}).flatMap(cs => cs.campaignBooks || [])
-    );
+    const allKnownManagedBooks = new Set(s.campaignBooks || []);
 
     /** @type {{ cmd: string, ok?: boolean, isError?: boolean, errorMessage?: string, isAborted?: boolean, abortReason?: string, thrown?: string }[]} */
     const slashLog = [];
@@ -2168,7 +2036,7 @@ const loadChatState = createChatStateLoader({
     getSettings,
     hydrateImmersionSceneArtPath,
     isAgentPanelVisible,
-    loadStockPromptsFromProfile,
+    normalizeStockPromptOverrides,
     parseInWorldTime,
     refreshOrderList,
     resetAutoGenerationTracking,
@@ -2180,68 +2048,6 @@ const loadChatState = createChatStateLoader({
     syncMemoView,
     syncNpcPortraitDependentUi,
 });
-
-/**
- * Reset live story state when Chat Link reaches a chat with no saved snapshot.
- * Narrator Configuration intentionally remains untouched: the departing chat was
- * already snapshotted before this runs, so a new chat inherits that configuration
- * and receives its own independent snapshot on the next save.
- * Chat-bound Game Systems / modules / snippets start inactive; GLOBAL items keep
- * their shared enablement.
- */
-function resetUnseenChatState(s) {
-    s.currentMemo = '';
-    s.combatDefeatedUi = [];
-    s.prevMemo1 = '';
-    s.prevMemo2 = '';
-    s.memoHistory = [];
-    s.dungeonMapHistory = [];
-    s.lastDelta = '';
-    s.historyIndex = -1;
-    s.quests = [];
-    s.activeRouterKeys = [];
-    s.activeWorldKeys = [];
-    s.keywordActivatedKeys = [];
-    s.routerLog = [];
-    s.pcCharacterBlockSeeded = false;
-    s.customPortraits = {};
-    s.customLocationImages = {};
-    s.worldProgressionLastFiredAtMinutes = -1;
-    s.worldProgressionLastFiredPeriodLabel = '';
-    s.worldProgressionSkeletonAtmosphereSummary = '';
-    s.worldProgressionLocationLastAdvanced = {};
-    s.mapEvolutionLastFiredBySite = {};
-    s.mapEvolutionBacklogBySite = {};
-    s.mapEvolutionThreadsBySite = {};
-    s.dungeonMapRevealAll = false;
-    s.mapEvolutionLastSiteRoot = '';
-    s.mapEvolutionPendingExitRoot = '';
-    s.mapEvolutionWorldReportApplications = {};
-    s.agentImmersionMode = false;
-    resetImmersionSceneArtTracking();
-    applyChatTimeFormatSettings(null);
-    applyChatNpcRelMaxSettings(null);
-    s.npcRelationshipValues = {};
-    s.npcRelationshipLog = {};
-    runtimeState.historyViewIndex = -1;
-    if (typeof globalThis._rpgApplyAdventureCompanionSnapshot === 'function') {
-        globalThis._rpgApplyAdventureCompanionSnapshot(null, { resetIfMissing: true });
-    }
-
-    if (s.chatSetupLinkEnabled) clearChatBoundActivations(s);
-
-    refreshOrderList();
-    if (s.chatSetupLinkEnabled && typeof globalThis._rpgSyncSettingsUi === 'function') {
-        globalThis._rpgSyncSettingsUi();
-    }
-    scheduleAutoApply();
-    const deltaPanel = document.getElementById('rpg-tracker-delta-content');
-    if (deltaPanel) deltaPanel.innerHTML = '<span class="delta-empty">No changes yet.</span>';
-    updateUIMemo('');
-    refreshRenderedView();
-    if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
-    if (typeof globalThis._rpgSyncAgentImmersionUi === 'function') globalThis._rpgSyncAgentImmersionUi();
-}
 
 /**
  * Installs a transient prompt interceptor to inject active lore keys
@@ -2355,17 +2161,18 @@ function syncRouterPrefixDisplays(raw) {
  * this is a new/unseen chat (no saved state).
  * @param {string} newChatId
  */
-function onChatChanged(newChatId) {
-    const s = getSettings();
+async function onChatChanged(newChatId) {
+    let s = getSettings();
     const ctx = SillyTavern.getContext();
+    const eventChatId = newChatId && typeof newChatId === 'object' ? newChatId.chatId : newChatId;
 
     // ST always emits CHAT_CHANGED(getCurrentChatId()). Some extensions (notably ST-Copilot
     // after applying chat edits) emit bare CHAT_CHANGED() as a DOM-refresh signal.
     // Treating a missing id as "switched to no chat" used to wipe currentMemo/memoHistory
     // and World Progression timers, then a later save persisted the empty snapshot.
-    const emitHadId = newChatId != null && String(newChatId).length > 0;
+    const emitHadId = eventChatId != null && String(eventChatId).length > 0;
     const resolvedId = emitHadId
-        ? String(newChatId)
+        ? String(eventChatId)
         : (ctx.chatId || ctx.getCurrentChatId?.() || runtimeState.currentChatId || null);
 
     if (!resolvedId) {
@@ -2374,28 +2181,13 @@ function onChatChanged(newChatId) {
     }
 
     const oldChatId = runtimeState.currentChatId;
-    const migratedPortraitScope = migrateLegacyPortraitMapsToChat(s, oldChatId || resolvedId);
+    const oldBooks = JSON.parse(JSON.stringify(s.campaignBooks || []));
 
     // Same-chat refresh (bare emit, F5, Copilot apply, etc.): keep live tracker state.
     if (!emitHadId || oldChatId === resolvedId) {
         runtimeState.currentChatId = resolvedId;
-        markStartupChatProjectionReady(resolvedId);
-        if (migratedPortraitScope) void saveSettings(true);
-        void ensureLocalMemoRecovery(resolvedId);
         updateChatLinkUI();
         return;
-    }
-
-    // SillyTavern commonly reaches APP_READY before it exposes the restored chat
-    // id. In that ordering the boot guard above could not run. Preserve the live
-    // projection now, before resetRouterTick or any other switch logic mutates it.
-    // Owner-aware validation prevents state from a different campaign leaking in.
-    const isDeferredBootAttachment = !_startupChatProjectionReady && !oldChatId;
-    if (isDeferredBootAttachment
-        && s.chatLinkEnabled
-        && shouldPreserveLiveChatStateOnBoot(s, resolvedId)) {
-        saveChatState(resolvedId, { skipDiskWrite: true });
-        console.warn('[RPG Tracker] Preserved live tracker state during deferred boot chat attachment:', resolvedId);
     }
 
     // A later CHAT_RENAMED may prove this switch was a rename. Only the exact
@@ -2404,22 +2196,21 @@ function onChatChanged(newChatId) {
     runtimeState.pendingUnseenChatReset = null;
 
     // Drop in-flight State Tracker work for the departing chat. A late commit
-    // would write into the arriving chat's projected settings / chatStates partition.
+    // would write into the arriving chat's active campaign document.
     if (runtimeState.stateController) {
         try { runtimeState.stateController.abort(); } catch (_) { /* ignore */ }
     }
 
-    // Flush Adventure Companion under the departing chat BEFORE flipping currentChatId /
-    // loading the arriving partition (history is per-chat, including when Chat Link is off).
+    // Flush Adventure Companion into the departing SQLite campaign before switching.
     if (typeof globalThis._rpgFlushAdventureCompanionForChat === 'function' && oldChatId) {
         globalThis._rpgFlushAdventureCompanionForChat(oldChatId);
     }
-
-    // Portraits and location images are always chat-owned, even when broader Chat Link is off.
-    snapshotPortraitMapsForChat(s, oldChatId);
-
-    // Redo stack is in-memory and chat-scoped; never replay another chat's pass here.
-    runtimeState.loreRedoStack = [];
+    if (oldChatId) {
+        await Promise.resolve(saveSettings(true));
+        await flushStateSaves();
+    }
+    await ensureDatabaseCampaignLoaded(resolvedId);
+    s = getSettings();
 
     runtimeState.currentChatId = resolvedId;
     runtimeState.hasActiveDungeonMap = false;
@@ -2428,13 +2219,11 @@ function onChatChanged(newChatId) {
     // resetRouterTick(true) zeroes keywordActivatedKeys in-place; if saveChatState ran
     // after that, the yellow-pill keyword state for the departing chat would be lost.
     // Guard matches the later chatLinkEnabled block so we only persist when linking is on.
-    if (s.chatLinkEnabled && oldChatId) saveChatState(oldChatId, { skipDiskWrite: true });
-
     // Reset the run-every tick so the agent fires promptly on the first generation of each chat.
     // Only clear keyword-activated lore when actually switching to a different chat.
     // Same-chat reloads (swipe, regenerate) must preserve the keyword pool.
     void syncActivePersonaDescriptionFromAvatar();
-    resetRouterTick(true);
+    resetRouterTick(false);
     void resetCombatProfileOverride(s);
 
     // Auto-activate and prefix logic run regardless of chatLinkEnabled.
@@ -2446,7 +2235,7 @@ function onChatChanged(newChatId) {
 
     // ── INSTANT UI REFRESH ──
     // Now that runtimeState.currentChatId AND routerCampaignPrefix are both correct,
-    // fire an immediate manifest refresh. The PC card is already in chatStates
+    // fire an immediate manifest refresh. The PC card is already in the loaded campaign
     // memory so it renders in <1ms. force=true bypasses isAgentPanelVisible().
     scheduleAgentManifestRefresh(true);
 
@@ -2457,12 +2246,11 @@ function onChatChanged(newChatId) {
         if (typeof globalThis._rpgLoadAdventureCompanionForChat === 'function') {
             globalThis._rpgLoadAdventureCompanionForChat(resolvedId);
         }
-        markStartupChatProjectionReady(resolvedId);
         updateChatLinkUI();
         return;
     }
 
-    const chatBooks = s.chatStates?.[resolvedId]?.campaignBooks;
+    const chatBooks = s.campaignBooks;
 
     if (chatBooks?.length) {
         // Fast Path: This chat has a linked stack already recorded.
@@ -2471,7 +2259,6 @@ function onChatChanged(newChatId) {
             (async () => {
                 const ctx = SillyTavern.getContext();
                 // 1. Turn OFF departing chat's books
-                const oldBooks = s.chatStates?.[oldChatId]?.campaignBooks || [];
                 for (const name of oldBooks) {
                     await ctx.executeSlashCommandsWithOptions(`/world state=off silent=true "${name}"`).catch(() => { });
                 }
@@ -2498,7 +2285,7 @@ function onChatChanged(newChatId) {
     } else if (isLorebookAgentRuntimeActive(s) && resolvedId) {
         // No linked stack yet for the arriving chat.
         // Capture the departing chat's book list NOW (before any async gap).
-        const _oldBooksDeferred = s.chatStates?.[oldChatId]?.campaignBooks || [];
+        const _oldBooksDeferred = oldBooks;
 
         // Helper: turn off the old books using only the known list — no registry scan.
         const _deactivateOldBooks = async () => {
@@ -2524,7 +2311,7 @@ function onChatChanged(newChatId) {
             // If init BOOTSTRAP is still running the registry scan, wait for it instead of duplicating.
             if (_bootstrapSyncPromise) {
                 try { await _bootstrapSyncPromise; } catch (_) { }
-                if (getSettings().chatStates?.[resolvedId]?.campaignBooks?.length) {
+                if (getSettings().campaignBooks?.length) {
                     await _deactivateOldBooks();
                     return;
                 }
@@ -2545,73 +2332,11 @@ function onChatChanged(newChatId) {
         }, 800);
     }
 
-    if (!s.chatLinkEnabled) {
-        loadPortraitMapsForChat(s, resolvedId);
-        if (migratedPortraitScope) void saveSettings(true);
-        // World Progression "last fired" is operational per-chat state and must never bleed
-        // between scenarios regardless of chatLinkEnabled. Reset it unconditionally on actual switch.
-        s.worldProgressionLastFiredAtMinutes = -1;
-        s.worldProgressionLastFiredPeriodLabel = '';
-        s.worldProgressionSkeletonAtmosphereSummary = '';
-        s.worldProgressionLocationLastAdvanced = {};
-        s.mapEvolutionLastFiredBySite = {};
-        s.mapEvolutionBacklogBySite = {};
-        s.mapEvolutionThreadsBySite = {};
-        s.dungeonMapRevealAll = false;
-        s.mapEvolutionLastSiteRoot = '';
-        s.mapEvolutionPendingExitRoot = '';
-        s.mapEvolutionWorldReportApplications = {};
-        s.activeWorldKeys = [];
-        s.quests = [];
-        if (typeof globalThis._rpgLoadAdventureCompanionForChat === 'function') {
-            globalThis._rpgLoadAdventureCompanionForChat(resolvedId);
-        }
-        refreshRenderedView();
-        markStartupChatProjectionReady(resolvedId);
-        updateChatLinkUI();
-        return;
-    }
-
-    // saveChatState(oldChatId) already called above, before resetRouterTick.
-
-    const found = loadChatState(resolvedId);
-    if (!found && !s.chatStates?.[resolvedId]) {
-        // Branch Campaign seeds the partition before open; never wipe a just-seeded branch.
-        // Rename: CHAT_CHANGED may briefly reset before CHAT_RENAMED migrates old → new.
-        // Record that exact reset so the migrator can replace only this known shell;
-        // ambiguous or substantive destination collisions are always preserved.
-        if (isBranchSeedInProgress(resolvedId)) {
-            const retried = loadChatState(resolvedId);
-            if (!retried && !s.chatStates?.[resolvedId]) {
-                console.warn('[RPG Tracker] Branch seed guard active but partition missing for', resolvedId);
-            }
-        } else {
-            // Capture genuine browser-local destination entries before the reset
-            // writes its own empty Adventure Companion / recovery shells there.
-            const preexistingLocalMapKeys = [COMPANION_BY_CHAT_KEY, MEMO_RECOVERY_KEY]
-                .filter((key) => localChatMapHasEntry(key, resolvedId));
-            // Establish ownership before exposing the deliberate empty projection.
-            // Any other extension saving in this synchronous turn now persists an
-            // identified new-chat state, never an ownerless transient snapshot.
-            s.chatStateProjectionOwner = resolvedId;
-            resetUnseenChatState(s);
-            runtimeState.pendingUnseenChatReset = {
-                oldId: oldChatId,
-                newId: resolvedId,
-                preexistingLocalMapKeys,
-            };
-        }
-    } else if (!found && typeof globalThis._rpgLoadAdventureCompanionForChat === 'function') {
-        // Partition missing but chatStates entry may exist empty — still hydrate companion map
-        globalThis._rpgLoadAdventureCompanionForChat(resolvedId);
-    }
+    loadChatState(resolvedId);
     if (s.chatSetupLinkEnabled) syncAllNarratorTogglesForUnlockState();
-    if (migratedPortraitScope) void saveSettings(true);
-
     // Persist only after the arriving partition has been projected. Saving the
     // departing partition above used to call ST directly while top-level state
     // still belonged to the old chat, creating a destructive startup/switch race.
-    markStartupChatProjectionReady(resolvedId);
     saveSettings();
 
     scheduleAgentManifestRefresh();
@@ -2637,93 +2362,16 @@ function updateChatLinkUI() {
     if (setupCb instanceof HTMLInputElement) setupCb.checked = !!s.chatSetupLinkEnabled;
 }
 
-/**
- * Enable/disable Chat-Linked Mode (settings toggle). Handles restore/overwrite conflicts.
- * @param {boolean} turningOn
- * @returns {Promise<boolean>} true if the new state was applied
- */
+/** Chat Link now controls behavior only; SQLite campaign ownership is unconditional. */
 async function applyChatLinkToggle(turningOn) {
-    const { Popup, POPUP_RESULT } = SillyTavern.getContext();
     const s = getSettings();
-
-    if (turningOn && runtimeState.currentChatId) {
-        const saved = s.chatStates?.[runtimeState.currentChatId];
-        // Re-enabling Chat Link after carrying a setup into a legacy/unlocked chat
-        // adopts that live setup instead of replacing it with factory stock.
-        if (s.chatSetupLinkEnabled && saved && !saved.setup) {
-            saved.setup = snapshotChatSetup(s);
-        }
-        const liveContent = (s.currentMemo || '').trim();
-        const savedContent = (saved?.currentMemo || '').trim();
-
-        const liveKeys = [...(s.activeRouterKeys || [])].sort();
-        const savedKeys = [...(saved?.activeRouterKeys || [])].sort();
-        const keysChanged = JSON.stringify(liveKeys) !== JSON.stringify(savedKeys);
-        const setupChanged = !!s.chatSetupLinkEnabled && !!saved?.setup && !chatSetupsMatch(s, saved.setup);
-
-        const hasConflict = (savedContent && liveContent && liveContent !== savedContent)
-            || (savedKeys.length > 0 && liveKeys.length > 0 && keysChanged)
-            || setupChanged;
-
-        if (hasConflict && saved) {
-            const body = `
-                <div style="text-align: left;">
-                    <p><b>Conflict Detected:</b> This chat has saved state${setupChanged ? ' or a locked Control Room/module setup' : ' (memo or lore keys)'}, but your current session differs.</p>
-                    <p style="font-size: 0.9em; opacity: 0.8; margin-top: 10px;">
-                        <b>RESTORE:</b> Use the chat's saved state. (Current session moved to history)<br>
-                        <b>OVERWRITE:</b> Keep current session and save it to this chat. (Old chat data moved to history)
-                    </p>
-                </div>`;
-
-            const choice = await Popup.show.confirm('⚠️ Chat Link Conflict', body, {
-                okButton: 'RESTORE',
-                cancelButton: 'OVERWRITE',
-                customButtons: [
-                    {
-                        text: 'CANCEL',
-                        result: POPUP_RESULT.CANCELLED,
-                        appendAtEnd: true,
-                    },
-                ],
-            });
-
-            if (choice === POPUP_RESULT.AFFIRMATIVE) {
-                if (s.currentMemo) {
-                    saved.memoHistory = saved.memoHistory || [];
-                    saved.memoHistory.unshift({
-                        memo: s.currentMemo,
-                        delta: s.lastDelta,
-                        timestamp: Date.now(),
-                        label: 'Global Edit (Pre-Link)',
-                    });
-                    if (saved.memoHistory.length > 50) saved.memoHistory.length = 50;
-                }
-                loadChatState(runtimeState.currentChatId);
-                toastr['success']('Chat Link ON — restored saved state.', 'RPG Tracker');
-            } else if (choice === POPUP_RESULT.NEGATIVE) {
-                if (saved.currentMemo) {
-                    s.memoHistory.unshift(saved.currentMemo);
-                    if (s.memoHistory.length > 50) s.memoHistory.length = 50;
-                }
-                saveChatState(runtimeState.currentChatId);
-                toastr['success']('Chat Link ON — current state saved to chat.', 'RPG Tracker');
-            } else {
-                return false;
-            }
-        } else {
-            const found = loadChatState(runtimeState.currentChatId);
-            if (!found) saveChatState(runtimeState.currentChatId);
-            toastr['success']('Chat Link ON — state bound to this chat.', 'RPG Tracker');
-        }
-    } else if (turningOn) {
-        toastr['success']('Chat Link ON', 'RPG Tracker');
-    } else {
-        toastr['info']('Chat Link OFF — using global state.', 'RPG Tracker');
-    }
-
     s.chatLinkEnabled = turningOn;
-    saveSettings();
+    await Promise.resolve(saveSettings());
     updateChatLinkUI();
+    toastr[turningOn ? 'success' : 'info'](
+        turningOn ? 'Chat Link behavior enabled.' : 'Chat Link behavior paused. Campaign data remains attached to this chat.',
+        'RPG Tracker',
+    );
     return true;
 }
 
@@ -2975,7 +2623,7 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
             syncMemoView();
             refreshRenderedView();
             saveSettings();
-            // Keep chatStates in sync immediately so a same-session reload (F5) can never
+            // Queue the current campaign immediately so a same-session reload (F5) can never
             // resurrect a stale/empty per-chat snapshot over this freshly-committed memo.
             // Always pin to the originating chat — never the post-switch active id.
             if (settings.chatLinkEnabled && passChatId) saveChatState(passChatId);
@@ -3074,7 +2722,7 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
                 }
                 if (relationshipCommands.length) {
                     // Relationship applies await NPC resolution; refuse if the chat
-                    // changed so deltas cannot land in another chatStates partition.
+                    // changed so deltas cannot land in another campaign document.
                     if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
                         abandonedForChatSwitch = true;
                         break;
@@ -3430,309 +3078,6 @@ export async function sendDirectPrompt(message, options = {}) {
 
 
 
-
-/** Profile system — load a named profile into live settings. */
-function loadProfile(name) {
-    const s = getSettings();
-    const p = s.profiles?.[name];
-    if (!p) return;
-    s.currentMemo = p.currentMemo ?? '';
-    s.memoHistory = p.memoHistory ?? [];
-    s.dungeonMapHistory = p.dungeonMapHistory ?? [];
-    ensureDungeonMapHistory(s);
-    s.modules = p.modules ? JSON.parse(JSON.stringify(p.modules)) : s.modules;
-    s.blockOrder = p.blockOrder ? JSON.parse(JSON.stringify(p.blockOrder)) : s.blockOrder;
-    s.stockPrompts = loadStockPromptsFromProfile(p.stockPrompts);
-    s.modulePageSizes = p.modulePageSizes ? JSON.parse(JSON.stringify(p.modulePageSizes)) : {};
-    s.customFields = p.customFields ? JSON.parse(JSON.stringify(p.customFields)) : [];
-    // quests are always derived from currentMemo — never from the profile snapshot
-    s.quests = [];
-    s.currentMemo = applyQuestSyncAndStripMemo(s.currentMemo);
-    s.lastDelta = p.lastDelta ?? '';
-    s.routerLookback = p.routerLookback || 4;
-    s.routerDirectPrompt = p.routerDirectPrompt || '';
-    s.stateTrackerDirectPrompt = p.stateTrackerDirectPrompt || '';
-    s.mapUpdaterDirectPrompt = p.mapUpdaterDirectPrompt || '';
-    s.mapEvolutionDirectPrompt = p.mapEvolutionDirectPrompt || '';
-    s.mapArchitectDirectPrompt = p.mapArchitectDirectPrompt || '';
-    s.worldProgressionLookback = p.worldProgressionLookback ?? 20;
-    s.worldProgressionHistoryLookback = p.worldProgressionHistoryLookback ?? 0;
-    s.worldProgressionLocationsPerReport = p.worldProgressionLocationsPerReport ?? 3;
-    s.worldProgressionLocationRandomize = p.worldProgressionLocationRandomize !== false;
-    s.worldProgressionLocationLastAdvanced = JSON.parse(JSON.stringify(p.worldProgressionLocationLastAdvanced || {}));
-    s.worldProgressionSkeletonFactions = p.worldProgressionSkeletonFactions ?? 4;
-    s.worldProgressionSkeletonLocations = p.worldProgressionSkeletonLocations ?? 4;
-    s.worldProgressionSkeletonConflicts = p.worldProgressionSkeletonConflicts ?? 3;
-    s.worldProgressionSkeletonUseLorebooks = p.worldProgressionSkeletonUseLorebooks ?? false;
-    s.worldProgressionSkeletonLorebookFilter = JSON.parse(JSON.stringify(p.worldProgressionSkeletonLorebookFilter || []));
-    s.worldProgressionSkeletonLorebookOnly = p.worldProgressionSkeletonLorebookOnly ?? false;
-    s.worldProgressionLastFiredAtMinutes = p.worldProgressionLastFiredAtMinutes ?? -1;
-    s.worldProgressionLastFiredPeriodLabel = p.worldProgressionLastFiredPeriodLabel || '';
-    s.worldProgressionExclusionList = p.worldProgressionExclusionList ?? '';
-
-    s.portraitGeneratorSource = p.portraitGeneratorSource ?? "native";
-    s.portraitSkipPromptDialog = p.portraitSkipPromptDialog ?? false;
-    s.hideImageGenToasts = p.hideImageGenToasts ?? false;
-    s.portraitUseStoryLookback = p.portraitUseStoryLookback ?? false;
-    s.portraitStoryLookback = Math.max(0, Math.min(100, Number(p.portraitStoryLookback) || 5));
-    s.portraitAutoGenerateParty = p.portraitAutoGenerateParty ?? false;
-    s.portraitAutoGeneratePlayer = p.portraitAutoGeneratePlayer ?? false;
-    s.portraitAutoGenerateEnemies = p.portraitAutoGenerateEnemies ?? false;
-    s.portraitAutoGenerateNpcs = p.portraitAutoGenerateNpcs ?? false;
-    s.portraitAutoGenerateLocations = p.portraitAutoGenerateLocations ?? false;
-    s.portraitAutoGenerateSceneView = p.portraitAutoGenerateSceneView ?? false;
-    s.portraitRealtimeTriggerMode = ['location_enter', 'location_change', 'every_n_outputs'].includes(p.portraitRealtimeTriggerMode)
-        ? p.portraitRealtimeTriggerMode
-        : 'location_change';
-    s.portraitRealtimeEveryNOutputs = Math.max(1, Number(p.portraitRealtimeEveryNOutputs) || 1);
-    s.portraitRegenerateVisitedLocations = !!s.portraitAutoGenerateSceneView;
-    s.locationImages = !!p.locationImages;
-    s.portraitConnectionSource = p.portraitConnectionSource ?? "default";
-    s.portraitConnectionProfileId = p.portraitConnectionProfileId || "";
-    s.portraitCompletionPresetId = p.portraitCompletionPresetId || "";
-    s.portraitOllamaUrl = p.portraitOllamaUrl || "http://localhost:11434";
-    s.portraitOllamaModel = p.portraitOllamaModel || "";
-    s.portraitOpenaiUrl = p.portraitOpenaiUrl || "";
-    s.portraitOpenaiKey = p.portraitOpenaiKey || "";
-    s.portraitOpenaiModel = p.portraitOpenaiModel || "";
-
-    s.mapArchitectLookback = p.mapArchitectLookback ?? 12;
-    s.mapArchitectMaxTokens = p.mapArchitectMaxTokens ?? 25000;
-    s.mapArchitectOpener = p.mapArchitectOpener === 'text' ? 'text' : 'tool';
-    s.mapArchitectSystemPrompt = p.mapArchitectSystemPrompt || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT;
-    s.mapArchitectConnectionSource = p.mapArchitectConnectionSource ?? "default";
-    s.mapArchitectConnectionProfileId = p.mapArchitectConnectionProfileId || "";
-    s.mapArchitectCompletionPresetId = p.mapArchitectCompletionPresetId || "";
-    s.mapArchitectOllamaUrl = p.mapArchitectOllamaUrl || "http://localhost:11434";
-    s.mapArchitectOllamaModel = p.mapArchitectOllamaModel || "";
-    s.mapArchitectOpenaiUrl = p.mapArchitectOpenaiUrl || "";
-    s.mapArchitectOpenaiKey = p.mapArchitectOpenaiKey || "";
-    s.mapArchitectOpenaiModel = p.mapArchitectOpenaiModel || "";
-    s.mapRuntimeConnectionSource = p.mapRuntimeConnectionSource ?? p.mapArchitectConnectionSource ?? "default";
-    s.mapRuntimeConnectionProfileId = p.mapRuntimeConnectionProfileId || p.mapArchitectConnectionProfileId || "";
-    s.mapRuntimeCompletionPresetId = p.mapRuntimeCompletionPresetId || p.mapArchitectCompletionPresetId || "";
-    s.mapRuntimeOllamaUrl = p.mapRuntimeOllamaUrl || p.mapArchitectOllamaUrl || "http://localhost:11434";
-    s.mapRuntimeOllamaModel = p.mapRuntimeOllamaModel || p.mapArchitectOllamaModel || "";
-    s.mapRuntimeOpenaiUrl = p.mapRuntimeOpenaiUrl || p.mapArchitectOpenaiUrl || "";
-    s.mapRuntimeOpenaiKey = p.mapRuntimeOpenaiKey || p.mapArchitectOpenaiKey || "";
-    s.mapRuntimeOpenaiModel = p.mapRuntimeOpenaiModel || p.mapArchitectOpenaiModel || "";
-    s.mapRuntimeConnectionSeeded = true;
-    s.mapUpdaterEnabled = p.mapUpdaterEnabled !== false;
-    s.mapUpdaterRunEvery = Math.max(1, Number(p.mapUpdaterRunEvery) || 1);
-    s.mapUpdaterMaxTokens = p.mapUpdaterMaxTokens ?? 25000;
-    s.mapUpdaterSystemPrompt = p.mapUpdaterSystemPrompt || DEFAULT_MAP_UPDATER_SYSTEM_PROMPT;
-    s.mapUpdaterLastRunChatLength = p.mapUpdaterLastRunChatLength ?? 0;
-    s.mapUpdaterLastRunAt = p.mapUpdaterLastRunAt ?? 0;
-    s.mapUpdaterLastSiteRoot = p.mapUpdaterLastSiteRoot || '';
-    s.mapUpdaterPendingExitRoot = p.mapUpdaterPendingExitRoot || '';
-    s.mapEvolutionEnabled = p.mapEvolutionEnabled !== false;
-    s.mapEvolutionIntervalHours = Math.max(1, Number(p.mapEvolutionIntervalHours) || 12);
-    s.mapEvolutionOnSiteIntervalHours = (() => {
-        const hours = Math.floor(Number(p.mapEvolutionOnSiteIntervalHours));
-        if (!Number.isFinite(hours)) return 1;
-        if (hours === 0) return 0;
-        return Math.max(1, Math.min(168, hours));
-    })();
-    s.mapEvolutionOnSiteIntervalMinutes = Math.max(0, Math.min(59, Math.floor(Number(p.mapEvolutionOnSiteIntervalMinutes) || 0)));
-    s.mapEvolutionOnSitePreset = p.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic';
-    s.mapEvolutionIntervalHoursBySite = JSON.parse(JSON.stringify(p.mapEvolutionIntervalHoursBySite || {}));
-    s.mapEvolutionMaxTokens = p.mapEvolutionMaxTokens ?? 25000;
-    s.mapEvolutionCompressEnabled = p.mapEvolutionCompressEnabled !== false;
-    s.mapEvolutionCompressThreshold = (() => {
-        const n = Math.floor(Number(p.mapEvolutionCompressThreshold));
-        return Number.isFinite(n) ? Math.max(500, Math.min(100000, n)) : 10000;
-    })();
-    s.mapEvolutionNarratorCommitTokens = normalizeMapEvolutionNarratorCommitTokens(p.mapEvolutionNarratorCommitTokens);
-    s.mapEvolutionCompressSystemPrompt = p.mapEvolutionCompressSystemPrompt || DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT;
-    s.mapEvolutionTickScope = p.mapEvolutionTickScope || 'all';
-    s.mapEvolutionTickCount = (() => {
-        const n = Number(p.mapEvolutionTickCount);
-        return Number.isFinite(n) ? Math.max(0, Math.min(50, n)) : 1;
-    })();
-    s.mapEvolutionTickRandomize = p.mapEvolutionTickRandomize !== false;
-    s.mapEvolutionSelectedRoots = JSON.parse(JSON.stringify(p.mapEvolutionSelectedRoots || []));
-    s.mapEvolutionSystemPrompt = p.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT;
-    s.mapEvolutionLastFiredBySite = JSON.parse(JSON.stringify(p.mapEvolutionLastFiredBySite || {}));
-    s.mapEvolutionBacklogBySite = JSON.parse(JSON.stringify(p.mapEvolutionBacklogBySite || {}));
-    s.mapEvolutionThreadsBySite = JSON.parse(JSON.stringify(p.mapEvolutionThreadsBySite || {}));
-    s.dungeonMapRevealAll = !!p.dungeonMapRevealAll;
-    s.mapEvolutionLastSiteRoot = p.mapEvolutionLastSiteRoot || '';
-    s.mapEvolutionWorldReportLookback = p.mapEvolutionWorldReportLookback ?? 5;
-    s.mapEvolutionWorldReportApplications = JSON.parse(JSON.stringify(p.mapEvolutionWorldReportApplications || {}));
-
-    s.worldConnectionSource = p.worldConnectionSource ?? "default";
-    s.worldConnectionProfileId = p.worldConnectionProfileId || "";
-    s.worldCompletionPresetId = p.worldCompletionPresetId || "";
-    s.worldOllamaUrl = p.worldOllamaUrl || "http://localhost:11434";
-    s.worldOllamaModel = p.worldOllamaModel || "";
-    s.worldOpenaiUrl = p.worldOpenaiUrl || "";
-    s.worldOpenaiKey = p.worldOpenaiKey || "";
-    s.worldOpenaiModel = p.worldOpenaiModel || "";
-
-    s.gameSystemWizardConnectionSource = p.gameSystemWizardConnectionSource ?? "default";
-    s.gameSystemWizardConnectionProfileId = p.gameSystemWizardConnectionProfileId || "";
-    s.gameSystemWizardCompletionPresetId = p.gameSystemWizardCompletionPresetId || "";
-    s.gameSystemWizardOllamaUrl = p.gameSystemWizardOllamaUrl || "http://localhost:11434";
-    s.gameSystemWizardOllamaModel = p.gameSystemWizardOllamaModel || "";
-    s.gameSystemWizardOpenaiUrl = p.gameSystemWizardOpenaiUrl || "";
-    s.gameSystemWizardOpenaiKey = p.gameSystemWizardOpenaiKey || "";
-    s.gameSystemWizardOpenaiModel = p.gameSystemWizardOpenaiModel || "";
-    s.gameSystemWizardSystemPrompt = p.gameSystemWizardSystemPrompt || "";
-
-    s.characterCreationConnectionSource = p.characterCreationConnectionSource ?? "default";
-    s.characterCreationConnectionProfileId = p.characterCreationConnectionProfileId || "";
-    s.characterCreationCompletionPresetId = p.characterCreationCompletionPresetId || "";
-    s.characterCreationOllamaUrl = p.characterCreationOllamaUrl || "http://localhost:11434";
-    s.characterCreationOllamaModel = p.characterCreationOllamaModel || "";
-    s.characterCreationOpenaiUrl = p.characterCreationOpenaiUrl || "";
-    s.characterCreationOpenaiKey = p.characterCreationOpenaiKey || "";
-    s.characterCreationOpenaiModel = p.characterCreationOpenaiModel || "";
-
-    // Update settings UI inputs if rendered
-    $('#rpg_world_progression_skeleton_factions').val(s.worldProgressionSkeletonFactions ?? 4);
-    $('#rpg_world_progression_skeleton_locations').val(s.worldProgressionSkeletonLocations ?? 4);
-    $('#rpg_world_progression_skeleton_conflicts').val(s.worldProgressionSkeletonConflicts ?? 3);
-    $('#rpg_world_progression_skeleton_use_lorebooks').prop('checked', !!s.worldProgressionSkeletonUseLorebooks);
-    $('#rpg_world_progression_skeleton_lorebook_filter_group').toggle(!!s.worldProgressionSkeletonUseLorebooks);
-    $('#rpg_world_progression_skeleton_lorebook_only').prop('checked', !!s.worldProgressionSkeletonLorebookOnly);
-    $('#rpg_world_progression_skeleton_lorebook_only').prop('disabled', !s.worldProgressionSkeletonUseLorebooks);
-    $('#rpg_world_progression_skeleton_lorebook_only_row').css({
-        opacity: s.worldProgressionSkeletonUseLorebooks ? '1' : '0.45',
-        pointerEvents: s.worldProgressionSkeletonUseLorebooks ? 'auto' : 'none',
-    });
-    const profileLorebookOnlyActive = !!s.worldProgressionSkeletonUseLorebooks && !!s.worldProgressionSkeletonLorebookOnly;
-    $('#rpg_world_progression_skeleton_counts').css({
-        opacity: profileLorebookOnlyActive ? '0.4' : '1',
-        pointerEvents: profileLorebookOnlyActive ? 'none' : 'auto',
-    }).find('input').prop('disabled', profileLorebookOnlyActive);
-    if (s.worldProgressionSkeletonUseLorebooks && typeof globalThis._rpgRefreshSkeletonLorebookList === 'function') {
-        void globalThis._rpgRefreshSkeletonLorebookList();
-    }
-    $('#rpg_world_progression_exclusion_list').val(s.worldProgressionExclusionList);
-    $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport ?? 3);
-    $('#rpg_world_progression_location_randomize').prop('checked', s.worldProgressionLocationRandomize !== false);
-
-    // Sync portrait connection settings UI
-    $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'native');
-    $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'native') === 'pollinations');
-    $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!s.portraitSkipPromptDialog);
-    $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!s.hideImageGenToasts);
-    $('#rpg_tracker_portrait_use_story_lookback').prop('checked', !!s.portraitUseStoryLookback);
-    $('#rpg_tracker_portrait_story_lookback').val(s.portraitStoryLookback ?? 5);
-    $('#rpg_tracker_portrait_story_lookback_row').css({
-        opacity: s.portraitUseStoryLookback ? '1' : '0.35',
-        'pointer-events': s.portraitUseStoryLookback ? 'auto' : 'none',
-    });
-    $('#rpg_tracker_portrait_auto_party').prop('checked', !!s.portraitAutoGenerateParty);
-    $('#rpg_tracker_portrait_auto_player').prop('checked', !!s.portraitAutoGeneratePlayer);
-    $('#rpg_tracker_portrait_auto_enemies').prop('checked', !!s.portraitAutoGenerateEnemies);
-    $('#rpg_tracker_portrait_auto_npcs').prop('checked', !!s.portraitAutoGenerateNpcs);
-    $('#rpg_tracker_portrait_auto_locations').prop('checked', !!s.portraitAutoGenerateLocations);
-    $('#rpg_tracker_portrait_auto_scene_view').prop('checked', !!s.portraitAutoGenerateSceneView);
-    $('#rpg_tracker_location_images').prop('checked', !!s.locationImages);
-    syncNpcPortraitDependentUi(s);
-    syncLocationImageDependentUi(s);
-    $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');
-    $('#rpg_portrait_connection_profile').val(s.portraitConnectionProfileId || '');
-    $('#rpg_portrait_completion_preset').val(s.portraitCompletionPresetId || '');
-    $('#rpg_portrait_ollama_url').val(s.portraitOllamaUrl || 'http://localhost:11434');
-    $('#rpg_portrait_ollama_model').val(s.portraitOllamaModel || '');
-    $('#rpg_portrait_openai_url').val(s.portraitOpenaiUrl || '');
-    $('#rpg_portrait_openai_key').val(s.portraitOpenaiKey || '');
-    $('#rpg_portrait_openai_model').val(s.portraitOpenaiModel || '');
-    $('#rpg_portrait_openai_model_manual').val(s.portraitOpenaiModel || '');
-
-    // Sync Persistent Maps settings UI
-    applyMapArchitectOpenerToUi(s.mapArchitectOpener);
-    syncMapArchitectOpenerNestedVisibility(s.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
-    $('#rpg_map_architect_lookback').val(s.mapArchitectLookback ?? 12);
-    $('#rpg_map_architect_max_tokens').val(s.mapArchitectMaxTokens ?? 25000);
-    $('#rpg_map_architect_system_prompt').val(s.mapArchitectSystemPrompt || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT);
-    $('#rpg_map_architect_connection_source').val(s.mapArchitectConnectionSource || 'default');
-    $('#rpg_map_architect_connection_profile').val(s.mapArchitectConnectionProfileId || '');
-    $('#rpg_map_architect_completion_preset').val(s.mapArchitectCompletionPresetId || '');
-    $('#rpg_map_architect_ollama_url').val(s.mapArchitectOllamaUrl || 'http://localhost:11434');
-    $('#rpg_map_architect_ollama_model').val(s.mapArchitectOllamaModel || '');
-    $('#rpg_map_architect_openai_url').val(s.mapArchitectOpenaiUrl || '');
-    $('#rpg_map_architect_openai_key').val(s.mapArchitectOpenaiKey || '');
-    $('#rpg_map_architect_openai_model').val(s.mapArchitectOpenaiModel || '');
-    $('#rpg_map_architect_openai_model_manual').val(s.mapArchitectOpenaiModel || '');
-    applyMapRuntimeConnectionSettingsToUi(s);
-    $('#rpg_map_updater_enabled').prop('checked', s.mapUpdaterEnabled !== false);
-    $('#rpg_map_updater_run_every').val(s.mapUpdaterRunEvery ?? 1);
-    $('#rpg_map_updater_max_tokens').val(s.mapUpdaterMaxTokens ?? 25000);
-    $('#rpg_map_updater_system_prompt').val(s.mapUpdaterSystemPrompt || DEFAULT_MAP_UPDATER_SYSTEM_PROMPT);
-    $('#rpg_map_evolution_enabled').prop('checked', s.mapEvolutionEnabled !== false);
-    $('#rpg_map_evolution_interval_hours').val(s.mapEvolutionIntervalHours ?? 12);
-    $('#rpg_map_evolution_onsite_interval_hours').val(s.mapEvolutionOnSiteIntervalHours ?? 1);
-    $('#rpg_map_evolution_onsite_interval_minutes').val(s.mapEvolutionOnSiteIntervalMinutes ?? 0);
-    $('#rpg_map_evolution_onsite_preset').val(s.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic');
-    $('#rpg_map_evolution_max_tokens').val(s.mapEvolutionMaxTokens ?? 25000);
-    $('#rpg_map_evolution_compress_enabled').prop('checked', s.mapEvolutionCompressEnabled !== false);
-    $('#rpg_map_evolution_compress_threshold').val(s.mapEvolutionCompressThreshold ?? 10000);
-    $('#rpg_map_evolution_narrator_commit_tokens').val(s.mapEvolutionNarratorCommitTokens ?? 2000);
-    $('#rpg_map_evolution_world_report_lookback').val(s.mapEvolutionWorldReportLookback ?? 5);
-    applyMapEvolutionTickSettingsToUi(s);
-    $('#rpg_map_evolution_system_prompt').val(s.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT);
-    $('#rpg_map_evolution_compress_prompt').val(s.mapEvolutionCompressSystemPrompt || DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT);
-    syncMapThemeUi(s);
-
-    // Sync world progression connection settings UI
-    $('#rpg_world_connection_source').val(s.worldConnectionSource || 'default');
-    $('#rpg_world_connection_profile').val(s.worldConnectionProfileId || '');
-    $('#rpg_world_completion_preset').val(s.worldCompletionPresetId || '');
-    $('#rpg_world_ollama_url').val(s.worldOllamaUrl || 'http://localhost:11434');
-    $('#rpg_world_ollama_model').val(s.worldOllamaModel || '');
-    $('#rpg_world_openai_url').val(s.worldOpenaiUrl || '');
-    $('#rpg_world_openai_key').val(s.worldOpenaiKey || '');
-    $('#rpg_world_openai_model').val(s.worldOpenaiModel || '');
-    $('#rpg_world_openai_model_manual').val(s.worldOpenaiModel || '');
-
-    $('#rpg_gs_wizard_connection_source').val(s.gameSystemWizardConnectionSource || 'default');
-    $('#rpg_gs_wizard_connection_profile').val(s.gameSystemWizardConnectionProfileId || '');
-    $('#rpg_gs_wizard_completion_preset').val(s.gameSystemWizardCompletionPresetId || '');
-    $('#rpg_gs_wizard_ollama_url').val(s.gameSystemWizardOllamaUrl || 'http://localhost:11434');
-    $('#rpg_gs_wizard_ollama_model').val(s.gameSystemWizardOllamaModel || '');
-    $('#rpg_gs_wizard_openai_url').val(s.gameSystemWizardOpenaiUrl || '');
-    $('#rpg_gs_wizard_openai_key').val(s.gameSystemWizardOpenaiKey || '');
-    $('#rpg_gs_wizard_openai_model').val(s.gameSystemWizardOpenaiModel || '');
-    $('#rpg_gs_wizard_openai_model_manual').val(s.gameSystemWizardOpenaiModel || '');
-
-    // Toggle container visibilities
-    $('#rpg_portrait_profile_group').toggle(s.portraitConnectionSource === 'profile');
-    $('#rpg_portrait_ollama_group').toggle(s.portraitConnectionSource === 'ollama');
-    $('#rpg_portrait_openai_group').toggle(s.portraitConnectionSource === 'openai');
-    $('#rpg_map_architect_profile_group').toggle(s.mapArchitectConnectionSource === 'profile');
-    $('#rpg_map_architect_ollama_group').toggle(s.mapArchitectConnectionSource === 'ollama');
-    $('#rpg_map_architect_openai_group').toggle(s.mapArchitectConnectionSource === 'openai');
-    $('#rpg_world_profile_group').toggle(s.worldConnectionSource === 'profile');
-    $('#rpg_world_ollama_group').toggle(s.worldConnectionSource === 'ollama');
-    $('#rpg_world_openai_group').toggle(s.worldConnectionSource === 'openai');
-    $('#rpg_gs_wizard_profile_group').toggle(s.gameSystemWizardConnectionSource === 'profile');
-    $('#rpg_gs_wizard_ollama_group').toggle(s.gameSystemWizardConnectionSource === 'ollama');
-    $('#rpg_gs_wizard_openai_group').toggle(s.gameSystemWizardConnectionSource === 'openai');
-
-    // Toggle container visibilities
-    s.activeProfile = name;
-    runtimeState.historyViewIndex = -1;
-
-    saveSettings();
-    // Refresh UI
-    refreshOrderList();
-    // Refresh delta panel
-    const dp = document.getElementById('rpg-tracker-delta-content');
-    if (dp) dp.innerHTML = s.lastDelta || '<span class="delta-empty">No changes yet.</span>';
-    syncMemoView();
-}
-
-function refreshProfileDropdown() {
-    const s = getSettings();
-    const sel = document.getElementById('rpg_tracker_profile_select');
-    if (!sel) return;
-    const names = Object.keys(s.profiles || {});
-    sel.innerHTML = '<option value="">-- No Profile --</option>' +
-        names.map(n => `<option value="${escapeHtml(n)}"${n === s.activeProfile ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('');
-}
 
 /** Shared Popup options for long help/docs dialogs (scrollable on mobile). */
 const RT_HELP_POPUP_OPTS = { okButton: 'Got it', cancelButton: false, allowVerticalScrolling: true };
@@ -5015,8 +4360,9 @@ function createPanel() {
         openNpcSectionEditor,
         openPcSectionEditor,
         parseInWorldTime,
+        persistLorebookScopeState,
         reapplyRouterPass,
-        recordMemoDraft,
+        markMemoDirty,
         refreshAgentManifestNow,
         refreshAll,
         refreshDayNightCycleFromMemo,
@@ -5364,48 +4710,6 @@ export async function fetchBaseSyspromptRaw(settingsOverride = null) {
     return content || '';
 }
 
-function persistMainSyspromptBackupIfChanged(result, settings) {
-    if (result?.changed) saveSettings(true);
-    updateMainSyspromptBackupStatusUi(settings);
-}
-
-function restoreTrackedMainSysprompt(settings, { manual = false } = {}) {
-    const restored = restoreMainSyspromptStash(settings, { manual });
-    if (restored) saveSettings(true);
-    updateMainSyspromptBackupStatusUi(settings);
-    return restored;
-}
-
-function updateMainSyspromptBackupStatusUi(settings = getSettings()) {
-    const statusEl = document.getElementById('rpg_main_sysprompt_backup_status');
-    const controlsEl = document.getElementById('rpg_main_sysprompt_backup_controls');
-    const enabledCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_main_sysprompt_backup_enabled'));
-    const backupOn = isMainSyspromptBackupEnabled(settings);
-
-    if (enabledCb) enabledCb.checked = backupOn;
-    if (controlsEl) {
-        controlsEl.style.opacity = backupOn ? '1' : '0.55';
-        controlsEl.style.pointerEvents = backupOn ? '' : 'none';
-    }
-    if (!statusEl) return;
-
-    if (!backupOn) {
-        statusEl.textContent = 'Backup is disabled — enable above to save or restore.';
-        return;
-    }
-    hydrateMainSyspromptBackup(settings);
-    const backupLen = getEffectiveBackupText(settings).length;
-    if (!backupLen) {
-        statusEl.textContent = 'No backup saved yet. It is created automatically before the framework overwrites Main, and kept in this browser even if the tracker or extension is turned off.';
-        return;
-    }
-    statusEl.textContent = `Backup saved (${backupLen.toLocaleString()} characters). Kept if you disable the tracker or the extension.`;
-}
-
-function syncMainSyspromptBackupControlsUi() {
-    updateMainSyspromptBackupStatusUi(getSettings());
-}
-
 async function handleTrackerEnabledChange(settings, enabled) {
     settings.enabled = !!enabled;
     saveSettings();
@@ -5413,7 +4717,6 @@ async function handleTrackerEnabledChange(settings, enabled) {
     if (settings.enabled) {
         await autoApplySysprompt(true);
     } else {
-        restoreTrackedMainSysprompt(settings);
         void resetCombatProfileOverride(settings);
         try { stopRouterPass(); } catch (_) { /* ignore */ }
         try { stopMapUpdaterPass(); } catch (_) { /* ignore */ }
@@ -5422,9 +4725,6 @@ async function handleTrackerEnabledChange(settings, enabled) {
 }
 
 let _autoApplyTimer = null;
-let _stashDeferCount = 0;
-let _restoreDeferCount = 0;
-const MAX_STASH_DEFER = 25;
 let _lastDynamicRngCombatState = null;
 
 export async function autoApplySysprompt(force = false) {
@@ -5439,27 +4739,6 @@ export async function autoApplySysprompt(force = false) {
     if (!content) return;
 
     const built = buildSysprompt(content);
-
-    if (s.enabled && isMainSyspromptBackupEnabled(s)) {
-        const result = captureMainSyspromptBackup(s, { builtFrameworkText: built });
-        persistMainSyspromptBackupIfChanged(result, s);
-        if (result.shouldDefer) {
-            if (_stashDeferCount < MAX_STASH_DEFER) {
-                _stashDeferCount++;
-                scheduleAutoApply();
-                return;
-            }
-            if (!getEffectiveBackupText(s).trim()) {
-                console.warn('[RPG Tracker] Refusing to overwrite Quick Prompt Main: backup source is not ready and no durable backup exists.');
-                return;
-            }
-        }
-        if (!result.ok && !getEffectiveBackupText(s).trim()) {
-            console.warn('[RPG Tracker] Refusing to overwrite Quick Prompt Main until a user backup can be saved.');
-            return;
-        }
-    }
-    _stashDeferCount = 0;
 
     setLiveMainSyspromptText(built);
 }
@@ -5499,21 +4778,6 @@ function scheduleAutoApply() {
     if (!s.enabled || s.customSysprompt) return;
     if (_autoApplyTimer) clearTimeout(_autoApplyTimer);
     _autoApplyTimer = setTimeout(() => { _autoApplyTimer = null; autoApplySysprompt(); }, 400);
-}
-
-function scheduleDisabledTrackerMainRestore() {
-    const s = getSettings();
-    if (s.enabled || s.customSysprompt) return;
-    if (maybeRestoreMainIfTrackerDisabled(s)) {
-        saveSettings(true);
-        updateMainSyspromptBackupStatusUi(s);
-        _restoreDeferCount = 0;
-        return;
-    }
-    if (!isMainSyspromptSourceReady() && _restoreDeferCount < MAX_STASH_DEFER) {
-        _restoreDeferCount++;
-        setTimeout(scheduleDisabledTrackerMainRestore, 400);
-    }
 }
 
 /**
@@ -5908,23 +5172,18 @@ function organizeConnectionSettingsUI() {
     let _runPromptDefaultsDialog = null;
     let _runPromptDefaultsStartupAction = null;
 
-    // Hydrate the complete Multihog namespace before migrations, UI construction,
-    // or active-chat projection can observe and persist a stale settings.json copy.
+    // Load global configuration and the active campaign before building the UI.
     try {
-        const durableBoot = await initializeDurablePersistence({
+        await initializeSqliteStateStore({
             settingsRoot: ctx.extensionSettings,
             moduleName: MODULE_NAME,
             getRequestHeaders,
             chatId: ctx.chatId || ctx.getCurrentChatId?.() || null,
             onStatus: syncPersistenceSafetyWarning,
         });
-        if (durableBoot.needsCheckpoint) {
-            _startupSavePending = true;
-            _startupSavePendingForce = true;
-        }
         installDatabaseChatChangeGuard(saveSettings);
     } catch (error) {
-        console.error('[RPG Tracker] Durable persistence initialization failed:', error);
+        console.error('[RPG Tracker] SQLite state initialization failed:', error);
         syncPersistenceSafetyWarning({ unsafe: true });
     }
 
@@ -6009,11 +5268,6 @@ function organizeConnectionSettingsUI() {
     {
         const earlySettings = getSettings();
         applyMapThemeToRoot(earlySettings.mapTheme);
-    }
-    // Recover BEFORE any init saveSettings can clobber the localStorage backup.
-    {
-        const earlyChatId = ctx.chatId || ctx.getCurrentChatId?.() || null;
-        if (earlyChatId) await ensureLocalMemoRecovery(earlyChatId);
     }
     migrateCustomFields();
     createPanel();
@@ -6375,14 +5629,6 @@ function organizeConnectionSettingsUI() {
             toastr['success']('Map Evolution history compression prompt reset.');
         });
 
-
-        /**
-         * Categories whose shipped defaults differ between two snapshots.
-         * @param {ReturnType<typeof buildBundledPromptsSnapshot>|null|undefined} oldSnap
-         * @param {ReturnType<typeof buildBundledPromptsSnapshot>} newSnap
-         * @returns {Set<string>}
-         */
-
         function hasPendingPromptDefaultsUpdate(settings = getSettings()) {
             const fp = settings.lastSeenPromptDefaultsFingerprint || '';
             if (!fp) return false;
@@ -6403,131 +5649,6 @@ function organizeConnectionSettingsUI() {
             btn.setAttribute('aria-hidden', pending ? 'false' : 'true');
         }
 
-        function getChangedPromptDefaultCategories(oldSnap, newSnap) {
-            /** @type {Set<string>} */
-            const changed = new Set();
-            if (!oldSnap || !newSnap) {
-                // No prior snapshot — treat every category as changed so "Update Changed"
-                // still has a sensible target (all of them).
-                for (const cat of PROMPT_DEFAULTS_CATEGORIES) changed.add(cat);
-                return changed;
-            }
-            for (const cat of PROMPT_DEFAULTS_CATEGORIES) {
-                const oldBlocks = getSnapshotCategoryBlocks(oldSnap, cat);
-                const newBlocks = getSnapshotCategoryBlocks(newSnap, cat);
-                const labels = new Set([
-                    ...oldBlocks.map((b) => b.label),
-                    ...newBlocks.map((b) => b.label),
-                ]);
-                for (const label of labels) {
-                    const oldText = oldBlocks.find((b) => b.label === label)?.text ?? '';
-                    const newText = newBlocks.find((b) => b.label === label)?.text ?? '';
-                    if (oldText === newText) continue;
-                    if (diffHasChanges(diffTextLines(oldText, newText))) {
-                        changed.add(cat);
-                        break;
-                    }
-                }
-            }
-            return changed;
-        }
-
-        /**
-         * Build collapsible shipped-defaults diff HTML for the Prompt Defaults Updated dialog.
-         * @param {ReturnType<typeof buildBundledPromptsSnapshot>|null} oldSnap
-         * @param {ReturnType<typeof buildBundledPromptsSnapshot>} newSnap
-         * @param {Record<string, any>} liveSettings
-         * @param {string} mainSyspromptText
-         */
-        function buildPromptDefaultsDiffSectionHtml(oldSnap, newSnap, liveSettings, mainSyspromptText = '') {
-            const badgeStyles = {
-                customized: 'background:rgba(234,179,8,0.2);color:#fbbf24;border:1px solid rgba(234,179,8,0.35);',
-                'matches new': 'background:rgba(34,197,94,0.15);color:#86efac;border:1px solid rgba(34,197,94,0.3);',
-                'matches old': 'background:rgba(148,163,184,0.15);color:#cbd5e1;border:1px solid rgba(148,163,184,0.3);',
-                unknown: 'background:rgba(148,163,184,0.1);color:#94a3b8;border:1px solid rgba(148,163,184,0.2);',
-            };
-            const badgeLabel = {
-                customized: 'your copy differs',
-                'matches new': 'matches new',
-                'matches old': 'matches old',
-                unknown: 'impact unknown',
-            };
-
-            if (!oldSnap) {
-                return `
-                                    <details style="margin-top:4px;background:rgba(0,0,0,0.12);padding:8px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);">
-                                        <summary style="cursor:pointer;user-select:none;font-weight:600;">What changed</summary>
-                                        <div style="margin-top:8px;opacity:0.85;font-size:12px;">Diff available after this acknowledge — a snapshot of today's shipped defaults will be saved so the next update can show a line-by-line changelog.</div>
-                                    </details>`;
-            }
-
-            const opts = { mainSyspromptText };
-            /** @type {string[]} */
-            const categoryHtml = [];
-
-            for (const cat of PROMPT_DEFAULTS_CATEGORIES) {
-                const oldBlocks = getSnapshotCategoryBlocks(oldSnap, cat);
-                const newBlocks = getSnapshotCategoryBlocks(newSnap, cat);
-                const labels = new Set([
-                    ...oldBlocks.map((b) => b.label),
-                    ...newBlocks.map((b) => b.label),
-                ]);
-                let additions = 0;
-                let deletions = 0;
-                /** @type {string[]} */
-                const hunkHtml = [];
-
-                for (const label of [...labels].sort()) {
-                    const oldText = oldBlocks.find((b) => b.label === label)?.text ?? '';
-                    const newText = newBlocks.find((b) => b.label === label)?.text ?? '';
-                    if (oldText === newText) continue;
-                    const diff = diffTextLines(oldText, newText);
-                    if (!diffHasChanges(diff)) continue;
-                    additions += diff.additions;
-                    deletions += diff.deletions;
-                    const linesHtml = diff.lines.map((line) => {
-                        const color = line.type === 'add' ? '#86efac'
-                            : line.type === 'del' ? '#fca5a5'
-                            : 'rgba(255,255,255,0.45)';
-                        const prefix = line.type === 'add' ? '+'
-                            : line.type === 'del' ? '\u2212'
-                            : ' ';
-                        return `<div style="color:${color};white-space:pre-wrap;word-break:break-word;">${prefix} ${escapeHtml(line.text)}</div>`;
-                    }).join('');
-                    hunkHtml.push(`
-                                            <div style="margin:8px 0 4px;font-size:11px;opacity:0.75;font-weight:600;">${escapeHtml(label)}</div>
-                                            <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.35;background:rgba(0,0,0,0.25);padding:6px 8px;border-radius:4px;max-height:220px;overflow:auto;">${linesHtml}</div>`);
-                }
-
-                const impact = getPromptCategoryImpactBadge(oldSnap, newSnap, liveSettings, cat, opts);
-                const label = PROMPT_DEFAULTS_CATEGORY_LABELS[cat] || cat;
-                if (!hunkHtml.length) continue;
-
-                categoryHtml.push(`
-                                        <details style="margin:0;">
-                                            <summary style="cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                                                <span>${escapeHtml(label)} — ${additions} insertion${additions === 1 ? '' : 's'}, ${deletions} deletion${deletions === 1 ? '' : 's'}</span>
-                                                <span style="font-size:10px;padding:1px 6px;border-radius:999px;${badgeStyles[impact] || badgeStyles.unknown}">${escapeHtml(badgeLabel[impact] || impact)}</span>
-                                            </summary>
-                                            <div style="margin-top:6px;">${hunkHtml.join('')}</div>
-                                        </details>`);
-            }
-
-            if (!categoryHtml.length) {
-                return `
-                                    <details style="margin-top:4px;background:rgba(0,0,0,0.12);padding:8px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);">
-                                        <summary style="cursor:pointer;user-select:none;font-weight:600;">What changed</summary>
-                                        <div style="margin-top:8px;opacity:0.85;font-size:12px;">No text changes detected between the last acknowledged defaults and the current shipped defaults.</div>
-                                    </details>`;
-            }
-
-            return `
-                                    <details open style="margin-top:4px;background:rgba(0,0,0,0.12);padding:8px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);">
-                                        <summary style="cursor:pointer;user-select:none;font-weight:600;">What changed</summary>
-                                        <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">${categoryHtml.join('')}</div>
-                                    </details>`;
-        }
-
         // --- Version Upgrade Prompt Reset Dialog ---
         {
             let currentVersion = '4.8.10'; // Fallback
@@ -6543,21 +5664,22 @@ function organizeConnectionSettingsUI() {
             }
 
             const currentFingerprint = computeBundledPromptsFingerprint();
-            const currentSnapshot = buildBundledPromptsSnapshot();
-            const rawStoredSnapshot = settings.lastSeenPromptDefaultsSnapshot || null;
-            const storedSnapshot = rawStoredSnapshot
-                ? normalizeBundledPromptsSnapshot(rawStoredSnapshot)
+            const currentCategoryFingerprints = computeBundledPromptCategoryFingerprints();
+            const storedRelease = settings.promptDefaultsRelease;
+            const storedCategoryFingerprints = storedRelease?.categoryFingerprints
+                && typeof storedRelease.categoryFingerprints === 'object'
+                ? storedRelease.categoryFingerprints
                 : null;
-            const storedFingerprint = storedSnapshot
-                ? computeBundledPromptsFingerprintForSnapshot(storedSnapshot)
-                : (settings.lastSeenPromptDefaultsFingerprint || '');
+            const storedFingerprint = settings.lastSeenPromptDefaultsFingerprint || '';
 
             const persistPromptDefaultsAck = (target) => {
                 target.lastResetVersion = currentVersion;
                 target.lastSeenPromptDefaultsFingerprint = currentFingerprint;
-                target.lastSeenPromptDefaultsSnapshot = currentSnapshot;
-                // Sync first — reload during the 12MB disk write must not resurrect the dialog.
-                stampCriticalSettingsSynced(target, writeCriticalSettingsBackup(target));
+                target.promptDefaultsRelease = {
+                    version: currentVersion,
+                    fingerprint: currentFingerprint,
+                    categoryFingerprints: currentCategoryFingerprints,
+                };
             };
 
             const acknowledgePromptDefaults = async (target) => {
@@ -6574,11 +5696,9 @@ function organizeConnectionSettingsUI() {
             } else if (!storedFingerprint) {
                 // Existing install before fingerprint tracking — adopt current defaults without prompting.
                 _runPromptDefaultsStartupAction = () => acknowledgePromptDefaults(getSettings());
-            } else if (storedFingerprint === currentFingerprint
-                && settings.lastSeenPromptDefaultsFingerprint !== currentFingerprint) {
-                // Pre-format-neutral snapshots can contain user-selected calendar/clock
-                // examples. They represent the same shipped defaults, so upgrade the
-                // acknowledgement silently instead of showing a false update prompt.
+            } else if (storedFingerprint === currentFingerprint && !storedCategoryFingerprints) {
+                // Seed the compact per-category release manifest for installations
+                // that acknowledged this release before compact metadata existed.
                 _runPromptDefaultsStartupAction = () => acknowledgePromptDefaults(getSettings());
             } else if (storedFingerprint !== currentFingerprint) {
                 syncPromptDefaultsUpgradeButton();
@@ -6678,27 +5798,22 @@ function organizeConnectionSettingsUI() {
                             // Wait a short moment for the UI to be fully drawn
                             await sleepMs(500);
 
-                            const mainSyspromptText = getLiveMainSyspromptText();
-                            const changedCats = getChangedPromptDefaultCategories(storedSnapshot, currentSnapshot);
-                            const hasSnapshot = !!storedSnapshot;
+                            const changedCats = new Set(PROMPT_DEFAULTS_CATEGORIES.filter(category => (
+                                !storedCategoryFingerprints
+                                || storedCategoryFingerprints[category] !== currentCategoryFingerprints[category]
+                            )));
                             const changedLabels = [...changedCats]
                                 .map((c) => PROMPT_DEFAULTS_CATEGORY_LABELS[c] || c);
                             const changedSummary = changedLabels.length
                                 ? changedLabels.join(', ')
                                 : 'none detected';
-                            const diffSectionHtml = buildPromptDefaultsDiffSectionHtml(
-                                storedSnapshot,
-                                currentSnapshot,
-                                getSettings(),
-                                mainSyspromptText,
-                            );
 
                             const chk = (cat) => (changedCats.has(cat) ? 'checked' : '');
                             const allChangedChecked = PROMPT_DEFAULTS_CATEGORIES.every((c) => changedCats.has(c));
 
-                            const primaryHint = hasSnapshot
-                                ? `The main action <b>Update Changed Prompts</b> replaces only categories with shipped text changes: <b>${escapeHtml(changedSummary)}</b>. Unchanged categories stay as-is.`
-                                : `No prior defaults snapshot yet — <b>Update Changed Prompts</b> will update <b>all</b> categories below. After you acknowledge, future updates can target only what changed.`;
+                            const primaryHint = storedCategoryFingerprints
+                                ? `The main action <b>Update Changed Prompts</b> replaces only categories whose shipped fingerprints changed: <b>${escapeHtml(changedSummary)}</b>. Unchanged categories stay as-is.`
+                                : `This installation predates compact release metadata, so <b>Update Changed Prompts</b> selects all categories once. Future releases will target only changed categories.`;
 
                             const popupHtml = `
                                 <div style="display:flex; flex-direction:column; gap:12px; text-align:left; font-size:13px; line-height:1.4; width:100%; box-sizing:border-box;">
@@ -6740,7 +5855,6 @@ function organizeConnectionSettingsUI() {
                                         <input type="checkbox" id="rt-reset-always-auto" style="cursor:pointer;">
                                         <span>Always update everything automatically / Don't ask again</span>
                                     </label>
-                                    ${diffSectionHtml}
                                 </div>
                             `;
 
@@ -7059,51 +6173,6 @@ function organizeConnectionSettingsUI() {
             settings.debugMode = !!$(this).prop('checked');
             saveSettings();
         });
-
-        $('#rpg_main_sysprompt_backup_enabled').prop('checked', isMainSyspromptBackupEnabled(settings)).on('change', function () {
-            const fresh = getSettings();
-            fresh.mainSyspromptBackupEnabled = !!$(this).prop('checked');
-            saveSettings();
-            syncMainSyspromptBackupControlsUi();
-        });
-
-        $('#rpg_main_sysprompt_backup_stash').on('click', function () {
-            const fresh = getSettings();
-            if (!isMainSyspromptBackupEnabled(fresh)) {
-                return toastr['warning']('Main prompt backup is disabled. Enable it above first.', 'RPG Tracker');
-            }
-            const result = captureMainSyspromptBackup(fresh, { manual: true });
-            persistMainSyspromptBackupIfChanged(result, fresh);
-            if (result.changed || result.reason === 'kept' || result.reason === 'captured') {
-                toastr['success']('Current Quick Prompt Main saved to backup.', 'RPG Tracker');
-            } else if (result.reason === 'empty') {
-                toastr['warning']('Current Main is empty — refusing to overwrite a saved backup with nothing.', 'RPG Tracker');
-            } else if (result.reason === 'already-framework') {
-                toastr['warning']('Current Main looks like the framework prompt, so the existing backup was left unchanged.', 'RPG Tracker');
-            } else {
-                toastr['error']('Could not save backup.', 'RPG Tracker');
-            }
-        });
-
-        $('#rpg_main_sysprompt_backup_restore').on('click', function () {
-            const fresh = getSettings();
-            if (!isMainSyspromptBackupEnabled(fresh)) {
-                return toastr['warning']('Main prompt backup is disabled. Enable it above first.', 'RPG Tracker');
-            }
-            if (!getEffectiveBackupText(fresh).trim()) {
-                return toastr['info']('No backup saved yet. Use Save current Main to backup first.', 'RPG Tracker');
-            }
-            if (restoreTrackedMainSysprompt(fresh, { manual: true })) {
-                const note = fresh.enabled && !fresh.customSysprompt
-                    ? ' Click ⏻ on the tracker panel to keep it — the framework may overwrite Main again while the tracker is on.'
-                    : '';
-                toastr['success'](`Backed-up Main prompt restored.${note}`, 'RPG Tracker');
-            } else {
-                toastr['error']('Could not restore backup.', 'RPG Tracker');
-            }
-        });
-
-        syncMainSyspromptBackupControlsUi();
 
         $('#rpg_tracker_daynight_cycle').prop('checked', !!settings.dayNightCycleEnabled).on('change', function () {
             settings.dayNightCycleEnabled = !!$(this).prop('checked');
@@ -7532,17 +6601,6 @@ function organizeConnectionSettingsUI() {
 
         updateChatLinkUI();
 
-        $('#rpg_tracker_clear_chat_states').on('click', function () {
-            const s = getSettings();
-            const count = Object.keys(s.chatStates || {}).length;
-            if (count === 0) return toastr['info']('No saved chat states to clear.', 'RPG Tracker');
-            if (confirm(`Clear ALL ${count} saved chat state(s)?\n\nThis removes the auto-saved tracker data for every chat. Your current live state is unaffected.\n\nProceed?`)) {
-                s.chatStates = {};
-                saveSettings();
-                toastr['success'](`Cleared ${count} chat state(s).`, 'RPG Tracker');
-            }
-        });
-
         $('#rpg_tracker_tutorial_help').on('click', function () {
             openAdventureCompanion();
         });
@@ -7568,15 +6626,14 @@ function organizeConnectionSettingsUI() {
             const embedded = countEmbeddedPortraitDataUrls(s);
             const fileRefs = [...collectAllPortraitRefs(s)].filter(isManagedPortraitPath).length;
             const totalMaps = Object.keys(s.customPortraits || {}).length
-                + Object.keys(s.customLocationImages || {}).length
-                + Object.values(s.chatStates || {}).reduce((n, cs) => n + Object.keys(cs.customPortraits || {}).length + Object.keys(cs.customLocationImages || {}).length, 0);
+                + Object.keys(s.customLocationImages || {}).length;
             if (totalMaps === 0 && embedded === 0 && fileRefs === 0) {
                 return toastr['info']('No portraits to purge.', 'RPG Tracker');
             }
             const msg = [
                 'Purge ALL Multihog portraits?',
                 '',
-                `• ${totalMaps} portrait reference(s) across live state + chat links`,
+                `• ${totalMaps} portrait reference(s) in this campaign`,
                 embedded > 0 ? `• ${embedded} still embedded in settings (will be removed)` : null,
                 fileRefs > 0 ? `• ${fileRefs} file(s) under user/images/${PORTRAIT_STORAGE_FOLDER}/` : null,
                 '',
@@ -7635,30 +6692,14 @@ function organizeConnectionSettingsUI() {
         sanitizeRouterState(settings);
         const bootChatId = ctx.chatId || ctx.getCurrentChatId?.() || null;
         runtimeState.currentChatId = bootChatId;
-        const migratedPortraitScope = migrateLegacyPortraitMapsToChat(settings, bootChatId);
-        if (bootChatId && !settings.chatLinkEnabled) {
-            loadPortraitMapsForChat(settings, bootChatId);
-        }
-        // Strip intentionally-deleted custom modules before loadChatState.
-        // A browser-local configuration backup is never applied automatically: it may
-        // be a genuine interrupted save or simply an older browser's cache.
-        // Also strip global UI prefs from chat partitions so loadChatState cannot clobber
-        // auto-image-gen / immersion / connection settings from a stale snapshot.
-        const strippedTombstones = applyDeletedCustomTagTombstones();
-        const strippedGlobalUi = stripChatStateGlobalUiPrefs(settings);
-        const pendingSettingsBackup = LEGACY_LOCAL_RECOVERY_ENABLED ? getPendingModuleSchemaBackup() : null;
-        const healedFromBackup = pendingSettingsBackup && await confirmLocalSettingsRecovery(pendingSettingsBackup)
-            ? applyModuleSchemaBackup(bootChatId, pendingSettingsBackup)
-            : false;
-        if ((strippedTombstones || healedFromBackup || strippedGlobalUi) && settings.debugMode) {
-            console.log('[RPG Tracker] Healed module schema before chat-state load.', {
-                strippedTombstones, healedFromBackup, strippedGlobalUi,
-            });
-        }
-        if (healedFromBackup) {
-            toastr['info']('Restored the browser-local tracker configuration you selected.', 'RPG Tracker', { timeOut: 6000 });
-        }
         eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
+        const deleteCampaignForChat = (chatId) => {
+            void deleteDatabaseCampaignById(chatId).catch(error => {
+                console.warn('[RPG Tracker] Could not delete the retired campaign document:', error);
+            });
+        };
+        if (event_types.CHAT_DELETED) eventSource.on(event_types.CHAT_DELETED, deleteCampaignForChat);
+        if (event_types.GROUP_CHAT_DELETED) eventSource.on(event_types.GROUP_CHAT_DELETED, deleteCampaignForChat);
         if (event_types.CHAT_RENAMED) {
             eventSource.on(event_types.CHAT_RENAMED, (detail) => {
                 void onChatRenamedMigrate(detail || {}, {
@@ -7668,128 +6709,22 @@ function organizeConnectionSettingsUI() {
             });
         }
         if (bootChatId && settings.chatLinkEnabled) {
-            // ST and other extensions queue whole-settings saves before settingsReady.
-            // Never expose an empty transient projection during that window. If the
-            // active partition is missing, empty, or older/poorer than the already
-            // visible live state, seed it from live memory instead of clearing it.
-            const preserveLiveBootState = shouldPreserveLiveChatStateOnBoot(settings, bootChatId);
-            const restoredBootChat = preserveLiveBootState ? false : loadChatState(bootChatId);
-            if (preserveLiveBootState || (!restoredBootChat && !settings.chatStates?.[bootChatId])) {
-                saveChatState(bootChatId, { skipDiskWrite: true });
-                console.warn('[RPG Tracker] Preserved live tracker state for an unsafe boot partition:', bootChatId);
-            }
+            loadChatState(bootChatId);
             if (settings.chatSetupLinkEnabled) {
                 syncSettingsUi();
                 syncAllNarratorTogglesForUnlockState();
             }
-            // loadChatState can reintroduce tombstoned tags from a stale partition — strip again.
-            applyDeletedCustomTagTombstones();
-        }
-        if (bootChatId) markStartupChatProjectionReady(bootChatId);
-        // Compare the just-loaded (disk) memo against this browser's last-seen live copy
-        // BEFORE any boot-time save can mirror the (possibly stale) disk memo over the
-        // recovery evidence. Runs regardless of chatLinkEnabled — the top-level currentMemo
-        // can go stale from a lost disk write either way.
-        if (LEGACY_LOCAL_RECOVERY_ENABLED && bootChatId) {
-            await ensureLocalMemoRecovery(bootChatId);
-        } else if (LEGACY_LOCAL_RECOVERY_ENABLED) {
-            console.warn('[RPG Tracker] Memo recovery deferred: no boot chatId');
-            setTimeout(() => {
-                if (!memoRecovery?.isBootCheckDone()) {
-                    console.warn('[RPG Tracker] Memo recovery gate opened after timeout (no chat yet)');
-                    memoRecovery?.markBootCheckDone();
-                }
-            }, 20000);
-        }
-        // Baseline WAL after boot so the next cancelled save still has a sync snapshot.
-        writeModuleSchemaBackup(bootChatId);
-        // If we healed from WAL/tombstones, push the repaired schema to disk so settings.js catches up.
-        if (strippedTombstones || healedFromBackup || strippedGlobalUi || migratedPortraitScope || isRealtimeVisualizationDisabled()) {
-            void saveSettings(true);
         }
 
         // Migrate legacy base64 portraits after chat state is loaded so loadChatState
         // cannot overwrite freshly migrated paths before the synchronous disk flush.
         await runPortraitMigrationIfNeeded();
 
-        // Do not release extension persistence until core SillyTavern declares
-        // settings ready. Before that, core saveSettings() turns every early call
-        // into a delayed global retry that can outlive extension bootstrap.
-        let startupPersistenceReleaseScheduled = false;
-        _attemptStartupPersistenceRelease = () => {
-            if (!_startupCoreSettingsReady || !_startupChatProjectionReady) return;
-            if (startupPersistenceReleaseScheduled) return;
-            startupPersistenceReleaseScheduled = true;
-            setTimeout(() => {
-                void openSettingsPersistenceGate().then(() => {
-                    if (typeof _runPromptDefaultsStartupAction === 'function') {
-                        const action = _runPromptDefaultsStartupAction;
-                        _runPromptDefaultsStartupAction = null;
-                        void action();
-                    }
-                });
-            }, 0);
-        };
-        const markCoreSettingsReady = () => {
-            _startupCoreSettingsReady = true;
-            _attemptStartupPersistenceRelease();
-        };
-        eventSource.once(event_types.SETTINGS_LOADED, markCoreSettingsReady);
-        // APP_READY auto-fires for extensions activated after normal startup.
-        if (event_types.APP_READY) eventSource.once(event_types.APP_READY, markCoreSettingsReady);
-        _attemptStartupPersistenceRelease();
-
-        // ─── Navigation snapshot safety net ───
-        // Never write SillyTavern's whole settings blob from lifecycle events. A hidden or
-        // older tab may hold a stale snapshot, and visibilitychange/pagehide/beforeunload
-        // would then silently replace personas, connection settings, and every extension's
-        // state (last writer wins). Async unload fetches are unreliable for this ~16 MB file
-        // anyway. Keep only synchronous/local recovery snapshots here; ordinary user actions
-        // already schedule the normal SillyTavern save while the page is alive.
-        let _navigationSnapshotInFlight = false;
-        const snapshotPendingStateForNavigation = (reason = 'navigation') => {
-            if (_navigationSnapshotInFlight) return;
-            _navigationSnapshotInFlight = true;
-            try {
-                if (typeof globalThis._rpgFlushRawMemoChanges === 'function') {
-                    globalThis._rpgFlushRawMemoChanges();
-                }
-                const s = getSettings();
-                const chatId = runtimeState.currentChatId || SillyTavern.getContext()?.chatId || null;
-                snapshotPortraitMapsForChat(s, chatId);
-                snapshotMemoToLocalStorage(chatId, { force: true });
-                stampCriticalSettingsSynced(s, writeCriticalSettingsBackup(s));
-                if (s.chatLinkEnabled && chatId && !isPortraitMigrationLocked()) {
-                    // Update the in-memory partition and synchronous module-schema WAL only.
-                    // skipDiskWrite is essential: lifecycle events must not replace settings.json.
-                    saveChatState(chatId, { skipDiskWrite: true });
-                } else {
-                    writeModuleSchemaBackup(chatId);
-                }
-                if (s.debugMode) console.log(`[RPG Tracker] Local navigation snapshot captured (${reason}); settings.json write skipped.`);
-            } catch (err) {
-                console.warn('[RPG Tracker] Navigation snapshot failed:', err);
-            } finally {
-                // Allow a later lifecycle signal (hide, pagehide, unload) to refresh the WAL.
-                setTimeout(() => { _navigationSnapshotInFlight = false; }, 0);
-            }
-        };
-        window.addEventListener('beforeunload', event => {
-            snapshotPendingStateForNavigation('beforeunload');
-            if (shouldBlockPersistenceUnload()) {
-                event.preventDefault();
-                event.returnValue = '';
-            }
-        });
-        window.addEventListener('pagehide', () => snapshotPendingStateForNavigation('pagehide'));
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') snapshotPendingStateForNavigation('visibilityhidden');
-        });
         // Always run activation when Lorebook Agent is live — regardless of chatLinkEnabled —
         // so the correct lorebook stack is live from the very first message.
         if (isLorebookAgentRuntimeActive(settings) && bootChatId) {
             _sessionBootstrapChatId = bootChatId;
-            const bootBooks = settings.chatStates?.[bootChatId]?.campaignBooks;
+            const bootBooks = settings.campaignBooks;
             if (bootBooks?.length && typeof ctx.executeSlashCommandsWithOptions === 'function') {
                 // Fast path: exact book list known — skip the slow registry scan.
                 (async () => {
@@ -8777,7 +7712,6 @@ function organizeConnectionSettingsUI() {
                 enabled: true,
                 scope: 'chat'
             });
-            clearDeletedCustomTagTombstones(newTag);
             saveSettings(true);
             refreshOrderList();
         });
@@ -8958,7 +7892,6 @@ RULES:
                     enabled: true,
                     scope: 'chat'
                 });
-                clearDeletedCustomTagTombstones(parsed.tag);
                 saveSettings(true);
                 refreshOrderList();
                 toastr['success'](`Custom field "${parsed.label}" created!`, 'AI Field Creator');
@@ -9050,7 +7983,6 @@ RULES:
             if (confirm(`Delete ALL (${s.customFields.length}) custom modules?\n\nThis will also remove their data from the current tracker state. Stock modules (COMBAT, CHARACTER, etc.) will not be touched.\n\nProceed?`)) {
                 const customTags = new Set(s.customFields.map(f => f.tag.toUpperCase()));
                 removeChatSetupCatalogEntries(s, { customFieldTags: [...customTags] });
-                recordDeletedCustomTags([...customTags]);
 
                 // Clear fields
                 s.customFields = [];
@@ -12069,26 +11001,8 @@ RULES:
             }
         });
 
-        $('#rpg_tracker_btn_force_checkpoint').on('click', async function () {
-            const btn = /** @type {HTMLButtonElement} */ (this);
-            if (btn.disabled) return;
-            const prevHtml = btn.innerHTML;
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Writing checkpoint…';
-            try {
-                await forceDiskCheckpoint();
-                toastr['success']('Disk checkpoint written. Future rollbacks should land on this state.', 'RPG Tracker');
-            } catch (err) {
-                console.error('[RPG Tracker] Force disk checkpoint failed:', err);
-                toastr['error'](`Checkpoint failed: ${err?.message || err}. Keep this tab open and try again.`, 'RPG Tracker');
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = prevHtml;
-            }
-        });
-
         $('#rpg_tracker_btn_factory_reset').on('click', async function () {
-            if (!confirm("⚠️ NUCLEAR OPTION ⚠️\n\nThis will wipe EVERYTHING and restore factory defaults:\n\n• All custom fields, game systems, and saved cartridges\n• All profiles and per-chat linked state (memos, portraits, location images)\n• All custom portraits and location scene art files\n• All prompt and configuration changes\n\nYour SillyTavern Quick Prompt Main box is not changed. Proceed?")) return;
+            if (!confirm("⚠️ NUCLEAR OPTION ⚠️\n\nThis will wipe EVERYTHING and restore factory defaults:\n\n• All custom fields, game systems, and saved cartridges\n• Active campaign state (memo, portraits, and location images)\n• All custom portraits and location scene art files\n• All prompt and configuration changes\n\nYour SillyTavern Quick Prompt Main box is not changed. Proceed?")) return;
 
             setPortraitMigrationLocked(true);
             try {
@@ -12108,62 +11022,6 @@ RULES:
                 toastr['error'](`Factory reset failed: ${err.message || err}`, 'RPG Tracker');
                 setPortraitMigrationLocked(false);
             }
-        });
-
-        // ── Profile System ──
-        refreshProfileDropdown();
-
-        $('#rpg_tracker_profile_save').on('click', function () {
-            const sel = /** @type {HTMLSelectElement} */ (document.getElementById('rpg_tracker_profile_select'));
-            const name = sel.value;
-            if (!name) return toastr['info']('No profile selected to overwrite. Use "Save As" for new profiles.', 'RPG Tracker');
-            saveProfile(name);
-            toastr['success'](`Profile "${name}" overwritten.`, 'RPG Tracker');
-        });
-
-        $('#rpg_tracker_profile_save_as').on('click', async function () {
-            const sel = /** @type {HTMLSelectElement} */ (document.getElementById('rpg_tracker_profile_select'));
-            const existing = sel.value;
-            const { Popup } = SillyTavern.getContext();
-
-            let name = null;
-            if (Popup && Popup.show && Popup.show.input) {
-                name = await Popup.show.input('Save Profile', 'Save profile as:', existing || '');
-            } else {
-                name = prompt('Save profile as:', existing || '');
-            }
-
-            name = name?.trim();
-            if (!name) return;
-            saveProfile(name);
-            refreshProfileDropdown();
-            toastr['success'](`Profile "${name}" saved.`, 'RPG Tracker');
-        });
-
-        $('#rpg_tracker_profile_load').on('click', function () {
-            const sel = /** @type {HTMLSelectElement} */ (document.getElementById('rpg_tracker_profile_select'));
-            const name = sel.value;
-            if (!name) return toastr['info']('No profile selected.', 'RPG Tracker');
-            loadProfile(name);
-            toastr['success'](`Profile "${name}" loaded.`, 'RPG Tracker');
-        });
-
-        $('#rpg_tracker_profile_delete').on('click', async function () {
-            const sel = /** @type {HTMLSelectElement} */ (document.getElementById('rpg_tracker_profile_select'));
-            const name = sel.value;
-            if (!name) return toastr['info']('No profile selected.', 'RPG Tracker');
-
-            const { Popup, POPUP_RESULT } = SillyTavern.getContext();
-            if (Popup && Popup.show && Popup.show.confirm) {
-                const confirmResult = await Popup.show.confirm('Delete Profile', `Delete profile "${name}"?`);
-                if (confirmResult !== POPUP_RESULT.AFFIRMATIVE) return;
-            } else {
-                if (!confirm(`Delete profile "${name}"?`)) return;
-            }
-
-            deleteProfile(name);
-            refreshProfileDropdown();
-            toastr['success'](`Profile "${name}" deleted.`, 'RPG Tracker');
         });
 
         function syncRngToolsUi(s) {
@@ -12243,8 +11101,6 @@ RULES:
                 applyPanelBackgroundToDom();
             }
             $('#rpg_tracker_auto_reset_prompts').prop('checked', !!s.autoResetPromptsOnUpdate);
-            $('#rpg_main_sysprompt_backup_enabled').prop('checked', isMainSyspromptBackupEnabled(s));
-            syncMainSyspromptBackupControlsUi();
             $('#rpg_tracker_legacy_dice').prop('checked', !!s.legacyDiceNaming);
             $('#rpg_tracker_dice_d100_mode').prop('checked', !!s.diceD100Mode);
             $('#rpg_tracker_enable_portraits').prop('checked', s.enablePortraits !== false);
@@ -12409,12 +11265,10 @@ RULES:
         console.error("[RPG Tracker] Failed to build settings UI", e);
     }
 
-    // Fresh installs default to tracker on — schedule first apply so Main is stashed then overwritten.
+    // Managed mode owns Quick Prompt Main. Disabling Multihog leaves Main unchanged.
     {
         const s = getSettings();
-        hydrateMainSyspromptBackup(s);
         if (s.enabled && !s.customSysprompt) scheduleAutoApply();
-        else scheduleDisabledTrackerMainRestore();
     }
 
     // Add wand button to toggle panel visibility

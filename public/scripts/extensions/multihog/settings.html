@@ -35,7 +35,6 @@
                             <i class="fa-solid fa-circle-question interactable"
                                 title="Save and restore the Control Room and module setup per chat. Standalone modules and snippets can be Global or Chat-bound; Wizard components inherit scope from their Game System. Turning this off temporarily bypasses those scopes and carries the current setup between chats without changing any saved scope choices."></i>
                         </label>
-                        <button id="rpg_tracker_clear_chat_states" class="menu_button interactable" style="margin-top: 4px; margin-left: 4px; width: calc(100% - 4px); font-size: 0.9em;"><i class="fa-solid fa-trash-can"></i> Remove all chat links</button>
 
                         <small style="display: block; margin-top: 10px; margin-bottom: 2px; font-weight: bold; opacity: 0.65; text-transform: uppercase; font-size: 0.7em; letter-spacing: 0.4px;">Branching</small>
                         <button id="rpg_tracker_branch_campaign_btn" class="menu_button interactable" style="margin-top: 2px; margin-left: 4px; width: calc(100% - 4px); font-size: 0.9em;" title="Creates a SillyTavern branch chat, copies all Multihog campaign data, and clones lorebooks under the new chat prefix. The original chat stays intact."><i class="fa-solid fa-code-branch"></i> Branch Campaign</button>
@@ -53,24 +52,6 @@
                         </div>
                         <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; padding: 4px 4px 0 4px;">Creates an empty narrator character card and selects it. If a card with that name already exists, it is selected instead. Multihog uses book-style RP attributed to a narrator, not one-on-one character chat.</div>
 
-                        <!-- MAIN PROMPT BACKUP -->
-                        <small style="display: block; margin-top: 10px; margin-bottom: 2px; font-weight: bold; opacity: 0.65; text-transform: uppercase; font-size: 0.7em; letter-spacing: 0.4px;">Main Prompt Backup</small>
-                        <div style="font-size: 0.78em; opacity: 0.65; line-height: 1.4; padding: 0 4px; margin-bottom: 6px;">
-                        When the State Tracker is on (and Custom Sysprompt Mode is off), the framework writes its system prompt to <b>Quick Prompt → Main</b>, replacing whatever was there. Your previous Main text is auto-saved <b>before</b> that overwrite, in this browser, independently of settings.json. The copy is kept when you click <b>⏻</b>, uncheck <b>Enable State Tracker</b>, disable the extension, or reload — it is not deleted just because the tracker is off. To jump back to your normal, non-D&amp;D RP, click <b>⏻</b> on the panel. Use the buttons below anytime to refresh the saved copy after editing Main yourself (while the tracker is off, or in Custom Sysprompt Mode).
-                        </div>
-                        <label class="checkbox_label" style="padding-left: 4px;">
-                            <input id="rpg_main_sysprompt_backup_enabled" type="checkbox" />
-                            <span>Enable Main prompt backup &amp; restore</span>
-                            <i class="fa-solid fa-circle-question interactable"
-                                title="On by default. Your Quick Prompt Main is snapshotted before the framework overwrites it and stored in this browser so it cannot be wiped by a cancelled settings save, a tracker ⏻ toggle, or temporarily disabling the extension. Restore happens when you click ⏻ (or uncheck Enable State Tracker). You can also save or restore manually with the buttons below."></i>
-                        </label>
-                        <div id="rpg_main_sysprompt_backup_controls" class="flex-container flexFlowColumn gap-1" style="padding-left: 4px; margin-top: 4px;">
-                            <div class="flex-container gap-1" style="width: 100%;">
-                                <button id="rpg_main_sysprompt_backup_stash" class="menu_button interactable" style="flex: 1; font-size: 0.9em;"><i class="fa-solid fa-floppy-disk"></i> Save current Main to backup</button>
-                                <button id="rpg_main_sysprompt_backup_restore" class="menu_button interactable" style="flex: 1; font-size: 0.9em;"><i class="fa-solid fa-rotate-left"></i> Restore backup to Main</button>
-                            </div>
-                            <div id="rpg_main_sysprompt_backup_status" style="font-size: 0.75em; opacity: 0.7; font-style: italic; min-height: 1.2em;"></div>
-                        </div>
                             </div>
                         </div>
                     </div>
@@ -504,14 +485,6 @@
                                     <span>Auto-Update Prompts on Upgrade</span>
                                     <i class="fa-solid fa-circle-question interactable" title="When enabled, bundled default prompts (and NPC/PC Core Sections from Edit NPC/PC Sections) are automatically reset on load whenever the shipped defaults change — not on every version bump. No dialog is shown."></i>
                                 </label>
-                                <button id="rpg_tracker_btn_force_checkpoint" class="menu_button interactable"
-                                    style="width: 100%; margin-top: 6px; background: rgba(0, 180, 120, 0.18); border-color: #00b478;"
-                                    title="Force-writes SillyTavern settings.json to disk RIGHT NOW (awaits the save while this page stays open). It does not use or restore browser-local recovery data.">
-                                    <i class="fa-solid fa-floppy-disk"></i> Force Disk Checkpoint
-                                </button>
-                                <small style="display: block; margin-top: 4px; opacity: 0.65; font-size: 0.78em; line-height: 1.25;">
-                                    Keeps the tab open until the toast confirms. Browser-local recovery is disabled.
-                                </small>
                                 <button id="rpg_tracker_btn_upgrade_changed_prompts" class="menu_button interactable rt-prompt-upgrade-pending"
                                     style="display:none; width: 100%; margin-top: 6px;"
                                     title="Shipped default prompts changed since you last acknowledged an update. Re-opens the update dialog.">
@@ -834,7 +807,7 @@
                         <input id="rpg_tracker_enabled" type="checkbox" />
                         <span>Enable Multihog Framework</span>
                         <i class="fa-solid fa-circle-question interactable"
-                            title="Master power for the whole extension (same as the ⏻ button on the panel). When on (and Custom Sysprompt Mode is off), the framework system prompt is written to Quick Prompt Main — your previous Main is backed up first and restored when you power off. Powering off also stops all Multihog injection (State Tracker, CYOA, pacing, Lorebook Agent, maps) and aborts in-flight agent runs. The separate Lorebook Agent checkbox below is only a preference used while this is on."></i>
+                            title="Master power for the whole extension (same as the ⏻ button on the panel). In managed mode Multihog owns Quick Prompt Main. Powering off stops all Multihog injection and aborts in-flight agent runs, but leaves Main unchanged. Use Custom System Prompt mode for manual control. The separate Lorebook Agent checkbox below is only a preference used while this is on."></i>
                     </label>
 
                     <label class="checkbox_label" style="margin-bottom: 8px;" title="Forces the State Model to output the COMPLETE, verified state for every enabled module on every pass, instead of only the changed sections. Trades tokens/latency for reliability — recommended for weaker/local models that struggle to keep delta-tracked state consistent. While enabled, the Core Prompt and User Prompt Suffix (further below) are temporarily replaced by built-in Full Review versions; your custom edits are preserved and restored when you turn this off.">
@@ -972,16 +945,6 @@
                         <span class="rt-tag-library-copy"><span>Display Groups <small style="color:#ffc45c;">BETA</small></span><small>Shared display-only headers</small></span>
                         <span class="rt-tag-library-sparkle" aria-hidden="true">&#10022;</span>
                     </button>
-
-                    <hr>
-                    <b>Scenario Profiles</b>
-                    <select id="rpg_tracker_profile_select" class="text_pole"></select>
-                    <div class="flex-container gap-1" style="margin-top: 4px;">
-                        <button id="rpg_tracker_profile_save" class="menu_button interactable" style="flex: 1;">Save</button>
-                        <button id="rpg_tracker_profile_save_as" class="menu_button interactable" style="flex: 1;">Save As</button>
-                        <button id="rpg_tracker_profile_load" class="menu_button interactable" style="flex: 1;">Load</button>
-                        <button id="rpg_tracker_profile_delete" class="menu_button interactable" style="flex: 1; color: #ff5555;" title="Delete selected profile">Delete</button>
-                    </div>
 
                     <hr>
                     <div class="inline-drawer">

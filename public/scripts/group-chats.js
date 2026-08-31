@@ -88,6 +88,16 @@ import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { compressRequest } from './request-compression.js';
+import {
+    beginChatLoad,
+    createSqliteChat,
+    deleteSqliteChat,
+    ensureStableMessageIds,
+    failChatLoad,
+    getChatIdentity,
+    saveSqliteChatSnapshot,
+    setLoadedChatIdentity,
+} from './chat-state-client.js';
 
 export {
     selected_group,
@@ -194,6 +204,7 @@ async function regenerateGroup() {
  * @returns {Promise<ChatFile>} Array of chat messages
  */
 async function loadGroupChat(chatId) {
+    beginChatLoad('', chatId);
     const response = await fetch('/api/chats/group/get', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -203,12 +214,22 @@ async function loadGroupChat(chatId) {
     if (response.ok) {
         const data = await response.json();
         if (!Array.isArray(data)) {
-            return [];
+            throw new Error('Invalid SQLite group chat response.');
         }
+        const storage = data[0]?.chat_metadata?.storage || {};
+        setLoadedChatIdentity({
+            chatId: response.headers.get('X-Chat-ID') || storage.chatId,
+            name: storage.name,
+            revision: Number(response.headers.get('X-Chat-Revision') || storage.revision),
+            loadToken: response.headers.get('X-Chat-Load-Token'),
+        });
         return data;
     }
-
-    return [];
+    const detail = await response.json().catch(() => ({}));
+    const error = new Error(detail.error || 'Group chat could not be loaded.');
+    error.code = detail.code;
+    failChatLoad(error);
+    throw error;
 }
 
 /**
@@ -266,50 +287,32 @@ export async function getGroupChat(groupId, reload = false) {
 
     const chat_id = group.chat_id;
     await appStateClient.guardChatChange(chat_id);
-    const data = await loadGroupChat(chat_id);
+    let data;
+    try {
+        data = await loadGroupChat(chat_id);
+    } catch (error) {
+        console.error('Group chat load failed; no save will be attempted.', error);
+        toastr.error(t`The group chat could not be loaded. Nothing was written.`, t`Chat Load Failed`);
+        return;
+    }
     const metadata = data?.[0]?.chat_metadata ?? {};
-    const freshChat = !metadata.tainted && (!Array.isArray(data) || !data.length);
 
     // Remove chat file header if present
     if (Array.isArray(data) && data.length && Object.hasOwn(data[0], 'chat_metadata')) {
         data.shift();
     }
 
-    // Add integrity slug if missing
-    if (!metadata.integrity) {
-        metadata.integrity = uuidv4();
-    }
-
     await loadItemizedPrompts(getCurrentChatId());
-
-    if (group && Array.isArray(group.members) && freshChat) {
-        chat.splice(0, chat.length);
-        chatElement.find('.mes').remove();
-        for (let member of group.members) {
-            const character = characters.find(x => x.avatar === member || x.name === member);
-            if (!character) {
-                continue;
-            }
-
-            const mes = await getFirstCharacterMessage(character);
-
-            // No first message
-            if (!(mes?.mes)) {
-                continue;
-            }
-
-            chat.push(mes);
-            await eventSource.emit(event_types.MESSAGE_RECEIVED, (chat.length - 1), 'first_message');
-            addOneMessage(mes);
-            await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, (chat.length - 1), 'first_message');
-        }
-        await saveGroupChat(groupId, false);
-    } else if (Array.isArray(data) && data.length) {
+    if (Array.isArray(data)) {
         chat.splice(0, chat.length, ...data);
+        ensureStableMessageIds(chat);
         chat.forEach(ensureMessageMediaIsArray);
         chatElement.find('.mes').remove();
         await printMessages();
     }
+
+    group.chat_id = getChatIdentity().chatId;
+    group.chat_name = getChatIdentity().name;
 
     updateChatMetadata(metadata, true);
 
@@ -317,9 +320,9 @@ export async function getGroupChat(groupId, reload = false) {
         select_group_chats(groupId, true);
     }
 
-    await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+    await eventSource.emit(event_types.CHAT_CHANGED, { chatId: getCurrentChatId(), name: getChatIdentity().name,
+        revision: getChatIdentity().revision });
     await appStateClient.completeChatChange(getCurrentChatId());
-    if (freshChat) await eventSource.emit(event_types.GROUP_CHAT_CREATED);
 }
 
 /**
@@ -629,48 +632,8 @@ async function saveGroupChat(groupId, shouldSaveGroup, force = false) {
         console.warn('Group not found', groupId);
         return;
     }
-    const chatId = group.chat_id;
     group.date_last_chat = Date.now();
-    /** @type {ChatHeader} */
-    const chatHeader = {
-        chat_metadata: { ...chat_metadata },
-        user_name: 'unused',
-        character_name: 'unused',
-    };
-    const saveGroupChatRequest = await compressRequest({
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ id: chatId, chat: [chatHeader, ...chat], force: force }),
-    });
-    const response = await fetch('/api/chats/group/save', saveGroupChatRequest);
-
-    if (!response.ok) {
-        const errorData = await response.json();
-        const isIntegrityError = errorData?.error === 'integrity' && !force;
-        if (!isIntegrityError) {
-            toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Group Chat could not be saved`);
-            console.error('Group chat could not be saved', response);
-            return;
-        }
-
-        const popupResult = await Popup.show.input(
-            t`ERROR: Chat integrity check failed while saving the file.`,
-            t`<p>After you click OK, the page will be reloaded to prevent data corruption.</p>
-              <p>To confirm an overwrite (and potentially <b>LOSE YOUR DATA</b>), enter <code>OVERWRITE</code> (in all caps) in the box below before clicking OK.</p>`,
-            '',
-            { okButton: 'OK', cancelButton: false },
-        );
-
-        const forceSaveConfirmed = popupResult === 'OVERWRITE';
-
-        if (!forceSaveConfirmed) {
-            console.warn('Chat integrity check failed, and user did not confirm the overwrite. Reloading the page.');
-            window.location.reload();
-            return;
-        }
-
-        await saveGroupChat(groupId, shouldSaveGroup, true);
-    }
+    await saveSqliteChatSnapshot({ messages: chat, metadata: { ...chat_metadata }, headers: getRequestHeaders() });
 
     if (shouldSaveGroup) {
         await editGroup(groupId, false, false);
@@ -2149,12 +2112,31 @@ export async function createNewGroupChat(groupId) {
 
     await clearChat({ clearData: true });
     const newChatName = humanizedDateTime();
-    group.chats.push(newChatName);
-    group.chat_id = newChatName;
     updateChatMetadata({}, true);
-
+    chat.splice(0, chat.length);
+    for (const member of group.members || []) {
+        const character = characters.find(x => x.avatar === member || x.name === member);
+        if (!character) continue;
+        const message = await getFirstCharacterMessage(character);
+        if (message?.mes) chat.push(message);
+    }
+    ensureStableMessageIds(chat);
+    const created = await createSqliteChat({
+        kind: 'group',
+        ownerKey: group.id,
+        name: newChatName,
+        metadata: {},
+        messages: chat,
+        headers: getRequestHeaders(),
+    });
+    group.chat_id = created.chatId;
+    group.chat_name = newChatName;
+    group.chats = Array.from(new Set([...(group.chats || []).filter(value => value !== newChatName), created.chatId]));
     await editGroup(group.id, true, false);
-    await getGroupChat(group.id);
+    chatElement.find('.mes').remove();
+    await printMessages();
+    await eventSource.emit(event_types.GROUP_CHAT_CREATED, { chatId: created.chatId, name: newChatName });
+    await eventSource.emit(event_types.CHAT_CHANGED, { chatId: created.chatId, name: newChatName, revision: created.revision });
 }
 
 /**
@@ -2169,24 +2151,23 @@ export async function getGroupPastChats(groupId) {
         return [];
     }
 
-    const chats = [];
-
     try {
-        for (const chatId of group.chats) {
-            const response = await fetch('/api/chats/group/info', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ id: chatId }),
-            });
-            if (response.ok) {
-                const data = await response.json();
-                chats.push(data);
-            }
-        }
+        const response = await fetch('/api/chats/list', { method: 'POST', headers: getRequestHeaders(),
+            body: JSON.stringify({ kind: 'group', ownerKey: groupId }) });
+        if (!response.ok) return [];
+        const data = await response.json();
+        const chats = (data.chats || []).map(item => ({
+            chat_id: item.chatId, file_id: item.chatId, file_name: item.name,
+            message_count: item.messageCount, chat_items: item.messageCount,
+            revision: item.revision, load_token: item.loadToken,
+            last_mes: new Date(item.updatedAt).toISOString(), group: groupId,
+        }));
+        group.chats = chats.map(item => item.chat_id);
+        return chats;
     } catch (err) {
         console.error(err);
     }
-    return chats;
+    return [];
 }
 
 /**
@@ -2199,12 +2180,13 @@ export async function openGroupChat(groupId, chatId) {
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
     const group = groups.find(x => x.id === groupId);
 
-    if (!group || !group.chats.includes(chatId)) {
+    if (!group || !chatId) {
         return;
     }
 
     await clearChat({ clearData: true });
     group.chat_id = chatId;
+    group.chat_name = '';
     group.date_last_chat = Date.now();
     updateChatMetadata({}, true);
 
@@ -2226,12 +2208,7 @@ export async function renameGroupChat(groupId, oldChatId, newChatId) {
         return;
     }
 
-    if (group.chat_id === oldChatId) {
-        group.chat_id = newChatId;
-    }
-
-    group.chats.splice(group.chats.indexOf(oldChatId), 1);
-    group.chats.push(newChatId);
+    if (group.chat_id === oldChatId) group.chat_name = newChatId;
 
     await editGroup(groupId, true, true);
 }
@@ -2244,32 +2221,21 @@ export async function renameGroupChat(groupId, oldChatId, newChatId) {
  */
 export async function deleteGroupChatByName(groupId, chatName) {
     const group = groups.find(x => x.id === groupId);
-    if (!group || !group.chats.includes(chatName)) {
-        return;
-    }
-
-    group.chats.splice(group.chats.indexOf(chatName), 1);
-
-    const response = await fetch('/api/chats/group/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ id: chatName }),
-    });
-
-    if (!response.ok) {
-        toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Group chat could not be deleted`);
-        console.error('Group chat could not be deleted');
-        return;
-    }
+    if (!group) return;
+    const chats = await getGroupPastChats(groupId);
+    const target = chats.find(item => item.chat_id === chatName || item.file_name === chatName);
+    if (!target) return;
+    await deleteSqliteChat({ headers: getRequestHeaders(), identity: {
+        chatId: target.chat_id, name: target.file_name, revision: target.revision,
+        loadToken: target.load_token, state: 'loaded', conflict: null,
+    } });
+    group.chats = group.chats.filter(id => id !== target.chat_id);
 
     // If the deleted chat was the current chat, switch to the last chat in the group
-    if (group.chat_id === chatName) {
-        const newChatName = group.chats.length ? group.chats[group.chats.length - 1] : humanizedDateTime();
-        group.chat_id = newChatName;
-    }
+    if (group.chat_id === target.chat_id) group.chat_id = group.chats.at(-1) || '';
 
     await editGroup(groupId, true, true);
-    await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatName);
+    await eventSource.emit(event_types.GROUP_CHAT_DELETED, { chatId: target.chat_id, name: target.file_name });
 }
 
 /**
@@ -2282,34 +2248,28 @@ export async function deleteGroupChatByName(groupId, chatName) {
 export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true } = {}) {
     const group = groups.find(x => x.id === groupId);
 
-    if (!group || !group.chats.includes(chatId)) {
-        return;
-    }
+    if (!group) return;
+    const chats = await getGroupPastChats(groupId);
+    const target = chats.find(item => item.chat_id === chatId || item.file_name === chatId);
+    if (!target) return;
+    group.chats = group.chats.filter(id => id !== target.chat_id);
 
-    group.chats.splice(group.chats.indexOf(chatId), 1);
-
-    if (group.chat_id === chatId) {
+    if (group.chat_id === target.chat_id) {
         group.chat_id = '';
         updateChatMetadata({}, true);
     }
-
-    const response = await fetch('/api/chats/group/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ id: chatId }),
-    });
-
-    if (response.ok) {
-        if (jumpToNewChat) {
-            if (group.chats.length) {
-                await openGroupChat(groupId, group.chats[group.chats.length - 1]);
-            } else {
-                await createNewGroupChat(groupId);
-            }
+    await deleteSqliteChat({ headers: getRequestHeaders(), identity: {
+        chatId: target.chat_id, name: target.file_name, revision: target.revision,
+        loadToken: target.load_token, state: 'loaded', conflict: null,
+    } });
+    if (jumpToNewChat) {
+        if (group.chats.length) {
+            await openGroupChat(groupId, group.chats[group.chats.length - 1]);
+        } else {
+            await createNewGroupChat(groupId);
         }
-
-        await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatId);
     }
+    await eventSource.emit(event_types.GROUP_CHAT_DELETED, { chatId: target.chat_id, name: target.file_name });
 }
 
 /**
@@ -2320,6 +2280,7 @@ export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true } 
  * @returns {Promise<string[]>} List of imported file names
  */
 export async function importGroupChat(formData, { refresh = true } = {}) {
+    formData.set('groupId', String(selected_group || ''));
     const fetchResult = await fetch('/api/chats/group/import', {
         method: 'POST',
         headers: getRequestHeaders({ omitContentType: true }),
@@ -2366,15 +2327,6 @@ export async function saveGroupBookmarkChat(groupId, name, metadata, mesId, chat
         return;
     }
 
-    group.chats.push(name);
-
-    /** @type {ChatHeader} */
-    const chatHeader = {
-        chat_metadata: { ...chat_metadata, ...(metadata || {}) },
-        user_name: 'unused',
-        character_name: 'unused',
-    };
-
     /** @type {ChatMessage[]} */
     const trimmedChat = Array.isArray(chatData)
         ? chatData
@@ -2382,19 +2334,14 @@ export async function saveGroupBookmarkChat(groupId, name, metadata, mesId, chat
             ? chat.slice(0, Number(mesId) + 1)
             : chat;
 
-    await editGroup(groupId, true, false);
-
-    const saveChatRequest = await compressRequest({
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ id: name, chat: [chatHeader, ...trimmedChat] }),
+    const created = await createSqliteChat({
+        kind: 'group', ownerKey: groupId, name,
+        metadata: { ...chat_metadata, ...(metadata || {}) },
+        messages: structuredClone(trimmedChat), headers: getRequestHeaders(), activate: false,
     });
-    const response = await fetch('/api/chats/group/save', saveChatRequest);
-
-    if (!response.ok) {
-        toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Group chat could not be saved`);
-        console.error('Group chat could not be saved', response);
-    }
+    group.chats = Array.from(new Set([...(group.chats || []), created.chatId]));
+    await editGroup(groupId, true, false);
+    return created.chatId;
 }
 
 function onSendTextareaInput() {

@@ -1,154 +1,76 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runtimeState } from '../src/app/runtime-state.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { wireAgentActivity } from '../src/ui/panel/panel-agent-activity.js';
-
-beforeEach(() => {
-    runtimeState.currentChatId = 'Chat A';
-    runtimeState.loreRedoStack = [];
-});
 
 afterEach(() => {
     delete globalThis.document;
     delete globalThis.toastr;
-    runtimeState.currentChatId = null;
-    runtimeState.loreRedoStack = [];
 });
 
-describe('Agent activity controls', () => {
-    it('wires lifecycle listeners even when optional Agent controls are absent', () => {
-        const addEventListener = vi.fn();
-        globalThis.document = { addEventListener };
+function controls() {
+    const handlers = {};
+    const back = { disabled: false, addEventListener: (name, fn) => { handlers.back = fn; } };
+    const forward = { disabled: false, addEventListener: (name, fn) => { handlers.forward = fn; } };
+    const label = { textContent: '', title: '', classList: { remove: vi.fn() } };
+    return { handlers, back, forward, label };
+}
 
+function wire(history) {
+    const ui = controls();
+    const captureRouterLoreState = vi.fn().mockResolvedValue({ history });
+    const rollbackRouterPass = vi.fn().mockResolvedValue(true);
+    const reapplyRouterPass = vi.fn().mockResolvedValue(true);
+    const refreshManifest = vi.fn().mockResolvedValue(undefined);
+    globalThis.document = { addEventListener: vi.fn() };
+    globalThis.toastr = { error: vi.fn() };
+    const activity = wireAgentActivity({
+        agentPanel: { querySelector: selector => ({
+            '#rt-agent-nav-back': ui.back,
+            '#rt-agent-nav-fwd': ui.forward,
+            '#rt-agent-nav-label': ui.label,
+        }[selector] || null) },
+        captureRouterLoreState,
+        getRouterTick: () => 0,
+        getSettings: () => ({}),
+        reapplyRouterPass,
+        refreshManifest,
+        rollbackRouterPass,
+        saveSettings: vi.fn(),
+    });
+    return { ...ui, activity, captureRouterLoreState, rollbackRouterPass, reapplyRouterPass, refreshManifest };
+}
+
+describe('database-owned Lorebook Agent history controls', () => {
+    it('wires lifecycle listeners even without optional controls', () => {
+        globalThis.document = { addEventListener: vi.fn() };
         const activity = wireAgentActivity({
             agentPanel: { querySelector: () => null },
+            captureRouterLoreState: vi.fn().mockResolvedValue({ history: [] }),
             getRouterTick: () => 0,
             getSettings: () => ({}),
-            reapplyRouterPass: vi.fn(),
-            refreshManifest: vi.fn(),
-            rollbackRouterPass: vi.fn(),
-            saveSettings: vi.fn(),
+            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(), saveSettings: vi.fn(),
         });
-
         expect(typeof activity.syncAgentNav).toBe('function');
-        expect(typeof activity.syncLastRunDisplay).toBe('function');
-        expect(addEventListener).toHaveBeenCalledWith('rt_lore_agent_updated', expect.any(Function));
-        expect(addEventListener).toHaveBeenCalledWith('rt_generation_tick', expect.any(Function));
+        expect(globalThis.document.addEventListener).toHaveBeenCalledWith('rt_lore_agent_updated', expect.any(Function));
     });
 
-    it('captures the complete live state before undoing an empty first-pass baseline', async () => {
-        const handlers = {};
-        const back = {
-            disabled: false,
-            addEventListener: (name, handler) => { handlers[name] = handler; },
-        };
-        const forward = { disabled: false, addEventListener: vi.fn() };
-        const history = [{ chatId: 'Chat A', bookSnapshots: {}, campaignBookNames: [] }];
-        const captureRouterLoreState = vi.fn().mockResolvedValue({
-            campaignBookNames: ['Campaign_NPCs'],
-            bookSnapshots: { Campaign_NPCs: { entries: { 0: { content: 'Initial world' } } } },
-        });
-        const rollbackRouterPass = vi.fn().mockResolvedValue(true);
-        const refreshManifest = vi.fn().mockResolvedValue(undefined);
-        globalThis.document = { addEventListener: vi.fn() };
-        globalThis.toastr = { error: vi.fn() };
+    it('undoes and redoes through database history without snapshot arguments', async () => {
+        const undo = wire([{ applied: true }]);
+        await vi.waitFor(() => expect(undo.back.disabled).toBe(false));
+        await undo.handlers.back();
+        expect(undo.rollbackRouterPass).toHaveBeenCalledWith();
+        expect(undo.refreshManifest).toHaveBeenCalledWith('rollback');
 
-        wireAgentActivity({
-            agentPanel: {
-                querySelector: selector => selector === '#rt-agent-nav-back'
-                    ? back
-                    : selector === '#rt-agent-nav-fwd' ? forward : null,
-            },
-            captureRouterLoreState,
-            getRouterTick: () => 0,
-            getSettings: () => ({ routerHistory: history, routerCampaignPrefix: 'Campaign' }),
-            reapplyRouterPass: vi.fn(),
-            refreshManifest,
-            rollbackRouterPass,
-            saveSettings: vi.fn(),
-        });
-
-        await handlers.click();
-
-        expect(captureRouterLoreState).toHaveBeenCalledOnce();
-        expect(rollbackRouterPass).toHaveBeenCalledWith(0, expect.objectContaining({
-            campaignBookNames: ['Campaign_NPCs'],
-        }));
-        expect(refreshManifest).toHaveBeenCalledWith('rollback');
+        const redo = wire([{ applied: false }]);
+        await vi.waitFor(() => expect(redo.forward.disabled).toBe(false));
+        await redo.handlers.forward();
+        expect(redo.reapplyRouterPass).toHaveBeenCalledWith();
+        expect(redo.refreshManifest).toHaveBeenCalledWith('redo');
     });
 
-    it('does not undo another chat\'s Lorebook Agent pass after a chat switch', async () => {
-        const handlers = {};
-        const back = {
-            disabled: false,
-            addEventListener: (name, handler) => { handlers[name] = handler; },
-        };
-        const forward = { disabled: false, addEventListener: vi.fn() };
-        const history = [
-            { chatId: 'Chat B', campaignPrefix: 'B', bookSnapshots: { B_NPCs: { entries: {} } } },
-            { chatId: 'Chat A', campaignPrefix: 'A', bookSnapshots: { A_NPCs: { entries: {} } } },
-        ];
-        const postPassState = { chatId: 'Chat A', campaignBookNames: ['A_NPCs'], bookSnapshots: {} };
-        const captureRouterLoreState = vi.fn().mockResolvedValue(postPassState);
-        const rollbackRouterPass = vi.fn().mockResolvedValue(true);
-        const refreshManifest = vi.fn().mockResolvedValue(undefined);
-        globalThis.document = { addEventListener: vi.fn() };
-        globalThis.toastr = { error: vi.fn() };
-        runtimeState.currentChatId = 'Chat A';
-
-        const activity = wireAgentActivity({
-            agentPanel: {
-                querySelector: selector => selector === '#rt-agent-nav-back'
-                    ? back
-                    : selector === '#rt-agent-nav-fwd' ? forward : null,
-            },
-            captureRouterLoreState,
-            getRouterTick: () => 0,
-            getSettings: () => ({ routerHistory: history, routerCampaignPrefix: 'A' }),
-            reapplyRouterPass: vi.fn(),
-            refreshManifest,
-            rollbackRouterPass,
-            saveSettings: vi.fn(),
-        });
-
-        activity.syncAgentNav();
-        expect(back.disabled).toBe(false);
-
-        await handlers.click();
-
-        expect(captureRouterLoreState).toHaveBeenCalledOnce();
-        expect(rollbackRouterPass).toHaveBeenCalledWith(1, postPassState);
-        expect(refreshManifest).toHaveBeenCalledWith('rollback');
-    });
-
-    it('disables undo when the only history entries belong to another chat', () => {
-        const back = {
-            disabled: false,
-            addEventListener: vi.fn(),
-        };
-        const forward = { disabled: false, addEventListener: vi.fn() };
-        globalThis.document = { addEventListener: vi.fn() };
-        runtimeState.currentChatId = 'Chat A';
-
-        const activity = wireAgentActivity({
-            agentPanel: {
-                querySelector: selector => selector === '#rt-agent-nav-back'
-                    ? back
-                    : selector === '#rt-agent-nav-fwd' ? forward : null,
-            },
-            captureRouterLoreState: vi.fn(),
-            getRouterTick: () => 0,
-            getSettings: () => ({
-                routerHistory: [{ chatId: 'Chat B', campaignPrefix: 'B' }],
-                routerCampaignPrefix: 'A',
-            }),
-            reapplyRouterPass: vi.fn(),
-            refreshManifest: vi.fn(),
-            rollbackRouterPass: vi.fn(),
-            saveSettings: vi.fn(),
-        });
-
-        activity.syncAgentNav();
-        expect(back.disabled).toBe(true);
-        expect(forward.disabled).toBe(true);
+    it('disables both controls when the database has no history', async () => {
+        const ui = wire([]);
+        await vi.waitFor(() => expect(ui.captureRouterLoreState).toHaveBeenCalled());
+        expect(ui.back.disabled).toBe(true);
+        expect(ui.forward.disabled).toBe(true);
     });
 });

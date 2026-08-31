@@ -493,6 +493,19 @@ export function computeBundledPromptsFingerprint() {
 }
 
 /**
+ * Small release manifest used by the prompt-update UI. Unlike the historical
+ * full snapshot, these hashes are safe to persist as configuration metadata.
+ * @returns {Record<(typeof PROMPT_DEFAULTS_CATEGORIES)[number], string>}
+ */
+export function computeBundledPromptCategoryFingerprints() {
+    const snapshot = buildBundledPromptsSnapshot();
+    return Object.fromEntries(PROMPT_DEFAULTS_CATEGORIES.map(category => [
+        category,
+        hashPromptBundle(JSON.stringify(getSnapshotCategoryBlocks(snapshot, category))),
+    ]));
+}
+
+/**
  * Computes a format-neutral fingerprint for either a current or legacy
  * persisted shipped-default snapshot.
  * @param {ReturnType<typeof buildBundledPromptsSnapshot>|Record<string, any>} snapshot
@@ -505,8 +518,8 @@ export function computeBundledPromptsFingerprintForSnapshot(snapshot) {
 /**
  * The list of settings fields that make up a Game Cartridge's "payload" —
  * everything that defines how the framework behaves as a game/system, minus
- * connection settings, UI/display prefs, and per-campaign save state
- * (profiles/chatStates/memo). See game-cartridges.js for the save/load/
+ * connection settings, UI/display prefs, and per-campaign state. See
+ * game-cartridges.js for the save/load/
  * export/import logic that operates on this shape.
  */
 const CARTRIDGE_PAYLOAD_KEYS = [

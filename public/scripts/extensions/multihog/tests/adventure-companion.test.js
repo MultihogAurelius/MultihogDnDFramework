@@ -16,26 +16,17 @@ beforeEach(() => {
     });
 });
 
-describe('Adventure Companion chat partitions', () => {
-    it('starts an unseen chat with empty history while keeping global lookback prefs', async () => {
-        localStorage.setItem('rpg_tracker_chat_prefs_v1', JSON.stringify({
-            tutorialMode: false,
-            injectLore: false,
-            injectMemo: false,
-            companion: { lookback: 5, lookbackAll: true, history: [] },
-        }));
+describe('Adventure Companion campaign state', () => {
+    it('loads the active campaign transcript and bounds it independently', async () => {
+        testExtensionSettings.rpg_tracker = {
+            adventureCompanionPreferences: { lookback: 5, lookbackAll: true },
+            adventureCompanion: { history: [{ role: 'user', content: 'Alpha-only conversation' }] },
+        };
 
         const { runtimeState } = await import('../src/app/runtime-state.js');
         const companion = await import('../adventure-companion.js');
 
         runtimeState.currentChatId = 'alpha';
-        companion.applyAdventureCompanionSnapshot({
-            lookback: 99,
-            lookbackAll: false,
-            history: [{ role: 'user', content: 'Alpha-only conversation' }],
-        });
-
-        // Chat-linked snaps must not clobber the global All toggle.
         expect(companion.getAdventureCompanionSnapshot()).toEqual({
             lookback: 5,
             lookbackAll: true,
@@ -44,6 +35,7 @@ describe('Adventure Companion chat partitions', () => {
 
         activeChatId = 'beta';
         runtimeState.currentChatId = 'beta';
+        delete testExtensionSettings.rpg_tracker.adventureCompanion;
         companion.loadAdventureCompanionForChat('beta');
 
         expect(companion.getAdventureCompanionSnapshot()).toEqual({
@@ -62,28 +54,10 @@ describe('Adventure Companion chat partitions', () => {
         });
     });
 
-    it('keeps lookbackAll=true across reload even when a chat-linked snap omits it', async () => {
-        localStorage.setItem('rpg_tracker_chat_prefs_v1', JSON.stringify({
-            tutorialMode: false,
-            injectLore: false,
-            injectMemo: false,
-            companion: { lookback: 5, lookbackAll: true, history: [] },
-        }));
-        localStorage.setItem('rpg_tracker_companion_by_chat_v1', JSON.stringify({
-            alpha: { lookback: 5, lookbackAll: true, history: [{ role: 'user', content: 'hi' }] },
-        }));
-
-        const { runtimeState } = await import('../src/app/runtime-state.js');
-        runtimeState.currentChatId = 'alpha';
+    it('keeps global lookback preferences when applying a campaign transcript', async () => {
         testExtensionSettings.rpg_tracker = {
-            chatLinkEnabled: true,
-            chatStates: {
-                alpha: {
-                    currentMemo: '',
-                    // Stale / incomplete snap — missing lookbackAll used to force All off.
-                    adventureCompanion: { lookback: 5, history: [{ role: 'user', content: 'hi' }] },
-                },
-            },
+            adventureCompanionPreferences: { lookback: 5, lookbackAll: true },
+            adventureCompanion: { history: [{ role: 'user', content: 'hi' }] },
         };
 
         const companion = await import('../adventure-companion.js');
@@ -96,20 +70,11 @@ describe('Adventure Companion chat partitions', () => {
         expect(companion.getAdventureCompanionSnapshot().lookbackAll).toBe(true);
     });
 
-    it('migrates the selected legacy help conversation into Tutorial Mode', async () => {
-        localStorage.setItem('rpg_tracker_chat_prefs_v1', JSON.stringify({
-            mode: 'tutorial',
-            tutorial: {
-                lookback: 7,
-                lookbackAll: false,
-                history: [{ role: 'user', content: 'How does RNG work?' }],
-            },
-            companion: {
-                lookback: 5,
-                lookbackAll: true,
-                history: [],
-            },
-        }));
+    it('reads tutorial mode and transcript from SQLite-backed settings', async () => {
+        testExtensionSettings.rpg_tracker = {
+            adventureCompanionPreferences: { tutorialMode: true, lookback: 7, lookbackAll: false },
+            adventureCompanion: { history: [{ role: 'user', content: 'How does RNG work?' }] },
+        };
 
         const companion = await import('../adventure-companion.js');
 
@@ -179,13 +144,15 @@ describe('Adventure Companion settings', () => {
                 lookback: 17,
                 lookbackAll: true,
             });
-            expect(JSON.parse(localStorage.getItem('rpg_tracker_chat_prefs_v1'))).toMatchObject({
+            expect(testExtensionSettings.rpg_tracker.adventureCompanionPreferences).toMatchObject({
                 tutorialMode: true,
                 injectLore: true,
                 injectMemo: true,
                 injectMap: true,
-                companion: { lookback: 17, lookbackAll: true },
+                lookback: 17,
+                lookbackAll: true,
             });
+            expect(localStorage.getItem('rpg_tracker_chat_prefs_v1')).toBeNull();
         } finally {
             fetchSpy.mockRestore();
         }

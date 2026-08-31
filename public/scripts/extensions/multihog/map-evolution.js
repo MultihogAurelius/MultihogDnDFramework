@@ -4,7 +4,7 @@
  * Separate module from Map Updater occupancy: own prompt, own cadence, same
  * transaction API. Never mixed into the occupancy request.
  */
-import { getEffectiveRouterCampaignPrefix, getSettings, hydrateWorldProgressionFromChatState, persistMapEvolutionState } from './state-manager.js';
+import { getEffectiveRouterCampaignPrefix, getSettings, persistMapEvolutionState } from './state-manager.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { sendStateRequest, isCombatActive } from './llm-client.js';
 import { extractCurrentTimeStr } from './memo-processor.js';
@@ -736,7 +736,6 @@ export async function runMapEvolutionPass({
     siteRoots = null,
     directInstruction = '',
 } = {}) {
-    hydrateWorldProgressionFromChatState();
     const settings = getSettings();
     const instruction = String(directInstruction || '').trim();
     if (settings.mapEvolutionEnabled === false && !isManual) return { skipped: 'disabled' };
@@ -878,7 +877,6 @@ export async function runMapEvolutionPass({
  * Interval restlessness for the configured map pool, plus one pass when the party just left a mapped site.
  */
 export async function maybeRunMapEvolution() {
-    hydrateWorldProgressionFromChatState();
     const settings = getSettings();
     if (settings.mapEvolutionEnabled === false) return { skipped: 'disabled' };
     if (!isLocationMappingEnabled(settings)) return { skipped: 'location_mapping_off' };

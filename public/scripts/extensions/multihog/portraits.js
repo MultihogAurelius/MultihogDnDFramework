@@ -5,7 +5,6 @@ import { parseMemoBlocks } from './renderer.js';
 import { escapeHtml, memoForGmContext } from './memo-processor.js';
 import { getLorebookManifest, scanRecentOutputForPresentNpcs } from './router.js';
 import { SlashCommandAbortController } from '../../slash-commands/SlashCommandAbortController.js';
-import { setRealtimeVisualizationDisabled } from './src/state/realtime-visualization-guard.js';
 import {
     persistPortraitSrc,
     deletePortraitFile,
@@ -1785,10 +1784,9 @@ function formatRecentNarratorOutputs(ctx, count = 2) {
  */
 export function getLinkedPlayerCharacter(settings, ctx) {
     const s = settings || getSettings();
-    const c = ctx || SillyTavern.getContext();
-    const chatId = c.chatId || (typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : null);
-    if (!chatId || !s.chatStates?.[chatId]?.playerCharacter) return null;
-    const pc = s.chatStates[chatId].playerCharacter;
+    void ctx;
+    const pc = s.playerCharacter;
+    if (!pc) return null;
     const name = String(pc.name || '').trim();
     if (!name) return null;
     return { name, bio: String(pc.bio || '').trim() };
@@ -1949,13 +1947,11 @@ let activeRealtimeLocationAbortController = null;
  */
 export function resetRealtimeLocationGenerationFailure() {
     realtimeLocationGenerationFailed = false;
-    setRealtimeVisualizationDisabled(false);
 }
 
 /** Stop an active/queued Real-Time request and prevent another attempt. */
 export function stopRealtimeLocationGeneration() {
     realtimeLocationGenerationFailed = true;
-    setRealtimeVisualizationDisabled(true);
     activeRealtimeLocationAbortController?.abort();
     activeRealtimeLocationAbortController = null;
 }

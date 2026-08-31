@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,12 +6,6 @@ import { createDatabaseBackup, restoreDatabaseBackup, verifyDatabaseFile } from 
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../src/app-state/document-types.js';
 import { MutationReuseError, RevisionConflictError } from '../src/app-state/errors.js';
 import { splitLegacySettings } from '../src/app-state/migration.js';
-import {
-    absorbPortraitFilesIntoCampaigns,
-    absorbPortraitFilesIntoRepository,
-    parseManagedPortraitFilename,
-    preserveCampaignImageMaps,
-} from '../src/app-state/portrait-file-links.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 
 describe('race-proof application state', () => {
@@ -77,25 +70,49 @@ describe('race-proof application state', () => {
         expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'chat-a')).toBeNull();
     });
 
-    test('retains only 25 ordinary checkpoints per document', () => {
+    test('stores only ten checksum-deduplicated memo/map history steps outside campaign JSON', () => {
+        const memoHistory = Array.from({ length: 14 }, (_, index) => `memo-${index}`);
+        const dungeonMapHistory = Array.from({ length: 14 }, (_, index) => ({ site: index }));
         repository.commitDocument({
-            type: 'test', key: 'checkpointed', value: { a: 1 }, expectedRevision: 0, mutationId: 'seed',
+            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key: 'history',
+            value: { currentMemo: 'live', memoHistory, dungeonMapHistory }, expectedRevision: 0, mutationId: 'seed',
         });
-        for (let index = 0; index < 30; index++) repository.createCheckpoint('test', 'checkpointed', 'manual');
-        expect(repository.listCheckpoints('test', 'checkpointed')).toHaveLength(25);
+        const raw = repository.database.prepare(`SELECT payload FROM documents
+            WHERE document_type = 'multihog-campaign' AND document_key = 'history'`).get();
+        expect(JSON.parse(raw.payload)).toEqual({ currentMemo: 'live' });
+        const hydrated = repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'history');
+        expect(hydrated.value.memoHistory).toHaveLength(10);
+        expect(hydrated.value.dungeonMapHistory).toHaveLength(10);
     });
 
-    test('bounds ordinary checkpoints by compressed bytes while retaining the newest one', () => {
-        repository.close();
-        repository = new AppStateRepository(directory, { checkpointRetentionBytes: 2500 });
+    test('undoes and redoes campaign memo history with revisions', () => {
         repository.commitDocument({
-            type: 'test', key: 'large-checkpoints', value: { data: crypto.randomBytes(1024).toString('hex') },
+            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key: 'undoable',
+            value: { currentMemo: 'live', memoHistory: ['previous'], dungeonMapHistory: [{ map: 1 }] },
             expectedRevision: 0, mutationId: 'seed',
         });
-        for (let index = 0; index < 5; index++) repository.createCheckpoint('test', 'large-checkpoints', 'manual');
-        const checkpoints = repository.listCheckpoints('test', 'large-checkpoints');
-        expect(checkpoints.length).toBeGreaterThanOrEqual(1);
-        expect(checkpoints.reduce((total, checkpoint) => total + checkpoint.compressedBytes, 0)).toBeLessThanOrEqual(2500);
+        const undone = repository.mutateCampaignHistory('undoable', 'undo', { expectedRevision: 1, currentMapSnapshot: { map: 2 } });
+        expect(undone).toMatchObject({ changed: true, revision: 2, mapSnapshot: { map: 1 } });
+        expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'undoable').value.currentMemo).toBe('previous');
+        const redone = repository.mutateCampaignHistory('undoable', 'redo', { expectedRevision: 2 });
+        expect(redone).toMatchObject({ changed: true, revision: 3, mapSnapshot: { map: 2 } });
+        expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'undoable').value.currentMemo).toBe('live');
+    });
+
+    test('requires current revisions for campaign clone, rekey, and delete', () => {
+        repository.commitDocument({
+            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key: 'source', value: { currentMemo: 'source' },
+            expectedRevision: 0, mutationId: 'source-seed',
+        });
+        expect(() => repository.cloneCampaign('source', 'branch', 'clone-stale', 0))
+            .toThrow(RevisionConflictError);
+        const clone = repository.cloneCampaign('source', 'branch', 'clone-current', 1);
+        expect(clone).toMatchObject({ revision: 1, value: { currentMemo: 'source' } });
+        expect(() => repository.rekeyCampaign('branch', 'renamed', 0)).toThrow(RevisionConflictError);
+        const rekeyed = repository.rekeyCampaign('branch', 'renamed', 1);
+        expect(rekeyed).toMatchObject({ revision: 1, value: { currentMemo: 'source' } });
+        expect(() => repository.deleteCampaign('renamed', 0)).toThrow(RevisionConflictError);
+        expect(repository.deleteCampaign('renamed', 1)).toEqual({ deleted: true });
     });
 
     test('does not duplicate separately managed Multihog state in native settings', () => {
@@ -109,6 +126,29 @@ describe('race-proof application state', () => {
         expect(repository.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY).value).toEqual({
             extension_settings: { other: { keep: true } },
         });
+    });
+
+    test('strips retired global and lore-scope fields at the database boundary', () => {
+        repository.commitDocument({
+            type: DOCUMENT_TYPES.MULTIHOG_GLOBAL, key: SINGLETON_DOCUMENT_KEY,
+            value: { enabled: true, chatStates: { old: {} }, routerHistory: [{}], activeRouterKeys: ['NPC:1'] },
+            expectedRevision: 0, mutationId: 'sanitized-global',
+        });
+        expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_GLOBAL, SINGLETON_DOCUMENT_KEY).value)
+            .toEqual({ enabled: true });
+
+        repository.commitDocument({
+            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key: 'sanitized-campaign',
+            value: {
+                currentMemo: 'keep', activeRouterKeys: ['NPC:1'], routerLog: [{ record: ['NPC:1'] }],
+                mapEvolutionBacklogBySite: { crypt: Array.from({ length: 140 }, (_, index) => ({ index })) },
+            },
+            expectedRevision: 0, mutationId: 'sanitized-campaign',
+        });
+        const campaign = repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'sanitized-campaign').value;
+        expect(campaign).not.toHaveProperty('activeRouterKeys');
+        expect(campaign).not.toHaveProperty('routerLog');
+        expect(campaign.mapEvolutionBacklogBySite.crypt).toHaveLength(100);
     });
 
     test('verifies, restores, and quarantines a whole-database backup', async () => {
@@ -135,32 +175,10 @@ describe('race-proof application state', () => {
         await expect(verifyDatabaseFile(corrupt)).rejects.toThrow();
     });
 
-    test('writes absorbed portrait links into SQLite campaign documents', () => {
-        repository.commitDocument({
-            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN,
-            key: 'My Chat',
-            value: { currentMemo: 'keep me', customPortraits: {} },
-            expectedRevision: 0,
-            mutationId: 'seed',
-        });
-        const portraitsDir = path.join(directory, 'user', 'images', 'multihogframework_portraits');
-        fs.mkdirSync(portraitsDir, { recursive: true });
-        fs.writeFileSync(path.join(portraitsDir, 'My_Chat__Drazog_the_Bold__1700000000000.png'), 'png');
-
-        const first = absorbPortraitFilesIntoRepository(repository, directory);
-        expect(first.added).toBe(1);
-        expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'My Chat').value).toMatchObject({
-            currentMemo: 'keep me',
-            customPortraits: {
-                'Drazog the Bold': 'user/images/multihogframework_portraits/My_Chat__Drazog_the_Bold__1700000000000.png',
-            },
-        });
-        expect(absorbPortraitFilesIntoRepository(repository, directory).added).toBe(0);
-    });
 });
 
 describe('legacy Multihog split', () => {
-    test('moves only the explicit owner projection and preserves partition-only fields', () => {
+    test('preserves global configuration without resurrecting legacy campaigns', () => {
         const result = splitLegacySettings({
             username: 'player',
             extension_settings: {
@@ -179,63 +197,31 @@ describe('legacy Multihog split', () => {
         expect(result.nativeSettings.extension_settings.rpg_tracker).toBeUndefined();
         expect(result.nativeSettings.extension_settings.other).toEqual({ enabled: true });
         expect(result.multihogGlobal).toEqual({ chatLinkEnabled: true });
-        expect(result.campaigns.get('chat-a').currentMemo).toBe('chat a');
-        expect(result.campaigns.get('chat-b')).toMatchObject({
-            currentMemo: 'new live memo', campaignBooks: ['Keep Me'], dungeonReality: { sites: { one: {} } },
-        });
-    });
-
-    test('refuses an ambiguous live projection', () => {
-        expect(() => splitLegacySettings({
-            extension_settings: { rpg_tracker: { currentMemo: 'unknown owner', chatStates: { a: {}, b: {} } } },
-        })).toThrow(/Refusing to guess/);
+        expect(result).not.toHaveProperty('campaigns');
+        expect(result).not.toHaveProperty('projectionOwner');
     });
 });
 
-describe('portrait file absorption', () => {
-    test('relinks surviving portrait files into empty campaign maps without clobbering existing links', () => {
-        expect(parseManagedPortraitFilename('My_Chat__Drazog_the_Bold__1700000000000.png')).toMatchObject({
-            chatSegment: 'My_Chat',
-            isLocation: false,
-            key: 'Drazog the Bold',
-            timestamp: 1700000000000,
-        });
-        expect(parseManagedPortraitFilename('My_Chat__loc__Forest____Clearing__1700000000001.png')).toMatchObject({
-            isLocation: true,
-            key: 'Forest :: Clearing',
-        });
-
-        const files = [
-            { filename: 'My_Chat__Drazog_the_Bold__1700000000000.png', storedPath: 'user/images/multihogframework_portraits/new.png', timestamp: 1700000000000 },
-            { filename: 'My_Chat__Drazog_the_Bold__1600000000000.png', storedPath: 'user/images/multihogframework_portraits/old.png', timestamp: 1600000000000 },
-            { filename: 'Other_Chat__Alice.png', storedPath: 'user/images/multihogframework_portraits/alice.png', timestamp: 0 },
-        ];
-        const { campaigns, added } = absorbPortraitFilesIntoCampaigns({
-            'My Chat': { currentMemo: 'keep me', customPortraits: { Hero: 'keep.png' } },
-        }, files, ['My Chat', 'Other Chat']);
-
-        expect(added).toBe(2);
-        expect(campaigns['My Chat'].currentMemo).toBe('keep me');
-        expect(campaigns['My Chat'].customPortraits).toEqual({
-            Hero: 'keep.png',
-            'Drazog the Bold': 'user/images/multihogframework_portraits/new.png',
-        });
-        expect(campaigns['Other Chat'].customPortraits.Alice).toBe('user/images/multihogframework_portraits/alice.png');
-    });
-
-    test('refuses empty portrait maps that would wipe stored campaign links', () => {
+describe('campaign image maps', () => {
+    test('allows intentional empty portrait maps without preservation heuristics', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-empty-maps-'));
+        const state = new AppStateRepository(root);
         const existing = {
             currentMemo: 'keep me',
             customPortraits: { Drazog: 'keep.png' },
             customLocationImages: { Camp: 'camp.png' },
         };
         const incoming = { currentMemo: 'new memo', customPortraits: {}, customLocationImages: {} };
-        expect(preserveCampaignImageMaps(incoming, existing)).toMatchObject({
-            currentMemo: 'new memo',
-            customPortraits: { Drazog: 'keep.png' },
-            customLocationImages: { Camp: 'camp.png' },
+        expect(state.commitDocument({
+            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key: 'empty-maps', value: existing,
+            expectedRevision: 0, mutationId: 'maps-1',
+        }).revision).toBe(1);
+        state.commitDocument({
+            type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key: 'empty-maps', value: incoming,
+            expectedRevision: 1, mutationId: 'maps-2',
         });
-        expect(preserveCampaignImageMaps(incoming, existing, { allowEmpty: true }).customPortraits).toEqual({});
-        expect(preserveCampaignImageMaps(incoming, existing, { checkpointReason: 'purge-portraits' }).customPortraits).toEqual({});
+        expect(state.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'empty-maps').value).toMatchObject(incoming);
+        state.close();
+        fs.rmSync(root, { recursive: true, force: true });
     });
 });

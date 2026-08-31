@@ -182,8 +182,8 @@ describe('Display Group rendering', () => {
         expect(settingsHtml).toContain('Display Groups <small style="color:#ffc45c;">BETA</small>');
         expect(settingsHtml).not.toContain('rpg_tracker_display_groups_enabled');
         expect(settingsHtml).toContain('rpg_tracker_manage_display_groups');
-        expect(settingsHtml.indexOf('rpg_tracker_manage_display_groups')).toBeGreaterThan(settingsHtml.indexOf('<b>Modules &amp; Order</b>'));
-        expect(settingsHtml.indexOf('rpg_tracker_manage_display_groups')).toBeLessThan(settingsHtml.indexOf('<b>Scenario Profiles</b>'));
+        expect(settingsHtml.indexOf('rpg_tracker_manage_display_groups')).toBeGreaterThan(settingsHtml.indexOf('<b>Modules & Order</b>'));
+        expect(settingsHtml).not.toContain('<b>Scenario Profiles</b>');
         expect(settingsHtml).toContain('rt-tag-library-button');
         expect(readFileSync(new URL('../style.css', import.meta.url), 'utf8')).toContain('.rt-tag-library-button {');
         expect(readFileSync(new URL('../style.css', import.meta.url), 'utf8')).toContain('width: 100%;');

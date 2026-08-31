@@ -3,8 +3,15 @@
  */
 
 export function sanitizeRouterState(s) {
-    if (!s) return;
-    const isGoodId = (id) => typeof id === 'string' && id.includes('::');
+    if (!s) return false;
+    const before = JSON.stringify({
+        activeRouterKeys: s.activeRouterKeys,
+        activeWorldKeys: s.activeWorldKeys,
+        pinnedRouterKeys: s.pinnedRouterKeys,
+        keywordActivatedKeys: s.keywordActivatedKeys,
+        routerLog: s.routerLog,
+    });
+    const isGoodId = (id) => typeof id === 'string' && /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id);
 
     if (Array.isArray(s.activeRouterKeys)) {
         s.activeRouterKeys = s.activeRouterKeys.filter(isGoodId);
@@ -57,6 +64,14 @@ export function sanitizeRouterState(s) {
     } else {
         s.routerLog = [];
     }
+
+    return before !== JSON.stringify({
+        activeRouterKeys: s.activeRouterKeys,
+        activeWorldKeys: s.activeWorldKeys,
+        pinnedRouterKeys: s.pinnedRouterKeys,
+        keywordActivatedKeys: s.keywordActivatedKeys,
+        routerLog: s.routerLog,
+    });
 }
 
 /**

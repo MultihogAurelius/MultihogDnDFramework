@@ -1,6 +1,6 @@
 /**
  * Guard for async agent passes that commit into the shared live settings
- * projection (and optionally a chatStates partition).
+ * active SQLite campaign document.
  *
  * After a real chat switch, loadChatState projects the arriving chat into the
  * same settings object. A late commit from a pass that started on the departing

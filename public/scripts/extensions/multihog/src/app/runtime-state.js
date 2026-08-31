@@ -12,7 +12,6 @@ export const runtimeState = {
     dungeonMapHistoryOverlay: null,
     liveDungeonMapBackup: null,
     renderedViewActive: false,
-    loreRedoStack: [],
     renderRouterUI: null,
     refreshAgentManifest: async () => {},
     refreshImmersionView: async () => {},

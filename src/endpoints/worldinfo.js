@@ -4,7 +4,12 @@ import path from 'node:path';
 import express from 'express';
 import sanitize from 'sanitize-filename';
 import _ from 'lodash';
-import { getLorebookRepository, getLorebookStatus } from '../lorebooks/registry.js';
+import {
+    listLorebookBackupsForUserRoot,
+    restoreLorebookBackup,
+    verifyNamedLorebookBackupForUserRoot,
+} from '../lorebooks/backup.js';
+import { closeLorebookRepository, getLorebookRepository, getLorebookStatus } from '../lorebooks/registry.js';
 import { LorebookError } from '../lorebooks/errors.js';
 
 /**
@@ -192,15 +197,68 @@ router.post('/entries/search', (request, response) => {
 
 router.post('/entries/commit', (request, response) => {
     try {
+        if (request.body?.scopeState !== undefined && !Number.isInteger(request.body?.expectedScopeRevision)) {
+            return response.status(428).json({ error: 'Revisioned lore scope contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
+        }
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
         return response.json(repository.commitEntries({
             scopeId: request.body?.scopeId,
             mutationId: request.body?.mutationId,
             operations: request.body?.operations,
+            scopeState: request.body?.scopeState,
+            expectedScopeRevision: request.body?.expectedScopeRevision,
         }));
     } catch (error) {
         return sendLorebookError(response, error);
     }
+});
+
+router.post('/history/list', (request, response) => {
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        return response.json({ history: repository.listHistory(request.body?.scopeId),
+            scopeState: repository.getScopeState(request.body?.scopeId) });
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/history/undo', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .undoHistory(request.body?.scopeId));
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/history/redo', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .redoHistory(request.body?.scopeId));
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/history/clear', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .clearHistory(request.body?.scopeId));
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/scope/delete', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .deleteScope(request.body?.scopeId));
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/scope/save', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .saveScopeState({
+                scopeId: request.body?.scopeId,
+                mutationId: request.body?.mutationId,
+                expectedRevision: request.body?.expectedRevision,
+                state: request.body?.scopeState,
+            }));
+    } catch (error) { return sendLorebookError(response, error); }
 });
 
 router.post('/entries/move', (request, response) => {
@@ -213,3 +271,33 @@ router.post('/entries/move', (request, response) => {
 });
 
 router.get('/status', (request, response) => response.json(getLorebookStatus(request.user.directories.root)));
+
+router.post('/backups/list', (request, response) => {
+    try {
+        return response.json(listLorebookBackupsForUserRoot(request.user.directories.root));
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/backups/verify', async (request, response) => {
+    try {
+        const result = await verifyNamedLorebookBackupForUserRoot(request.user.directories.root, request.body?.name);
+        if (!result) return response.sendStatus(404);
+        return response.json(result);
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/backups/restore', async (request, response) => {
+    try {
+        if (request.body?.confirm !== 'RESTORE') {
+            return response.status(400).json({ error: 'Explicit restore confirmation is required.' });
+        }
+        const result = await restoreLorebookBackup(
+            request.user.directories.root,
+            request.body?.name,
+            closeLorebookRepository,
+        );
+        if (!result) return response.sendStatus(404);
+        response.on('finish', () => setTimeout(() => process.exit(0), 100));
+        return response.json({ ...result, restarting: true });
+    } catch (error) { return sendLorebookError(response, error); }
+});

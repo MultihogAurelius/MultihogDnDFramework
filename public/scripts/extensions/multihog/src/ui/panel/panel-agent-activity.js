@@ -1,8 +1,4 @@
 import { runtimeState } from '../../app/runtime-state.js';
-import {
-    findLoreHistoryIndexForChat,
-    isLoreRedoEntryForChat,
-} from '../../state/lorebook-history.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 
 function getActiveLoreHistoryScope(settings = {}) {
@@ -14,10 +10,6 @@ function getActiveLoreHistoryScope(settings = {}) {
         chatId,
         campaignPrefix: settings.routerCampaignPrefix || '',
     };
-}
-
-function getScopedRedoEntries(scope) {
-    return (runtimeState.loreRedoStack || []).filter(entry => isLoreRedoEntryForChat(entry, scope));
 }
 
 /** Wires Lorebook Agent history, active-key refresh, and last-run status controls. */
@@ -35,13 +27,12 @@ export function wireAgentActivity({
     const agentNavBack = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-back'));
     const agentNavFwd = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-fwd'));
     const agentNavLabel = /** @type {HTMLElement|null} */ (agentPanel.querySelector('#rt-agent-nav-label'));
+    let history = [];
 
-    const syncAgentNav = () => {
-        const s = getSettings();
-        const scope = getActiveLoreHistoryScope(s);
-        const histIdx = findLoreHistoryIndexForChat(s.routerHistory || [], scope);
-        const redoLen = getScopedRedoEntries(scope).length;
-        if (agentNavBack) agentNavBack.disabled = histIdx < 0;
+    const renderAgentNav = () => {
+        const undoLen = history.filter(item => item.applied).length;
+        const redoLen = history.filter(item => !item.applied).length;
+        if (agentNavBack) agentNavBack.disabled = undoLen === 0;
         if (agentNavFwd) agentNavFwd.disabled = redoLen === 0;
         if (agentNavLabel) {
             if (redoLen === 0) {
@@ -55,26 +46,29 @@ export function wireAgentActivity({
         }
     };
 
+    const syncAgentNav = () => {
+        void captureRouterLoreState().then(result => {
+            history = Array.isArray(result?.history) ? result.history : [];
+            renderAgentNav();
+        }).catch(error => {
+            console.warn('[RPG Tracker] Could not refresh lorebook history:', error);
+            history = [];
+            renderAgentNav();
+        });
+        renderAgentNav();
+    };
+
     if (agentNavBack) {
         agentNavBack.addEventListener('click', async () => {
-            const s = getSettings();
-            const scope = getActiveLoreHistoryScope(s);
-            const histIdx = findLoreHistoryIndexForChat(s.routerHistory || [], scope);
-            if (histIdx < 0) return;
+            if (!history.some(item => item.applied)) return;
             agentNavBack.disabled = true;
             if (agentNavFwd) agentNavFwd.disabled = true;
-            const histEntry = s.routerHistory[histIdx];
             try {
-                const postPassState = await captureRouterLoreState();
-                const ok = await rollbackRouterPass(histIdx, postPassState);
-                if (ok) {
-                    runtimeState.loreRedoStack.push({ prePassSnapshot: histEntry, postPassState });
-                } else {
-                    toastr['error']('Rollback failed; safety recovery was attempted. Check console.', 'Lorebook Agent');
-                }
+                const ok = await rollbackRouterPass();
+                if (!ok) toastr.error('No undoable Lorebook Agent pass was available.', 'Lorebook Agent');
             } catch (error) {
-                console.error('[RPG Tracker] Could not capture a safe rollback recovery state:', error);
-                toastr['error']('Undo stopped because a complete safety snapshot could not be made.', 'Lorebook Agent');
+                console.error('[RPG Tracker] Lorebook undo failed:', error);
+                toastr.error('Lorebook undo failed.', 'Lorebook Agent');
             }
             syncAgentNav();
             await refreshManifest('rollback');
@@ -83,20 +77,11 @@ export function wireAgentActivity({
 
     if (agentNavFwd) {
         agentNavFwd.addEventListener('click', async () => {
-            const s = getSettings();
-            const scope = getActiveLoreHistoryScope(s);
-            const scopedRedo = getScopedRedoEntries(scope);
-            if (!scopedRedo.length) return;
+            if (!history.some(item => !item.applied)) return;
             if (agentNavBack) agentNavBack.disabled = true;
             agentNavFwd.disabled = true;
-            const redoEntry = scopedRedo[scopedRedo.length - 1];
-            const stackIdx = runtimeState.loreRedoStack.lastIndexOf(redoEntry);
-            if (stackIdx >= 0) runtimeState.loreRedoStack.splice(stackIdx, 1);
-            const ok = await reapplyRouterPass(redoEntry.prePassSnapshot, redoEntry.postPassState);
-            if (!ok) {
-                runtimeState.loreRedoStack.push(redoEntry);
-                toastr['error']('Redo failed. Check console.', 'Lorebook Agent');
-            }
+            const ok = await reapplyRouterPass();
+            if (!ok) toastr.error('No Lorebook Agent pass was available to redo.', 'Lorebook Agent');
             syncAgentNav();
             await refreshManifest('redo');
         });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     buildBundledPromptsSnapshot,
+    computeBundledPromptCategoryFingerprints,
     formatCoreSectionsSnapshot,
     getLivePromptCategoryBlocks,
     getSnapshotCategoryBlocks,
@@ -12,6 +13,13 @@ import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS } from '../src/state/schema-s
 describe('prompt-defaults Character Sheets category', () => {
     it('includes sections in PROMPT_DEFAULTS_CATEGORIES', () => {
         expect(PROMPT_DEFAULTS_CATEGORIES).toContain('sections');
+    });
+
+    it('represents prompt release changes with compact category fingerprints', () => {
+        const fingerprints = computeBundledPromptCategoryFingerprints();
+        expect(Object.keys(fingerprints)).toEqual([...PROMPT_DEFAULTS_CATEGORIES]);
+        expect(Object.values(fingerprints).every(value => /^[0-9a-f]+$/.test(value))).toBe(true);
+        expect(JSON.stringify(fingerprints).length).toBeLessThan(512);
     });
 
     it('ships Species/Body/Worn Equipment in the bundled sections snapshot', () => {

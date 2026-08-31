@@ -303,12 +303,10 @@ export async function addPlayerCardToLorebookAgent(name, bio, wordCount = 150) {
     if (!finalBio) return false;
 
     const s = getSettings();
-    if (!s.chatStates) s.chatStates = {};
     const currentChatId = SillyTavern.getContext().chatId;
     if (!currentChatId) return false;
 
-    if (!s.chatStates[currentChatId]) s.chatStates[currentChatId] = {};
-    s.chatStates[currentChatId].playerCharacter = {
+    s.playerCharacter = {
         name: safeName,
         bio: finalBio,
         wordCount: wordCount || 100,

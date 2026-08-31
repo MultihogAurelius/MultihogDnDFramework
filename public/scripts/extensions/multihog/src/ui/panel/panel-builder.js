@@ -672,8 +672,9 @@ export function createPanel(dependencies) {
         openNpcSectionEditor,
         openPcSectionEditor,
         parseInWorldTime,
+        persistLorebookScopeState,
         reapplyRouterPass,
-        recordMemoDraft,
+        markMemoDirty,
         refreshAgentManifestNow,
         refreshAll,
         refreshDayNightCycleFromMemo,
@@ -863,6 +864,7 @@ export function createPanel(dependencies) {
         formatInWorldTime,
         getSettings,
         parseInWorldTime,
+        persistLorebookScopeState,
         saveSettings,
         setLorebookEntryPinned,
     })
@@ -875,7 +877,7 @@ export function createPanel(dependencies) {
     let _manifestBypassImmersion = false;
     const areAgentCharacterDetailHandlersReady = () => {
         const s = getSettings();
-        const needsPcHandler = runtimeState.currentChatId && s.chatStates?.[runtimeState.currentChatId]?.playerCharacter;
+        const needsPcHandler = runtimeState.currentChatId && s.playerCharacter;
         return typeof globalThis._rpgAgentOpenNpcDetail === 'function'
             && typeof globalThis._rpgAgentParseRelationship === 'function'
             && (!needsPcHandler || typeof globalThis._rpgAgentOpenPcDetail === 'function');
@@ -1414,7 +1416,7 @@ export function createPanel(dependencies) {
                 pinBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     const nextPinned = !item.is_pinned;
-                    const ok = setLorebookEntryPinned(item.id, nextPinned);
+                    const ok = await setLorebookEntryPinned(item.id, nextPinned);
                     if (ok) {
                         item.is_pinned = nextPinned;
                         if (nextPinned) item.is_active = true;
@@ -1778,8 +1780,8 @@ export function createPanel(dependencies) {
                 // We will check !prefix and return AFTER rendering the Player Character,
                 // so that the PC tab renders even if no lorebooks exist.
                 // ── Player Character Rendering ──
-                if (runtimeState.currentChatId && s.chatStates?.[runtimeState.currentChatId]?.playerCharacter) {
-                    const pc = s.chatStates[runtimeState.currentChatId].playerCharacter;
+                if (runtimeState.currentChatId && s.playerCharacter) {
+                    const pc = s.playerCharacter;
 
                     const desc = getCardAppearanceSynopsis(pc.bio || '');
                     const portraitSrc = resolvePortraitSrcForPlayerCharacter(s, pc.name);
@@ -2049,7 +2051,7 @@ export function createPanel(dependencies) {
                         delBtn.addEventListener('click', async (e) => {
                             e.stopPropagation();
                             if (confirm('Unlink this Player Character from the current chat?')) {
-                                delete s.chatStates[runtimeState.currentChatId].playerCharacter;
+                                delete s.playerCharacter;
                                 if (typeof saveChatState === 'function') saveChatState(runtimeState.currentChatId);
                                 if (typeof refreshAgentManifestNow === 'function') await refreshAgentManifestNow();
                             }
@@ -3356,7 +3358,7 @@ export function createPanel(dependencies) {
                                     if (pinBtn) pinBtn.addEventListener('click', async (e) => {
                                         e.stopPropagation();
                                         const nextPinned = !item.is_pinned;
-                                        const ok = setLorebookEntryPinned(item.id, nextPinned);
+                                        const ok = await setLorebookEntryPinned(item.id, nextPinned);
                                         if (ok) {
                                             item.is_pinned = nextPinned;
                                             if (nextPinned) item.is_active = true;
@@ -4078,6 +4080,7 @@ export function createPanel(dependencies) {
             if (!s.activeRouterKeys.includes(fullId)) {
                 s.activeRouterKeys.push(fullId);
             }
+            await persistLorebookScopeState();
 
             // Initialise code-owned relationship values for this NPC
             if (!s.npcRelationshipValues) s.npcRelationshipValues = {};
@@ -5045,15 +5048,13 @@ ${namingRule}`;
                         return false;
                     }
                     const s = getSettings();
-                    if (!s.chatStates) s.chatStates = {};
-                    const existing = s.chatStates[chatId]?.playerCharacter;
+                    const existing = s.playerCharacter;
                     if (existing?.name && String(existing.name) !== String(rec.name)) {
                         if (!confirm(`Replace Player Card "${existing.name}" with "${rec.name}"?`)) return false;
                     } else if (existing?.name && String(existing.name) === String(rec.name)) {
                         if (!confirm(`"${rec.name}" is already the Player Card. Overwrite it from the library?`)) return false;
                     }
-                    if (!s.chatStates[chatId]) s.chatStates[chatId] = {};
-                    s.chatStates[chatId].playerCharacter = {
+                    s.playerCharacter = {
                         name: rec.name,
                         bio: rec.content || '',
                         wordCount: existing?.wordCount || 150,
@@ -6353,7 +6354,6 @@ ${namingRule}`;
         if (step.type === 'start') {
             _terminalSteps[source] = [];
             if (source === 'lorebook_agent') {
-                runtimeState.loreRedoStack = [];
                 syncAgentNav();
             }
             if (AGENT_PANEL_RUNNING_SOURCES.has(source)) {
@@ -6387,10 +6387,10 @@ ${namingRule}`;
     }
 
     if (logClear) {
-        logClear.addEventListener('click', () => {
+        logClear.addEventListener('click', async () => {
             const s = getSettings();
             s.routerLog = [];
-            saveSettings();
+            await persistLorebookScopeState();
             runtimeState.renderRouterUI();
         });
     }
@@ -6447,11 +6447,11 @@ ${namingRule}`;
         // Day/night tint + badge update live as the user edits (esp. [TIME] changes in Raw view)
         refreshDayNightCycleFromMemo(newText);
 
-        // Persist immediately through the tracker-owned checkpoint service.
+        // Persist immediately through the tracker-owned SQLite state store.
         _rawMemoDirty = true;
         settings.currentMemo = applyQuestSyncAndStripMemo(newText);
         _rawMemoDirty = false;
-        recordMemoDraft(runtimeState.currentChatId, settings.currentMemo);
+        markMemoDirty();
         saveSettings(false, 600);
         refreshRenderedView();
     });

@@ -31,9 +31,7 @@ describe('Persistent Maps world-info performance guards', () => {
         expect(archive).toContain('getWorldInfoNamesSafe({ fullProbe: false })');
         expect(archive).not.toContain('updateWorldInfoList');
 
-        const finalizeStart = router.indexOf('async function finalizeRouterHistorySnapshot');
-        const finalizeEnd = router.indexOf('\n}', finalizeStart);
-        expect(router.slice(finalizeStart, finalizeEnd)).toContain('getWorldInfoNamesSafe({ fullProbe: false })');
-        expect(router).toContain('if (createdNewBook && typeof ctx.updateWorldInfoList');
+        expect(router).not.toContain('finalizeRouterHistorySnapshot');
+        expect(router).toContain("if (booksWritten.size && typeof ctx.updateWorldInfoList === 'function')");
     });
 });

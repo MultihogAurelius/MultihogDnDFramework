@@ -2,8 +2,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { createLorebookBackup, restoreLorebookBackup } from '../src/lorebooks/backup.js';
 import { LorebookMutationReuseError, LorebookRevisionConflictError } from '../src/lorebooks/errors.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
+
+const bookWithEntry = (label, content) => ({
+    entries: { 0: { uid: 0, key: [label], keysecondary: [], comment: label, content,
+        extensions: { rpgCategory: 'NPC' } } },
+});
+const stableId = entry => entry.extensions.multihogStableId;
 
 describe('SQLite lorebook repository', () => {
     let root;
@@ -189,6 +196,126 @@ describe('SQLite lorebook repository', () => {
         expect(repository.readEntries([id])[0].entry.content).not.toContain('Must roll back.');
     });
 
+    test('stores bounded affected-row change sets and restores them with undo and redo', () => {
+        repository.replaceBook('Campaign_NPCs', bookWithEntry('Sera', 'Original'), { scopeId: 'scope-a' });
+        const id = stableId(repository.getBook('Campaign_NPCs').entries[0]);
+        const committed = repository.commitEntries({
+            scopeId: 'scope-a', mutationId: 'history-pass',
+            scopeState: { activeRouterKeys: [id], pinnedRouterKeys: [] },
+            operations: [{ op: 'replace', id, content: 'Changed' }],
+        });
+        expect(committed).toMatchObject({ undoAvailable: true, affectedIds: [id] });
+        expect(repository.readEntries([id])[0].entry.content).toBe('Changed');
+
+        const undone = repository.undoHistory('scope-a');
+        expect(undone).toMatchObject({ changed: true, direction: 'undo', affectedIds: [id] });
+        expect(repository.readEntries([id])[0].entry.content).toBe('Original');
+        expect(repository.getScopeState('scope-a').value).toEqual({});
+
+        const redone = repository.redoHistory('scope-a');
+        expect(redone).toMatchObject({ changed: true, direction: 'redo', affectedIds: [id] });
+        expect(repository.readEntries([id])[0].entry.content).toBe('Changed');
+        expect(repository.getScopeState('scope-a').value).toEqual({ activeRouterKeys: [id], pinnedRouterKeys: [] });
+    });
+
+    test('resolves created IDs inside the same atomic scope-state commit', () => {
+        repository.replaceBook('Campaign_NPCs', { entries: {} }, { scopeId: 'scope-created' });
+        const committed = repository.commitEntries({
+            scopeId: 'scope-created',
+            mutationId: 'create-and-activate',
+            operations: [{
+                op: 'create',
+                book: 'Campaign_NPCs',
+                entry: { comment: 'Sera', key: ['Sera'], content: 'A captain.', extensions: { rpgCategory: 'NPC' } },
+            }],
+            scopeState: {
+                activeRouterKeys: ['$created:0'],
+                pinnedRouterKeys: ['$created:0'],
+                routerLog: [{ record: ['$created:0'] }],
+            },
+        });
+        const createdId = committed.created[0].id;
+        expect(createdId).toMatch(/^NPC:\d+$/);
+        expect(repository.getScopeState('scope-created').value).toEqual({
+            activeRouterKeys: [createdId],
+            pinnedRouterKeys: [createdId],
+            routerLog: [{ record: [createdId] }],
+        });
+        repository.undoHistory('scope-created');
+        expect(repository.readEntries([createdId])).toEqual([]);
+        expect(repository.getScopeState('scope-created').value).toEqual({});
+        repository.redoHistory('scope-created');
+        expect(repository.readEntries([createdId])).toHaveLength(1);
+        expect(repository.getScopeState('scope-created').value.activeRouterKeys).toEqual([createdId]);
+    });
+
+    test('deletes campaign scope state, receipts, history, and book associations together', () => {
+        repository.replaceBook('Campaign_NPCs', bookWithEntry('Sera', 'Known'), { scopeId: 'scope-delete' });
+        const id = stableId(repository.getBook('Campaign_NPCs').entries[0]);
+        repository.commitEntries({
+            scopeId: 'scope-delete', mutationId: 'scope-delete-pass',
+            operations: [{ op: 'replace', id, content: 'Changed' }],
+            scopeState: { activeRouterKeys: [id] },
+        });
+        expect(repository.deleteScope('scope-delete')).toEqual({ deleted: true });
+        expect(repository.getScopeState('scope-delete')).toEqual({ value: {}, revision: 0 });
+        expect(repository.listHistory('scope-delete')).toEqual([]);
+        expect(repository.database.prepare('SELECT count(*) AS count FROM scope_books WHERE scope_id = ?')
+            .get('scope-delete').count).toBe(0);
+        expect(repository.database.prepare('SELECT count(*) AS count FROM mutation_receipts WHERE scope_id = ?')
+            .get('scope-delete').count).toBe(0);
+    });
+
+    test('accepts only bounded canonical lore scope state', () => {
+        repository.replaceBook('Campaign_NPCs', bookWithEntry('Sera', 'Known'), { scopeId: 'scope-bounds' });
+        const id = stableId(repository.getBook('Campaign_NPCs').entries[0]);
+        repository.commitEntries({
+            scopeId: 'scope-bounds', mutationId: 'bounded-state', operations: [],
+            scopeState: {
+                activeRouterKeys: [id, id, 'Campaign_NPCs::0', 'not-an-id'],
+                campaignBooks: ['Campaign_NPCs', 'Campaign_NPCs'],
+                routerLog: Array.from({ length: 300 }, (_, index) => ({ index, record: [id] })),
+                injectedPrompt: 'must not persist',
+            },
+        });
+        const state = repository.getScopeState('scope-bounds').value;
+        expect(state.activeRouterKeys).toEqual([id]);
+        expect(state.campaignBooks).toEqual(['Campaign_NPCs']);
+        expect(state.routerLog).toHaveLength(250);
+        expect(state.injectedPrompt).toBeUndefined();
+    });
+
+    test('saves ordinary scope changes with revisions without consuming Agent undo slots', () => {
+        const first = repository.saveScopeState({
+            scopeId: 'scope-ui', mutationId: 'scope-ui-1', expectedRevision: 0,
+            state: { activeRouterKeys: ['NPC:1'] },
+        });
+        expect(first.scopeState).toEqual({ value: { activeRouterKeys: ['NPC:1'] }, revision: 1 });
+        expect(repository.listHistory('scope-ui')).toEqual([]);
+        expect(() => repository.saveScopeState({
+            scopeId: 'scope-ui', mutationId: 'scope-ui-stale', expectedRevision: 0,
+            state: { activeRouterKeys: ['NPC:2'] },
+        })).toThrow(LorebookRevisionConflictError);
+    });
+
+    test('keeps five lore change sets and discards redo after a new pass', () => {
+        repository.replaceBook('Campaign_NPCs', bookWithEntry('Sera', 'v0'), { scopeId: 'scope-a' });
+        const id = stableId(repository.getBook('Campaign_NPCs').entries[0]);
+        for (let index = 1; index <= 7; index++) {
+            repository.commitEntries({
+                scopeId: 'scope-a', mutationId: `pass-${index}`,
+                operations: [{ op: 'replace', id, content: `v${index}` }],
+            });
+        }
+        expect(repository.listHistory('scope-a')).toHaveLength(5);
+        repository.undoHistory('scope-a');
+        expect(repository.listHistory('scope-a').some(item => !item.applied)).toBe(true);
+        repository.commitEntries({
+            scopeId: 'scope-a', mutationId: 'new-tail', operations: [{ op: 'replace', id, content: 'new' }],
+        });
+        expect(repository.listHistory('scope-a').some(item => !item.applied)).toBe(false);
+    });
+
     test('bounds idempotency receipts to the newest 100 mutations per campaign scope', () => {
         const book = repository.replaceBook('NPCs', {
             entries: { 0: { uid: 0, comment: 'Sera', content: '', extensions: { rpgCategory: 'NPC' } } },
@@ -244,5 +371,22 @@ describe('SQLite lorebook repository', () => {
         repository = new LorebookRepository(root, { importExisting: false });
         expect(repository.getStatus().tombstones).toBe(0);
         expect(fs.existsSync(path.join(root, 'worlds', 'Delete Me.json'))).toBe(false);
+    });
+
+    test('verifies restores and quarantines the displaced lorebook database', async () => {
+        repository.replaceBook('Before', bookWithEntry('Sera', 'backup value'));
+        const backup = await createLorebookBackup(repository, 'manual');
+        repository.replaceBook('After', bookWithEntry('Mara', 'live value'));
+
+        const result = await restoreLorebookBackup(root, backup.name, () => {
+            repository.close();
+            repository = null;
+        });
+
+        expect(result.verification.healthy).toBe(true);
+        expect(fs.existsSync(path.join(result.quarantineDirectory, 'lorebooks.sqlite3'))).toBe(true);
+        repository = new LorebookRepository(root, { importExisting: false });
+        expect(repository.getBook('Before')).toBeTruthy();
+        expect(repository.getBook('After')).toBeNull();
     });
 });

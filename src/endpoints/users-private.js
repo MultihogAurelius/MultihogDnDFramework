@@ -201,7 +201,6 @@ router.post('/reset-settings', async (request, response) => {
             value: defaults,
             expectedRevision: current.revision,
             mutationId: `settings-reset:${crypto.randomUUID()}`,
-            checkpointReason: 'manual',
         });
 
         return response.sendStatus(204);

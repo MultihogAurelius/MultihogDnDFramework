@@ -24,6 +24,28 @@ const CARTRIDGE_FORMAT = 'multihog-game-cartridge';
 const CARTRIDGE_VERSION = 1;
 const GC_POPUP_LARGE = { wide: true, large: true, allowVerticalScrolling: true };
 export const STOCK_CARTRIDGE_ID = '__stock__';
+const MAX_CARTRIDGES = 32;
+const MAX_CARTRIDGE_BYTES = 2 * 1024 * 1024;
+const MAX_CARTRIDGES_BYTES = 16 * 1024 * 1024;
+
+const encodedBytes = value => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+
+function sparsePayload(payload, factory = getFactoryCartridgePayload()) {
+    const result = {};
+    for (const [key, value] of Object.entries(payload || {})) {
+        if (JSON.stringify(value) !== JSON.stringify(factory[key])) result[key] = JSON.parse(JSON.stringify(value));
+    }
+    return result;
+}
+
+function assertCartridgeLimits(settings, candidate, replacingId = null) {
+    const cartridges = (settings.gameCartridges || []).filter(item => item.id !== replacingId);
+    if (cartridges.length >= MAX_CARTRIDGES) throw new Error(`At most ${MAX_CARTRIDGES} Game Cartridges may be stored.`);
+    const candidateBytes = encodedBytes(candidate);
+    if (candidateBytes > MAX_CARTRIDGE_BYTES) throw new Error('This Game Cartridge exceeds the 2 MB limit.');
+    const total = candidateBytes + cartridges.reduce((sum, item) => sum + encodedBytes(item), 0);
+    if (total > MAX_CARTRIDGES_BYTES) throw new Error('Stored Game Cartridges exceed the 16 MB total limit.');
+}
 
 // ─────────────────────────────────────────────────────────────────────────
 // Small shared helpers
@@ -87,7 +109,8 @@ export function buildCartridgePayload(settings) {
     const payload = {};
     for (const key of Object.keys(factory)) {
         const val = settings[key];
-        payload[key] = val === undefined ? factory[key] : JSON.parse(JSON.stringify(val));
+        const resolved = val === undefined ? factory[key] : val;
+        if (JSON.stringify(resolved) !== JSON.stringify(factory[key])) payload[key] = JSON.parse(JSON.stringify(resolved));
     }
     return payload;
 }
@@ -145,7 +168,8 @@ function applyCartridgePayloadKeys(settings, payload, keysToApply) {
 function isGroupChangedFromDefaults(groupDef, payload) {
     const factory = getFactoryCartridgePayload();
     for (const key of groupDef.keys) {
-        if (JSON.stringify(payload[key]) !== JSON.stringify(factory[key])) return true;
+        const resolved = payload[key] === undefined ? factory[key] : payload[key];
+        if (JSON.stringify(resolved) !== JSON.stringify(factory[key])) return true;
     }
     return false;
 }
@@ -169,6 +193,7 @@ export function createCartridgeFromCurrent(name, description, icon) {
         version: CARTRIDGE_VERSION,
         payload: buildCartridgePayload(settings),
     };
+    assertCartridgeLimits(settings, cartridge);
     settings.gameCartridges.push(cartridge);
     saveSettings();
     toastr['success'](`Cartridge "${finalName}" saved! 💾`, 'Game Cartridges');
@@ -177,8 +202,9 @@ export function createCartridgeFromCurrent(name, description, icon) {
 
 export function updateCartridgeFromCurrent(cartridge) {
     const settings = getSettings();
-    cartridge.payload = buildCartridgePayload(settings);
-    cartridge.updatedAt = Date.now();
+    const next = { ...cartridge, payload: buildCartridgePayload(settings), updatedAt: Date.now() };
+    assertCartridgeLimits(settings, next, cartridge.id);
+    Object.assign(cartridge, next);
     saveSettings();
     toastr['success'](`Cartridge "${cartridge.name}" updated! 💾`, 'Game Cartridges');
 }
@@ -497,10 +523,11 @@ export async function importCartridgeFromJson() {
     if (!settings.gameCartridges) settings.gameCartridges = [];
 
     const factory = getFactoryCartridgePayload();
-    const payload = {};
+    const expandedPayload = {};
     for (const key of Object.keys(factory)) {
-        payload[key] = (parsed.payload && parsed.payload[key] !== undefined) ? parsed.payload[key] : factory[key];
+        expandedPayload[key] = (parsed.payload && parsed.payload[key] !== undefined) ? parsed.payload[key] : factory[key];
     }
+    const payload = sparsePayload(expandedPayload, factory);
 
     const name = uniqueCartridgeName((parsed.name || 'Imported Cartridge').trim() || 'Imported Cartridge', settings);
     const cartridge = {
@@ -514,6 +541,12 @@ export async function importCartridgeFromJson() {
         version: CARTRIDGE_VERSION,
         payload,
     };
+    try {
+        assertCartridgeLimits(settings, cartridge);
+    } catch (error) {
+        toastr['error'](error.message, 'Game Cartridges');
+        return;
+    }
     settings.gameCartridges.push(cartridge);
     saveSettings();
     toastr['success'](`Cartridge "${name}" imported! ✅`, 'Game Cartridges');

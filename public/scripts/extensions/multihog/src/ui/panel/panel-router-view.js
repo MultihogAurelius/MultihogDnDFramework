@@ -12,6 +12,7 @@ export function createRouterViewRenderer({
     formatInWorldTime,
     getSettings,
     parseInWorldTime,
+    persistLorebookScopeState,
     saveSettings,
     setLorebookEntryPinned,
     readLorebookEntries = readLorebookEntryRows,
@@ -115,7 +116,7 @@ export function createRouterViewRenderer({
 
         // Attach kill handlers (non-pinned)
         keysContainer.querySelectorAll('.rt-router-kill-key').forEach(btn => {
-            btn.addEventListener('click', (e) => {
+            btn.addEventListener('click', async (e) => {
                 const target = /** @type {HTMLElement} */ (e.target);
                 const key = target.getAttribute('data-key');
                 const st = getSettings();
@@ -127,7 +128,7 @@ export function createRouterViewRenderer({
                     if (st.lastKeywordTriggeredKeys) {
                         st.lastKeywordTriggeredKeys = st.lastKeywordTriggeredKeys.filter(k => k !== key);
                     }
-                    saveSettings();
+                    await persistLorebookScopeState();
                     runtimeState.renderRouterUI();
                 }
             });
@@ -135,12 +136,12 @@ export function createRouterViewRenderer({
 
         // Attach unpin handlers (pinned)
         keysContainer.querySelectorAll('.rt-router-unpin-key').forEach(btn => {
-            btn.addEventListener('click', (e) => {
+            btn.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 const target = /** @type {HTMLElement} */ (e.currentTarget);
                 const key = target.getAttribute('data-key');
                 if (!key || typeof setLorebookEntryPinned !== 'function') return;
-                setLorebookEntryPinned(key, false);
+                await setLorebookEntryPinned(key, false);
                 runtimeState.renderRouterUI();
                 if (typeof globalThis._rpgRefreshAgentManifest === 'function') {
                     void globalThis._rpgRefreshAgentManifest();

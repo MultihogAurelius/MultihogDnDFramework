@@ -382,8 +382,8 @@ describe('Map Updater', () => {
         expect(hooks).toContain('maybeRunMapEvolution');
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         expect(index).toContain('event_types.MESSAGE_SENT, onMapUpdaterUserMessage');
-        expect(index).toContain("s.mapUpdaterLastSiteRoot = p.mapUpdaterLastSiteRoot || ''");
-        expect(index).toContain("s.mapUpdaterPendingExitRoot = p.mapUpdaterPendingExitRoot || ''");
+        const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+        expect(store).toContain("'mapUpdaterLastSiteRoot', 'mapUpdaterPendingExitRoot'");
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('EVOLVED');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('Map Evolution');
         expect(settingsMarkup).toContain('id="rpg_map_updater_run_every"');

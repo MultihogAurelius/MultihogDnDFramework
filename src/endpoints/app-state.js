@@ -1,3 +1,7 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
 import express from 'express';
 
 import {
@@ -8,7 +12,6 @@ import {
 } from '../app-state/backup.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { AppStateError } from '../app-state/errors.js';
-import { absorbPortraitFilesIntoRepository, preserveCampaignImageMaps } from '../app-state/portrait-file-links.js';
 import { closeAppStateRepository, getAppStateRepository, getAppStateStatus } from '../app-state/registry.js';
 
 export const router = express.Router();
@@ -24,30 +27,37 @@ function sendError(response, error) {
 }
 
 function commit(repository, body, type, key) {
+    if (!body?.mutationId || !Number.isInteger(body?.expectedRevision)) {
+        throw new AppStateError('Revisioned save contract is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+    }
     return repository.commitDocument({
         type,
         key,
         value: body.value,
         expectedRevision: body.expectedRevision,
         mutationId: body.mutationId,
-        checkpointReason: body.checkpointReason,
     });
 }
 
-router.post('/status', (request, response) => response.json(getAppStateStatus(request.user.directories.root)));
+router.post('/status', (request, response) => {
+    const root = request.user.directories.root;
+    const status = getAppStateStatus(root);
+    try {
+        response.json({ ...status, storage: status.healthy ? getAppStateRepository(root).getStorageMetrics() : null });
+    } catch (error) {
+        sendError(response, error);
+    }
+});
 
 router.post('/multihog/bootstrap', (request, response) => {
     try {
         const repository = repositoryFor(request);
-        try {
-            absorbPortraitFilesIntoRepository(repository, request.user.directories.root);
-        } catch (error) {
-            console.warn('[App State] Portrait file absorption during bootstrap failed:', error);
-        }
         const global = repository.getDocument(DOCUMENT_TYPES.MULTIHOG_GLOBAL, SINGLETON_DOCUMENT_KEY);
-        const campaigns = repository.listDocuments(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN);
-        const campaign = request.body.chatId ? campaigns.find(item => item.key === String(request.body.chatId)) || null : null;
-        response.json({ global, campaign, campaigns, campaignCount: campaigns.length });
+        const campaignKey = String(request.body.chatId || '');
+        const campaign = campaignKey ? repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, campaignKey) : null;
+        const campaignCount = Number(repository.database.prepare(`SELECT count(*) AS count FROM documents
+            WHERE document_type = ?`).get(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN).count);
+        response.json({ global, campaign, campaignCount });
     } catch (error) { sendError(response, error); }
 });
 router.post('/multihog/campaign/get', (request, response) => {
@@ -63,24 +73,78 @@ router.post('/multihog/campaign/save', (request, response) => {
     try {
         const chatId = String(request.body.chatId || '');
         if (!chatId) return response.status(400).json({ error: 'chatId is required.' });
-        const repository = repositoryFor(request);
-        const existing = repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, chatId);
-        const value = preserveCampaignImageMaps(request.body.value, existing?.value, {
-            allowEmpty: request.body.allowEmptyImageMaps === true,
-            checkpointReason: request.body.checkpointReason,
-        });
-        response.json(commit(repository, { ...request.body, value }, DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, chatId));
+        response.json(commit(repositoryFor(request), request.body, DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, chatId));
     } catch (error) { sendError(response, error); }
 });
 
-router.post('/checkpoints/create', (request, response) => {
+router.post('/multihog/campaign/clone', (request, response) => {
     try {
-        const id = repositoryFor(request).createCheckpoint(request.body.type, request.body.key, 'manual');
-        response.json({ id });
+        if (!request.body?.mutationId || !Number.isInteger(request.body?.expectedRevision)) {
+            return response.status(428).json({ error: 'Revisioned clone contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
+        }
+        response.json(repositoryFor(request).cloneCampaign(
+            String(request.body.sourceChatId || ''), String(request.body.targetChatId || ''),
+            request.body.mutationId, request.body.expectedRevision,
+        ));
     } catch (error) { sendError(response, error); }
 });
-router.post('/checkpoints/list', (request, response) => {
-    try { response.json(repositoryFor(request).listCheckpoints(request.body.type, request.body.key)); } catch (error) { sendError(response, error); }
+router.post('/multihog/campaign/rekey', (request, response) => {
+    try {
+        if (!Number.isInteger(request.body?.expectedRevision)) {
+            return response.status(428).json({ error: 'Revisioned rekey contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
+        }
+        response.json(repositoryFor(request).rekeyCampaign(
+            String(request.body.sourceChatId || ''), String(request.body.targetChatId || ''), request.body.expectedRevision,
+        ));
+    } catch (error) { sendError(response, error); }
+});
+router.post('/multihog/campaign/delete', (request, response) => {
+    try {
+        if (!Number.isInteger(request.body?.expectedRevision)) {
+            return response.status(428).json({ error: 'Revisioned delete contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
+        }
+        response.json(repositoryFor(request).deleteCampaign(
+            String(request.body.chatId || ''), request.body.expectedRevision,
+        ));
+    } catch (error) { sendError(response, error); }
+});
+router.post('/multihog/campaign/history/list', (request, response) => {
+    try { response.json(repositoryFor(request).listCampaignHistory(String(request.body.chatId || ''))); } catch (error) { sendError(response, error); }
+});
+router.post('/multihog/campaign/history/undo', (request, response) => {
+    try {
+        response.json(repositoryFor(request).mutateCampaignHistory(String(request.body.chatId || ''), 'undo', {
+            expectedRevision: request.body.expectedRevision,
+            currentMapSnapshot: request.body.currentMapSnapshot,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+router.post('/multihog/campaign/history/redo', (request, response) => {
+    try {
+        response.json(repositoryFor(request).mutateCampaignHistory(String(request.body.chatId || ''), 'redo', {
+            expectedRevision: request.body.expectedRevision,
+            currentMapSnapshot: request.body.currentMapSnapshot,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+router.post('/multihog/campaign/history/clear', (request, response) => {
+    try { response.json(repositoryFor(request).clearCampaignHistory(String(request.body.chatId || ''))); } catch (error) { sendError(response, error); }
+});
+router.post('/multihog/media/store', (request, response) => {
+    try {
+        const match = String(request.body?.dataUrl || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
+        if (!match) return response.status(400).json({ error: 'A base64 PNG, JPEG, WebP, or GIF image is required.' });
+        const content = Buffer.from(match[2], 'base64');
+        if (!content.length || content.length > 8 * 1024 * 1024) {
+            return response.status(413).json({ error: 'Managed map backgrounds are limited to 8 MB.' });
+        }
+        const hash = crypto.createHash('sha256').update(content).digest('hex');
+        const extension = match[1] === 'jpeg' ? 'jpg' : match[1];
+        const filename = `multihog-map-${hash}.${extension}`;
+        const destination = path.join(request.user.directories.files, filename);
+        if (!fs.existsSync(destination)) fs.writeFileSync(destination, content, { flag: 'wx' });
+        return response.json({ checksum: hash, reference: `/user/files/${filename}`, bytes: content.length });
+    } catch (error) { return sendError(response, error); }
 });
 router.post('/backups/create', async (request, response) => {
     try { response.json(await createDatabaseBackup(repositoryFor(request), 'manual')); } catch (error) { sendError(response, error); }

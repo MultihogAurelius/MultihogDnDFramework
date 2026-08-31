@@ -34,22 +34,14 @@ function normalizeEntityName(name) {
 }
 
 export { normalizeEntityName };
-import {
-    snapshotPortraitMapsForChat,
-    loadPortraitMapsForChat,
-    migrateLegacyPortraitMapsToChat,
-    notePortraitMapsMutated,
-    noteAllPortraitMapsMutated,
-    getPortraitMapMutationEpoch,
-} from './src/state/portrait-chat-scope.js';
-export {
-    snapshotPortraitMapsForChat,
-    loadPortraitMapsForChat,
-    migrateLegacyPortraitMapsToChat,
-    notePortraitMapsMutated,
-    noteAllPortraitMapsMutated,
-    getPortraitMapMutationEpoch,
-};
+// Campaign loading already swaps the complete portrait maps. These compatibility
+// hooks intentionally do nothing; there is no second partition or mutation epoch.
+export function snapshotPortraitMapsForChat() {}
+export function loadPortraitMapsForChat() { return false; }
+export function migrateLegacyPortraitMapsToChat() { return false; }
+export function notePortraitMapsMutated() {}
+export function noteAllPortraitMapsMutated() {}
+export function getPortraitMapMutationEpoch() { return 0; }
 
 /** Resolve a stored portrait ref for an entity label (handles HTML entities + class suffix). */
 export function lookupCustomPortraitSrc(settings, entityName, portraitsMap) {
@@ -199,10 +191,6 @@ export function countPortraitPathRefs(settings, targetPath) {
     };
     scan(settings.customPortraits);
     scan(settings.customLocationImages);
-    for (const cs of Object.values(settings.chatStates || {})) {
-        scan(cs.customPortraits);
-        scan(cs.customLocationImages);
-    }
     for (const rec of settings.npcLibrary || []) {
         if (rec?.portraitPath === targetPath) count++;
     }
@@ -220,10 +208,6 @@ export function collectAllPortraitRefs(settings) {
     };
     scan(settings.customPortraits);
     scan(settings.customLocationImages);
-    for (const cs of Object.values(settings.chatStates || {})) {
-        scan(cs.customPortraits);
-        scan(cs.customLocationImages);
-    }
     return refs;
 }
 
@@ -238,10 +222,6 @@ export function countEmbeddedPortraitDataUrls(settings) {
     };
     scan(settings.customPortraits);
     scan(settings.customLocationImages);
-    for (const cs of Object.values(settings.chatStates || {})) {
-        scan(cs.customPortraits);
-        scan(cs.customLocationImages);
-    }
     return count;
 }
 
@@ -277,28 +257,15 @@ export async function migrateAllEmbeddedPortraits(settings) {
     const stats = { migrated: 0, failed: 0, skipped: 0 };
     const dedupeCache = new Map();
 
-    // Chat partitions are the source of truth — migrate those before live state.
-    for (const [chatId, cs] of Object.entries(settings.chatStates || {})) {
-        await migratePortraitMap(cs.customPortraits, chatId, stats, dedupeCache);
-        await migratePortraitMap(cs.customLocationImages, chatId, stats, dedupeCache);
-    }
     await migratePortraitMap(settings.customPortraits, getActiveChatId() || '_global', stats, dedupeCache);
     await migratePortraitMap(settings.customLocationImages, getActiveChatId() || '_global', stats, dedupeCache);
-
-    const activeChatId = getActiveChatId();
-    if (settings.chatLinkEnabled && activeChatId && settings.chatStates?.[activeChatId]?.customPortraits) {
-        settings.customPortraits = JSON.parse(JSON.stringify(settings.chatStates[activeChatId].customPortraits));
-    }
-    if (settings.chatLinkEnabled && activeChatId && settings.chatStates?.[activeChatId]?.customLocationImages) {
-        settings.customLocationImages = JSON.parse(JSON.stringify(settings.chatStates[activeChatId].customLocationImages));
-    }
 
     settings.portraitsFileStorageVersion = 1;
     return stats;
 }
 
 /**
- * Delete managed portrait files and clear all portrait maps (live + every chat state).
+ * Delete managed portrait files and clear the active campaign portrait maps.
  * @param {object} settings
  */
 export async function purgeAllPortraitData(settings) {
@@ -308,9 +275,5 @@ export async function purgeAllPortraitData(settings) {
 
     settings.customPortraits = {};
     settings.customLocationImages = {};
-    for (const cs of Object.values(settings.chatStates || {})) {
-        if (cs.customPortraits) cs.customPortraits = {};
-        if (cs.customLocationImages) cs.customLocationImages = {};
-    }
     noteAllPortraitMapsMutated(settings);
 }

@@ -188,6 +188,19 @@ import {
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 import { appStateClient } from './scripts/app-state-client.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
+import {
+    beginChatLoad,
+    clearChatIdentity,
+    createSqliteChat,
+    deleteSqliteChat,
+    ensureStableMessageIds,
+    failChatLoad,
+    getChatIdentity,
+    reconcileChatOutbox,
+    renameSqliteChat,
+    saveSqliteChatSnapshot,
+    setLoadedChatIdentity,
+} from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
@@ -542,11 +555,15 @@ export function reloadMarkdownProcessor() {
 }
 
 export function getCurrentChatId() {
-    if (selected_group) {
-        return groups.find(x => x.id == selected_group)?.chat_id;
-    } else if (this_chid !== undefined) {
-        return characters[this_chid]?.chat;
-    }
+    return getChatIdentity().chatId || undefined;
+}
+
+export function getCurrentChatName() {
+    const identity = getChatIdentity();
+    if (identity.name) return identity.name;
+    if (selected_group) return groups.find(x => x.id == selected_group)?.chat_name
+        || groups.find(x => x.id == selected_group)?.chat_id;
+    if (this_chid !== undefined) return characters[this_chid]?.chat;
 }
 
 export const talkativeness_default = 0.5;
@@ -706,6 +723,11 @@ async function firstLoadInit() {
 
     try {
         await appStateClient.initialize(() => getRequestHeaders());
+        const unresolvedChatWrites = await reconcileChatOutbox(getRequestHeaders());
+        if (unresolvedChatWrites.length) {
+            toastr.warning(t`A chat write from an interrupted session still needs review. It will not overwrite newer data.`,
+                t`Pending Chat Save`, { timeOut: 0, extendedTimeOut: 0 });
+        }
     } catch (error) {
         toastr.error(error.message, t`Application database recovery required`, { timeOut: 0, extendedTimeOut: 0 });
         throw error;
@@ -908,7 +930,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
             selected_button = 'character_edit';
             setCharacterId(id);
             chat_metadata = {};
-            await getChat();
+            await loadOrCreateCharacterChat();
         }
     } else {
         //if clicked on character that was already selected
@@ -1345,24 +1367,15 @@ export async function getCharacters() {
     }
 }
 
-async function delChat(chatfile) {
-    const response = await fetch('/api/chats/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({
-            chatfile: chatfile,
-            avatar_url: characters[this_chid].avatar,
-        }),
-    });
-    if (response.ok === true) {
-        // choose another chat if current was deleted
-        const name = chatfile.replace('.jsonl', '');
-        if (name === characters[this_chid].chat) {
-            chat_metadata = {};
-            await replaceCurrentChat();
-        }
-        await eventSource.emit(event_types.CHAT_DELETED, name);
+async function delChat(chatfile, identity = getChatIdentity()) {
+    const name = chatfile.replace('.jsonl', '');
+    const deletingCurrent = identity.chatId === getCurrentChatId();
+    await deleteSqliteChat({ headers: getRequestHeaders(), identity });
+    if (deletingCurrent) {
+        chat_metadata = {};
+        await replaceCurrentChat();
     }
+    await eventSource.emit(event_types.CHAT_DELETED, { chatId: identity.chatId, name });
 }
 
 /**
@@ -1382,33 +1395,36 @@ export async function deleteCharacterChatByName(characterId, fileName) {
         return;
     }
 
-    const response = await fetch('/api/chats/delete', {
+    const chatsResponse = await fetch('/api/characters/chats', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({
-            chatfile: `${fileName}.jsonl`,
-            avatar_url: character.avatar,
-        }),
+        body: JSON.stringify({ avatar_url: character.avatar, simple: true }),
     });
-
-    if (!response.ok) {
-        console.error('Failed to delete chat for character.');
-        return;
-    }
+    if (!chatsResponse.ok) throw new Error('Failed to list chats before deletion.');
+    const chats = Object.values(await chatsResponse.json());
+    const target = chats.find(item => String(item.name || item.file_name).replace(/\.jsonl$/i, '') === fileName);
+    if (!target) return;
+    await deleteSqliteChat({ headers: getRequestHeaders(), identity: {
+        chatId: target.chat_id || target.file_id,
+        name: fileName,
+        revision: Number(target.revision),
+        loadToken: target.load_token,
+    } });
 
     if (fileName === character.chat) {
-        const chatsResponse = await fetch('/api/characters/chats', {
+        const remainingResponse = await fetch('/api/characters/chats', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: character.avatar }),
         });
-        const chats = Object.values(await chatsResponse.json());
-        chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
-        const newChatName = chats.length && typeof chats[0] === 'object' ? chats[0].file_name.replace('.jsonl', '') : `${character.name} - ${humanizedDateTime()}`;
+        const remaining = Object.values(await remainingResponse.json());
+        remaining.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
+        const newChatName = remaining.length && typeof remaining[0] === 'object'
+            ? remaining[0].file_name.replace('.jsonl', '') : `${character.name} - ${humanizedDateTime()}`;
         await updateRemoteChatName(characterId, newChatName);
     }
 
-    await eventSource.emit(event_types.CHAT_DELETED, fileName);
+    await eventSource.emit(event_types.CHAT_DELETED, { chatId: target.chat_id || target.file_id, name: fileName });
 }
 
 export async function replaceCurrentChat() {
@@ -1427,6 +1443,7 @@ export async function replaceCurrentChat() {
         if (chats.length && typeof chats[0] === 'object') {
             // pick existing chat
             characters[this_chid].chat = chats[0].file_name.replace('.jsonl', '');
+            beginChatLoad(characters[this_chid].chat, chats[0].chat_id || chats[0].file_id);
             $('#selected_chat_pole').val(characters[this_chid].chat);
             saveCharacterDebounced();
             await getChat();
@@ -1435,7 +1452,7 @@ export async function replaceCurrentChat() {
             characters[this_chid].chat = `${name2} - ${humanizedDateTime()}`;
             $('#selected_chat_pole').val(characters[this_chid].chat);
             saveCharacterDebounced();
-            await getChat();
+            await loadOrCreateCharacterChat();
         }
     }
 }
@@ -7434,58 +7451,28 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
             ? chat.slice(0, Number(mesId) + 1)
             : chat.slice();
 
-    /** @type {ChatHeader} */
-    const chatHeader = {
-        chat_metadata: metadata,
-        user_name: 'unused',
-        character_name: 'unused',
-    };
-
     try {
-        const saveChatRequest = await compressRequest({
-            method: 'POST',
-            cache: 'no-cache',
+        const identity = getChatIdentity();
+        if (chatName && chatName !== identity.name) {
+            return await createSqliteChat({
+                kind: 'character',
+                ownerKey: String(characters[this_chid].avatar || '').replace(/\.png$/i, ''),
+                name: fileName,
+                metadata,
+                messages: trimmedChat,
+                headers: getRequestHeaders(),
+                activate: false,
+            });
+        }
+        return await saveSqliteChatSnapshot({
+            messages: trimmedChat,
+            metadata,
             headers: getRequestHeaders(),
-            body: JSON.stringify({
-                ch_name: characters[this_chid].name,
-                file_name: fileName,
-                chat: [chatHeader, ...trimmedChat],
-                avatar_url: characters[this_chid].avatar,
-                force: force,
-            }),
         });
-        const result = await fetch('/api/chats/save', saveChatRequest);
-
-        if (result.ok) {
-            return;
-        }
-
-        const errorData = await result.json();
-        const isIntegrityError = errorData?.error === 'integrity' && !force;
-        if (!isIntegrityError) {
-            throw new Error(result.statusText);
-        }
-
-        const popupResult = await Popup.show.input(
-            t`ERROR: Chat integrity check failed while saving the file.`,
-            t`<p>After you click OK, the page will be reloaded to prevent data corruption.</p>
-              <p>To confirm an overwrite (and potentially <b>LOSE YOUR DATA</b>), enter <code>OVERWRITE</code> (in all caps) in the box below before clicking OK.</p>`,
-            '',
-            { okButton: 'OK', cancelButton: false },
-        );
-
-        const forceSaveConfirmed = popupResult === 'OVERWRITE';
-
-        if (!forceSaveConfirmed) {
-            console.warn('Chat integrity check failed, and user did not confirm the overwrite. Reloading the page.');
-            window.location.reload();
-            return;
-        }
-
-        await saveChat({ chatName, withMetadata, mesId, force: true });
     } catch (error) {
         console.error(error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved`);
+        throw error;
     }
 }
 
@@ -7642,9 +7629,13 @@ export async function unshallowCharacter(characterId) {
 }
 
 export async function getChat() {
+    const requestedName = characters[this_chid]?.chat || '';
+    const priorIdentity = getChatIdentity();
+    const requestedId = priorIdentity.name === requestedName ? priorIdentity.chatId : '';
+    beginChatLoad(requestedName, requestedId);
     try {
         await unshallowCharacter(this_chid);
-        await appStateClient.guardChatChange(characters[this_chid]?.chat);
+        await appStateClient.guardChatChange(requestedId || requestedName);
 
         const response = await fetch('/api/chats/get', {
             method: 'POST',
@@ -7654,11 +7645,15 @@ export async function getChat() {
                 ch_name: characters[this_chid].name,
                 file_name: characters[this_chid].chat,
                 avatar_url: characters[this_chid].avatar,
+                chatId: requestedId || undefined,
             }),
         });
 
         if (!response.ok) {
-            throw new Error('Chat could not be loaded');
+            const detail = await response.json().catch(() => ({}));
+            const error = new Error(detail.error || 'Chat could not be loaded');
+            error.code = detail.code;
+            throw error;
         }
 
         const data = await response.json();
@@ -7668,16 +7663,20 @@ export async function getChat() {
             chat_metadata = chatHeader?.chat_metadata ?? {};
             chat.splice(0, chat.length, ...data);
             chat.forEach(ensureMessageMediaIsArray);
+            ensureStableMessageIds(chat);
         } else {
-            // An empty/corrupted chat file
-            chat.splice(0, chat.length);
-            chat_metadata = {};
+            throw new Error('The chat response was not a valid SQLite projection.');
         }
-        if (!chat_metadata.integrity) {
-            chat_metadata.integrity = uuidv4();
-        }
+        const storage = chat_metadata?.storage || {};
+        setLoadedChatIdentity({
+            chatId: response.headers.get('X-Chat-ID') || storage.chatId,
+            name: storage.name || requestedName,
+            revision: Number(response.headers.get('X-Chat-Revision') || storage.revision),
+            loadToken: response.headers.get('X-Chat-Load-Token'),
+        });
         await getChatResult();
-        eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid] } });
+        eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid],
+            chatId: getCurrentChatId(), name: getCurrentChatName(), revision: getChatIdentity().revision } });
 
         // Focus on the textarea if not already focused on a visible text input
         delay(debounce_timeout.short).then(() => {
@@ -7687,30 +7686,59 @@ export async function getChat() {
             $('#send_textarea').trigger('click').trigger('focus');
         });
     } catch (error) {
-        await getChatResult();
-        console.log(error);
+        failChatLoad(error);
+        chat.splice(0, chat.length);
+        chat_metadata = {};
+        console.error('Chat load failed; no save will be attempted.', error);
+        toastr.error(t`The chat could not be loaded. Nothing was written.`, t`Chat Load Failed`);
     }
+}
+
+async function loadOrCreateCharacterChat() {
+    const character = characters[this_chid];
+    const response = await fetch('/api/characters/chats', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar_url: character.avatar, simple: true }),
+    });
+    if (!response.ok) throw new Error('Could not list SQLite chats for the character.');
+    const chats = await response.json();
+    const preferredName = String(character.chat || '');
+    const selected = chats.find(item => String(item.name || item.file_name).replace(/\.jsonl$/i, '') === preferredName)
+        || chats[0];
+    if (selected) {
+        character.chat = String(selected.name || selected.file_name).replace(/\.jsonl$/i, '');
+        beginChatLoad(character.chat, selected.chat_id || selected.file_id);
+        return getChat();
+    }
+
+    name2 = character.name;
+    character.chat = preferredName || `${name2} - ${humanizedDateTime()}`;
+    chat_metadata = {};
+    const firstMessage = getFirstMessage();
+    chat.splice(0, chat.length, ...(firstMessage.mes ? [firstMessage] : []));
+    ensureStableMessageIds(chat);
+    await createSqliteChat({
+        kind: 'character',
+        ownerKey: String(character.avatar || '').replace(/\.png$/i, ''),
+        name: character.chat,
+        metadata: chat_metadata,
+        messages: chat,
+        headers: getRequestHeaders(),
+    });
+    await getChatResult();
+    await eventSource.emit(event_types.CHAT_CREATED, { chatId: getCurrentChatId(), name: getCurrentChatName() });
 }
 
 async function getChatResult() {
     name2 = characters[this_chid].name;
-    let freshChat = false;
-    if (chat.length === 0) {
-        const message = getFirstMessage();
-        if (message.mes) {
-            chat.push(message);
-            freshChat = true;
-        }
-        // Make sure the chat appears on the server
-        await saveChatConditional();
-    }
     await loadItemizedPrompts(getCurrentChatId());
     await printMessages();
     select_selected_character(this_chid);
 
-    await eventSource.emit(event_types.CHAT_CHANGED, (getCurrentChatId()));
+    await eventSource.emit(event_types.CHAT_CHANGED, { chatId: getCurrentChatId(), name: getCurrentChatName(),
+        revision: getChatIdentity().revision });
     await appStateClient.completeChatChange(getCurrentChatId());
-    if (freshChat) await eventSource.emit(event_types.CHAT_CREATED);
 
     if (chat.length === 1) {
         const chat_id = (chat.length - 1);
@@ -7753,12 +7781,13 @@ function getFirstMessage() {
     return message;
 }
 
-export async function openCharacterChat(file_name) {
+export async function openCharacterChat(file_name, chatId = '') {
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
-    await appStateClient.guardChatChange(file_name);
+    await appStateClient.guardChatChange(chatId || file_name);
     await clearChat({ clearData: true });
     characters[this_chid].chat = file_name;
     chat_metadata = {};
+    beginChatLoad(file_name, chatId);
     await getChat();
     $('#selected_chat_pole').val(file_name);
     await createOrEditCharacter(new CustomEvent('newChat'));
@@ -8568,14 +8597,16 @@ export async function getPastCharacterChats(characterId = null) {
  */
 export function getCurrentChatDetails() {
     if (!characters[this_chid] && !selected_group) {
-        return { sessionName: '', group: null, characterName: '', avatarImgURL: '' };
+        return { id: '', sessionName: '', group: null, characterName: '', avatarImgURL: '', revision: 0 };
     }
 
     const group = selected_group ? groups.find(x => x.id === selected_group) : null;
-    const currentChat = selected_group ? group?.chat_id : characters[this_chid].chat;
+    const identity = getChatIdentity();
+    const currentChat = identity.name || (selected_group ? group?.chat_name || group?.chat_id : characters[this_chid].chat);
     const displayName = selected_group ? group?.name : characters[this_chid].name;
     const avatarImg = selected_group ? group?.avatar_url : getThumbnailUrl('avatar', characters[this_chid].avatar);
-    return { sessionName: currentChat, group: group, characterName: displayName, avatarImgURL: avatarImg };
+    return { id: identity.chatId, sessionName: currentChat, group: group, characterName: displayName,
+        avatarImgURL: avatarImg, revision: identity.revision };
 }
 
 /**
@@ -8639,13 +8670,15 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
         for (const chat of filteredData) {
             const isSelected = currentChat === chat.file_name;
             const template = $('#past_chat_template .select_chat_block_wrapper').clone();
-            template.find('.select_chat_block').attr('file_name', chat.file_name);
+            template.find('.select_chat_block').attr({ file_name: chat.file_name, chat_id: chat.chat_id,
+                chat_revision: chat.revision, chat_load_token: chat.load_token });
             template.find('.avatar img').attr('src', avatarImg);
             template.find('.select_chat_block_filename').text(chat.file_name);
             template.find('.chat_file_size').text(`(${chat.file_size},`);
             template.find('.chat_messages_num').text(`${chat.message_count} 💬)`);
             template.find('.select_chat_block_mes').text(chat.preview_message);
-            template.find('.PastChat_cross').attr('file_name', chat.file_name);
+            template.find('.PastChat_cross').attr({ file_name: chat.file_name, chat_id: chat.chat_id,
+                chat_revision: chat.revision, chat_load_token: chat.load_token });
             template.find('.chat_messages_date').text(timestampToMoment(chat.last_mes).format('lll'));
 
             if (isSelected) {
@@ -10660,15 +10693,11 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
 
     //Fix it; New chat doesn't create while open create character menu
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    const previousIdentity = getChatIdentity();
+    chat_file_for_del = getCurrentChatDetails()?.sessionName;
+    if (deleteCurrentChat) await saveChatConditional();
     await appStateClient.guardChatChange('');
     await clearChat({ clearData: true });
-
-    chat_file_for_del = getCurrentChatDetails()?.sessionName;
-
-    // Make it easier to find in backups
-    if (deleteCurrentChat) {
-        await saveChatConditional();
-    }
 
     if (selected_group) {
         await createNewGroupChat(selected_group);
@@ -10678,9 +10707,24 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         chat_metadata = {};
         characters[this_chid].chat = `${name2} - ${humanizedDateTime()}`;
         $('#selected_chat_pole').val(characters[this_chid].chat);
-        await getChat();
+        name2 = characters[this_chid].name;
+        const firstMessage = getFirstMessage();
+        chat.splice(0, chat.length, ...(firstMessage.mes ? [firstMessage] : []));
+        ensureStableMessageIds(chat);
+        await createSqliteChat({
+            kind: 'character',
+            ownerKey: String(characters[this_chid].avatar || '').replace(/\.png$/i, ''),
+            name: characters[this_chid].chat,
+            metadata: chat_metadata,
+            messages: chat,
+            headers: getRequestHeaders(),
+        });
+        await getChatResult();
+        await eventSource.emit(event_types.CHAT_CREATED, { chatId: getCurrentChatId(), name: getCurrentChatName() });
         await createOrEditCharacter(new CustomEvent('newChat'));
-        if (deleteCurrentChat) await delChat(chat_file_for_del + '.jsonl');
+        if (deleteCurrentChat && previousIdentity.chatId) {
+            await deleteSqliteChat({ headers: getRequestHeaders(), identity: previousIdentity });
+        }
     }
 }
 
@@ -10693,14 +10737,12 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
  * @param {string} param.newFileName New name for the chat (no JSONL extension)
  * @param {boolean} [param.loader=true] Whether to show loader during the operation
  */
-export async function renameGroupOrCharacterChat({ characterId, groupId, oldFileName, newFileName, loader: showLoader }) {
-    const currentChatId = getCurrentChatId();
-    const body = {
-        is_group: !!groupId,
-        avatar_url: characters[characterId]?.avatar,
-        original_file: `${oldFileName}.jsonl`,
-        renamed_file: `${newFileName.trim()}.jsonl`,
-    };
+export async function renameGroupOrCharacterChat({ characterId, groupId, oldFileName, newFileName,
+    loader: showLoader, chatId = '', revision = 0, loadToken = '' }) {
+    const currentIdentity = getChatIdentity();
+    const targetIdentity = chatId ? { chatId, name: oldFileName, revision: Number(revision), loadToken }
+        : currentIdentity;
+    const body = { original_file: `${oldFileName}.jsonl`, renamed_file: `${newFileName.trim()}.jsonl` };
 
     if (body.original_file === body.renamed_file) {
         console.debug('Chat rename cancelled, old and new names are the same');
@@ -10719,41 +10761,29 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
     }) : null;
 
     try {
-        const response = await fetch('/api/chats/rename', {
-            method: 'POST',
-            body: JSON.stringify(body),
-            headers: getRequestHeaders(),
-        });
-
-        if (!response.ok) {
-            throw new Error('Unsuccessful request.');
+        if (!targetIdentity.chatId || !targetIdentity.revision || !targetIdentity.loadToken) {
+            throw new Error('The chat must be loaded from SQLite before it can be renamed.');
         }
+        const data = await renameSqliteChat({ name: newFileName.trim(), headers: getRequestHeaders(), identity: targetIdentity });
+        newFileName = data.name;
 
-        const data = await response.json();
-
-        if (data.error) {
-            throw new Error('Server returned an error.');
-        }
-
-        if (data.sanitizedFileName) {
-            newFileName = data.sanitizedFileName;
-        }
-
-        if (groupId) {
-            await renameGroupChat(groupId, oldFileName, newFileName);
-        } else if (characterId !== undefined && String(characterId) === String(this_chid) && characters[characterId]?.chat === oldFileName) {
+        if (groupId && currentIdentity.chatId === targetIdentity.chatId) {
+            const group = groups.find(item => item.id === groupId);
+            if (group) group.chat_name = newFileName;
+        } else if (characterId !== undefined && String(characterId) === String(this_chid)
+            && currentIdentity.chatId === targetIdentity.chatId) {
             characters[characterId].chat = newFileName;
             $('#selected_chat_pole').val(characters[characterId].chat);
             await createOrEditCharacter();
         }
 
-        if (currentChatId) {
-            await reloadCurrentChat();
-        }
-
-        const eventData = { avatarId: body.avatar_url, groupId, oldFileName: body.original_file, newFileName: body.renamed_file };
+        const eventData = { chatId: targetIdentity.chatId, revision: data.revision,
+            avatarId: characters[characterId]?.avatar, groupId,
+            oldName: oldFileName, newName: newFileName,
+            oldFileName: body.original_file, newFileName: `${newFileName}.jsonl` };
         await eventSource.emit(event_types.CHAT_RENAMED, eventData);
-    } catch {
+    } catch (error) {
+        console.error('Chat rename failed:', error);
         await delay(500);
         await callGenericPopup('An error has occurred. Chat was not renamed.', POPUP_TYPE.TEXT);
     } finally {
@@ -11315,7 +11345,7 @@ jQuery(async function () {
      * @param {boolean} [fromSlashCommand=false] - Whether the deletion was triggered from a slash command.
      * @returns {Promise<void>}
      */
-    async function handleDeleteChat(chatFile, group, fromSlashCommand = false) {
+    async function handleDeleteChat(chatFile, group, fromSlashCommand = false, identity = null) {
         // Close past chat popup.
         $('#select_chat_cross').trigger('click');
 
@@ -11330,7 +11360,7 @@ jQuery(async function () {
             if (group) {
                 await deleteGroupChat(group, chatFile);
             } else {
-                await delChat(`${chatFile}.jsonl`);
+                await delChat(`${chatFile}.jsonl`, identity || getChatIdentity());
             }
         } catch (error) {
             loaderHandle.hide();
@@ -11352,17 +11382,23 @@ jQuery(async function () {
     $(document).on('click', '.PastChat_cross', async function (e, { fromSlashCommand = false } = {}) {
         e.stopPropagation();
         const deleteFileName = $(this).attr('file_name');
+        const identity = {
+            chatId: $(this).attr('chat_id') || '',
+            name: deleteFileName,
+            revision: Number($(this).attr('chat_revision') || 0),
+            loadToken: $(this).attr('chat_load_token') || '',
+        };
         console.debug('detected cross click for' + deleteFileName);
 
         // Skip confirmation if called from a slash command.
         if (fromSlashCommand) {
-            await handleDeleteChat(deleteFileName, selected_group, true);
+            await handleDeleteChat(deleteFileName, selected_group, true, identity);
             return;
         }
 
         const result = await callGenericPopup('<h3>' + t`Delete the Chat File?` + '</h3>', POPUP_TYPE.CONFIRM);
         if (result === POPUP_RESULT.AFFIRMATIVE) {
-            await handleDeleteChat(deleteFileName, selected_group, false);
+            await handleDeleteChat(deleteFileName, selected_group, false, identity);
         }
     });
 
@@ -11521,7 +11557,8 @@ jQuery(async function () {
 
     $(document).on('click', '.renameChatButton', async function (e) {
         e.stopPropagation();
-        const oldFileName = $(this).closest('.select_chat_block_wrapper').find('.select_chat_block_filename').text();
+        const block = $(this).closest('.select_chat_block_wrapper').find('.select_chat_block');
+        const oldFileName = block.find('.select_chat_block_filename').text();
 
         const popupText = await renderTemplateAsync('chatRename');
         const newName = await callGenericPopup(popupText, POPUP_TYPE.INPUT, oldFileName);
@@ -11531,7 +11568,16 @@ jQuery(async function () {
             return;
         }
 
-        await renameChat(oldFileName, newName);
+        await renameGroupOrCharacterChat({
+            characterId: this_chid,
+            groupId: selected_group,
+            oldFileName,
+            newFileName: newName,
+            loader: true,
+            chatId: block.attr('chat_id') || '',
+            revision: Number(block.attr('chat_revision') || 0),
+            loadToken: block.attr('chat_load_token') || '',
+        });
 
         await delay(250);
         $('#option_select_chat').trigger('click');
@@ -11548,6 +11594,8 @@ jQuery(async function () {
         const body = {
             is_group: !!selected_group,
             avatar_url: characters[this_chid]?.avatar,
+            groupId: selected_group || undefined,
+            chatId: $(this).closest('.select_chat_block_wrapper').find('.select_chat_block').attr('chat_id') || undefined,
             file: `${filename}.jsonl`,
             exportfilename: `${filename}.${format}`,
             format: format,

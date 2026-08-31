@@ -21,3 +21,44 @@ export async function readLorebookEntryRows(ids) {
 export async function readLorebookEntryMap(ids) {
     return new Map((await readLorebookEntryRows(ids)).map(row => [row.id, row]));
 }
+
+async function postLorebookHistory(action, scopeId) {
+    const response = await fetch(`/api/worldinfo/history/${action}`, {
+        method: 'POST',
+        headers: getLorebookRequestHeaders(),
+        body: JSON.stringify({ scopeId: String(scopeId || 'global') }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Lorebook history ${action} failed (HTTP ${response.status}).`);
+    return result;
+}
+
+export const listLorebookHistory = scopeId => postLorebookHistory('list', scopeId);
+export const undoLorebookHistory = scopeId => postLorebookHistory('undo', scopeId);
+export const redoLorebookHistory = scopeId => postLorebookHistory('redo', scopeId);
+export const clearLorebookHistory = scopeId => postLorebookHistory('clear', scopeId);
+
+export async function commitLorebookScopeState(scopeId, scopeState, expectedRevision) {
+    const response = await fetch('/api/worldinfo/scope/save', {
+        method: 'POST',
+        headers: getLorebookRequestHeaders(),
+        body: JSON.stringify({
+            scopeId: String(scopeId || 'global'),
+            mutationId: globalThis.crypto?.randomUUID?.() || `scope-${Date.now()}-${Math.random()}`,
+            expectedRevision,
+            scopeState,
+        }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Lorebook scope commit failed (HTTP ${response.status}).`);
+    return result;
+}
+
+export async function deleteLorebookScope(scopeId) {
+    const response = await fetch('/api/worldinfo/scope/delete', {
+        method: 'POST', headers: getLorebookRequestHeaders(), body: JSON.stringify({ scopeId }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Lorebook scope delete failed (HTTP ${response.status}).`);
+    return result;
+}

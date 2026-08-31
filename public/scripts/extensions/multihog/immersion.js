@@ -388,7 +388,7 @@ function getChatMessageCount() {
 
 function readPersistedImmersionSceneArtPath(chatId) {
     if (!chatId) return null;
-    const fromChat = getSettings().chatStates?.[chatId]?.lastImmersionSceneArtPath;
+    const fromChat = getSettings().lastImmersionSceneArtPath;
     if (fromChat) return fromChat;
     try {
         return sessionStorage.getItem(_lastLocSessionKey(chatId));
@@ -399,7 +399,7 @@ function readPersistedImmersionSceneArtPath(chatId) {
 
 function readPersistedImmersionSceneArtChatLen(chatId) {
     if (!chatId) return null;
-    const fromChat = getSettings().chatStates?.[chatId]?.lastImmersionSceneArtChatLen;
+    const fromChat = getSettings().lastImmersionSceneArtChatLen;
     if (fromChat != null && Number.isFinite(Number(fromChat))) return Number(fromChat);
     try {
         const raw = sessionStorage.getItem(_lastChatLenSessionKey(chatId));
@@ -414,12 +414,10 @@ function readPersistedImmersionSceneArtChatLen(chatId) {
 function persistImmersionSceneArtPath(chatId, path) {
     if (!chatId) return;
     const s = getSettings();
-    if (!s.chatStates) s.chatStates = {};
-    if (!s.chatStates[chatId]) s.chatStates[chatId] = {};
     if (path) {
-        s.chatStates[chatId].lastImmersionSceneArtPath = path;
+        s.lastImmersionSceneArtPath = path;
     } else {
-        delete s.chatStates[chatId].lastImmersionSceneArtPath;
+        delete s.lastImmersionSceneArtPath;
     }
     try {
         if (path) sessionStorage.setItem(_lastLocSessionKey(chatId), path);
@@ -431,12 +429,10 @@ function persistImmersionSceneArtPath(chatId, path) {
 function persistImmersionSceneArtChatLen(chatId, chatLen) {
     if (!chatId) return;
     const s = getSettings();
-    if (!s.chatStates) s.chatStates = {};
-    if (!s.chatStates[chatId]) s.chatStates[chatId] = {};
     if (chatLen != null && Number.isFinite(Number(chatLen))) {
-        s.chatStates[chatId].lastImmersionSceneArtChatLen = Number(chatLen);
+        s.lastImmersionSceneArtChatLen = Number(chatLen);
     } else {
-        delete s.chatStates[chatId].lastImmersionSceneArtChatLen;
+        delete s.lastImmersionSceneArtChatLen;
     }
     try {
         if (chatLen != null && Number.isFinite(Number(chatLen))) {

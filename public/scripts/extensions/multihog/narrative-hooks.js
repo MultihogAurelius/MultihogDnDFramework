@@ -12,10 +12,10 @@
  * circular import. This will be cleaned up when index.js is split.
  */
 
-import { getSettings, hydrateWorldProgressionFromChatState, persistWorldProgressionTimer, persistRouterLastRunWatermark, persistMapUpdaterLastRunTimestamp, persistMapUpdaterLastRunWatermark, persistMapUpdaterState, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, applyRelTierBadgeElement, showRelationshipFloatFeedback, saveChatState, getActiveChatId, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, shouldProcessRegexRelationshipUpdates, stripCoreMarkersForNarrator } from './state-manager.js';
+import { getSettings, persistWorldProgressionTimer, persistRouterLastRunWatermark, persistMapUpdaterLastRunTimestamp, persistMapUpdaterLastRunWatermark, persistMapUpdaterState, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, applyRelTierBadgeElement, showRelationshipFloatFeedback, saveChatState, getActiveChatId, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, shouldProcessRegexRelationshipUpdates, stripCoreMarkersForNarrator } from './state-manager.js';
 import { syncCombatProfile, isCombatActive } from './llm-client.js';
 import { parseQuestsFromMemo, extractCurrentTimeStr, cleanMessageContent, formatInWorldTime, memoForGmContext, stripPromptInjectionsFromUserText, stripCyoaAndPacingInjections } from './memo-processor.js';
-import { runRouterPass, saveSceneToLorebook, scanAssistantOutputForKeywords, parseInWorldMinutes, runWorldProgressionPass, updateLorebookEntry, getLorebookManifest, rollbackRouterPass, isRouterRunning, syncDungeonMapsToLocationLorebook } from './router.js';
+import { runRouterPass, saveSceneToLorebook, scanAssistantOutputForKeywords, parseInWorldMinutes, runWorldProgressionPass, updateLorebookEntry, getLorebookManifest, rollbackRouterPass, isRouterRunning, syncDungeonMapsToLocationLorebook, persistLorebookScopeState } from './router.js';
 import { getActiveMapUpdaterSiteRoot, maybeRollbackMapUpdaterForSwipe, runMapUpdaterPass, shouldForceBuildingPopulationPass, stopMapUpdaterPass } from './map-updater.js';
 import { maybeRollbackMapEvolutionForSwipe, maybeRunMapEvolution, stopMapEvolutionPass } from './map-evolution.js';
 import { formatNarratorSiteActivity } from './map-evolution-lib.js';
@@ -87,7 +87,7 @@ function syncDungeonLoreAgentActivation(settings, dungeonState, currentLocation,
         active: settings.activeRouterKeys || [],
         keyword: settings.keywordActivatedKeys || [],
     });
-    if (before !== after) void saveSettings();
+    if (before !== after) void persistLorebookScopeState();
     return activeSite;
 }
 
@@ -1283,9 +1283,8 @@ export function installInterceptor() {
         if (!skipInjection && (settings.enabled || cyoaActive || pacingInject)) {
             if (settings.enabled) {
                 // [PLAYER_CHARACTER] — always injected at the top of the core block
-                const curChatId = SillyTavern.getContext().chatId || globalThis._rpgCurrentChatId?.();
-                if (curChatId && settings.chatStates?.[curChatId]?.playerCharacter) {
-                    const pc = settings.chatStates[curChatId].playerCharacter;
+                if (settings.playerCharacter) {
+                    const pc = settings.playerCharacter;
                     injections += `[PLAYER_CHARACTER]\nName: ${pc.name}\n${pc.bio}\n[/PLAYER_CHARACTER]\n\n`;
                     if (settings.debugMode) console.log("Player Character injected.");
                 }
@@ -1847,26 +1846,11 @@ async function maybeRollbackRouterPassForSwipe(msg) {
 
     const runId = msg.extra.rpgRouterRunId;
     const postWm = msg.extra.rpgRouterPostPassWatermark;
-    const latest = settings.routerHistory?.[0];
-
-    // Only auto-rollback if this pass is still the most recent one in history.
-    let historyIndex = -1;
-    if (runId && latest?.runId === runId) {
-        historyIndex = 0;
-    } else if (!runId && postWm !== undefined && settings.routerLastRunChatLength === postWm) {
-        historyIndex = 0; // legacy passes stamped before runId existed
-    }
-
-    if (historyIndex < 0) {
-        console.log('[RPG Tracker] Lorebook Agent swipe rollback skipped: pass superseded or no matching history entry.');
-        recordSchedulerEvent('la_swipe_rollback_skipped', { reason: 'no_history_match', runId, postWm, currentSwipeId });
-        clearRouterSwipeMarkers(msg);
-        return;
-    }
+    const historyIndex = 0;
 
     console.log(`[RPG Tracker] Lorebook Agent pass was based on abandoned swipe ${msg.extra.rpgRouterRanForSwipe}→${currentSwipeId}; rolling back and re-priming run-every.`);
     recordSchedulerEvent('la_swipe_rollback_attempt', { historyIndex, runId, fromSwipe: msg.extra.rpgRouterRanForSwipe, toSwipe: currentSwipeId });
-    const ok = await rollbackRouterPass(historyIndex);
+    const ok = await rollbackRouterPass();
     if (ok) {
         clearRouterSwipeMarkers(msg);
         const primeTo = Math.max(0, (settings.routerRunEvery || 1) - 1);
@@ -3111,7 +3095,6 @@ async function maybeRunWorldProgression() {
     const currentMinutes = parseInWorldMinutes(timeStr);
     if (currentMinutes < 0) return; // can't parse time → skip
 
-    hydrateWorldProgressionFromChatState();
     const lastFiredLabel = settings.worldProgressionLastFiredPeriodLabel || '';
     const lastFired = lastFiredLabel ? parseInWorldMinutes(lastFiredLabel) : null;
     const intervalMinutes = (settings.worldProgressionIntervalHours || 24) * 60;

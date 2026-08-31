@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import express from 'express';
-import _ from 'lodash';
 import bytes from 'bytes';
 
 import { getConfigValue } from '../util.js';
@@ -13,7 +12,6 @@ import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-ty
 import { AppStateError } from '../app-state/errors.js';
 import { getAppStateRepository } from '../app-state/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
-import { createLorebookBackup, createScheduledLorebookBackups } from '../lorebooks/backup.js';
 
 const ENABLE_EXTENSIONS = !!getConfigValue('extensions.enabled', true, 'boolean');
 const ENABLE_EXTENSIONS_AUTO_UPDATE = !!getConfigValue('extensions.autoUpdate', true, 'boolean');
@@ -23,39 +21,33 @@ const REQUEST_COMPRESSION_MIN = bytes.parse(getConfigValue('performance.requestC
 const REQUEST_COMPRESSION_MAX = bytes.parse(getConfigValue('performance.requestCompression.maxPayloadSize', '8mb'));
 const REQUEST_COMPRESSION_TIMEOUT = Number(getConfigValue('performance.requestCompression.timeout', 3000, 'number'));
 
-// 10 minutes
-const AUTOSAVE_INTERVAL = 10 * 60 * 1000;
+// One verified daily/weekly backup sweep; filenames make each period idempotent.
+const BACKUP_INTERVAL = 24 * 60 * 60 * 1000;
 
 /**
- * Map of functions to trigger database backups for a user.
- * @type {Map<string, function>}
+ * One daily database-backup timer per user.
+ * @type {Map<string, NodeJS.Timeout>}
  */
-const AUTOSAVE_FUNCTIONS = new Map();
+const BACKUP_TIMERS = new Map();
 
 /**
  * Triggers autosave for a user every 10 minutes.
  * @param {string} handle User handle
  * @returns {void}
  */
-function triggerAutoSave(handle) {
-    if (!AUTOSAVE_FUNCTIONS.has(handle)) {
-        const throttledAutoSave = _.throttle(async () => {
-            try {
-                const repository = getAppStateRepository(getUserDirectories(handle).root);
-                const lorebookRepository = getLorebookRepository(getUserDirectories(handle).root);
-                await createDatabaseBackup(repository, 'daily');
-                await createLorebookBackup(lorebookRepository, 'daily');
-            } catch (error) {
-                console.error('[App State] Scheduled backup failed:', error);
-            }
-        }, AUTOSAVE_INTERVAL);
-        AUTOSAVE_FUNCTIONS.set(handle, throttledAutoSave);
-    }
-
-    const functionToCall = AUTOSAVE_FUNCTIONS.get(handle);
-    if (functionToCall && typeof functionToCall === 'function') {
-        functionToCall();
-    }
+function scheduleBackups(handle) {
+    if (BACKUP_TIMERS.has(handle)) return;
+    const run = async () => {
+        try {
+            const directories = getUserDirectories(handle);
+            await createScheduledBackups(getAppStateRepository(directories.root));
+        } catch (error) {
+            console.error('[App State] Scheduled backup failed:', error);
+        }
+    };
+    const timer = setInterval(() => void run(), BACKUP_INTERVAL);
+    timer.unref?.();
+    BACKUP_TIMERS.set(handle, timer);
 }
 
 /**
@@ -129,6 +121,12 @@ export const router = express.Router();
 
 router.post('/save', function (request, response) {
     try {
+        if (!request.body?.mutationId || !Number.isInteger(request.body?.expectedRevision)) {
+            return response.status(428).json({
+                error: 'Revisioned settings save contract is required.',
+                code: 'REVISION_CONTRACT_REQUIRED',
+            });
+        }
         const repository = getAppStateRepository(request.user.directories.root);
         const result = repository.commitDocument({
             type: DOCUMENT_TYPES.NATIVE_SETTINGS,
@@ -137,7 +135,6 @@ router.post('/save', function (request, response) {
             expectedRevision: request.body.expectedRevision,
             mutationId: request.body.mutationId,
         });
-        triggerAutoSave(request.user.profile.handle);
         response.json(result);
     } catch (err) {
         sendAppStateError(response, err);
@@ -240,9 +237,7 @@ router.post('/load-snapshot', getFileNameValidationFunction('name'), async (requ
 router.post('/make-snapshot', async (request, response) => {
     try {
         const repository = getAppStateRepository(request.user.directories.root);
-        const lorebookRepository = getLorebookRepository(request.user.directories.root);
         await createDatabaseBackup(repository, 'manual');
-        await createLorebookBackup(lorebookRepository, 'manual');
         response.sendStatus(204);
     } catch (error) {
         sendAppStateError(response, error);
@@ -259,8 +254,7 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
 export async function init() {
     for (const handle of await getAllUserHandles()) {
         const repository = getAppStateRepository(getUserDirectories(handle).root);
-        const lorebookRepository = getLorebookRepository(getUserDirectories(handle).root);
         await createScheduledBackups(repository);
-        await createScheduledLorebookBackups(lorebookRepository);
+        scheduleBackups(handle);
     }
 }

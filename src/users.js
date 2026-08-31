@@ -26,7 +26,6 @@ import { extensionsEnabledFeatureGuard } from './endpoints/extensions.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from './app-state/document-types.js';
 import { getAppStateRepository } from './app-state/registry.js';
 import { createDatabaseBackup } from './app-state/backup.js';
-import { createLorebookBackup } from './lorebooks/backup.js';
 import { getLorebookRepository } from './lorebooks/registry.js';
 
 export const KEY_PREFIX = 'user:';
@@ -1155,7 +1154,6 @@ export async function createBackupArchive(handle, response) {
 
     console.info('Backup requested for', handle);
     await createDatabaseBackup(getAppStateRepository(directories.root), 'manual');
-    await createLorebookBackup(getLorebookRepository(directories.root, directories.worlds), 'manual');
     const archive = archiver('zip');
 
     archive.on('error', function (err) {

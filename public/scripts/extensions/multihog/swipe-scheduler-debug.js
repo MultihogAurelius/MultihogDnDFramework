@@ -92,7 +92,6 @@ export function getSchedulerSnapshot() {
     const tick = internals.routerAutoTick ?? 0;
     const nextIn = runEvery > 1 ? Math.max(0, runEvery - tick) : 0;
 
-    const hist0 = settings.routerHistory?.[0];
     const lastDecision = internals.lastTickDecision || null;
 
     return {
@@ -130,12 +129,6 @@ export function getSchedulerSnapshot() {
             chatLength: chat.length,
             delta: chat.length - (settings.routerLastRunChatLength ?? 0),
         },
-        routerHistoryHead: hist0 ? {
-            timestamp: hist0.timestamp,
-            runId: hist0.runId,
-            routerLastRunChatLength: hist0.routerLastRunChatLength,
-            bookCount: Object.keys(hist0.bookSnapshots || {}).length,
-        } : null,
         lastAiMessage: lastAi ? {
             index: chat.indexOf(lastAi),
             swipe_id: lastAi.swipe_id ?? 0,
@@ -164,7 +157,6 @@ export function dumpSchedulerState() {
     console.log('generation', snap.generation);
     console.log('flags', snap.flags);
     console.log('watermark', snap.watermark);
-    console.log('routerHistoryHead', snap.routerHistoryHead);
     console.log('lastAiMessage', snap.lastAiMessage);
     console.log('recentEvents', snap.recentEvents);
     console.log('full', snap);

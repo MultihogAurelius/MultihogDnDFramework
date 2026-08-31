@@ -1,4 +1,4 @@
-import { getSettings, getNpcRelationshipMaxDefault, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, recordDeletedCustomTags, clearDeletedCustomTagTombstones, removeChatSetupCatalogEntries, getChatSetupItemScope, setChatSetupItemScope, setChatSetupItemEnabled } from './state-manager.js';
+import { getSettings, getNpcRelationshipMaxDefault, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, removeChatSetupCatalogEntries, getChatSetupItemScope, setChatSetupItemScope, setChatSetupItemEnabled } from './state-manager.js';
 import { sendStateRequest } from './llm-client.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
@@ -664,8 +664,6 @@ export function openCustomFieldEditor(index) {
                     gameSystem.customFieldTag = rawTag;
                 }
             }
-            recordDeletedCustomTags(oldTag);
-            clearDeletedCustomTagTombstones(rawTag);
             if (live.blockOrder) {
                 const idx = live.blockOrder.indexOf(oldTag);
                 if (idx !== -1) live.blockOrder[idx] = rawTag;
@@ -709,7 +707,6 @@ export function openCustomFieldEditor(index) {
                 live.blockOrder = live.blockOrder.filter(t => t.toUpperCase() !== String(deletedTag).toUpperCase());
             }
             removeChatSetupCatalogEntries(live, { customFieldTags: [deletedTag] });
-            recordDeletedCustomTags(deletedTag);
             saveSettings(true);
             refreshOrderList();
             refreshRenderedView();
@@ -967,7 +964,7 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, onSa
         if (!isNaN(ps) && ps >= 1) {
             s.modulePageSizes[blockTag.toUpperCase()] = ps;
         }
-        // Apply text first, then persist so the checkpoint captures the completed edit.
+        // Apply text first, then persist the completed edit as one campaign revision.
         onSave(textEl.value);
         close();
     };
@@ -1186,7 +1183,6 @@ export async function importModulesFromJson(jsonString) {
             s.customFields.push(newField);
             if (!s.blockOrder.includes(m.tag)) s.blockOrder.push(m.tag);
         }
-        clearDeletedCustomTagTombstones(m.tag);
         importedCount++;
     }
 

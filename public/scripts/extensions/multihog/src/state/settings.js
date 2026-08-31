@@ -15,10 +15,6 @@ import {
     PORTRAIT_LOCATION_SYSTEM_PROMPT_WITH_NPCS_V1,
 } from './portrait-prompts.js';
 import { bindGetSettings } from './settings-ref.js';
-import {
-    enforceRealtimeVisualizationDisabled,
-    setRealtimeVisualizationDisabled,
-} from './realtime-visualization-guard.js';
 import { migrateChatSetupCatalogs } from './chat-setup.js';
 import { LOREBOOK_RUNTIME_FRAGMENT_KEYS } from './lorebook-runtime-fragments.js';
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../../map-architect-prompt.js';
@@ -85,24 +81,16 @@ function getSettingsInternal(extensionSettings) {
     
     const s = extensionSettings[MODULE_NAME];
 
-    // Custom tracker definitions are framework configuration, not chat state.
-    // Older Chat Link snapshots kept a separate customFields list per chat, so a
-    // module created in one chat appeared to vanish when another chat was loaded.
-    // Merge those legacy lists once, then leave definitions global going forward.
+    // SQLite bootstrap already split campaign state from global configuration.
+    // Never let retired browser/file recovery authorities re-enter the live model.
+    for (const retiredKey of [
+        'chatStates', 'chatStateProjectionOwner', '_persistence', 'routerHistory',
+        'profiles', 'activeProfile', 'memoPersistedAt', 'memoPersistedBy',
+        'lastSeenPromptDefaultsSnapshot',
+        'stashedMainSysprompt', 'mainSyspromptBackupEnabled', 'syspromptStashArmed',
+    ]) delete s[retiredKey];
+
     if (s.customFieldsGlobalizedVersion !== 1) {
-        const fields = Array.isArray(s.customFields) ? s.customFields : [];
-        const seenTags = new Set(fields.map(field => String(field?.tag || '').toUpperCase()).filter(Boolean));
-        for (const snapshot of Object.values(s.chatStates || {})) {
-            if (!snapshot || typeof snapshot !== 'object') continue;
-            for (const field of Array.isArray(snapshot.customFields) ? snapshot.customFields : []) {
-                const tag = String(field?.tag || '').toUpperCase();
-                if (!tag || seenTags.has(tag)) continue;
-                fields.push(JSON.parse(JSON.stringify(field)));
-                seenTags.add(tag);
-            }
-            delete snapshot.customFields;
-        }
-        s.customFields = fields;
         s.customFieldsGlobalizedVersion = 1;
     }
 
@@ -655,9 +643,6 @@ function getSettingsInternal(extensionSettings) {
             );
     }
 
-    // ── MIGRATION: strip global UI prefs out of chatStates (Chat Link clobber fix) ─
-    stripChatStateGlobalUiPrefs(s);
-
     // NOTE: Do NOT sniff-and-replace stockPrompts here on every getSettings().
     // That wiped themed/custom module prompts (e.g. 40k COMBAT). Stock / tracker /
     // sysprompt / agent prompt upgrades run ONLY via the post-update "Prompt Defaults
@@ -756,7 +741,6 @@ function getSettingsInternal(extensionSettings) {
     if (isOlderThan(s.settingsVersion, '5.5.15')) {
         s.portraitAutoGenerateSceneView = false;
         s.portraitRegenerateVisitedLocations = false;
-        setRealtimeVisualizationDisabled(true);
         s.settingsVersion = '5.5.15';
     }
 
@@ -774,9 +758,6 @@ function getSettingsInternal(extensionSettings) {
             order[qi] = homebrewKey;
         };
         swapQuestsHomebrewOrder(s.syspromptSectionOrder);
-        for (const snapshot of Object.values(s.chatStates || {})) {
-            swapQuestsHomebrewOrder(snapshot?.setup?.syspromptSectionOrder);
-        }
         s.settingsVersion = '5.5.16';
     }
 
@@ -1050,9 +1031,6 @@ function getSettingsInternal(extensionSettings) {
             order[ri] = homebrewKey;
         };
         swapHomebrewRelationshipOrder(s.syspromptSectionOrder);
-        for (const snapshot of Object.values(s.chatStates || {})) {
-            swapHomebrewRelationshipOrder(snapshot?.setup?.syspromptSectionOrder);
-        }
         s.settingsVersion = '2026.8.49.1';
     }
 
@@ -1144,7 +1122,6 @@ function getSettingsInternal(extensionSettings) {
         }
     }
 
-    enforceRealtimeVisualizationDisabled(s);
 
     // Old shipped default (2500) is too small for a JSON map pass — the output
     // stream is killed. Treat it as unset so existing chats pick up 25000.
@@ -1164,10 +1141,6 @@ function getSettingsInternal(extensionSettings) {
     // who already had 0 saved. After this flag is persisted, 0 stays a valid choice.
     if (!s.keywordOverflowMigratedTo6) {
         if (Number(s.routerMaxKeywordOverflow) === 0) s.routerMaxKeywordOverflow = 6;
-        for (const snapshot of Object.values(s.chatStates || {})) {
-            if (!snapshot || typeof snapshot !== 'object') continue;
-            if (Number(snapshot.routerMaxKeywordOverflow) === 0) snapshot.routerMaxKeywordOverflow = 6;
-        }
         s.keywordOverflowMigratedTo6 = true;
     }
 
@@ -1175,10 +1148,6 @@ function getSettingsInternal(extensionSettings) {
     // persisted only after this pass, so it cannot skip the first upgrade.
     if (!s.maxActiveKeysMigratedTo12) {
         if (Number(s.routerMaxActivations) === 8) s.routerMaxActivations = 12;
-        for (const snapshot of Object.values(s.chatStates || {})) {
-            if (!snapshot || typeof snapshot !== 'object') continue;
-            if (Number(snapshot.routerMaxActivations) === 8) snapshot.routerMaxActivations = 12;
-        }
         s.maxActiveKeysMigratedTo12 = true;
     }
 
@@ -1279,7 +1248,7 @@ function getSettingsInternal(extensionSettings) {
             'worldProgressionRandomizeConflicts',
             'worldProgressionRandomConflictCount',
         ];
-        const targets = [s, ...Object.values(s.chatStates || {}), ...Object.values(s.profiles || {})];
+        const targets = [s];
         for (const target of targets) {
             if (!target || typeof target !== 'object') continue;
             for (const key of retiredEntityFocusKeys) delete target[key];
@@ -1443,10 +1412,8 @@ export function migrateCustomFields() {
 
 
 /**
- * Global UI / connection prefs that must NOT live in chatStates.
- * Chat Link used to snapshot these; loadChatState then overwrote live settings on every
- * F5/code reload with a stale partition — auto-image-gen, immersion, connections, etc.
- * Memo/modules/portraits/WP timers stay per-chat; these stay global.
+ * Legacy classification retained for extension API compatibility. Explicit
+ * global/campaign documents now enforce ownership at the persistence boundary.
  */
 export const CHAT_STATE_GLOBAL_UI_KEYS = [
     'portraitGeneratorSource',
@@ -1515,8 +1482,7 @@ export const CHAT_STATE_GLOBAL_UI_KEYS = [
     'mapEvolutionCompressThreshold',
     'mapEvolutionNarratorCommitTokens',
     'mapEvolutionCompressSystemPrompt',
-    // Tick targeting is operational campaign state: mapped roots differ by chat.
-    // Keep these fields in chatStates so reload restores the active campaign's choices.
+    // Tick targeting remains operational campaign state.
     'mapEvolutionSystemPrompt',
     'worldConnectionSource',
     'worldConnectionProfileId',
@@ -1557,22 +1523,5 @@ export const CHAT_STATE_GLOBAL_UI_KEYS = [
     'dayNightCycleEnabled',
     'xpBarAtBottom',
 ];
-
-/** Strip global UI keys from every chatStates partition (one-shot hygiene on load/save). */
-export function stripChatStateGlobalUiPrefs(settings) {
-    const states = settings?.chatStates;
-    if (!states || typeof states !== 'object') return false;
-    let changed = false;
-    for (const part of Object.values(states)) {
-        if (!part || typeof part !== 'object') continue;
-        for (const key of CHAT_STATE_GLOBAL_UI_KEYS) {
-            if (Object.prototype.hasOwnProperty.call(part, key)) {
-                delete part[key];
-                changed = true;
-            }
-        }
-    }
-    return changed;
-}
 
 bindGetSettings(getSettings);

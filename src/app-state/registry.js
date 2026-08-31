@@ -1,6 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { AppStateError } from './errors.js';
 import { migrateLegacySettings } from './migration.js';
-import { absorbPortraitFilesIntoRepository } from './portrait-file-links.js';
 import { AppStateRepository } from './repository.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 
@@ -27,8 +29,11 @@ export function initializeAppStateRoot(userRoot) {
     try {
         const repository = new AppStateRepository(userRoot);
         migrateLegacySettings(repository, userRoot);
-        try { absorbPortraitFilesIntoRepository(repository, userRoot); } catch (error) {
-            console.warn('[App State] Portrait file absorption failed:', error);
+        for (const filename of ['multihog_state_a.bin', 'multihog_state_b.bin']) {
+            const retired = path.join(userRoot, 'files', filename);
+            try { fs.rmSync(retired, { force: true }); } catch (error) {
+                console.warn(`[App State] Could not remove retired checkpoint ${filename}:`, error.message);
+            }
         }
         repositories.set(userRoot, repository);
         failures.delete(userRoot);

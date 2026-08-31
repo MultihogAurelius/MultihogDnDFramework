@@ -81,8 +81,8 @@ describe('onboarding Player Card and ST persona options', () => {
         expect(helpHeadingIndex).toBeGreaterThan(mapEvoIndex);
         expect(helpIndex).toBeGreaterThan(helpHeadingIndex);
         expect(html).toContain('Persistent Maps section of the settings');
-        expect(html).toContain('Multihog D&amp;D Framework auto-applies its own system prompt.');
-        expect(html).toContain('General &amp; Visuals -> Core -> Restore backup to Main.');
+        expect(html).toContain('Multihog D&amp;D Framework owns Quick Prompt Main');
+        expect(html).toContain('Use Custom System Prompt mode when you want to manage Main yourself.');
         expect(html).toContain('A summarizer is <b>mandatory</b> for this extension to compress the context.');
         expect(html).toContain('href="https://github.com/Lodactio/Extension-Summaryception"');
         expect(html).toContain('hides verbatim messages');

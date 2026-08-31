@@ -23,33 +23,13 @@ export function splitLegacySettings(legacySettings) {
     nativeSettings.extension_settings = extensionSettings;
 
     const trackerSettings = tracker && typeof tracker === 'object' && !Array.isArray(tracker) ? clone(tracker) : {};
-    const states = trackerSettings.chatStates && typeof trackerSettings.chatStates === 'object'
-        ? trackerSettings.chatStates
-        : {};
-    const owner = String(trackerSettings.chatStateProjectionOwner || '').trim();
-    const projectionPresent = MULTIHOG_CAMPAIGN_PROJECTION_KEYS.some(key => Object.hasOwn(trackerSettings, key));
-
-    if (projectionPresent && Object.keys(states).length > 0 && !owner) {
-        throw new MigrationError('Multihog has a live campaign projection but no explicit chatStateProjectionOwner. Refusing to guess.');
-    }
-    if (owner && !Object.hasOwn(states, owner)) {
-        throw new MigrationError('chatStateProjectionOwner does not identify an existing campaign.', { owner });
-    }
-
-    const campaigns = new Map(Object.entries(states).map(([chatId, state]) => [chatId, clone(state || {})]));
-    if (owner) {
-        const ownerState = campaigns.get(owner);
-        for (const key of MULTIHOG_CAMPAIGN_PROJECTION_KEYS) {
-            if (Object.hasOwn(trackerSettings, key)) ownerState[key] = clone(trackerSettings[key]);
-        }
-        campaigns.set(owner, ownerState);
-    }
-
+    // Stage 1's destructive reset deliberately removed campaigns. Initial
+    // SQLite adoption must not recreate them from an old settings projection.
     delete trackerSettings.chatStates;
     delete trackerSettings.chatStateProjectionOwner;
     for (const key of MULTIHOG_CAMPAIGN_PROJECTION_KEYS) delete trackerSettings[key];
 
-    return { nativeSettings, multihogGlobal: trackerSettings, campaigns, projectionOwner: owner || null };
+    return { nativeSettings, multihogGlobal: trackerSettings };
 }
 
 export function migrateLegacySettings(repository, userRoot) {
@@ -74,7 +54,6 @@ export function migrateLegacySettings(repository, userRoot) {
     const documents = [
         { type: DOCUMENT_TYPES.NATIVE_SETTINGS, key: SINGLETON_DOCUMENT_KEY, value: split.nativeSettings },
         { type: DOCUMENT_TYPES.MULTIHOG_GLOBAL, key: SINGLETON_DOCUMENT_KEY, value: split.multihogGlobal },
-        ...[...split.campaigns].map(([key, value]) => ({ type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key, value })),
     ];
     const manifest = {
         version: 1,
@@ -83,8 +62,7 @@ export function migrateLegacySettings(repository, userRoot) {
         sourceChecksum,
         nativeDocumentCount: 1,
         multihogGlobalDocumentCount: 1,
-        multihogCampaignDocumentCount: split.campaigns.size,
-        projectionOwner: split.projectionOwner,
+        multihogCampaignDocumentCount: 0,
     };
     repository.importDocuments(documents, manifest);
 

@@ -9,6 +9,7 @@ import { validateAssetFileName } from './assets.js';
 import { clientRelativePath } from '../util.js';
 
 export const router = express.Router();
+const RETIRED_MULTIHOG_STATE_FILES = new Set(['multihog_state_a.bin', 'multihog_state_b.bin']);
 
 router.post('/sanitize-filename', async (request, response) => {
     try {
@@ -33,6 +34,10 @@ router.post('/upload', async (request, response) => {
 
         if (!request.body.data) {
             return response.status(400).send('No upload data specified');
+        }
+
+        if (RETIRED_MULTIHOG_STATE_FILES.has(String(request.body.name).toLowerCase())) {
+            return response.status(410).send('Legacy Multihog checkpoint uploads are retired.');
         }
 
         // Validate filename

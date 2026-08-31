@@ -153,7 +153,7 @@ describe('prompt + router wiring for required category', () => {
     });
 
     it('applyAction resolves category via resolveRecordCategoryTag and skips unknown', () => {
-        expect(routerSource).toContain('resolveRecordCategoryTag(rec, knownCatTags, unambiguousFallbackTag)');
+        expect(routerSource).toContain('resolveRecordCategoryTag(record, knownTags, fallbackTag)');
         expect(routerSource).toContain('missing or unrecognized category');
         expect(routerSource).toContain('const writableCategoryMap = buildRouterCategoryMap(settings)');
         expect(routerSource).not.toContain('idealTargetBook = catName ? (prefix ? `${prefix}_${catMap[catName]}` : catMap[catName]) : baseBook');

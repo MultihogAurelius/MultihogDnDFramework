@@ -4,9 +4,7 @@ import { extractCharacterBlock } from '../src/state/router-utils.js';
 
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 const defaultsSource = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
-const persistenceSource = readFileSync(new URL('../src/state/chat-persistence.js', import.meta.url), 'utf8');
-const loaderSource = readFileSync(new URL('../src/features/chat/chat-state-loader.js', import.meta.url), 'utf8');
-const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+const storeSource = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
 const characterCreatorSource = readFileSync(new URL('../character-creator.js', import.meta.url), 'utf8');
 
 describe('extractCharacterBlock', () => {
@@ -28,9 +26,9 @@ describe('cold-start PC [CHARACTER] seed wiring', () => {
     });
 
     it('persists and restores the flag per chat', () => {
-        expect(persistenceSource).toContain('pcCharacterBlockSeeded: !!s.pcCharacterBlockSeeded');
-        expect(loaderSource).toContain('s.pcCharacterBlockSeeded = !!saved.pcCharacterBlockSeeded');
-        expect(indexSource).toContain('s.pcCharacterBlockSeeded = false');
+        expect(storeSource).toContain("'pcCharacterBlockSeeded'");
+        expect(storeSource).toContain('applyCampaignState(runtime, data.campaign?.value)');
+        expect(storeSource).toContain("? campaign[key]");
     });
 
     it('injects the CHARACTER block once on the first runRouterPass into both prompts', () => {

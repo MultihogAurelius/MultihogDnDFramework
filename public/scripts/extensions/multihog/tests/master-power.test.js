@@ -87,12 +87,12 @@ describe('master framework power button', () => {
         expect(chatLoaderSource).toContain('if (isLorebookAgentRuntimeActive(s))');
     });
 
-    it('restores the backed-up Main prompt and aborts agents when master power turns off', () => {
+    it('leaves managed Main unchanged and aborts agents when master power turns off', () => {
         expect(indexSource).toContain('async function handleTrackerEnabledChange(settings, enabled)');
         const start = indexSource.indexOf('async function handleTrackerEnabledChange(settings, enabled)');
         const end = indexSource.indexOf('let _autoApplyTimer', start);
         const body = indexSource.slice(start, end);
-        expect(body).toContain('restoreTrackedMainSysprompt(settings)');
+        expect(body).not.toContain('restoreTrackedMainSysprompt');
         expect(body).toContain('stopRouterPass()');
         expect(body).toContain('stopMapUpdaterPass()');
         expect(body).toContain('stopMapEvolutionPass()');

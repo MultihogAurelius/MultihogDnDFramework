@@ -277,9 +277,10 @@ function scrubAppState(database) {
         ]) deleteTable(database, table);
         deleteTable(database, 'documents', 'document_type = ?', ['multihog-campaign']);
         if (tableExists(database, 'app_metadata')) {
-            database.prepare(`DELETE FROM app_metadata WHERE key IN (
-                'migration-manifest', 'unified-migration', 'unified-lore-imported', 'chat-jsonl-import-v1'
-            )`).run();
+            // The unified/app/lore migration markers describe the authority and
+            // must survive a content reset. Removing them makes the next startup
+            // mistake a healthy settings-only database for an unfinished migration.
+            database.prepare("DELETE FROM app_metadata WHERE key = 'chat-jsonl-import-v1'").run();
         }
         updateDocument(database, 'native-settings', scrubNativeSettings, now);
         updateDocument(database, 'multihog-global', scrubMultihogGlobal, now);

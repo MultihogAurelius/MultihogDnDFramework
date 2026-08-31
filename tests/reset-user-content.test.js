@@ -168,6 +168,10 @@ describe('one-time user content reset', () => {
                 fs.mkdirSync(directory, { recursive: true });
             }
             app = new AppStateRepository(fixture.userRoot);
+            app.setMetadata('migration-manifest', JSON.stringify({ version: 1, sourceFile: 'settings.json' }));
+            app.setMetadata('unified-migration', JSON.stringify({ completedAt: Date.now() }));
+            app.setMetadata('unified-app-imported', JSON.stringify({ importedAt: Date.now() }));
+            app.setMetadata('unified-lore-imported', String(Date.now()));
             lore = new LorebookRepository(fixture.userRoot, { worldsDirectory: directories.worlds, importExisting: false });
             chats = new ChatStateRepository(directories, { importExisting: false });
             const created = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Must vanish',
@@ -186,6 +190,9 @@ describe('one-time user content reset', () => {
                 expect(database.prepare('SELECT count(*) AS count FROM lorebooks').get().count).toBe(0);
                 expect(database.prepare(`SELECT count(*) AS count FROM documents
                     WHERE document_type = 'multihog-campaign'`).get().count).toBe(0);
+                for (const key of ['migration-manifest', 'unified-migration', 'unified-app-imported', 'unified-lore-imported']) {
+                    expect(database.prepare('SELECT value FROM app_metadata WHERE key = ?').get(key)?.value).toBeTruthy();
+                }
                 expect(database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
             } finally { database.close(); }
         } finally {

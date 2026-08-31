@@ -40,6 +40,25 @@ export function migrateLegacySettings(repository, userRoot) {
 
     const legacyPath = path.join(userRoot, SETTINGS_FILE);
     if (!fs.existsSync(legacyPath)) {
+        if (repository.getMetadata('unified-migration')) {
+            const sourceChecksum = crypto.createHash('sha256').update('blank-unified-settings-v1').digest('hex');
+            const documents = [
+                { type: DOCUMENT_TYPES.NATIVE_SETTINGS, key: SINGLETON_DOCUMENT_KEY, value: {} },
+                { type: DOCUMENT_TYPES.MULTIHOG_GLOBAL, key: SINGLETON_DOCUMENT_KEY, value: {} },
+            ];
+            const manifest = {
+                version: 1,
+                sourceFile: null,
+                sourceBytes: 0,
+                sourceChecksum,
+                nativeDocumentCount: 1,
+                multihogGlobalDocumentCount: 1,
+                multihogCampaignDocumentCount: 0,
+                initializedBlank: true,
+            };
+            repository.importDocuments(documents, manifest);
+            return manifest;
+        }
         throw new MigrationError(`Legacy ${SETTINGS_FILE} was not found. Refusing to initialize an empty database.`);
     }
     const source = fs.readFileSync(legacyPath);

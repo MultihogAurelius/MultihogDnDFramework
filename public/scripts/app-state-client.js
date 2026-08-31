@@ -1,4 +1,4 @@
-class AppStateClient {
+export class AppStateClient {
     #headers = null;
     #healthy = false;
     #nativeLoaded = false;
@@ -9,6 +9,7 @@ class AppStateClient {
     #chatGuard = null;
     #transitionDestination = null;
     #transitionBefore = null;
+    #startupReadyListeners = new Set();
 
     async initialize(headersProvider) {
         this.#headers = headersProvider;
@@ -34,8 +35,27 @@ class AppStateClient {
     get writable() { return this.#healthy && this.#nativeLoaded && this.#multihogLoaded && !this.#failed; }
     get startupReady() { return this.#healthy && this.#nativeLoaded && this.#multihogLoaded; }
 
-    markNativeLoaded() { this.#nativeLoaded = true; this.#renderReadyState(); }
-    markMultihogLoaded() { this.#multihogLoaded = true; this.#renderReadyState(); }
+    markNativeLoaded() {
+        this.#nativeLoaded = true;
+        this.#renderReadyState();
+        this.#notifyStartupReady();
+    }
+
+    markMultihogLoaded() {
+        this.#multihogLoaded = true;
+        this.#renderReadyState();
+        this.#notifyStartupReady();
+    }
+
+    onStartupReady(listener) {
+        if (typeof listener !== 'function') throw new TypeError('Startup-ready listener must be a function.');
+        if (this.startupReady && !this.#failed) {
+            this.#queueStartupReadyListener(listener);
+            return () => {};
+        }
+        this.#startupReadyListeners.add(listener);
+        return () => this.#startupReadyListeners.delete(listener);
+    }
 
     registerChatChangeGuard(guard) { this.#chatGuard = guard; }
 
@@ -91,6 +111,23 @@ class AppStateClient {
         if (!this.startupReady) return this.#renderStatus('Database connected; finishing startup…', 'pending');
         this.#renderStatus('All changes saved', 'saved');
         setTimeout(() => { if (this.#banner?.dataset.state === 'saved') this.#banner.hidden = true; }, 2500);
+    }
+
+    #notifyStartupReady() {
+        if (!this.startupReady || this.#failed || this.#startupReadyListeners.size === 0) return;
+        const listeners = [...this.#startupReadyListeners];
+        this.#startupReadyListeners.clear();
+        for (const listener of listeners) this.#queueStartupReadyListener(listener);
+    }
+
+    #queueStartupReadyListener(listener) {
+        queueMicrotask(() => {
+            try {
+                Promise.resolve(listener()).catch(error => console.error('Application startup-ready listener failed:', error));
+            } catch (error) {
+                console.error('Application startup-ready listener failed:', error);
+            }
+        });
     }
 
     #renderStatus(message, state) {

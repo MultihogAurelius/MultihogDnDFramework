@@ -59,6 +59,7 @@ let globalQueue = Promise.resolve();
 let campaignQueue = Promise.resolve();
 let pendingSnapshot = null;
 let drainPromise = null;
+let removeStartupReadyListener = null;
 let dirty = false;
 let failed = null;
 let statusListener = () => {};
@@ -254,7 +255,14 @@ function ensureSaveDrain() {
         while (pendingSnapshot) {
             const snapshot = pendingSnapshot;
             pendingSnapshot = null;
-            await persistSnapshot(snapshot);
+            try {
+                await persistSnapshot(snapshot);
+            } catch (error) {
+                // Preserve the newest unsaved state in memory. A later snapshot may
+                // already supersede this one, in which case it remains authoritative.
+                if (!pendingSnapshot) pendingSnapshot = snapshot;
+                throw error;
+            }
         }
         dirty = false;
     })().finally(() => {
@@ -296,6 +304,11 @@ export async function initializeSqliteStateStore(options) {
     campaignRevision = Number(data.campaign?.revision || 0);
     globalSerialized = JSON.stringify(data.global.value || {});
     campaignSerialized = JSON.stringify(data.campaign?.value || {});
+    removeStartupReadyListener?.();
+    removeStartupReadyListener = appStateClient.onStartupReady(() => {
+        if (!pendingSnapshot) return;
+        return ensureSaveDrain();
+    });
     appStateClient.markMultihogLoaded();
     await cleanupRetiredBrowserAuthorities();
     statusListener({ unsafe: false });
@@ -311,6 +324,11 @@ export function getStateStoreStatus() {
 export function saveStateDocuments(settings) {
     dirty = true;
     pendingSnapshot = clone(settings);
+    // Extension startup can legitimately mutate defaults before native settings
+    // has finished loading. Keep only the newest snapshot and let the shared
+    // readiness notification start the drain; awaiting readiness here would
+    // deadlock the extension loader that ultimately marks native settings ready.
+    if (!appStateClient.startupReady) return Promise.resolve();
     return ensureSaveDrain();
 }
 

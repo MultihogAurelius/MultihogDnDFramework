@@ -43,6 +43,15 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).not.toContain("indexedDB.open('multihog-durable-persistence'");
     });
 
+    it('queues startup mutations until both database documents are loaded', () => {
+        const client = readFileSync(new URL('../../../app-state-client.js', import.meta.url), 'utf8');
+        const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+        expect(client).toContain('onStartupReady(listener)');
+        expect(store).toContain('appStateClient.onStartupReady');
+        expect(store).toMatch(/if \(!appStateClient\.startupReady\) return Promise\.resolve\(\);/);
+        expect(store).toMatch(/if \(!pendingSnapshot\) pendingSnapshot = snapshot;/);
+    });
+
     it('stores activation and pinning only in lorebook scope state', () => {
         const scopeKeys = ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys',
             'pinnedRouterKeys', 'campaignBooks', 'routerLog'];

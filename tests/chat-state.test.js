@@ -95,6 +95,32 @@ describe('SQLite chat authority', () => {
         expect(repository.getChat(created.chatId).messages).toHaveLength(1);
     });
 
+    test('inserts a new snapshot message before a retained message without an ordinal collision', () => {
+        const created = create();
+        const retained = repository.getChat(created.chatId).messages[0];
+        const insertedId = crypto.randomUUID();
+        const committed = repository.commitChat({
+            chatId: created.chatId,
+            expectedRevision: 1,
+            loadToken: created.loadToken,
+            mutationId: 'snapshot-insert-before-retained',
+            operations: [{
+                type: 'snapshot.replace',
+                messages: [
+                    { message_id: insertedId, name: 'User', mes: 'Inserted first' },
+                    retained,
+                ],
+            }],
+        });
+
+        expect(committed.revision).toBe(2);
+        expect(repository.getChat(created.chatId).messages.map(message => [message.message_id, message.mes]))
+            .toEqual([
+                [insertedId, 'Inserted first'],
+                [retained.message_id, 'First message'],
+            ]);
+    });
+
     test('soft deletes, removes its projection, and restores complete content', () => {
         const created = create();
         const projection = path.join(directories.chats, 'sera', `${created.chatId}.jsonl`);

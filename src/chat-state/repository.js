@@ -640,6 +640,14 @@ export class ChatStateRepository {
         if (!result.changes) throw new ChatStateError(`Message not found: ${messageId}`, 'MESSAGE_NOT_FOUND', 404);
     }
 
+    #parkMessageOrdinals(chatId, finalCount = 0) {
+        const range = this.database.prepare(`SELECT count(*) AS count, coalesce(max(ordinal), -1) AS max_ordinal
+            FROM chat_messages WHERE chat_id = ?`).get(chatId);
+        if (!Number(range.count)) return;
+        const offset = Math.max(Number(range.max_ordinal), finalCount - 1) + 1;
+        this.database.prepare('UPDATE chat_messages SET ordinal = ordinal + ? WHERE chat_id = ?').run(offset, chatId);
+    }
+
     #reorder(chatId, orderedIds) {
         const current = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
             .all(chatId).map(row => row.message_id);
@@ -647,7 +655,7 @@ export class ChatStateRepository {
             || current.some(id => !orderedIds.includes(id))) {
             throw new ChatStateError('Reorder must contain every current message ID exactly once.', 'INVALID_REORDER', 400);
         }
-        this.database.prepare('UPDATE chat_messages SET ordinal = ordinal + 1000000000 WHERE chat_id = ?').run(chatId);
+        this.#parkMessageOrdinals(chatId, orderedIds.length);
         const update = this.database.prepare('UPDATE chat_messages SET ordinal = ? WHERE chat_id = ? AND message_id = ?');
         orderedIds.forEach((id, ordinal) => update.run(ordinal, chatId, id));
     }
@@ -728,14 +736,18 @@ export class ChatStateRepository {
         for (const currentId of existing.keys()) {
             if (!keep.has(currentId)) this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?').run(chatId, currentId);
         }
+        this.#parkMessageOrdinals(chatId, messages.length);
+        const place = this.database.prepare('UPDATE chat_messages SET ordinal = ? WHERE chat_id = ? AND message_id = ?');
         for (const [ordinal, message] of messages.entries()) {
             const clean = { ...message };
             delete clean.message_id;
             const serialized = json(clean);
             if (!existing.has(ids[ordinal])) this.#insertMessage(chatId, ids[ordinal], ordinal, clean, now);
-            else if (existing.get(ids[ordinal]) !== checksum(serialized)) this.#replaceMessage(chatId, ids[ordinal], clean, now);
+            else {
+                place.run(ordinal, chatId, ids[ordinal]);
+                if (existing.get(ids[ordinal]) !== checksum(serialized)) this.#replaceMessage(chatId, ids[ordinal], clean, now);
+            }
         }
-        this.#reorder(chatId, ids);
         if (metadata !== undefined) this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(metadata), chatId);
     }
 

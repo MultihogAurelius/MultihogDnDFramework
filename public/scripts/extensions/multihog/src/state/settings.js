@@ -1120,6 +1120,14 @@ function getSettingsInternal(extensionSettings) {
 
     // Stamp factory version even when a release has no field rewrites
     // (8.28.0 mapped-site index is prompt/injection only).
+    // Before 2026.8.80 the `all` scope ignored tickCount, and the shipped value
+    // happened to be 1. It now means the queue size, so migrate only that
+    // previously unused combination while preserving deliberate N-map choices.
+    if (isOlderThan(s.settingsVersion, '2026.8.80')
+        && String(s.mapEvolutionTickScope || 'all').trim().toLowerCase() === 'all'
+        && Number(s.mapEvolutionTickCount) === 1) {
+        s.mapEvolutionTickCount = 2;
+    }
     if (isOlderThan(s.settingsVersion, FACTORY_SETTINGS_VERSION)) {
         s.settingsVersion = FACTORY_SETTINGS_VERSION;
     }
@@ -1214,7 +1222,7 @@ function getSettingsInternal(extensionSettings) {
     const tickScope = String(s.mapEvolutionTickScope || '').trim().toLowerCase();
     s.mapEvolutionTickScope = ['active', 'count', 'all', 'selected'].includes(tickScope) ? tickScope : 'all';
     const tickCount = Number(s.mapEvolutionTickCount);
-    s.mapEvolutionTickCount = Number.isFinite(tickCount) ? Math.max(0, Math.min(50, Math.floor(tickCount))) : 1;
+    s.mapEvolutionTickCount = Number.isFinite(tickCount) ? Math.max(0, Math.min(50, Math.floor(tickCount))) : 2;
     s.mapEvolutionTickRandomize = s.mapEvolutionTickRandomize !== false;
     if (!Array.isArray(s.mapEvolutionSelectedRoots)) s.mapEvolutionSelectedRoots = [];
     s.mapEvolutionIntervalHours = (() => {

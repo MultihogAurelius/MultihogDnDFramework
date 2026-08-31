@@ -1,16 +1,4 @@
-### This extension is feature-complete. There will be no more features, but I will still fix bugs as they are reported.
-
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/368d05be-009b-4f0d-b753-5c3cf8ae7dad" width="75%" alt="Combat in progress" />
-  <br>
-  <em>Area Map</em>
-</p>
-
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/a9873a1e-9bdb-450f-98b4-fdf779b593a6" width="75%" alt="Combat in progress" />
-  <br>
-  <em>Map Assets</em>
-</p>
+### This extension is now mostly feature-complete. Bug-fixing, balancing, adjusting, etc. continues. Pull requests are appreciated in case you find a bug. I want to get this into a good, solid final state.
 
 ---
 
@@ -49,6 +37,14 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 
 ---
 
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/ea7d9ff2-9c32-4a81-9c28-d4f11a7e26f7" width="60%" alt="Combat in progress" />
+  <br>
+  <em>What is even Map Evolution? Well, this screenshot illustrates it quite well!</em>
+</p>
+
+---
+
 ## Highlights
 
 - **Full Mobile support**: Continue on your phone where you left off on desktop.
@@ -70,6 +66,7 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 - **d100 support** for percentage-based systems/calculations.
 - **Adventure Companion**: Learn the framework with an optional Tutorial Mode, discuss your adventure, update campaign state or lore, and even ask it to take your next turn.
 - **Efficient Dual-Engine RNG**: Deterministic queue for instant combat; tool calls for narrative skill checks.
+- **Detailed Maps**: Granular asset-level maps that constantly evolve and develop their own micro-narratives even when you're not around.
 
 ---
 
@@ -102,62 +99,40 @@ https://www.youtube.com/watch?v=82Lt9pRYFS0
 
 ---
 
-## Suggested Companions
-
-- 🧠 **[Summaryception](https://github.com/Lodactio/Extension-Summaryception):** A brilliant summarizer/context compression extension. Also handy for crunching all the combat mechanics of the context into summarized history.
-
-## Don't Care About D&D?
-
-You can scrap the entire system prompt and all the default fields and track your own things completely. The D&D setup is just a plug & play system that works by default. 
-
-## What Model to Use?
-Your primary narrator model must support **Tool Calling** for the Hybrid RNG system to work properly, though this is only relevant if you're using tool calls. The extension also works without them (selectable in the settings.)
-
-For the narrator, I'd recommend trying at least the following:
-
-- MiMo 2.5 Pro
-- Deepseek V4 Pro and latest Flash
-- GPT-5.6 Luna, for its great cost-efficiency. Seems to be a decent model overall.
-
-*For the State Tracker and Lorebook Agent, I've been recommending the Gemini Flash-Lite and Flash models. However, now I'm not sure at all anymore. Deepseek V4 Flash 0731 recently came out and is very promising, and the same goes for GPT-5.6 Luna. These are seriously inexpensive models and seem to be heavy-hitters in terms of performance.*
-
-*If your model thinks too long in combat, enable* ***Combat API Override*** *in State Tracker settings — it auto-switches when the* *[COMBAT]* *tag is active in the tracker and switches back when combat ends.* ***This way you can have a faster model, so combat is faster.***
-
-These are recommendations, not rules — experiment. Different models shine for different styles of play.
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/368d05be-009b-4f0d-b753-5c3cf8ae7dad" width="60%" alt="Combat in progress" />
+  <br>
+  <em>Area maps are detailed and dynamic</em>
+</p>
 
 ---
 
-<table border="0">
-  <tr>
-    <td align="center" valign="bottom">
-      <img src="https://github.com/user-attachments/assets/829b233c-19f0-407b-99a8-f58e80573a0a" width="100%" alt="Lorebook Agent" />
-      <br>
-      <strong>Lorebook Agent</strong>
-    </td>
-    <td align="center" valign="bottom">
-      <img src="https://github.com/user-attachments/assets/de2f7522-e3ff-4153-8a3f-d38ca49ceca7" width="100%" alt="Lorebook Agent" />
-      <br>
-      <strong>Relationship system within Lorebook Agent</strong>
-    </td>
-  </tr>
-</table>
+## A Summarizer is Mandatory
+
+- 🧠 **[Summaryception](https://github.com/Lodactio/Extension-Summaryception):** Get this or an equivalent one that can summarize and hide verbatim messages. The extension is intended to be used with one.
 
 ---
 
 <div align="center">
   <figure>
-    <img width="1918" height="982" alt="Screenshot 2026-06-18 195917" src="https://github.com/user-attachments/assets/2379feda-05d2-4e41-988a-06880924619e" />
+    <img width="1918" height="982" alt="Screenshot 2026-06-18 195917" src="https://github.com/user-attachments/assets/e7e9e81d-0cfd-44a1-9a94-61e72d046d5a" />
+    <em>Some pre-dungeon recruitment in a World of Warcraft scenario</em>
   </figure>
 </div>
 
----
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/1539fb88-2db5-4b32-86cb-2f34400cdf35" width="60%" alt="Combat in progress" />
-  <br>
-  <em>Visualization Mode</em>
-</p>
+<div align="center">
+  <figure>
+    <img width="1918" height="982" alt="Screenshot 2026-06-18 195917" src="https://github.com/user-attachments/assets/6ad4aaca-0d28-4948-a33e-682a02e86791" />
+    <em>A rough-looking situation in the same run</em>
+  </figure>
+</div>
 
-
+<div align="center">
+  <figure>
+    <img width="1918" height="982" alt="Screenshot 2026-06-18 195917" src="https://github.com/user-attachments/assets/e229e61c-c667-4471-ba44-02adc3836c3f" />
+    <em>A pyrrhic victory — the novice mage saves the day</em>
+  </figure>
+</div>
 
 ---
 

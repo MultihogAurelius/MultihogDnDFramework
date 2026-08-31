@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { extractCharacterBlock } from '../src/state/router-utils.js';
+import { extractCharacterBlock, extractPartyBlock } from '../src/state/router-utils.js';
 
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 const defaultsSource = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
@@ -20,6 +20,19 @@ describe('extractCharacterBlock', () => {
     });
 });
 
+describe('extractPartyBlock', () => {
+    it('extracts a [PARTY] block from the memo', () => {
+        const memo = '[CHARACTER]Hero[/CHARACTER]\n[PARTY]\nElara (Ranger): 26/45 HP\nCombat: BAB: +3\n[/PARTY]\n[XP]1[/XP]';
+        expect(extractPartyBlock(memo)).toBe('[PARTY]Elara (Ranger): 26/45 HP\nCombat: BAB: +3[/PARTY]');
+    });
+
+    it('returns null when the block is missing', () => {
+        expect(extractPartyBlock('[CHARACTER]Hero[/CHARACTER]')).toBeNull();
+        expect(extractPartyBlock('')).toBeNull();
+        expect(extractPartyBlock(null)).toBeNull();
+    });
+});
+
 describe('cold-start PC [CHARACTER] seed wiring', () => {
     it('defaults pcCharacterBlockSeeded to false', () => {
         expect(defaultsSource).toContain('pcCharacterBlockSeeded: false');
@@ -35,7 +48,7 @@ describe('cold-start PC [CHARACTER] seed wiring', () => {
         expect(routerSource).toContain('if (!settings.pcCharacterBlockSeeded)');
         expect(routerSource).toContain('## PLAYER CHARACTER SHEET (initial reference — one-time)');
         expect(routerSource).toContain('settings.pcCharacterBlockSeeded = true');
-        expect(routerSource).toContain('${pcCharacterSeedSection}${activeCombatSection}## NARRATIVE');
+        expect(routerSource).toContain('${pcCharacterSeedSection}${activeCombatSection}${partyMechanicalSection}## NARRATIVE');
         // Both basic and agent user prompts include the seed section placeholder.
         const seedUsages = routerSource.match(/\$\{pcCharacterSeedSection\}/g) || [];
         expect(seedUsages.length).toBeGreaterThanOrEqual(2);

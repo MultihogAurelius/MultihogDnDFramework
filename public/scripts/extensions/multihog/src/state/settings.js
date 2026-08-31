@@ -1087,6 +1087,37 @@ function getSettingsInternal(extensionSettings) {
         s.settingsVersion = '2026.8.55';
     }
 
+    // 2026.8.71: global Evolution story on all due maps; default lookback 20; REMOVE_ASSET for narrative contradictions.
+    if (isOlderThan(s.settingsVersion, '2026.8.71')) {
+        if (s.mapEvolutionLookback === 10) {
+            s.mapEvolutionLookback = 20;
+        }
+        const oldRemove = '- REMOVE_ASSET deletes the record and its causal history. Use it only for mistaken clutter or when nothing of that identity should be remembered. Never REMOVE_ASSET a departure, visit, or flight that later ticks should continue.';
+        const newRemove = [
+            '- RECENT STORY may establish that someone still ACTIVE here actually left, joined the party elsewhere, or died off-map. Reconcile that contradiction on THIS map. Prefer LEFT when cause, destination, or a later return matters. REMOVE_ASSET when play clearly treats the identity as gone with no local thread to preserve (for example joined [PARTY] away from here).',
+            '- REMOVE_ASSET deletes the record and its causal history. Use it for mistaken clutter, identities play treats as gone with no local thread to preserve, or stale ACTIVE occupancy contradicted by RECENT STORY. Prefer SET_ASSET LEFT when cause, destination, or a later return matters. Never REMOVE_ASSET a departure you expect later ticks to continue.',
+        ].join('\n');
+        if (typeof s.mapEvolutionSystemPrompt === 'string' && s.mapEvolutionSystemPrompt.includes(oldRemove)) {
+            s.mapEvolutionSystemPrompt = s.mapEvolutionSystemPrompt.replace(oldRemove, newRemove);
+        }
+        const oldDepart = '- Departing this site: SET_ASSET state LEFT (LEAVING is accepted and stored as LEFT). Keep the record so cause, actor, detail, and threads survive. Name the destination in detail. FLEEING is panic still on this map. Once they have actually left, use LEFT — not FLEEING, and not REMOVE_ASSET. You cannot MOVE_ASSET to another map.';
+        const newDepart = '- Departing this site: SET_ASSET state LEFT (LEAVING is accepted and stored as LEFT). Keep the record so cause, actor, detail, and threads survive. Name the destination in detail. FLEEING is panic still on this map. Once they have actually left, use LEFT — not FLEEING. You cannot MOVE_ASSET to another map.';
+        if (typeof s.mapEvolutionSystemPrompt === 'string' && s.mapEvolutionSystemPrompt.includes(oldDepart)) {
+            s.mapEvolutionSystemPrompt = s.mapEvolutionSystemPrompt.replace(oldDepart, newDepart);
+        }
+        s.settingsVersion = '2026.8.71';
+    }
+
+    // Other-maps Evolution default 12h → 8h. One-shot so settingsVersion can stay put.
+    if (!s.mapEvolutionOtherMapsInterval8Applied) {
+        if (Number(s.mapEvolutionIntervalHours) === 12
+            && Number(s.mapEvolutionOnSiteIntervalHours) === 1
+            && Number(s.mapEvolutionOnSiteIntervalMinutes || 0) === 0) {
+            s.mapEvolutionIntervalHours = 8;
+        }
+        s.mapEvolutionOtherMapsInterval8Applied = true;
+    }
+
     // Stamp factory version even when a release has no field rewrites
     // (8.28.0 mapped-site index is prompt/injection only).
     if (isOlderThan(s.settingsVersion, FACTORY_SETTINGS_VERSION)) {
@@ -1169,6 +1200,17 @@ function getSettingsInternal(extensionSettings) {
         s.mapRuntimeOpenaiModel = s.mapArchitectOpenaiModel || '';
         s.mapRuntimeConnectionSeeded = true;
     }
+    if (!s.mapEvolutionConnectionSeeded) {
+        s.mapEvolutionConnectionSource = s.mapRuntimeConnectionSource ?? 'default';
+        s.mapEvolutionConnectionProfileId = s.mapRuntimeConnectionProfileId || '';
+        s.mapEvolutionCompletionPresetId = s.mapRuntimeCompletionPresetId || '';
+        s.mapEvolutionOllamaUrl = s.mapRuntimeOllamaUrl || 'http://localhost:11434';
+        s.mapEvolutionOllamaModel = s.mapRuntimeOllamaModel || '';
+        s.mapEvolutionOpenaiUrl = s.mapRuntimeOpenaiUrl || '';
+        s.mapEvolutionOpenaiKey = s.mapRuntimeOpenaiKey || '';
+        s.mapEvolutionOpenaiModel = s.mapRuntimeOpenaiModel || '';
+        s.mapEvolutionConnectionSeeded = true;
+    }
     const tickScope = String(s.mapEvolutionTickScope || '').trim().toLowerCase();
     s.mapEvolutionTickScope = ['active', 'count', 'all', 'selected'].includes(tickScope) ? tickScope : 'all';
     const tickCount = Number(s.mapEvolutionTickCount);
@@ -1177,7 +1219,7 @@ function getSettingsInternal(extensionSettings) {
     if (!Array.isArray(s.mapEvolutionSelectedRoots)) s.mapEvolutionSelectedRoots = [];
     s.mapEvolutionIntervalHours = (() => {
         const hours = Math.floor(Number(s.mapEvolutionIntervalHours));
-        return Number.isFinite(hours) ? Math.max(1, Math.min(168, hours)) : 12;
+        return Number.isFinite(hours) ? Math.max(1, Math.min(168, hours)) : 8;
     })();
     s.mapEvolutionOnSiteIntervalHours = (() => {
         const hours = Math.floor(Number(s.mapEvolutionOnSiteIntervalHours));
@@ -1190,6 +1232,10 @@ function getSettingsInternal(extensionSettings) {
         return Number.isFinite(minutes) ? Math.max(0, Math.min(59, minutes)) : 0;
     })();
     s.mapEvolutionOnSitePreset = s.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic';
+    s.mapEvolutionLookback = (() => {
+        const n = Math.floor(Number(s.mapEvolutionLookback));
+        return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 20;
+    })();
     if (!s.mapEvolutionIntervalHoursBySite || typeof s.mapEvolutionIntervalHoursBySite !== 'object' || Array.isArray(s.mapEvolutionIntervalHoursBySite)) {
         s.mapEvolutionIntervalHoursBySite = {};
     }
@@ -1465,6 +1511,15 @@ export const CHAT_STATE_GLOBAL_UI_KEYS = [
     'mapRuntimeOpenaiKey',
     'mapRuntimeOpenaiModel',
     'mapRuntimeConnectionSeeded',
+    'mapEvolutionConnectionSource',
+    'mapEvolutionConnectionProfileId',
+    'mapEvolutionCompletionPresetId',
+    'mapEvolutionOllamaUrl',
+    'mapEvolutionOllamaModel',
+    'mapEvolutionOpenaiUrl',
+    'mapEvolutionOpenaiKey',
+    'mapEvolutionOpenaiModel',
+    'mapEvolutionConnectionSeeded',
     'mapUpdaterEnabled',
     'mapUpdaterRunEvery',
     'mapUpdaterMaxTokens',
@@ -1477,6 +1532,7 @@ export const CHAT_STATE_GLOBAL_UI_KEYS = [
     'mapEvolutionOnSiteIntervalHours',
     'mapEvolutionOnSiteIntervalMinutes',
     'mapEvolutionOnSitePreset',
+    'mapEvolutionLookback',
     'mapEvolutionMaxTokens',
     'mapEvolutionCompressEnabled',
     'mapEvolutionCompressThreshold',

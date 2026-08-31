@@ -2,6 +2,87 @@
 
 All notable changes to the **Multihog D&D Framework** will be documented in this file.
 
+## [2026.8.79] - 2026-08-30
+
+### Changed
+- **Pacing/Output Length**: Factory default is Normal again. Shorter Outputs length limits were causing dropped level-up sequences and skipped combat turns.
+
+## [2026.8.78] - 2026-08-30
+
+### Changed
+- **Bench ETA RNG**: Pre-return task resolution follows the live RNG mechanic. Hybrid (Pre-Seeded + Tool Calls) uses `RollTheDice` outside combat; the RNG Queue is combat-only in that mode. Pre-Seeded Only still pops a queue d20. The assembled `<bench_ETA_system>` is rewritten to match, including if combat starts on the return turn.
+
+## [2026.8.77] - 2026-08-30
+
+### Changed
+- **Party bench mechanics**: `<leaving_vs_benching>` now spells out temporary vs permanent separation, and says not to redeclare stats on rejoin.
+
+## [2026.8.76] - 2026-08-30
+
+### Changed
+- **Lorebook Agent Combat Profile**: Party members' existing Combat Profiles can now be patched from `[PARTY]` after level-up. LA already allowed Combat Profile updates on automatic passes, but only from `[COMBAT]` — companions never appear there, so PARTY LEVEL SYNC left lorebook stats stale. The `[PARTY]` sheet is now injected as `## PARTY MECHANICAL STATE`; lasting stats (max HP, BAB, AC, saves, HD, class features) sync, while current-HP/status ticks still do not create or rewrite a profile.
+
+## [2026.8.75] - 2026-08-29
+
+### Changed
+- **Role**: Combat initiative now specifies party rolls first, then enemies.
+- **Level-up protocol**: Party level sync is a flat `PARTY LEVEL SYNC` line in the same level-up output (replaces nested `<party_sync>`).
+
+## [2026.8.74] - 2026-08-29
+
+### Changed
+- **Level-up protocol**: Nested `<party_sync>` replaces the old PARTY SYNC line. Companions still grow in lockstep with {{user}}, but as a loose class-logic pass (HP, skills, BAB, attributes, HD) rather than a guaranteed HD each. Markdown emphasis is stripped from the pause card.
+
+## [2026.8.73] - 2026-08-29
+
+### Changed
+- **Instant Action level**: Starts at Level 1 with 0 XP. A **Random Level** toggle (off by default) restores the old 1–10 roll. Initial Setup still overrides when it names a level; N/A — No Levels stays level-free.
+- **Pacing/Output Length**: Factory default is now Shorter Outputs.
+
+## [2026.8.72] - 2026-08-29
+
+### Changed
+- **Random event rolls**: `<random_events>` occurrence threshold is now ≥10 (was ≥14).
+- **Map Evolution cadence**: Other-maps interval default is 8 hours (was 12). Current-map stays 1 hour. Untouched 12h/1h installs migrate; custom cadences are kept.
+
+## [2026.8.71] - 2026-08-29
+
+### Changed
+- **Map Evolution story lookback**: Recent chat is now supplied to every due map (default 20 user turns; `0` skips). The same prompt filters to facts relevant to each site so background maps can reconcile stale occupancy when play says someone left or joined the party elsewhere. Map Updater still runs only on the current map.
+- **Map Evolution REMOVE_ASSET**: Evolution may purge stale ACTIVE records contradicted by recent play when no local thread should survive; traceable departures still prefer `LEFT`.
+
+## [2026.8.70] - 2026-08-29
+
+### Changed
+- **Random event rolls**: `<random_events>` no longer batches RollTheDice calls. Dangerous travel may still produce enemy encounters outside the random-event roll.
+
+## [2026.8.69] - 2026-08-29
+
+### Changed
+- **Map Evolution story lookback**: Recent chat is supplied only for the current map and the site just left. Background maps use the same prompt with an empty `RECENT STORY` block so they do not become player-centric.
+
+## [2026.8.68] - 2026-08-29
+
+### Added
+- **Map Evolution connection**: Map Evolution has its own Connection Settings slot instead of sharing Map Updater. Existing installs copy the Updater connection once.
+- **Map Evolution story lookback**: Configurable Story Lookback (default 10 user turns; 0 skips recent story) for scheduled and manual ticks. Direct Command's lookback now actually reaches the pass.
+
+### Fixed
+- **Map Evolution current site**: Footer matching no longer treats another map's BUILDING whose name contains the current site (for example a trail named toward Coldwater Creek) as the party location.
+
+## [2026.8.67] - 2026-08-28
+
+### Added
+- **Fractional ((SLOTS))**: Slot markers accept decimal values such as `1.5/4` and `.25/1`, drawing a proportional partial pip and showing the exact value on hover.
+
+### Fixed
+- **Slot recolor preview**: Live color dragging now paints `.rt-slot-fill` (including partial pips) instead of the old filled-box background.
+
+## [2026.8.66] - 2026-08-28
+
+### Changed
+- **Frozen 2026.8.60 tree**: Republished the 2026.8.60 codebase under a newer version so SillyTavern's auto-updater installs this freeze over 2026.8.61–2026.8.65.
+
 ## [2026.8.60] - 2026-08-27
 
 ### Changed

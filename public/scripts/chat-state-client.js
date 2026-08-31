@@ -5,6 +5,10 @@ let current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unload
 const queues = new Map();
 const streamCheckpoints = new Map();
 
+export function isEphemeralChatOutboxRecord(record) {
+    return record?.url === '/api/chats/select';
+}
+
 function openOutbox() {
     return new Promise((resolve, reject) => {
         const request = indexedDB.open(OUTBOX_DATABASE, 1);
@@ -274,9 +278,15 @@ export async function selectSqliteChat({ headers, identity = getChatIdentity() }
     const body = { chatId: identity.chatId, expectedRevision: identity.revision,
         loadToken: identity.loadToken, mutationId };
     await outboxWrite({ mutationId, url: '/api/chats/select', body, chatId: identity.chatId, createdAt: Date.now() });
-    const result = await post('/api/chats/select', body, headers);
-    await outboxDelete(mutationId);
-    return result;
+    try {
+        return await post('/api/chats/select', body, headers);
+    } finally {
+        // Current-chat selection is a replaceable owner preference, not chat
+        // content. A later load selects the right chat again, so a rejected or
+        // interrupted selection must never become a permanent recovery item.
+        try { await outboxDelete(mutationId); }
+        catch (error) { console.warn('Could not clear the transient chat-selection outbox record.', error); }
+    }
 }
 
 export async function renameSqliteChat({ name, headers, identity = getChatIdentity() }) {
@@ -311,12 +321,39 @@ export async function reconcileChatOutbox(headers) {
                 await outboxDelete(record.mutationId);
                 continue;
             }
+            if (isEphemeralChatOutboxRecord(record)) {
+                await outboxDelete(record.mutationId);
+                continue;
+            }
             const result = await post(record.url, record.body, headers);
             await outboxDelete(record.mutationId);
             if (record.chatId && current.chatId === record.chatId && result?.revision) {
                 setLoadedChatIdentity({ ...current, ...result });
             }
-        } catch (error) { unresolved.push({ ...record, conflict: error?.status === 409 }); }
+        } catch (error) {
+            if (isEphemeralChatOutboxRecord(record)) {
+                await outboxDelete(record.mutationId);
+                continue;
+            }
+            unresolved.push({
+                ...record,
+                conflict: error?.status === 409,
+                error: {
+                    message: String(error?.message || 'The pending write could not be verified.'),
+                    code: String(error?.code || ''),
+                    status: Number(error?.status || 0),
+                    details: error?.details || null,
+                },
+            });
+        }
     }
     return unresolved;
+}
+
+export async function discardChatOutboxMutations(records) {
+    const mutationIds = [...new Set((Array.isArray(records) ? records : [])
+        .map(record => typeof record === 'string' ? record : record?.mutationId)
+        .filter(Boolean))];
+    for (const mutationId of mutationIds) await outboxDelete(mutationId);
+    return mutationIds.length;
 }

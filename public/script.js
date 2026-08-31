@@ -193,6 +193,7 @@ import {
     clearChatIdentity,
     createSqliteChat,
     deleteSqliteChat,
+    discardChatOutboxMutations,
     ensureStableMessageIds,
     failChatLoad,
     getChatIdentity,
@@ -716,6 +717,85 @@ export async function pingServer() {
     }
 }
 
+let pendingChatReviewPromise = null;
+
+function pendingChatOperationLabel(record) {
+    const labels = {
+        '/api/chats/create': 'Create chat',
+        '/api/chats/save': 'Save chat messages',
+        '/api/chats/commit': 'Edit chat',
+        '/api/chats/branch': 'Create branch',
+        '/api/chats/rename': 'Rename chat',
+        '/api/chats/delete': 'Delete chat',
+        '/api/chats/stream/start': 'Start generated reply',
+        '/api/chats/stream/checkpoint': 'Save partial generated reply',
+        '/api/chats/stream/finish': 'Finish generated reply',
+        '/api/chats/stream/abort': 'Abort generated reply',
+    };
+    return labels[record?.url] || String(record?.url || 'Chat write');
+}
+
+function exportableChatOutboxRecords(records) {
+    return records.map(record => {
+        const body = { ...(record.body || {}) };
+        delete body.loadToken;
+        return {
+            mutationId: record.mutationId,
+            operation: pendingChatOperationLabel(record),
+            chatId: record.chatId || body.chatId || '',
+            createdAt: record.createdAt,
+            body,
+            error: record.error || null,
+        };
+    });
+}
+
+async function reviewPendingChatWrites(records, toast) {
+    if (pendingChatReviewPromise) return pendingChatReviewPromise;
+    pendingChatReviewPromise = (async () => {
+        const rows = records.map(record => {
+            const created = Number(record.createdAt) ? new Date(record.createdAt).toLocaleString() : 'Unknown time';
+            const reason = record.error?.message || (record.conflict ? 'The chat now has a newer revision.' : 'The server did not acknowledge this write.');
+            return `<li><strong>${escapeHtml(pendingChatOperationLabel(record))}</strong><br>
+                <small>${escapeHtml(created)} · ${escapeHtml(String(record.chatId || record.body?.chatId || 'Unknown chat'))}</small><br>
+                ${escapeHtml(reason)}</li>`;
+        }).join('');
+        const result = await Popup.show.confirm(
+            t`Review pending chat changes`,
+            `<p>${t`These browser recovery records were not acknowledged and have not overwritten newer database content.`}</p>
+             <ol>${rows}</ol>
+             <p><strong>${t`Discarding removes these pending browser copies. Any changes they contain that were never committed will be lost.`}</strong></p>`,
+            {
+                okButton: t`Discard pending changes`,
+                cancelButton: t`Keep for later`,
+                defaultResult: POPUP_RESULT.NEGATIVE,
+                wider: true,
+                allowVerticalScrolling: true,
+                customButtons: [{
+                    text: t`Download recovery copy`,
+                    icon: 'fa-download',
+                    action: () => download(
+                        JSON.stringify(exportableChatOutboxRecords(records), null, 2),
+                        `pending-chat-recovery-${Date.now()}.json`,
+                        'application/json',
+                    ),
+                }],
+            },
+        );
+        if (result !== POPUP_RESULT.AFFIRMATIVE) return false;
+        const discarded = await discardChatOutboxMutations(records);
+        toastr.clear(toast);
+        toastr.success(t`${discarded} pending chat recovery record(s) discarded.`, t`Pending Chat Save`);
+        return true;
+    })().catch(error => {
+        toastr.error(error.message, t`Could not update pending chat recovery`);
+        return false;
+    }).finally(() => {
+        pendingChatReviewPromise = null;
+    });
+    return pendingChatReviewPromise;
+}
+
 //MARK: firstLoadInit
 async function firstLoadInit() {
     try {
@@ -731,8 +811,18 @@ async function firstLoadInit() {
         await appStateClient.initialize(() => getRequestHeaders());
         const unresolvedChatWrites = await reconcileChatOutbox(getRequestHeaders());
         if (unresolvedChatWrites.length) {
-            toastr.warning(t`A chat write from an interrupted session still needs review. It will not overwrite newer data.`,
-                t`Pending Chat Save`, { timeOut: 0, extendedTimeOut: 0 });
+            let toast = null;
+            const openReview = () => { void reviewPendingChatWrites(unresolvedChatWrites, toast); };
+            toast = toastr.warning(
+                t`A chat write from an interrupted session still needs review. It will not overwrite newer data. Click this notice to review it.`,
+                t`Pending Chat Save`, {
+                    timeOut: 0,
+                    extendedTimeOut: 0,
+                    closeButton: true,
+                    tapToDismiss: false,
+                    preventDuplicates: true,
+                    onclick: openReview,
+                });
         }
     } catch (error) {
         toastr.error(error.message, t`Application database recovery required`, { timeOut: 0, extendedTimeOut: 0 });

@@ -384,7 +384,7 @@ describe('SQLite lorebook repository', () => {
         });
 
         expect(result.verification.healthy).toBe(true);
-        expect(fs.existsSync(path.join(result.quarantineDirectory, 'lorebooks.sqlite3'))).toBe(true);
+        expect(fs.existsSync(path.join(result.quarantineDirectory, 'user-state.sqlite3'))).toBe(true);
         repository = new LorebookRepository(root, { importExisting: false });
         expect(repository.getBook('Before')).toBeTruthy();
         expect(repository.getBook('After')).toBeNull();

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
@@ -8,6 +9,7 @@ import { sync as writeFileAtomicSync, default as writeFileAtomic } from 'write-f
 
 import { color, tryParse } from '../util.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
+import { getChatStateRepository } from '../chat-state/registry.js';
 
 export const router = express.Router();
 
@@ -118,7 +120,7 @@ router.post('/all', (request, response) => {
     }
 
     const files = fs.readdirSync(request.user.directories.groups).filter(x => path.extname(x) === '.json');
-    const chats = fs.readdirSync(request.user.directories.groupChats).filter(x => path.extname(x) === '.jsonl');
+    const chatRepository = getChatStateRepository(request.user.directories);
 
     files.forEach(function (file) {
         try {
@@ -129,18 +131,15 @@ router.post('/all', (request, response) => {
             group.date_added = groupStat.birthtimeMs;
             group.create_date = new Date(groupStat.birthtimeMs).toISOString();
 
-            let chat_size = 0;
-            let date_last_chat = 0;
-
-            if (Array.isArray(group.chats) && Array.isArray(chats)) {
-                for (const chat of chats) {
-                    if (group.chats.includes(path.parse(chat).name)) {
-                        const chatStat = fs.statSync(path.join(request.user.directories.groupChats, chat));
-                        chat_size += chatStat.size;
-                        date_last_chat = Math.max(date_last_chat, chatStat.mtimeMs);
-                    }
-                }
-            }
+            const summaries = chatRepository.listChats({ kind: 'group', ownerKey: String(group.id) });
+            const chat_size = summaries.reduce((total, item) => total
+                + Buffer.byteLength(JSON.stringify(chatRepository.getChat(item.chatId).messages)), 0);
+            const date_last_chat = summaries.reduce((latest, item) => Math.max(latest, item.updatedAt), 0);
+            const current = summaries.find(item => item.chatId === group.chat_id || item.name === group.chat_id)
+                || summaries[0];
+            group.chats = summaries.map(item => item.chatId);
+            group.chat_id = current?.chatId || '';
+            group.chat_name = current?.name || '';
 
             group.date_last_chat = date_last_chat;
             group.chat_size = chat_size;
@@ -209,21 +208,11 @@ router.post('/delete', getFileNameValidationFunction('id'), async (request, resp
     const pathToGroup = path.join(request.user.directories.groups, sanitize(`${id}.json`));
 
     try {
-        // Delete group chats
-        const group = JSON.parse(fs.readFileSync(pathToGroup, 'utf8'));
-
-        if (group && Array.isArray(group.chats)) {
-            for (const chat of group.chats) {
-                console.info('Deleting group chat', chat);
-                const pathToFile = path.join(request.user.directories.groupChats, sanitize(`${chat}.jsonl`));
-
-                if (fs.existsSync(pathToFile)) {
-                    fs.unlinkSync(pathToFile);
-                }
-            }
-        }
+        getChatStateRepository(request.user.directories).deleteOwnerChats({ kind: 'group', ownerKey: String(id),
+            mutationId: crypto.randomUUID() });
     } catch (error) {
-        console.error('Could not delete group chats. Clean them up manually.', error);
+        console.error('Could not move group chats into the SQLite recycle bin.', error);
+        return response.sendStatus(500);
     }
 
     if (fs.existsSync(pathToGroup)) {

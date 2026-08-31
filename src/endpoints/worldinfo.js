@@ -10,6 +10,8 @@ import {
     verifyNamedLorebookBackupForUserRoot,
 } from '../lorebooks/backup.js';
 import { closeLorebookRepository, getLorebookRepository, getLorebookStatus } from '../lorebooks/registry.js';
+import { closeAppStateRepository } from '../app-state/registry.js';
+import { closeChatStateRepository } from '../chat-state/registry.js';
 import { LorebookError } from '../lorebooks/errors.js';
 
 /**
@@ -294,7 +296,11 @@ router.post('/backups/restore', async (request, response) => {
         const result = await restoreLorebookBackup(
             request.user.directories.root,
             request.body?.name,
-            closeLorebookRepository,
+            (userRoot) => {
+                closeLorebookRepository(userRoot);
+                closeChatStateRepository(userRoot);
+                closeAppStateRepository(userRoot);
+            },
         );
         if (!result) return response.sendStatus(404);
         response.on('finish', () => setTimeout(() => process.exit(0), 100));

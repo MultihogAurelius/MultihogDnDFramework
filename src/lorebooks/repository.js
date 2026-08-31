@@ -4,6 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { userStateDatabasePath } from '../user-state/paths.js';
+import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -30,6 +31,10 @@ const SCOPE_STATE_KEYS = Object.freeze([
 const SCOPE_ID_PATTERN = /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/;
 const PUBLIC_ID_PATTERN = /^([A-Z][A-Z0-9_]{0,31}):([1-9]\d*)$/;
 const STOCK_PREFIXES = new Set(['NPC', 'LOC', 'FAC', 'QUEST', 'EVENT', 'WORLD']);
+const LORE_RECOVERY_TABLES = Object.freeze([
+    'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
+    'lorebooks', 'projection_tombstones', 'user_commit_ledger',
+]);
 
 function json(value) {
     return JSON.stringify(value ?? null);
@@ -382,7 +387,7 @@ export class LorebookRepository {
             historyBytes: Number(history.bytes),
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM mutation_receipts').get().count),
             projectionBytes: directoryBytes(this.worldsDirectory),
-            backupBytes: directoryBytes(path.join(this.userRoot, 'backups', 'lorebooks')),
+            backupBytes: directoryBytes(path.join(this.userRoot, 'backups', 'user-state')),
             error: this.projectionError?.message || null,
         };
     }
@@ -492,7 +497,7 @@ export class LorebookRepository {
         this.#assertWritable();
         const scope = String(scopeId || '').trim();
         if (!scope) throw new TypeError('scopeId is required.');
-        this.#immediateTransaction(() => {
+        this.#recoveryTransaction(() => {
             const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(bookName);
             if (!book) throw new LorebookNotFoundError(bookName);
             this.#attachScopeWithinTransaction(scope, Number(book.id), Date.now());
@@ -656,6 +661,7 @@ export class LorebookRepository {
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (receipt) {
             if (receipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            this.#ensureRecoveryCommit(mutationId);
             if (this.getStatus().dirtyBooks || this.getStatus().tombstones) this.reconcileProjections();
             return { ...JSON.parse(receipt.response_json), idempotent: true, projection: this.getStatus() };
         }
@@ -812,7 +818,7 @@ export class LorebookRepository {
                 response_json, committed_at) VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);
             this.#pruneReceiptsWithinTransaction(scope, now);
             return result;
-        }, affected);
+        }, affected, mutationId);
         return { ...response, idempotent: false };
     }
 
@@ -828,10 +834,11 @@ export class LorebookRepository {
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (existingReceipt) {
             if (existingReceipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            this.#ensureRecoveryCommit(mutationId);
             return { ...JSON.parse(existingReceipt.response_json), idempotent: true };
         }
         const now = Date.now();
-        return this.#immediateTransaction(() => {
+        return this.#recoveryTransaction(() => {
             const actualRevision = this.getScopeState(scope).revision;
             if (actualRevision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, actualRevision);
             this.#writeScopeStateWithinTransaction(scope, cleanState, now);
@@ -841,7 +848,7 @@ export class LorebookRepository {
                 .run(scope, mutationId, requestChecksum, json(result), now);
             this.#pruneReceiptsWithinTransaction(scope, now);
             return { ...result, idempotent: false };
-        });
+        }, mutationId);
     }
 
     listHistory(scopeId = 'global') {
@@ -854,15 +861,18 @@ export class LorebookRepository {
     }
 
     clearHistory(scopeId = 'global') {
-        const result = this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(String(scopeId || 'global'));
+        const response = this.#recoveryTransaction(() => {
+            const result = this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(String(scopeId || 'global'));
+            return { cleared: Number(result.changes) };
+        });
         this.database.exec('PRAGMA incremental_vacuum');
-        return { cleared: Number(result.changes) };
+        return response;
     }
 
     deleteScope(scopeId) {
         const scope = String(scopeId || '').trim();
         if (!scope) throw new TypeError('scopeId is required.');
-        return this.#immediateTransaction(() => {
+        return this.#recoveryTransaction(() => {
             this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scope);
             this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id = ?').run(scope);
             this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scope);
@@ -1057,10 +1067,54 @@ export class LorebookRepository {
         }
     }
 
-    #projectedTransaction(callback, affectedBookIds) {
+    #ensureRecoveryCommit(mutationId) {
+        const recovery = getRegisteredRecoveryLog(this.userRoot);
+        if (!recovery) return;
+        const ledger = this.database.prepare(`SELECT sequence, result_checksum FROM user_commit_ledger
+            WHERE mutation_id = ?`).get(mutationId);
+        if (ledger && !recovery.hasCommit(ledger.sequence, mutationId)) {
+            recovery.commit(ledger.sequence, mutationId, ledger.result_checksum);
+        }
+    }
+
+    #recoveryTransaction(callback, requestedMutationId = '') {
+        const recovery = getRegisteredRecoveryLog(this.userRoot);
+        if (!recovery) return this.#immediateTransaction(callback);
+        const sequence = recovery.reserveSequence();
+        const mutationId = requestedMutationId || `lore:${crypto.randomUUID()}`;
+        const requestChecksum = checksum(json({ mutationId }));
+        this.database.exec('BEGIN IMMEDIATE');
+        const sessions = LORE_RECOVERY_TABLES.map(table => ({ table, session: this.database.createSession({ table }) }));
+        try {
+            const result = callback();
+            const resultChecksum = checksum(json(result));
+            this.database.prepare(`INSERT INTO user_commit_ledger(sequence, mutation_id, domain, request_checksum,
+                result_checksum, committed_at) VALUES (?, ?, 'lorebook', ?, ?, ?)`)
+                .run(sequence, mutationId, requestChecksum, resultChecksum, Date.now());
+            const changesets = sessions.map(item => ({ table: item.table, data: item.session.changeset() }))
+                .filter(item => item.data.length > 0);
+            recovery.prepare(sequence, mutationId, requestChecksum, changesets);
+            this.database.exec('COMMIT');
+            recovery.commit(sequence, mutationId, resultChecksum);
+            return result;
+        } catch (error) {
+            try { this.database.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+            throw error;
+        } finally {
+            for (const item of sessions) item.session.close();
+        }
+    }
+
+    #projectedTransaction(callback, affectedBookIds, requestedMutationId = '') {
         const temporaryFiles = [];
         let result;
+        const recovery = getRegisteredRecoveryLog(this.userRoot);
+        const sequence = recovery?.reserveSequence();
+        const recoveryMutationId = requestedMutationId || `lore:${crypto.randomUUID()}`;
+        const requestChecksum = checksum(json({ mutationId: recoveryMutationId }));
         this.database.exec('BEGIN IMMEDIATE');
+        const sessions = recovery ? LORE_RECOVERY_TABLES.map(table => ({ table,
+            session: this.database.createSession({ table }) })) : [];
         try {
             result = callback();
             for (const bookId of affectedBookIds) {
@@ -1072,12 +1126,24 @@ export class LorebookRepository {
                 writeFileAtomicSync(temporary, serialized, 'utf8');
                 temporaryFiles.push({ bookId: Number(book.id), destination, temporary, serialized });
             }
+            if (recovery) {
+                const resultChecksum = checksum(json(result));
+                this.database.prepare(`INSERT INTO user_commit_ledger(sequence, mutation_id, domain, request_checksum,
+                    result_checksum, committed_at) VALUES (?, ?, 'lorebook', ?, ?, ?)`)
+                    .run(sequence, recoveryMutationId, requestChecksum, resultChecksum, Date.now());
+                const changesets = sessions.map(item => ({ table: item.table, data: item.session.changeset() }))
+                    .filter(item => item.data.length > 0);
+                recovery.prepare(sequence, recoveryMutationId, requestChecksum, changesets);
+            }
             this.testHooks.beforeDatabaseCommit?.();
             this.database.exec('COMMIT');
+            if (recovery) recovery.commit(sequence, recoveryMutationId, checksum(json(result)));
         } catch (error) {
             try { this.database.exec('ROLLBACK'); } catch { /* transaction already ended */ }
             for (const item of temporaryFiles) fs.rmSync(item.temporary, { force: true });
             throw error;
+        } finally {
+            for (const item of sessions) item.session.close();
         }
 
         const projectionFailures = [];

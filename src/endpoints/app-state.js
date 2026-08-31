@@ -13,6 +13,8 @@ import {
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { AppStateError } from '../app-state/errors.js';
 import { closeAppStateRepository, getAppStateRepository, getAppStateStatus } from '../app-state/registry.js';
+import { closeLorebookRepository } from '../lorebooks/registry.js';
+import { closeChatStateRepository } from '../chat-state/registry.js';
 
 export const router = express.Router();
 
@@ -165,7 +167,11 @@ router.post('/backups/restore', async (request, response) => {
         const result = await restoreDatabaseBackup(
             request.user.directories.root,
             request.body.name,
-            closeAppStateRepository,
+            (userRoot) => {
+                closeLorebookRepository(userRoot);
+                closeChatStateRepository(userRoot);
+                closeAppStateRepository(userRoot);
+            },
         );
         if (!result) return response.sendStatus(404);
         response.on('finish', () => setTimeout(() => process.exit(0), 100));

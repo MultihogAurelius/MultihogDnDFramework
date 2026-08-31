@@ -6,11 +6,15 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { MutationReuseError, RevisionConflictError } from './errors.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
+import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 
 const WRITE_RECEIPT_RETENTION = 500;
 const WRITE_RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MEMO_HISTORY_RETENTION = 10;
 const MEMO_HISTORY_RETENTION_BYTES = 16 * 1024 * 1024;
+const APP_RECOVERY_TABLES = Object.freeze([
+    'documents', 'campaign_history', 'campaign_redo', 'history_blobs', 'write_receipts', 'user_commit_ledger',
+]);
 const LORE_SCOPE_STATE_KEYS = Object.freeze([
     'activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys',
     'campaignBooks', 'routerLog',
@@ -210,6 +214,14 @@ export class AppStateRepository {
                 PRIMARY KEY (campaign_key, position)
             ) STRICT;
             CREATE INDEX IF NOT EXISTS campaign_history_created ON campaign_history(created_at, position DESC);
+            CREATE TABLE IF NOT EXISTS user_commit_ledger (
+                sequence INTEGER PRIMARY KEY,
+                mutation_id TEXT NOT NULL UNIQUE,
+                domain TEXT NOT NULL,
+                request_checksum TEXT NOT NULL,
+                result_checksum TEXT NOT NULL,
+                committed_at INTEGER NOT NULL
+            ) STRICT;
             DROP TABLE IF EXISTS checkpoints;
             DROP INDEX IF EXISTS checkpoints_document_created;
             INSERT INTO app_metadata(key, value) VALUES ('schema-version', '2')
@@ -319,7 +331,11 @@ export class AppStateRepository {
         const payload = serializeDocument(split.value);
         const payloadChecksum = checksumDocument(payload);
         const now = Date.now();
+        const recovery = getRegisteredRecoveryLog(this.userRoot);
+        const sequence = recovery?.reserveSequence();
         this.database.exec('BEGIN IMMEDIATE');
+        const sessions = recovery ? APP_RECOVERY_TABLES.map(table => ({ table,
+            session: this.database.createSession({ table }) })) : [];
         try {
             const receipt = this.database.prepare(`SELECT request_checksum, expected_revision, result_revision,
                 result_checksum, committed_at FROM write_receipts
@@ -328,7 +344,15 @@ export class AppStateRepository {
                 if (receipt.request_checksum !== requestChecksum || Number(receipt.expected_revision) !== expectedRevision) {
                     throw new MutationReuseError();
                 }
+                if (recovery) {
+                    const ledger = this.database.prepare(`SELECT sequence, result_checksum FROM user_commit_ledger
+                        WHERE mutation_id = ?`).get(mutationId);
+                    if (ledger && !recovery.hasCommit(ledger.sequence, mutationId)) {
+                        recovery.commit(ledger.sequence, mutationId, ledger.result_checksum);
+                    }
+                }
                 this.database.exec('COMMIT');
+                for (const item of sessions) item.session.close();
                 return { revision: Number(receipt.result_revision), checksum: receipt.result_checksum,
                     committedAt: Number(receipt.committed_at), idempotent: true };
             }
@@ -347,11 +371,26 @@ export class AppStateRepository {
                 expected_revision, result_revision, result_checksum, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(type, key, mutationId, requestChecksum, expectedRevision, revision, payloadChecksum, now);
             this.#pruneReceiptsWithinTransaction(now);
+            const response = { revision, checksum: payloadChecksum, committedAt: now, idempotent: false };
+            if (recovery) {
+                const resultChecksum = checksumDocument(serializeDocument(response));
+                this.database.prepare(`INSERT INTO user_commit_ledger(sequence, mutation_id, domain, request_checksum,
+                    result_checksum, committed_at) VALUES (?, ?, 'app-state', ?, ?, ?)`)
+                    .run(sequence, mutationId, requestChecksum, resultChecksum, now);
+                const changesets = sessions.map(item => ({ table: item.table, data: item.session.changeset() }))
+                    .filter(item => item.data.length > 0);
+                recovery.prepare(sequence, mutationId, requestChecksum, changesets);
+            }
             this.database.exec('COMMIT');
-            return { revision, checksum: payloadChecksum, committedAt: now, idempotent: false };
+            if (recovery) recovery.commit(sequence, mutationId, checksumDocument(serializeDocument(response)));
+            return response;
         } catch (error) {
             this.database.exec('ROLLBACK');
             throw error;
+        } finally {
+            for (const item of sessions) {
+                try { item.session.close(); } catch { /* already closed */ }
+            }
         }
     }
 
@@ -607,7 +646,7 @@ export class AppStateRepository {
             historyRows: Number(this.database.prepare('SELECT count(*) AS count FROM campaign_history').get().count),
             historyBytes: Number(this.database.prepare('SELECT coalesce(sum(length(compressed_payload)), 0) AS bytes FROM history_blobs').get().bytes),
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM write_receipts').get().count),
-            backupBytes: directoryBytes(path.join(this.userRoot, 'backups', 'app-state')),
+            backupBytes: directoryBytes(path.join(this.userRoot, 'backups', 'user-state')),
         };
     }
 

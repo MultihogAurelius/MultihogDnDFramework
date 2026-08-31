@@ -3,9 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AppStateRepository } from '../src/app-state/repository.js';
+import { createDatabaseBackup, maintainRecoveryBases } from '../src/app-state/backup.js';
 import { ChatLoadTokenError, ChatRevisionConflictError } from '../src/chat-state/errors.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
 function makeDirectories() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-chat-state-'));
@@ -134,5 +136,81 @@ describe('SQLite chat authority', () => {
         });
         expect(finished.revision).toBe(2);
         expect(repository.getChat(created.chatId).messages.at(-1).mes).toBe('partial reply');
+    });
+
+    test('keeps client-assigned create identity and accepts issued load tokens across restart', () => {
+        const requestedId = crypto.randomUUID();
+        const request = {
+            chatId: requestedId, kind: 'character', ownerKey: 'sera', name: 'Retry-safe',
+            messages: [{ mes: 'only once' }], mutationId: 'retry-safe-create',
+        };
+        const first = repository.createChat(request);
+        expect(repository.createChat(request)).toMatchObject({ chatId: requestedId, revision: 1 });
+        repository.close();
+        repository = new ChatStateRepository(directories, { importExisting: false });
+        const loaded = repository.getChat(requestedId);
+        expect(loaded.messages).toHaveLength(1);
+        expect(repository.commitChat({ chatId: requestedId, expectedRevision: 1, loadToken: first.loadToken,
+            mutationId: 'after-restart', operations: [{ type: 'message.append', payload: { mes: 'still valid' } }] }))
+            .toMatchObject({ chatId: requestedId, revision: 2 });
+    });
+
+    test('branches chat, campaign, and lore scope atomically onto new immutable IDs', () => {
+        const source = create('Branch source');
+        const sourceScope = 'source-scope';
+        const book = lore.replaceBook('Source_NPCs', { entries: { 0: {
+            uid: 0, key: ['Sera'], keysecondary: ['Captain'], comment: 'Sera', content: 'A captain.',
+            extensions: { rpgCategory: 'NPC' },
+        } } }, { scopeId: sourceScope });
+        const sourceEntry = Object.values(book.data.entries)[0].extensions.multihogStableId;
+        lore.saveScopeState({ scopeId: sourceScope, mutationId: 'scope-source', expectedRevision: 0,
+            state: { activeRouterKeys: [sourceEntry], campaignBooks: ['Source_NPCs'] } });
+        app.commitDocument({ type: 'multihog-campaign', key: source.chatId, expectedRevision: 0,
+            mutationId: 'campaign-source', value: { lorebookScopeId: sourceScope,
+                routerCampaignPrefix: 'Source', npcRelationshipValues: { [sourceEntry]: { friendship: 3 } } } });
+
+        const targetId = crypto.randomUUID();
+        const result = repository.branchChat({ sourceChatId: source.chatId, targetChatId: targetId,
+            throughMessageId: repository.getChat(source.chatId).messages[0].message_id, name: 'Branch target',
+            mutationId: 'atomic-branch', expectedRevision: 1, loadToken: source.loadToken });
+        const targetCampaign = app.getDocument('multihog-campaign', targetId).value;
+        const targetScope = lore.getScopeState(targetId).value;
+
+        expect(result).toMatchObject({ chatId: targetId, parentChatId: source.chatId, lorebookScopeId: targetId });
+        expect(targetCampaign.lorebookScopeId).toBe(targetId);
+        expect(targetScope.activeRouterKeys[0]).not.toBe(sourceEntry);
+        expect(targetCampaign.npcRelationshipValues).toHaveProperty(targetScope.activeRouterKeys[0]);
+        expect(lore.catalog({ scopeId: targetId })).toHaveLength(1);
+        expect(lore.getScopeState(sourceScope).value.activeRouterKeys).toEqual([sourceEntry]);
+    });
+
+    test('restores acknowledged app and lore changes from verified base plus redo', async () => {
+        await maintainRecoveryBases(repository);
+        app.commitDocument({ type: 'multihog-global', key: 'current', value: { custom: 'kept' },
+            expectedRevision: 0, mutationId: 'recover-global' });
+        lore.replaceBook('Recovery', { entries: { 0: {
+            uid: 0, key: ['Needle'], comment: 'Needle', content: 'Recovered lore',
+        } } });
+        repository.close(); repository = null;
+        lore.close(); lore = null;
+        app.close(); app = null;
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'deliberately corrupt');
+
+        recoverUserStateDatabase(directories);
+        app = new AppStateRepository(directories.root);
+        lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds, importExisting: false });
+        repository = new ChatStateRepository(directories, { importExisting: false });
+        expect(app.getDocument('multihog-global', 'current').value.custom).toBe('kept');
+        expect(lore.getBook('Recovery')).not.toBeNull();
+    });
+
+    test('never credits an old backup with the live database newer commit sequence', async () => {
+        const first = await createDatabaseBackup(repository, 'daily');
+        create('After backup');
+        const coveragePath = path.join(directories.root, 'backups', 'user-state', `${first.name}.coverage.json`);
+        fs.rmSync(coveragePath);
+        const repaired = await createDatabaseBackup(repository, 'daily');
+        expect(repaired.createdAt).toBe(first.createdAt);
+        expect(repaired.coverage.sequence).toBe(0);
     });
 });

@@ -95,7 +95,9 @@ import {
     ensureStableMessageIds,
     failChatLoad,
     getChatIdentity,
+    recoverSqliteDrafts,
     saveSqliteChatSnapshot,
+    selectSqliteChat,
     setLoadedChatIdentity,
 } from './chat-state-client.js';
 
@@ -285,7 +287,21 @@ export async function getGroupChat(groupId, reload = false) {
     await validateGroup(group);
     await unshallowGroupMembers(groupId);
 
-    const chat_id = group.chat_id;
+    const listResponse = await fetch('/api/chats/list', { method: 'POST', headers: getRequestHeaders(),
+        body: JSON.stringify({ kind: 'group', ownerKey: group.id }) });
+    if (!listResponse.ok) throw new Error('Could not list the group\'s SQLite chats.');
+    const persistedChats = (await listResponse.json()).chats || [];
+    const selected = persistedChats.find(item => item.current)
+        || persistedChats.find(item => item.chatId === group.chat_id || item.name === group.chat_id)
+        || persistedChats[0];
+    if (!selected) {
+        await createNewGroupChat(group.id);
+        return;
+    }
+    group.chat_id = selected.chatId;
+    group.chat_name = selected.name;
+    group.chats = persistedChats.map(item => item.chatId);
+    const chat_id = selected.chatId;
     await appStateClient.guardChatChange(chat_id);
     let data;
     try {
@@ -296,6 +312,8 @@ export async function getGroupChat(groupId, reload = false) {
         return;
     }
     const metadata = data?.[0]?.chat_metadata ?? {};
+    const storage = metadata.storage || {};
+    delete metadata.storage;
 
     // Remove chat file header if present
     if (Array.isArray(data) && data.length && Object.hasOwn(data[0], 'chat_metadata')) {
@@ -306,6 +324,10 @@ export async function getGroupChat(groupId, reload = false) {
     if (Array.isArray(data)) {
         chat.splice(0, chat.length, ...data);
         ensureStableMessageIds(chat);
+        const recovered = await recoverSqliteDrafts({ drafts: storage.drafts, messages: chat, headers: getRequestHeaders() });
+        if (recovered.recovered.length) toastr.info(t`An interrupted partial reply was recovered from SQLite.`, t`Reply Recovered`);
+        if (recovered.unresolved.length) toastr.warning(t`An interrupted reply needs recovery review.`, t`Recovery Review Required`);
+        await selectSqliteChat({ headers: getRequestHeaders() });
         chat.forEach(ensureMessageMediaIsArray);
         chatElement.find('.mes').remove();
         await printMessages();
@@ -663,9 +685,14 @@ export async function renameGroupMember(oldAvatar, newAvatar, newName) {
             await editGroup(group.id, true, false);
             console.log(`Renamed character ${newName} in group: ${group.name}`);
 
-            // Load all chats from this group
-            for (const chatId of group.chats) {
-                const messages = await loadGroupChat(chatId);
+            // Update each persisted chat by immutable ID without changing the active chat.
+            const persistedChats = await getGroupPastChats(group.id);
+            for (const summary of persistedChats) {
+                const loadedResponse = await fetch('/api/chats/group/get', { method: 'POST', headers: getRequestHeaders(),
+                    body: JSON.stringify({ chatId: summary.chat_id, format: 'envelope' }) });
+                if (!loadedResponse.ok) throw new Error('Group chat could not be loaded for member rename');
+                const loaded = await loadedResponse.json();
+                const messages = loaded.messages;
 
                 // Only save the chat if there were any changes to the chat content
                 let hadChanges = false;
@@ -696,18 +723,18 @@ export async function renameGroupMember(oldAvatar, newAvatar, newName) {
                     if (hadChanges) {
                         await eventSource.emit(event_types.CHARACTER_RENAMED_IN_PAST_CHAT, messages, oldAvatar, newAvatar);
 
-                        const saveChatRequest = await compressRequest({
-                            method: 'POST',
-                            headers: getRequestHeaders(),
-                            body: JSON.stringify({ id: chatId, chat: [...messages] }),
-                        });
-                        const saveChatResponse = await fetch('/api/chats/group/save', saveChatRequest);
+                        ensureStableMessageIds(messages);
+                        const saveChatResponse = await fetch('/api/chats/commit', { method: 'POST', headers: getRequestHeaders(),
+                            body: JSON.stringify({ chatId: loaded.chatId, expectedRevision: loaded.revision,
+                                loadToken: loaded.loadToken, mutationId: crypto.randomUUID(), operations: [{
+                                    type: 'snapshot.replace', metadata: loaded.metadata, messages,
+                                }] }) });
 
                         if (!saveChatResponse.ok) {
                             throw new Error('Group member could not be renamed');
                         }
 
-                        console.log(`Renamed character ${newName} in group chat: ${chatId}`);
+                        console.log(`Renamed character ${newName} in group chat: ${loaded.chatId}`);
                     }
                 }
             }
@@ -2160,6 +2187,7 @@ export async function getGroupPastChats(groupId) {
             chat_id: item.chatId, file_id: item.chatId, file_name: item.name,
             message_count: item.messageCount, chat_items: item.messageCount,
             revision: item.revision, load_token: item.loadToken,
+            current: item.current,
             last_mes: new Date(item.updatedAt).toISOString(), group: groupId,
         }));
         group.chats = chats.map(item => item.chat_id);

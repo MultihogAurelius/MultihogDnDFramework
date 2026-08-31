@@ -197,9 +197,15 @@ import {
     failChatLoad,
     getChatIdentity,
     reconcileChatOutbox,
+    recoverSqliteDrafts,
     renameSqliteChat,
     saveSqliteChatSnapshot,
+    selectSqliteChat,
     setLoadedChatIdentity,
+    stageSqliteStreamCheckpoint,
+    startSqliteStream,
+    finishSqliteStream,
+    abortSqliteStream,
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
@@ -3610,6 +3616,8 @@ class StreamingProcessor {
         this.images = [];
         /** @type {string?} */
         this.reasoningSignature = null;
+        this.durableDraftId = '';
+        this.durableDraftRevision = 0;
     }
 
     /**
@@ -3659,6 +3667,15 @@ class StreamingProcessor {
         } else {
             await saveReply({ type: this.type, getMessage: text, fromStreaming: true });
             messageId = chat.length - 1;
+            ensureStableMessageIds([chat[messageId]]);
+            const draft = await startSqliteStream({
+                messageId: chat[messageId].message_id,
+                mode: ['swipe', 'continue'].includes(this.type) ? this.type : 'append',
+                payload: structuredClone(chat[messageId]),
+                headers: getRequestHeaders(),
+            });
+            this.durableDraftId = draft.draftId;
+            this.durableDraftRevision = draft.draftRevision;
             await this.#checkDomElements(messageId, continueOnReasoning);
             this.markUIGenStarted();
         }
@@ -3737,6 +3754,15 @@ class StreamingProcessor {
                     'gen_finished': chat[messageId].gen_finished,
                     'extra': structuredClone(chat[messageId].extra),
                 };
+            }
+
+            if (this.durableDraftId) {
+                const checkpoint = await stageSqliteStreamCheckpoint({
+                    draftId: this.durableDraftId,
+                    payload: structuredClone(chat[messageId]),
+                    headers: getRequestHeaders(),
+                });
+                this.durableDraftRevision = checkpoint.draftRevision;
             }
 
             const formattedText = messageFormatting(
@@ -3833,15 +3859,35 @@ class StreamingProcessor {
     }
 
     async onFinishStreaming(messageId, text) {
-        await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: true });
+        await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: false });
+        await this.commitDurableDraft();
+        this.markUIGenStopped();
 
         const isAborted = this.abortController.signal.aborted;
         if (!isAborted && power_user.auto_swipe && generatedTextFiltered(text)) {
             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
         }
-        await saveChatConditional();
-
         playMessageSound();
+    }
+
+    async commitDurableDraft() {
+        if (!this.durableDraftId || this.messageId < 0) return;
+        const checkpoint = await stageSqliteStreamCheckpoint({
+            draftId: this.durableDraftId,
+            payload: structuredClone(chat[this.messageId]),
+            headers: getRequestHeaders(),
+            force: true,
+        });
+        this.durableDraftRevision = checkpoint.draftRevision;
+        await finishSqliteStream({ draftId: this.durableDraftId,
+            expectedDraftRevision: this.durableDraftRevision, headers: getRequestHeaders() });
+        this.durableDraftId = '';
+    }
+
+    async abortDurableDraft() {
+        if (!this.durableDraftId) return;
+        await abortSqliteStream({ draftId: this.durableDraftId, headers: getRequestHeaders() });
+        this.durableDraftId = '';
     }
 
     onErrorStreaming() {
@@ -5438,9 +5484,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 const lastMessage = chat[chat.length - 1];
                 const hasToolCalls = ToolManager.hasToolCalls(streamingProcessor.toolCalls);
                 const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(lastMessage?.mes) && !lastMessage?.extra?.reasoning && ['', '...'].includes(streamingProcessor?.result);
-                hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
+                if (hasToolCalls && shouldDeleteMessage) {
+                    await streamingProcessor.abortDurableDraft();
+                    await deleteLastMessage();
+                }
                 if (hasToolCalls && !shouldDeleteMessage) {
                     await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
+                    await streamingProcessor.commitDurableDraft();
                 }
                 const invocationResult = await ToolManager.invokeFunctionTools(streamingProcessor.toolCalls, {
                     reasoningText: streamingProcessor.reasoningHandler.reasoning,
@@ -5597,7 +5647,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         console.debug('/api/chats/save called by /Generate');
-        await saveChatConditional();
+        await saveChatConditional({ throwOnError: true });
         unblockGeneration(type);
         streamingProcessor = null;
 
@@ -5933,13 +5983,13 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
 
     if (typeof insertAt === 'number' && insertAt >= 0 && insertAt <= chat.length) {
         chat.splice(insertAt, 0, message);
-        await saveChatConditional();
+        await saveChatConditional({ throwOnError: true });
         await eventSource.emit(event_types.MESSAGE_SENT, insertAt);
         await reloadCurrentChat();
         await eventSource.emit(event_types.USER_MESSAGE_RENDERED, insertAt);
     } else {
         chat.push(message);
-        await saveChatConditional();
+        await saveChatConditional({ throwOnError: true });
         const chat_id = (chat.length - 1);
         await eventSource.emit(event_types.MESSAGE_SENT, chat_id);
         addOneMessage(message);
@@ -7332,22 +7382,22 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 async function renamePastChats(oldAvatar, newAvatar, newName) {
     const pastChats = await getPastCharacterChats();
 
-    for (const { file_name } of pastChats) {
+    for (const { file_name, chat_id } of pastChats) {
         try {
-            const fileNameWithoutExtension = file_name.replace('.jsonl', '');
             const getChatResponse = await fetch('/api/chats/get', {
                 method: 'POST',
                 headers: getRequestHeaders(),
                 body: JSON.stringify({
-                    ch_name: newName,
-                    file_name: fileNameWithoutExtension,
+                    chatId: chat_id,
                     avatar_url: newAvatar,
+                    format: 'envelope',
                 }),
                 cache: 'no-cache',
             });
 
             if (getChatResponse.ok) {
-                const currentChat = await getChatResponse.json();
+                const envelope = await getChatResponse.json();
+                const currentChat = envelope.messages;
 
                 for (const message of currentChat) {
                     if (message.is_user || message.is_system || message.extra?.type == system_message_types.NARRATOR) {
@@ -7361,18 +7411,19 @@ async function renamePastChats(oldAvatar, newAvatar, newName) {
 
                 await eventSource.emit(event_types.CHARACTER_RENAMED_IN_PAST_CHAT, currentChat, oldAvatar, newAvatar);
 
-                const saveChatRequest = await compressRequest({
+                const saveChatResponse = await fetch('/api/chats/commit', {
                     method: 'POST',
                     headers: getRequestHeaders(),
                     body: JSON.stringify({
-                        ch_name: newName,
-                        file_name: fileNameWithoutExtension,
-                        chat: currentChat,
-                        avatar_url: newAvatar,
+                        chatId: envelope.chatId,
+                        expectedRevision: envelope.revision,
+                        loadToken: envelope.loadToken,
+                        mutationId: crypto.randomUUID(),
+                        operations: [{ type: 'snapshot.replace', metadata: envelope.metadata,
+                            messages: currentChat }],
                     }),
                     cache: 'no-cache',
                 });
-                const saveChatResponse = await fetch('/api/chats/save', saveChatRequest);
 
                 if (!saveChatResponse.ok) {
                     throw new Error('Could not save chat');
@@ -7668,12 +7719,21 @@ export async function getChat() {
             throw new Error('The chat response was not a valid SQLite projection.');
         }
         const storage = chat_metadata?.storage || {};
+        delete chat_metadata.storage;
         setLoadedChatIdentity({
             chatId: response.headers.get('X-Chat-ID') || storage.chatId,
             name: storage.name || requestedName,
             revision: Number(response.headers.get('X-Chat-Revision') || storage.revision),
             loadToken: response.headers.get('X-Chat-Load-Token'),
         });
+        const recovered = await recoverSqliteDrafts({ drafts: storage.drafts, messages: chat, headers: getRequestHeaders() });
+        if (recovered.recovered.length) {
+            toastr.info(t`An interrupted partial reply was recovered from SQLite.`, t`Reply Recovered`);
+        }
+        if (recovered.unresolved.length) {
+            toastr.warning(t`An interrupted reply needs recovery review before it can be changed.`, t`Recovery Review Required`);
+        }
+        await selectSqliteChat({ headers: getRequestHeaders() });
         await getChatResult();
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid],
             chatId: getCurrentChatId(), name: getCurrentChatName(), revision: getChatIdentity().revision } });
@@ -7704,7 +7764,8 @@ async function loadOrCreateCharacterChat() {
     if (!response.ok) throw new Error('Could not list SQLite chats for the character.');
     const chats = await response.json();
     const preferredName = String(character.chat || '');
-    const selected = chats.find(item => String(item.name || item.file_name).replace(/\.jsonl$/i, '') === preferredName)
+    const selected = chats.find(item => item.current)
+        || chats.find(item => String(item.name || item.file_name).replace(/\.jsonl$/i, '') === preferredName)
         || chats[0];
     if (selected) {
         character.chat = String(selected.name || selected.file_name).replace(/\.jsonl$/i, '');
@@ -9479,11 +9540,12 @@ export async function saveMetadata() {
     return await saveChatConditional();
 }
 
-export async function saveChatConditional() {
+export async function saveChatConditional({ throwOnError = false } = {}) {
     try {
         await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
-    } catch {
+    } catch (error) {
         console.warn('Timeout waiting for chat to save');
+        if (throwOnError) throw error;
         return;
     }
 
@@ -9503,6 +9565,7 @@ export async function saveChatConditional() {
         saveItemizedPrompts(getCurrentChatId());
     } catch (error) {
         console.error('Error saving chat', error);
+        if (throwOnError) throw error;
     } finally {
         isChatSaving = false;
     }

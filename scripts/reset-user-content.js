@@ -4,6 +4,7 @@ import path from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
+import { AppStateRepository } from '../src/app-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 
 const REQUIRED_USER = 'default-user';
@@ -32,6 +33,9 @@ const USER_CONTENT_DIRECTORIES = Object.freeze([
 const CONTENT_FILES = Object.freeze([
     'image-metadata.json',
     'stats.json',
+    'app-state.sqlite3',
+    'app-state.sqlite3-wal',
+    'app-state.sqlite3-shm',
     'lorebooks.sqlite3',
     'lorebooks.sqlite3-wal',
     'lorebooks.sqlite3-shm',
@@ -106,24 +110,11 @@ export function scrubMultihogGlobal(value) {
         'lastImmersionSceneArtPath', 'mapUpdaterLastSiteRoot', 'mapUpdaterPendingExitRoot',
         'mapEvolutionLastSiteRoot', 'mapEvolutionPendingExitRoot',
     ];
-    for (const key of arrays) next[key] = [];
-    for (const key of objects) next[key] = {};
-    for (const key of strings) next[key] = '';
-    next.npcLibrary = [];
-    next.characterCreatorDraft = null;
-    next._customLibraryLastInjection = null;
-    next.playerCharacter = null;
-    next.dungeonReality = null;
-    next.adventureCompanion = null;
-    next.historyIndex = -1;
-    next.worldProgressionLastFiredAtMinutes = -1;
-    next.routerLastRunChatLength = 0;
-    next.routerLastRunAt = 0;
-    next.mapUpdaterLastRunChatLength = 0;
-    next.mapUpdaterLastRunAt = 0;
-    next.lastImmersionSceneArtChatLen = null;
-    next.pcCharacterBlockSeeded = false;
-    next.routerWatermarkBaselinePending = false;
+    for (const key of [...arrays, ...objects, ...strings, 'npcLibrary', 'characterCreatorDraft',
+        '_customLibraryLastInjection', 'playerCharacter', 'dungeonReality', 'adventureCompanion',
+        'historyIndex', 'worldProgressionLastFiredAtMinutes', 'routerLastRunChatLength', 'routerLastRunAt',
+        'mapUpdaterLastRunChatLength', 'mapUpdaterLastRunAt', 'lastImmersionSceneArtChatLen',
+        'pcCharacterBlockSeeded', 'routerWatermarkBaselinePending']) delete next[key];
     return next;
 }
 
@@ -228,7 +219,7 @@ function printPlan(plan, execute) {
     for (const target of plan.deletionTargets) console.log(`  ${target}${fs.existsSync(target) ? '' : ' (absent)'}`);
     console.log('\nPRESERVE:');
     for (const target of plan.preservationTargets) console.log(`  ${target}`);
-    console.log('  app-state.sqlite3: native-settings/current and multihog-global/current, scrubbed');
+    console.log('  user-state.sqlite3: native-settings/current and multihog-global/current, scrubbed');
     console.log('  content.log (prevents bundled content reseeding)');
 }
 
@@ -263,14 +254,35 @@ function acquireDatabase(databasePath, required) {
     return database;
 }
 
+function tableExists(database, table) {
+    return Boolean(database.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table));
+}
+
+function deleteTable(database, table, where = '', values = []) {
+    if (!tableExists(database, table)) return;
+    database.prepare(`DELETE FROM ${table}${where ? ` WHERE ${where}` : ''}`).run(...values);
+}
+
 function scrubAppState(database) {
     const now = Date.now();
     try {
-        database.prepare(`DELETE FROM documents WHERE document_type = 'multihog-campaign'`).run();
+        // Child rows first. This list intentionally covers both the Stage 1B
+        // split schema and the Stage 1C unified schema.
+        for (const table of [
+            'chat_stream_drafts', 'chat_messages', 'chat_owner_state', 'chat_projection_tombstones',
+            'chat_migration_issues', 'chat_migration_manifests', 'chat_mutation_receipts', 'chats', 'chat_owners',
+            'entry_keywords', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
+            'projection_tombstones', 'entries', 'lorebooks', 'campaign_history', 'campaign_redo',
+            'history_blobs', 'write_receipts', 'checkpoints', 'user_commit_ledger',
+        ]) deleteTable(database, table);
+        deleteTable(database, 'documents', 'document_type = ?', ['multihog-campaign']);
+        if (tableExists(database, 'app_metadata')) {
+            database.prepare(`DELETE FROM app_metadata WHERE key IN (
+                'migration-manifest', 'unified-migration', 'unified-lore-imported', 'chat-jsonl-import-v1'
+            )`).run();
+        }
         updateDocument(database, 'native-settings', scrubNativeSettings, now);
         updateDocument(database, 'multihog-global', scrubMultihogGlobal, now);
-        database.prepare('DELETE FROM checkpoints').run();
-        database.prepare('DELETE FROM write_receipts').run();
         database.exec('COMMIT');
     } catch (error) {
         try { database.exec('ROLLBACK'); } catch { /* already rolled back */ }
@@ -279,14 +291,14 @@ function scrubAppState(database) {
     database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     database.exec('VACUUM');
     const quickCheck = database.prepare('PRAGMA quick_check').all().map(row => Object.values(row)[0]);
-    if (!quickCheck.every(value => value === 'ok')) throw new Error(`app-state quick_check failed: ${quickCheck.join(', ')}`);
+    if (!quickCheck.every(value => value === 'ok')) throw new Error(`user-state quick_check failed: ${quickCheck.join(', ')}`);
     return quickCheck;
 }
 
 async function createVerifiedSettingsBackup(userRoot) {
-    const source = path.join(userRoot, 'app-state.sqlite3');
-    const directory = path.join(userRoot, 'backups', 'app-state');
-    const destination = path.join(directory, 'app-state-settings-only.sqlite3');
+    const source = path.join(userRoot, 'user-state.sqlite3');
+    const directory = path.join(userRoot, 'backups', 'user-state');
+    const destination = path.join(directory, 'user-state-settings-only.sqlite3');
     fs.mkdirSync(directory, { recursive: true });
     const database = new DatabaseSync(source, { readOnly: true, allowExtension: false });
     try {
@@ -308,8 +320,10 @@ async function createVerifiedSettingsBackup(userRoot) {
 
 export async function executeReset(plan) {
     const appStatePath = path.join(plan.userRoot, 'app-state.sqlite3');
+    const userStatePath = path.join(plan.userRoot, 'user-state.sqlite3');
     const lorebookPath = path.join(plan.userRoot, 'lorebooks.sqlite3');
-    const appState = acquireDatabase(appStatePath, true);
+    const authorityPath = fs.existsSync(userStatePath) ? userStatePath : appStatePath;
+    const appState = acquireDatabase(authorityPath, true);
     const lorebooks = acquireDatabase(lorebookPath, false);
     if (lorebooks) {
         lorebooks.exec('ROLLBACK');
@@ -323,6 +337,18 @@ export async function executeReset(plan) {
         appState.close();
     }
 
+    if (authorityPath !== userStatePath) {
+        fs.copyFileSync(authorityPath, userStatePath, fs.constants.COPYFILE_EXCL);
+    }
+    const schema = new AppStateRepository(plan.userRoot, { databasePath: userStatePath });
+    schema.close();
+    const initialLore = new LorebookRepository(plan.userRoot, {
+        databasePath: userStatePath,
+        worldsDirectory: path.join(plan.userRoot, 'worlds'),
+        importExisting: false,
+    });
+    initialLore.close();
+
     for (const target of plan.deletionTargets) {
         assertInsideRoot(target, plan.userRoot);
         if (!fs.existsSync(target)) continue;
@@ -332,7 +358,9 @@ export async function executeReset(plan) {
 
     const worldsDirectory = path.join(plan.userRoot, 'worlds');
     fs.mkdirSync(worldsDirectory, { recursive: true });
-    const lorebookRepository = new LorebookRepository(plan.userRoot, { worldsDirectory, importExisting: false });
+    const lorebookRepository = new LorebookRepository(plan.userRoot, {
+        databasePath: userStatePath, worldsDirectory, importExisting: false,
+    });
     const lorebookStatus = lorebookRepository.getStatus();
     lorebookRepository.assertHealthy();
     lorebookRepository.close();

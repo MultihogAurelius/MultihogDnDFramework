@@ -89,8 +89,10 @@ describe('preserveCampaignPrefixAfterRename', () => {
 describe('prefix override wiring', () => {
     it('Branch Campaign clones the authoritative database campaign', () => {
         const source = readFileSync(new URL('../src/features/chat/branch-campaign.js', import.meta.url), 'utf8');
-        expect(source).toContain('cloneDatabaseCampaign(sourceChatId, targetChatId)');
-        expect(source).toContain('saveDatabaseCampaignDocument(targetChatId');
+        expect(source).toContain('await createBranch(context.chat.length - 1)');
+        expect(source).toContain('independent SQLite campaign and lore scope');
+        expect(source).not.toContain('cloneDatabaseCampaign');
+        expect(source).not.toContain('saveDatabaseCampaignDocument');
         expect(source).not.toContain('chatStates');
     });
 

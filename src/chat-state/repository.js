@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { constants as sqliteConstants, DatabaseSync } from 'node:sqlite';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
@@ -14,10 +14,19 @@ import {
 } from './errors.js';
 import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
+import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const RECOVERY_TABLES = Object.freeze([
+    'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
+    'chat_messages', 'chat_stream_drafts', 'chat_owner_state', 'chats', 'chat_owners',
+    'documents', 'campaign_history', 'campaign_redo', 'history_blobs', 'write_receipts',
+    'lorebooks', 'projection_tombstones',
+    'chat_projection_tombstones', 'chat_migration_issues', 'chat_migration_manifests',
+    'chat_mutation_receipts', 'user_commit_ledger',
+]);
 
 function json(value) {
     return JSON.stringify(value ?? null);
@@ -37,6 +46,15 @@ function normalizeName(value) {
 
 function safeProjectionSegment(value) {
     return sanitize(String(value || '')).trim() || 'unassigned';
+}
+
+function directoryBytes(directory) {
+    if (!fs.existsSync(directory)) return 0;
+    return fs.readdirSync(directory, { withFileTypes: true }).reduce((total, item) => {
+        const target = path.join(directory, item.name);
+        return total + (item.isDirectory() && !item.isSymbolicLink()
+            ? directoryBytes(target) : item.isFile() ? fs.statSync(target).size : 0);
+    }, 0);
 }
 
 function messageSearchText(payload) {
@@ -76,31 +94,48 @@ export class ChatStateRepository {
         this.userRoot = directories.root;
         this.databasePath = options.databasePath || userStateDatabasePath(this.userRoot);
         this.testHooks = options.testHooks || {};
-        this.tokenSecret = crypto.randomBytes(32);
+        this.tokenSecret = null;
         this.projectionError = null;
         this.database = new DatabaseSync(this.databasePath, {
             allowExtension: false,
             enableForeignKeyConstraints: true,
             timeout: 5000,
         });
-        this.database.enableDefensive(true);
-        this.database.exec('PRAGMA auto_vacuum = INCREMENTAL');
-        this.database.exec('PRAGMA journal_mode = WAL');
-        this.database.exec('PRAGMA synchronous = FULL');
-        this.database.exec('PRAGMA foreign_keys = ON');
-        this.database.exec('PRAGMA recursive_triggers = ON');
-        this.database.exec('PRAGMA busy_timeout = 5000');
-        this.database.exec('PRAGMA wal_autocheckpoint = 256');
-        this.database.exec('PRAGMA journal_size_limit = 33554432');
-        this.redo = new UserStateRedoLog(this.userRoot);
-        this.#migrateSchema();
-        this.assertHealthy();
-        if (options.importExisting !== false) this.#importLegacyChats();
-        this.repairSearchIndexIfNeeded();
-        this.reconcileProjections();
+        try {
+            this.database.enableDefensive(true);
+            this.database.exec('PRAGMA auto_vacuum = INCREMENTAL');
+            this.database.exec('PRAGMA journal_mode = WAL');
+            this.database.exec('PRAGMA synchronous = FULL');
+            this.database.exec('PRAGMA foreign_keys = ON');
+            this.database.exec('PRAGMA recursive_triggers = ON');
+            this.database.exec('PRAGMA busy_timeout = 5000');
+            this.database.exec('PRAGMA wal_autocheckpoint = 256');
+            this.database.exec('PRAGMA journal_size_limit = 33554432');
+            this.#migrateSchema();
+            let tokenSecret = this.database.prepare("SELECT value FROM app_metadata WHERE key = 'chat-load-token-secret'").get()?.value;
+            if (!/^[0-9a-f]{64}$/i.test(String(tokenSecret || ''))) {
+                tokenSecret = crypto.randomBytes(32).toString('hex');
+                this.database.prepare("INSERT INTO app_metadata(key, value) VALUES ('chat-load-token-secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+                    .run(tokenSecret);
+            }
+            this.tokenSecret = Buffer.from(tokenSecret, 'hex');
+            const ledgerFloor = Number(this.database.prepare('SELECT coalesce(max(sequence), 0) AS sequence FROM user_commit_ledger').get().sequence);
+            this.redo = new UserStateRedoLog(this.userRoot, ledgerFloor);
+            registerRecoveryLog(this.userRoot, this.redo);
+            this.#replayCommittedRecoveryChangesets();
+            this.assertHealthy();
+            if (options.importExisting !== false) this.#importLegacyChats();
+            this.repairSearchIndexIfNeeded();
+            if (options.reconcileProjections !== false) this.reconcileProjections();
+        } catch (error) {
+            unregisterRecoveryLog(this.userRoot, this.redo);
+            try { this.database.close(); } catch { /* already closed */ }
+            throw error;
+        }
     }
 
     close() {
+        unregisterRecoveryLog(this.userRoot, this.redo);
         this.database.close();
     }
 
@@ -196,6 +231,16 @@ export class ChatStateRepository {
                 issue TEXT NOT NULL,
                 created_at INTEGER NOT NULL
             ) STRICT;
+            CREATE TABLE IF NOT EXISTS chat_migration_manifests (
+                source_path TEXT PRIMARY KEY,
+                source_checksum TEXT NOT NULL,
+                source_bytes INTEGER NOT NULL,
+                line_count INTEGER NOT NULL,
+                message_count INTEGER NOT NULL,
+                issue_count INTEGER NOT NULL,
+                chat_id TEXT NOT NULL,
+                imported_at INTEGER NOT NULL
+            ) STRICT;
             CREATE VIRTUAL TABLE IF NOT EXISTS chat_message_fts USING fts5(
                 search_text,
                 speaker,
@@ -235,7 +280,13 @@ export class ChatStateRepository {
     repairSearchIndexIfNeeded() {
         const indexed = Number(this.database.prepare('SELECT count(*) AS count FROM chat_message_fts').get().count);
         const current = Number(this.database.prepare('SELECT count(*) AS count FROM chat_messages').get().count);
-        if (indexed !== current) this.database.exec("INSERT INTO chat_message_fts(chat_message_fts) VALUES ('rebuild')");
+        let valid = indexed === current;
+        if (valid) {
+            try { this.database.exec("INSERT INTO chat_message_fts(chat_message_fts, rank) VALUES ('integrity-check', 1)"); }
+            catch { valid = false; }
+        }
+        if (!valid) this.database.exec("INSERT INTO chat_message_fts(chat_message_fts) VALUES ('rebuild')");
+        return !valid;
     }
 
     rebuildSearchIndex() {
@@ -260,6 +311,56 @@ export class ChatStateRepository {
     resolveOwner(kind, externalKey) {
         return this.database.prepare('SELECT * FROM chat_owners WHERE kind = ? AND external_key = ?')
             .get(kind, String(externalKey || '')) || null;
+    }
+
+    renameOwner({ kind, oldKey, newKey, mutationId }) {
+        const sourceKey = String(oldKey || '');
+        const targetKey = String(newKey || '');
+        if (!sourceKey || !targetKey) throw new ChatStateError('Both owner aliases are required.', 'INVALID_OWNER_ALIAS', 400);
+        const affected = this.listChats({ kind, ownerKey: sourceKey }).map(item => item.chatId);
+        const oldPaths = affected.map(id => this.#projectionPath(this.#chatRow(id)));
+        const response = this.#mutation({ mutationId, payload: { action: 'owner.rename', kind, oldKey: sourceKey, newKey: targetKey }, apply: () => {
+            const owner = this.resolveOwner(kind, sourceKey);
+            if (!owner) return { renamed: false, chatIds: [] };
+            const conflict = this.resolveOwner(kind, targetKey);
+            if (conflict && conflict.id !== owner.id) throw new ChatStateError('The new owner alias already exists.', 'OWNER_ALIAS_CONFLICT', 409);
+            const aliases = [...new Set([...parse(owner.aliases_json, []), sourceKey])];
+            const now = Date.now();
+            this.database.prepare('UPDATE chat_owners SET external_key = ?, aliases_json = ?, updated_at = ? WHERE id = ?')
+                .run(targetKey, json(aliases), now, owner.id);
+            this.database.prepare('UPDATE chats SET projection_dirty = 1, updated_at = ? WHERE owner_id = ? AND deleted_at IS NULL')
+                .run(now, owner.id);
+            for (const projectionPath of oldPaths) {
+                this.database.prepare('INSERT OR REPLACE INTO chat_projection_tombstones(projection_path, created_at) VALUES (?, ?)')
+                    .run(projectionPath, now);
+            }
+            return { renamed: true, ownerId: owner.id, chatIds: affected };
+        } });
+        this.#processProjectionTombstones();
+        for (const chatId of affected) this.#projectSafely(chatId);
+        return response;
+    }
+
+    deleteOwnerChats({ kind, ownerKey, mutationId }) {
+        const key = String(ownerKey || '');
+        const rows = this.listChats({ kind, ownerKey: key });
+        const paths = rows.map(item => this.#projectionPath(this.#chatRow(item.chatId)));
+        const response = this.#mutation({ mutationId, payload: { action: 'owner.delete-chats', kind, ownerKey: key }, apply: () => {
+            const owner = this.resolveOwner(kind, key);
+            if (!owner) return { deleted: 0, chatIds: [] };
+            const now = Date.now();
+            this.database.prepare(`UPDATE chats SET deleted_at = ?, revision = revision + 1,
+                projection_dirty = 1, updated_at = ? WHERE owner_id = ? AND deleted_at IS NULL`).run(now, now, owner.id);
+            this.database.prepare(`UPDATE chat_owner_state SET current_chat_id = NULL,
+                revision = revision + 1, updated_at = ? WHERE owner_id = ?`).run(now, owner.id);
+            for (const projectionPath of paths) {
+                this.database.prepare('INSERT OR REPLACE INTO chat_projection_tombstones(projection_path, created_at) VALUES (?, ?)')
+                    .run(projectionPath, now);
+            }
+            return { deleted: rows.length, chatIds: rows.map(item => item.chatId) };
+        } });
+        this.#processProjectionTombstones();
+        return response;
     }
 
     #loadToken(chatId, revision) {
@@ -338,9 +439,11 @@ export class ChatStateRepository {
         if (!includeDeleted) clauses.push('c.deleted_at IS NULL');
         const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
         return this.database.prepare(`SELECT c.*, o.kind AS owner_kind, o.external_key AS owner_key,
+            CASE WHEN os.current_chat_id = c.id THEN 1 ELSE 0 END AS is_current,
             (SELECT count(*) FROM chat_messages m WHERE m.chat_id = c.id) AS message_count
-            FROM chats c JOIN chat_owners o ON o.id = c.owner_id ${where}
-            ORDER BY c.updated_at DESC`).all(...values).map(row => ({
+            FROM chats c JOIN chat_owners o ON o.id = c.owner_id
+            LEFT JOIN chat_owner_state os ON os.owner_id = o.id ${where}
+            ORDER BY is_current DESC, c.updated_at DESC`).all(...values).map(row => ({
             chatId: row.id,
             name: row.display_name,
             kind: row.kind,
@@ -349,8 +452,26 @@ export class ChatStateRepository {
             messageCount: Number(row.message_count),
             deletedAt: row.deleted_at === null ? null : Number(row.deleted_at),
             updatedAt: Number(row.updated_at),
+            current: Boolean(row.is_current),
             loadToken: this.#loadToken(row.id, Number(row.revision)),
         }));
+    }
+
+    selectChat({ chatId, expectedRevision, loadToken, mutationId }) {
+        const id = String(chatId || '');
+        this.#verifyLoadToken(loadToken, id, expectedRevision);
+        return this.#mutation({ mutationId, chatId: id,
+            payload: { action: 'chat.select', chatId: id, expectedRevision }, apply: () => {
+                const row = this.#chatRow(id);
+                if (Number(row.revision) !== expectedRevision) {
+                    throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
+                }
+                const now = Date.now();
+                this.database.prepare(`INSERT INTO chat_owner_state(owner_id, current_chat_id, revision, updated_at)
+                    VALUES (?, ?, 1, ?) ON CONFLICT(owner_id) DO UPDATE SET current_chat_id = excluded.current_chat_id,
+                    revision = chat_owner_state.revision + 1, updated_at = excluded.updated_at`).run(row.owner_id, id, now);
+                return { chatId: id, selected: true };
+            } });
     }
 
     #receipt(mutationId, requestChecksum) {
@@ -375,10 +496,9 @@ export class ChatStateRepository {
         const requestChecksum = checksum(payload);
         const prior = this.#receipt(mutationId, requestChecksum);
         if (prior) return prior;
-        this.testHooks.beforeRedo?.();
-        const sequence = this.redo.prepare(mutationId, payload);
-        this.testHooks.afterRedo?.();
+        const sequence = this.redo.reserveSequence();
         this.database.exec('BEGIN IMMEDIATE');
+        const sessions = RECOVERY_TABLES.map(table => ({ table, session: this.database.createSession({ table }) }));
         let response;
         try {
             response = apply(sequence);
@@ -392,26 +512,84 @@ export class ChatStateRepository {
                 response_json, commit_sequence, committed_at) VALUES (?, ?, ?, ?, ?, ?)`)
                 .run(mutationId, chatId, requestChecksum, responseJson, sequence, now);
             this.#pruneReceipts();
+            const changesets = sessions.map(item => ({ table: item.table, data: item.session.changeset() }))
+                .filter(item => item.data.length > 0);
+            this.testHooks.beforeRedo?.();
+            this.redo.prepare(sequence, mutationId, requestChecksum, changesets);
+            this.testHooks.afterRedo?.();
             this.testHooks.beforeCommit?.();
             this.database.exec('COMMIT');
             this.testHooks.afterCommit?.();
         } catch (error) {
             this.database.exec('ROLLBACK');
             throw error;
+        } finally {
+            for (const item of sessions) item.session.close();
         }
         this.redo.commit(sequence, mutationId, checksum(json(response)));
         return response;
     }
 
+    #replayCommittedRecoveryChangesets() {
+        this.database.enableDefensive(false);
+        this.database.exec('PRAGMA foreign_keys = OFF');
+        try {
+            for (const frame of this.redo.committedChangesets()) {
+                const ledger = this.database.prepare('SELECT mutation_id FROM user_commit_ledger WHERE sequence = ?').get(frame.sequence);
+                if (ledger) {
+                    if (ledger.mutation_id !== frame.mutationId) {
+                        throw new ChatStateError(`Recovery sequence ${frame.sequence} conflicts with the database ledger.`,
+                            'RECOVERY_LEDGER_CONFLICT', 503);
+                    }
+                    continue;
+                }
+                this.database.exec('BEGIN IMMEDIATE');
+                try {
+                    for (const changeset of frame.changesets) {
+                        try {
+                            const applied = this.database.applyChangeset(changeset.data, {
+                                onConflict: () => sqliteConstants.SQLITE_CHANGESET_ABORT,
+                            });
+                            if (!applied) throw new Error('SQLite rejected the changeset.');
+                        } catch (error) {
+                            throw new Error(`${changeset.table}: ${error.message}`);
+                        }
+                    }
+                    this.database.exec('COMMIT');
+                } catch (error) {
+                    this.database.exec('ROLLBACK');
+                    throw new ChatStateError(`Could not replay acknowledged recovery change ${frame.sequence}: ${error.message}`,
+                        'RECOVERY_REPLAY_FAILED', 503);
+                }
+            }
+            const violations = this.database.prepare('PRAGMA foreign_key_check').all();
+            if (violations.length) throw new ChatStateError('Recovered changes violate database relationships.',
+                'RECOVERY_FOREIGN_KEY_FAILED', 503, { violations });
+        } finally {
+            this.database.exec('PRAGMA foreign_keys = ON');
+            this.database.enableDefensive(true);
+        }
+        for (const row of this.database.prepare(`SELECT sequence, mutation_id, result_checksum
+            FROM user_commit_ledger WHERE domain = 'chat' ORDER BY sequence`).all()) {
+            if (!this.redo.hasCommit(row.sequence, row.mutation_id)) {
+                this.redo.commit(row.sequence, row.mutation_id, row.result_checksum);
+            }
+        }
+    }
+
     createChat({ chatId: requestedChatId, kind, ownerKey, name, metadata = {}, messages = [], mutationId,
         parentChatId = null, branchMessageId = null }) {
         const chatId = UUID_PATTERN.test(requestedChatId) ? requestedChatId : crypto.randomUUID();
-        const prepared = messages.map((payload, ordinal) => ({
+        const requestMessages = Array.isArray(messages) ? messages : [];
+        const prepared = requestMessages.map((payload, ordinal) => ({
             messageId: UUID_PATTERN.test(payload?.message_id) ? payload.message_id : crypto.randomUUID(),
             ordinal,
             payload: { ...payload, message_id: undefined },
         }));
-        const payload = { action: 'chat.create', chatId, kind, ownerKey, name, metadata, messages: prepared, parentChatId, branchMessageId };
+        // Hash only client input. Server-allocated message IDs must not cause a
+        // byte-for-byte retry of the same create mutation to look different.
+        const payload = { action: 'chat.create', chatId, kind, ownerKey, name, metadata,
+            messages: requestMessages, parentChatId, branchMessageId };
         const response = this.#mutation({ mutationId, chatId, payload, apply: () => {
             const owner = this.#getOrCreateOwner(kind, ownerKey);
             const now = Date.now();
@@ -628,6 +806,27 @@ export class ChatStateRepository {
         return this.#mutation({ mutationId, chatId: id, payload: { action: 'chat.purge', chatId: id }, apply: () => {
             const row = this.#chatRow(id, true);
             if (row.deleted_at === null) throw new ChatStateError('Delete the chat before permanently purging it.', 'CHAT_NOT_DELETED', 409);
+            const campaign = this.database.prepare(`SELECT payload FROM documents
+                WHERE document_type = 'multihog-campaign' AND document_key = ?`).get(id);
+            const scopeId = campaign ? parse(campaign.payload, {})?.lorebookScopeId : null;
+            this.database.prepare("DELETE FROM documents WHERE document_type = 'multihog-campaign' AND document_key = ?").run(id);
+            this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(id);
+            this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(id);
+            this.database.prepare("DELETE FROM write_receipts WHERE document_type = 'multihog-campaign' AND document_key = ?").run(id);
+            if (scopeId) {
+                const books = this.database.prepare(`SELECT l.id, l.name FROM scope_books sb
+                    JOIN lorebooks l ON l.id = sb.lorebook_id WHERE sb.scope_id = ?`).all(scopeId);
+                this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scopeId);
+                this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id = ?').run(scopeId);
+                this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scopeId);
+                this.database.prepare('DELETE FROM scope_state WHERE scope_id = ?').run(scopeId);
+                for (const book of books) {
+                    if (this.database.prepare('SELECT 1 FROM scope_books WHERE lorebook_id = ? LIMIT 1').get(book.id)) continue;
+                    this.database.prepare(`INSERT OR REPLACE INTO projection_tombstones(filename, created_at)
+                        VALUES (?, ?)`).run(sanitize(`${book.name}.json`), Date.now());
+                    this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
+                }
+            }
             this.database.prepare('UPDATE chat_owner_state SET current_chat_id = NULL, revision = revision + 1, updated_at = ? WHERE current_chat_id = ?')
                 .run(Date.now(), id);
             this.database.prepare('DELETE FROM chats WHERE id = ?').run(id);
@@ -644,7 +843,7 @@ export class ChatStateRepository {
         this.#verifyLoadToken(loadToken, source.id, expectedRevision);
         if (Number(source.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(source.revision));
         const targetId = UUID_PATTERN.test(targetChatId) ? targetChatId : crypto.randomUUID();
-        const targetScopeId = crypto.randomUUID();
+        const targetScopeId = targetId;
         const response = this.#mutation({ mutationId, chatId: targetId,
             payload: { action: 'chat.branch', sourceChatId, targetId, throughMessageId, name, targetScopeId,
                 expectedRevision, branchMessagePayload }, apply: () => {
@@ -978,6 +1177,7 @@ export class ChatStateRepository {
                 const lines = raw.split(/\r?\n/);
                 let metadata = {};
                 const messages = [];
+                let issueCount = 0;
                 for (const [index, line] of lines.entries()) {
                     if (!line.trim()) continue;
                     let value;
@@ -986,6 +1186,7 @@ export class ChatStateRepository {
                     } catch {
                         this.database.prepare(`INSERT INTO chat_migration_issues(source_path, line_number, raw_text, issue, created_at)
                             VALUES (?, ?, ?, 'Malformed JSONL line', ?)`).run(source.path, index + 1, line, Date.now());
+                        issueCount++;
                         continue;
                     }
                     if (index === 0 && value?.chat_metadata) metadata = value.chat_metadata;
@@ -1008,6 +1209,10 @@ export class ChatStateRepository {
                     this.#insertMessage(chatId, messageId, ordinal, payload, now);
                 }
                 imported.push({ chatId, path: source.path });
+                this.database.prepare(`INSERT INTO chat_migration_manifests(source_path, source_checksum, source_bytes,
+                    line_count, message_count, issue_count, chat_id, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+                    .run(source.path, checksum(raw), Buffer.byteLength(raw), lines.length, messages.length,
+                        issueCount, chatId, Date.now());
                 if (!legacyMap.has(name)) legacyMap.set(name, []);
                 legacyMap.get(name).push(chatId);
             }
@@ -1051,6 +1256,11 @@ export class ChatStateRepository {
             dirtyProjections: Number(this.database.prepare('SELECT count(*) AS count FROM chats WHERE projection_dirty = 1').get().count),
             projectionTombstones: Number(this.database.prepare('SELECT count(*) AS count FROM chat_projection_tombstones').get().count),
             migrationIssues: Number(this.database.prepare('SELECT count(*) AS count FROM chat_migration_issues').get().count),
+            migrationManifests: Number(this.database.prepare('SELECT count(*) AS count FROM chat_migration_manifests').get().count),
+            receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM chat_mutation_receipts').get().count),
+            commitSequence: Number(this.database.prepare('SELECT coalesce(max(sequence), 0) AS sequence FROM user_commit_ledger').get().sequence),
+            projectionBytes: directoryBytes(this.directories.chats) + directoryBytes(this.directories.groupChats),
+            backupBytes: directoryBytes(path.join(this.userRoot, 'backups', 'user-state')),
             projectionError: this.projectionError?.message || null,
             recovery: this.redo.getStatus(),
         };

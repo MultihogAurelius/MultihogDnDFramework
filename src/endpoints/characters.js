@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { promises as fsPromises } from 'node:fs';
 import { Buffer } from 'node:buffer';
 
@@ -1064,9 +1065,6 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
 
     const oldAvatarPath = path.join(request.user.directories.characters, oldAvatarName);
 
-    const oldChatsPath = path.join(request.user.directories.chats, oldInternalName);
-    const newChatsPath = path.join(request.user.directories.chats, newInternalName);
-
     try {
         // Read old file, replace name int it
         const rawOldData = await readCharacterData(oldAvatarPath);
@@ -1080,11 +1078,8 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
         // Write data to new location
         await writeCharacterData(oldAvatarPath, newData, newInternalName, request);
 
-        // Rename chats folder
-        if (fs.existsSync(oldChatsPath) && !fs.existsSync(newChatsPath)) {
-            fs.cpSync(oldChatsPath, newChatsPath, { recursive: true });
-            fs.rmSync(oldChatsPath, { recursive: true, force: true });
-        }
+        getChatStateRepository(request.user.directories).renameOwner({ kind: 'character',
+            oldKey: oldInternalName, newKey: newInternalName, mutationId: crypto.randomUUID() });
 
         // Remove the old character file
         fs.unlinkSync(oldAvatarPath);
@@ -1438,6 +1433,8 @@ router.post('/delete', validateAvatarUrlMiddleware, async function (request, res
 
     if (request.body.delete_chats == true) {
         try {
+            getChatStateRepository(request.user.directories).deleteOwnerChats({ kind: 'character', ownerKey: dir_name,
+                mutationId: crypto.randomUUID() });
             await fs.promises.rm(path.join(request.user.directories.chats, sanitize(dir_name)), { recursive: true, force: true });
         } catch (err) {
             console.error(err);
@@ -1509,6 +1506,7 @@ router.post('/chats', validateAvatarUrlMiddleware, async function (request, resp
                 name: chat.name,
                 revision: chat.revision,
                 load_token: chat.loadToken,
+                current: chat.current,
             })));
         }
         return response.json(chats.map(summary => {
@@ -1526,6 +1524,7 @@ router.post('/chats', validateAvatarUrlMiddleware, async function (request, resp
                 chat_metadata: request.body.metadata ? chat.metadata : undefined,
                 revision: chat.revision,
                 load_token: chat.loadToken,
+                current: summary.current,
             };
         }));
     } catch (error) {

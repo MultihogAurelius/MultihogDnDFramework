@@ -546,6 +546,7 @@ router.post('/create', (request, response) => {
     try {
         const owner = ownerFromBody(request.body);
         return response.json(sqliteChats(request).createChat({
+            chatId: request.body?.chatId,
             ...owner,
             name: request.body?.name,
             metadata: request.body?.metadata,
@@ -559,6 +560,11 @@ router.post('/create', (request, response) => {
 
 router.post('/commit', (request, response) => {
     try { return response.json(sqliteChats(request).commitChat(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
+router.post('/select', (request, response) => {
+    try { return response.json(sqliteChats(request).selectChat(request.body || {})); }
     catch (error) { return sendChatStateError(response, error); }
 });
 
@@ -605,7 +611,11 @@ router.post('/restore', (request, response) => {
 });
 
 router.post('/purge', (request, response) => {
-    try { return response.json(sqliteChats(request).purgeChat(request.body || {})); }
+    try {
+        const result = sqliteChats(request).purgeChat(request.body || {});
+        getLorebookRepository(request.user.directories.root, request.user.directories.worlds).reconcileProjections();
+        return response.json(result);
+    }
     catch (error) { return sendChatStateError(response, error); }
 });
 
@@ -707,12 +717,13 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
             ? repository.getChat(request.body.chatId)
             : repository.findChat('character', String(request.body.avatar_url || '').replace(/\.png$/i, ''), request.body.file_name);
         if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
-        if (request.body?.format === 'envelope' || request.body?.chatId) return response.json(chat);
+        if (request.body?.format === 'envelope') return response.json(chat);
         response.setHeader('X-Chat-ID', chat.chatId);
         response.setHeader('X-Chat-Revision', String(chat.revision));
         response.setHeader('X-Chat-Load-Token', chat.loadToken);
         return response.json([{
-            chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision, name: chat.name } },
+            chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision,
+                name: chat.name, drafts: chat.drafts } },
             user_name: 'unused',
             character_name: 'unused',
         }, ...chat.messages]);
@@ -781,9 +792,10 @@ router.post('/group/import', function (request, response) {
         if (!filedata || !groupId) return response.status(400).json({ error: 'A file and groupId are required.' });
         const pathToUpload = path.join(filedata.destination, filedata.filename);
         const parsed = parseImportedJsonl(fs.readFileSync(pathToUpload, 'utf8'));
+        const importedMessages = parsed.messages.map(message => ({ ...message, message_id: undefined }));
         const chatname = uniqueImportedName(sqliteChats(request), 'group', groupId, humanizedDateTime());
         const created = sqliteChats(request).createChat({ kind: 'group', ownerKey: groupId, name: chatname,
-            metadata: parsed.metadata, messages: parsed.messages, mutationId: crypto.randomUUID() });
+            metadata: parsed.metadata, messages: importedMessages, mutationId: crypto.randomUUID() });
         fs.unlinkSync(pathToUpload);
         return response.send({ res: created.chatId, chatId: created.chatId, name: created.name });
     } catch (error) {
@@ -850,10 +862,11 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
 
         const handleChat = (serialized) => {
             const parsed = parseImportedJsonl(serialized);
+            const importedMessages = parsed.messages.map(message => ({ ...message, message_id: undefined }));
             const preferred = `${characterName} - ${humanizedDateTime()} imported`;
             const name = uniqueImportedName(repository, 'character', avatarUrl, preferred);
             const created = repository.createChat({ kind: 'character', ownerKey: avatarUrl, name,
-                metadata: parsed.metadata, messages: parsed.messages, mutationId: crypto.randomUUID() });
+                metadata: parsed.metadata, messages: importedMessages, mutationId: crypto.randomUUID() });
             fileNames.push(created.name);
         };
 
@@ -931,12 +944,13 @@ router.post('/group/get', (request, response) => {
             : repository.findChat('group', String(request.body.groupId || ''), request.body.id)
                 || repository.findAnyChatByName('group', request.body.id);
         if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
-        if (request.body?.format === 'envelope' || request.body?.chatId) return response.json(chat);
+        if (request.body?.format === 'envelope') return response.json(chat);
         response.setHeader('X-Chat-ID', chat.chatId);
         response.setHeader('X-Chat-Revision', String(chat.revision));
         response.setHeader('X-Chat-Load-Token', chat.loadToken);
         return response.json([{
-            chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision, name: chat.name } },
+            chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision,
+                name: chat.name, drafts: chat.drafts } },
             user_name: 'unused', character_name: 'unused',
         }, ...chat.messages]);
     } catch (error) { return sendChatStateError(response, error); }

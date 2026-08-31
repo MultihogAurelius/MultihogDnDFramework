@@ -7,7 +7,7 @@ import bytes from 'bytes';
 import { getConfigValue } from '../util.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
-import { createDatabaseBackup, createScheduledBackups, listDatabaseBackups } from '../app-state/backup.js';
+import { createDatabaseBackup, createScheduledBackups, listDatabaseBackups, maintainRecoveryBases } from '../app-state/backup.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { AppStateError } from '../app-state/errors.js';
 import { getAppStateRepository } from '../app-state/registry.js';
@@ -22,7 +22,7 @@ const REQUEST_COMPRESSION_MAX = bytes.parse(getConfigValue('performance.requestC
 const REQUEST_COMPRESSION_TIMEOUT = Number(getConfigValue('performance.requestCompression.timeout', 3000, 'number'));
 
 // One verified daily/weekly backup sweep; filenames make each period idempotent.
-const BACKUP_INTERVAL = 24 * 60 * 60 * 1000;
+const BACKUP_INTERVAL = 10 * 60 * 1000;
 
 /**
  * One daily database-backup timer per user.
@@ -40,7 +40,7 @@ function scheduleBackups(handle) {
     const run = async () => {
         try {
             const directories = getUserDirectories(handle);
-            await createScheduledBackups(getAppStateRepository(directories.root));
+            await maintainRecoveryBases(getAppStateRepository(directories.root));
         } catch (error) {
             console.error('[App State] Scheduled backup failed:', error);
         }

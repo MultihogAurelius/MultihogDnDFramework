@@ -14,13 +14,17 @@ function hash(value) {
 }
 
 export class UserStateRedoLog {
-    constructor(userRoot) {
+    constructor(userRoot, floorSequence = 0) {
         this.directory = path.join(userRoot, 'backups', 'user-state-recovery');
         this.filePath = path.join(this.directory, 'current.redo');
+        this.coveragePath = `${this.filePath}.coverage.json`;
         fs.mkdirSync(this.directory, { recursive: true });
         this.frames = this.#readFrames();
+        try { this.coveredThrough = Number(JSON.parse(fs.readFileSync(this.coveragePath, 'utf8')).sequence || 0); }
+        catch { this.coveredThrough = 0; }
         this.lastHash = this.frames.at(-1)?.frameHash || '0'.repeat(64);
-        this.nextSequence = this.frames.reduce((value, frame) => Math.max(value, Number(frame.sequence) || 0), 0) + 1;
+        this.nextSequence = Math.max(Number(floorSequence) || 0,
+            this.frames.reduce((value, frame) => Math.max(value, Number(frame.sequence) || 0), 0)) + 1;
     }
 
     #readFrames() {
@@ -65,16 +69,21 @@ export class UserStateRedoLog {
         return complete;
     }
 
-    prepare(mutationId, payload) {
-        const sequence = this.nextSequence++;
-        const serialized = stableJson(payload);
+    reserveSequence() {
+        return this.nextSequence++;
+    }
+
+    prepare(sequence, mutationId, requestChecksum, changesets) {
+        const encodedChangesets = changesets.map(item => ({ table: item.table,
+            data: Buffer.from(item.data).toString('base64') }));
         this.#append({
-            version: 1,
+            version: 2,
             kind: 'PREPARED',
             sequence,
             mutationId,
-            payloadChecksum: hash(serialized),
-            payload,
+            requestChecksum,
+            changesetChecksum: hash(stableJson(encodedChangesets)),
+            changesets: encodedChangesets,
             at: Date.now(),
         });
         return sequence;
@@ -92,13 +101,55 @@ export class UserStateRedoLog {
     }
 
     hasCommit(sequence, mutationId) {
-        return this.frames.some(frame => frame.kind === 'COMMITTED'
+        return Number(sequence) <= this.coveredThrough || this.frames.some(frame => frame.kind === 'COMMITTED'
             && Number(frame.sequence) === Number(sequence) && frame.mutationId === mutationId);
+    }
+
+    committedChangesets() {
+        const committed = new Set(this.frames.filter(frame => frame.kind === 'COMMITTED')
+            .map(frame => `${frame.sequence}:${frame.mutationId}`));
+        return this.frames.filter(frame => frame.kind === 'PREPARED' && frame.version >= 2
+            && committed.has(`${frame.sequence}:${frame.mutationId}`)).sort((a, b) => a.sequence - b.sequence)
+            .map(frame => {
+                if (hash(stableJson(frame.changesets)) !== frame.changesetChecksum) {
+                    throw new Error(`Recovery changeset ${frame.sequence} failed checksum verification.`);
+                }
+                return { ...frame, changesets: frame.changesets.map(item => ({
+                    table: item.table, data: Buffer.from(item.data, 'base64'),
+                })) };
+            });
+    }
+
+    pruneThrough(sequence) {
+        const floor = Number(sequence) || 0;
+        const remaining = this.frames.filter(frame => Number(frame.sequence) > floor);
+        let previousHash = '0'.repeat(64);
+        const buffers = [];
+        const rewritten = remaining.map(frame => {
+            const unsigned = { ...frame, previousHash };
+            delete unsigned.frameHash;
+            const complete = { ...unsigned, frameHash: hash(stableJson(unsigned)) };
+            previousHash = complete.frameHash;
+            const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(complete)), { level: 6 });
+            const header = Buffer.allocUnsafe(4);
+            header.writeUInt32BE(compressed.length);
+            buffers.push(header, compressed);
+            return complete;
+        });
+        const temporary = `${this.filePath}.tmp`;
+        fs.writeFileSync(temporary, Buffer.concat(buffers), { flush: true });
+        fs.renameSync(temporary, this.filePath);
+        this.coveredThrough = Math.max(this.coveredThrough, floor);
+        fs.writeFileSync(this.coveragePath, JSON.stringify({ sequence: this.coveredThrough, at: Date.now() }), { flush: true });
+        this.frames = rewritten;
+        this.lastHash = rewritten.at(-1)?.frameHash || '0'.repeat(64);
+        return { prunedThrough: floor, remainingFrames: rewritten.length };
     }
 
     getStatus() {
         const stats = fs.existsSync(this.filePath) ? fs.statSync(this.filePath) : { size: 0 };
         const committed = this.frames.filter(frame => frame.kind === 'COMMITTED').length;
-        return { path: this.filePath, bytes: stats.size, frames: this.frames.length, committed, lastHash: this.lastHash };
+        return { path: this.filePath, bytes: stats.size, frames: this.frames.length, committed,
+            coveredThrough: this.coveredThrough, lastHash: this.lastHash };
     }
 }

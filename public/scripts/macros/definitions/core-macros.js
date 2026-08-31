@@ -474,7 +474,7 @@ function getChatIdHash() {
         return cachedIdHash;
     }
 
-    const chatId = chat_metadata.main_chat ?? getCurrentChatId();
+    const chatId = chat_metadata.main_chat_ref?.chatId || chat_metadata.main_chat || getCurrentChatId();
     const chatIdHash = getStringHash(chatId);
     chat_metadata.chat_id_hash = chatIdHash;
     return chatIdHash;

@@ -2,6 +2,7 @@ import { ChatStateRepository } from './repository.js';
 import { ChatStateError } from './errors.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { migrateUnifiedUserState } from '../user-state/migration.js';
+import { recoverUserStateDatabase } from '../user-state/recovery.js';
 
 const repositories = new Map();
 const failures = new Map();
@@ -11,7 +12,13 @@ export async function initializeUnifiedUserState() {
     for (const handle of await getAllUserHandles()) {
         const directories = getUserDirectories(handle);
         try {
-            await migrateUnifiedUserState(directories);
+            try {
+                await migrateUnifiedUserState(directories);
+            } catch (error) {
+                console.error(`[User State] Primary database check failed for ${handle}; attempting verified recovery.`, error);
+                const recovered = recoverUserStateDatabase(directories);
+                console.warn(`[User State] Recovered ${handle} from ${recovered.recoveredFrom}.`);
+            }
             console.log(`[User State] Unified SQLite ready for ${handle}.`);
         } catch (error) {
             failures.set(directories.root, error);

@@ -35,9 +35,8 @@ import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsPro
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { createTagMapFromList } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
-import { compressRequest } from './request-compression.js';
 import { t } from './i18n.js';
-import { branchSqliteChat } from './chat-state-client.js';
+import { branchSqliteChat, createSqliteChat } from './chat-state-client.js';
 
 import {
     getUniqueName,
@@ -362,12 +361,6 @@ export async function convertSoloToGroupChat() {
     const metadata = Object.assign({}, chat_metadata);
     delete metadata.main_chat;
     delete metadata.main_chat_ref;
-    /** @type {ChatHeader} */
-    const chatHeader = {
-        chat_metadata: metadata,
-        user_name: 'unused',
-        character_name: 'unused',
-    };
     /** @type {Omit<Group, 'id'>} */
     const groupCreateModel = {
         name: name,
@@ -402,8 +395,6 @@ export async function convertSoloToGroupChat() {
     createTagMapFromList('#tagList', group.id);
 
     // Update chars list
-    await getCharacters();
-
     // Convert chat to group format
     const groupChat = [...chat].map(m => structuredClone(m));
     const genIdFirst = Date.now();
@@ -428,19 +419,19 @@ export async function convertSoloToGroupChat() {
         message.extra.gen_id = genIdFirst + index;
     }
 
-    // Save group chat
-    const createChatRequest = await compressRequest({
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ id: chatName, chat: [chatHeader, ...groupChat] }),
-    });
-    const createChatResponse = await fetch('/api/chats/group/save', createChatRequest);
-
-    if (!createChatResponse.ok) {
+    // Create the authoritative group chat with an immutable UUID. The old
+    // group/save endpoint is intentionally revision-gated and is not a writer.
+    try {
+        await createSqliteChat({ kind: 'group', ownerKey: String(group.id), name: chatName,
+            metadata, messages: groupChat, headers: getRequestHeaders() });
+    } catch (error) {
         console.error('Group chat creation unsuccessful');
         toastr.error('Group chat creation unsuccessful');
         return;
     }
+
+    // Refresh the compatibility group fields from SQLite's current-chat state.
+    await getCharacters();
 
     // Click on the freshly selected group to open it
     setActiveGroup(group.id);

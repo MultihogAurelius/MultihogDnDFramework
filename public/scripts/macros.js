@@ -318,7 +318,7 @@ function getChatIdHash() {
     // If chat_id_hash is not already set, calculate it
     if (!cachedIdHash) {
         // Use the main_chat if it's available, otherwise get the current chat ID
-        const chatId = chat_metadata.main_chat ?? getCurrentChatId();
+        const chatId = chat_metadata.main_chat_ref?.chatId || chat_metadata.main_chat || getCurrentChatId();
         const chatIdHash = getStringHash(chatId);
         chat_metadata.chat_id_hash = chatIdHash;
         return chatIdHash;

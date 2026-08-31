@@ -3,6 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
 import {
     buildResetPlan,
     executeReset,
@@ -33,7 +36,10 @@ function makeFixture() {
             PRIMARY KEY(document_type, document_key)
         );
         CREATE TABLE checkpoints (id INTEGER PRIMARY KEY, document_type TEXT, document_key TEXT);
-        CREATE TABLE write_receipts (document_type TEXT, document_key TEXT, mutation_id TEXT);
+        CREATE TABLE write_receipts (
+            document_type TEXT, document_key TEXT, mutation_id TEXT, request_checksum TEXT,
+            expected_revision INTEGER, result_revision INTEGER, result_checksum TEXT, committed_at INTEGER
+        );
     `);
     const insert = database.prepare(`INSERT INTO documents(document_type, document_key, revision, payload,
         checksum, mutation_id, updated_at) VALUES (?, ?, 1, ?, 'old', 'old', 1)`);
@@ -49,7 +55,8 @@ function makeFixture() {
     }));
     insert.run('multihog-campaign', 'chat-1', JSON.stringify({ currentMemo: 'delete me' }));
     database.prepare('INSERT INTO checkpoints VALUES (1, ?, ?)').run('multihog-campaign', 'chat-1');
-    database.prepare('INSERT INTO write_receipts VALUES (?, ?, ?)').run('multihog-campaign', 'chat-1', 'm');
+    database.prepare('INSERT INTO write_receipts VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run('multihog-campaign', 'chat-1', 'm', 'request', 0, 1, 'result', 1);
     database.close();
     return { tempRoot, dataRoot, userRoot };
 }
@@ -74,9 +81,9 @@ describe('one-time user content reset', () => {
             routerHistory: [1], chatStates: { old: {} }, activeRouterKeys: ['NPC:1'],
             locationImages: true, npcPortraits: true, routerSystemPromptTemplate: 'keep',
         });
-        expect(global.routerHistory).toEqual([]);
-        expect(global.chatStates).toEqual({});
-        expect(global.activeRouterKeys).toEqual([]);
+        expect(global.routerHistory).toBeUndefined();
+        expect(global.chatStates).toBeUndefined();
+        expect(global.activeRouterKeys).toBeUndefined();
         expect(global.locationImages).toBe(true);
         expect(global.npcPortraits).toBe(true);
         expect(global.routerSystemPromptTemplate).toBe('keep');
@@ -121,10 +128,11 @@ describe('one-time user content reset', () => {
             expect(fs.existsSync(path.join(fixture.userRoot, 'extensions'))).toBe(true);
             expect(fs.existsSync(result.backupPath)).toBe(true);
             expect(fs.readdirSync(path.dirname(result.backupPath))).toEqual([path.basename(result.backupPath)]);
-            expect(fs.existsSync(path.join(fixture.userRoot, 'lorebooks.sqlite3'))).toBe(true);
+            expect(fs.existsSync(path.join(fixture.userRoot, 'user-state.sqlite3'))).toBe(true);
+            expect(fs.existsSync(path.join(fixture.userRoot, 'app-state.sqlite3'))).toBe(false);
             expect(fs.readdirSync(path.join(fixture.userRoot, 'worlds'))).toEqual([]);
 
-            const database = new DatabaseSync(path.join(fixture.userRoot, 'app-state.sqlite3'), { readOnly: true });
+            const database = new DatabaseSync(path.join(fixture.userRoot, 'user-state.sqlite3'), { readOnly: true });
             try {
                 const rows = database.prepare('SELECT document_type, payload FROM documents ORDER BY document_type').all();
                 expect(rows.map(row => row.document_type)).toEqual(['multihog-global', 'native-settings']);
@@ -133,14 +141,55 @@ describe('one-time user content reset', () => {
                 expect(native.active_character).toBe('');
                 expect(native.extension_settings.rpg_tracker).toBeUndefined();
                 expect(native.extension_settings.keep).toBe(true);
-                expect(global.routerHistory).toEqual([]);
+                expect(global.routerHistory).toBeUndefined();
                 expect(global.routerSystemPromptTemplate).toBe('keep');
-                expect(database.prepare('SELECT count(*) AS count FROM checkpoints').get().count).toBe(0);
+                expect(database.prepare(`SELECT count(*) AS count FROM sqlite_master
+                    WHERE type = 'table' AND name = 'checkpoints'`).get().count).toBe(0);
                 expect(database.prepare('SELECT count(*) AS count FROM write_receipts').get().count).toBe(0);
             } finally {
                 database.close();
             }
         } finally {
+            fs.rmSync(fixture.tempRoot, { recursive: true, force: true });
+        }
+    });
+
+    it('purges content from an already unified database instead of scrubbing only a retired split file', async () => {
+        const fixture = makeFixture();
+        const directories = { root: fixture.userRoot, chats: path.join(fixture.userRoot, 'chats'),
+            groupChats: path.join(fixture.userRoot, 'group chats'), groups: path.join(fixture.userRoot, 'groups'),
+            worlds: path.join(fixture.userRoot, 'worlds') };
+        let app;
+        let lore;
+        let chats;
+        try {
+            await executeReset(buildResetPlan({ dataRoot: fixture.dataRoot, user: 'default-user' }));
+            for (const directory of [directories.chats, directories.groupChats, directories.groups, directories.worlds]) {
+                fs.mkdirSync(directory, { recursive: true });
+            }
+            app = new AppStateRepository(fixture.userRoot);
+            lore = new LorebookRepository(fixture.userRoot, { worldsDirectory: directories.worlds, importExisting: false });
+            chats = new ChatStateRepository(directories, { importExisting: false });
+            const created = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Must vanish',
+                messages: [{ mes: 'secret campaign content' }], mutationId: 'reset-chat' });
+            app.commitDocument({ type: 'multihog-campaign', key: created.chatId, value: { currentMemo: 'secret' },
+                expectedRevision: 0, mutationId: 'reset-campaign' });
+            lore.replaceBook('Must vanish', { entries: { 0: { uid: 0, key: ['secret'], content: 'secret' } } });
+            chats.close(); chats = null;
+            lore.close(); lore = null;
+            app.close(); app = null;
+
+            await executeReset(buildResetPlan({ dataRoot: fixture.dataRoot, user: 'default-user' }));
+            const database = new DatabaseSync(path.join(fixture.userRoot, 'user-state.sqlite3'), { readOnly: true });
+            try {
+                expect(database.prepare('SELECT count(*) AS count FROM chats').get().count).toBe(0);
+                expect(database.prepare('SELECT count(*) AS count FROM lorebooks').get().count).toBe(0);
+                expect(database.prepare(`SELECT count(*) AS count FROM documents
+                    WHERE document_type = 'multihog-campaign'`).get().count).toBe(0);
+                expect(database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+            } finally { database.close(); }
+        } finally {
+            chats?.close(); lore?.close(); app?.close();
             fs.rmSync(fixture.tempRoot, { recursive: true, force: true });
         }
     });

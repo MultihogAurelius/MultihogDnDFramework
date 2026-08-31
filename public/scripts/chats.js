@@ -9,6 +9,7 @@ import {
     eventSource,
     event_types,
     getCurrentChatId,
+    getCurrentChatName,
     getRequestHeaders,
     name2,
     reloadCurrentChat,
@@ -1503,7 +1504,7 @@ async function openAttachmentManager() {
         const characterName = characters[this_chid]?.name || 'Anonymous';
         template.find('.characterAttachmentsName').text(characterName);
 
-        const chatName = getCurrentChatId() || 'Unnamed chat';
+        const chatName = getCurrentChatName() || 'Unnamed chat';
         template.find('.chatAttachmentsName').text(chatName);
     }
 

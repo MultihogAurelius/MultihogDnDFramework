@@ -303,6 +303,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
+import { registerUserMessageSubmitter } from './scripts/chat-submission-service.js';
 import { AudioPlayer } from './scripts/audio-player.js';
 import { MacroEnvBuilder } from './scripts/macros/engine/MacroEnvBuilder.js';
 import { MessageFormatter } from './scripts/message-formatter.js';
@@ -1854,7 +1855,7 @@ export async function reloadCurrentChatUnsafe() {
 /**
  * Send the message currently typed into the chat box.
  */
-export async function sendTextareaMessage() {
+export async function sendTextareaMessage({ inputText } = {}) {
     // don't proceed during swipeGenerate()
     if (swipeState == SWIPE_STATE.EDITING) {
         toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
@@ -1869,7 +1870,8 @@ export async function sendTextareaMessage() {
     let generateType = 'normal';
     // "Continue on send" is activated when the user hits "send" (or presses enter) on an empty chat box, and the last
     // message was sent from a character (not the user or the system).
-    const textareaText = String($('#send_textarea').val());
+    const hasProgrammaticInput = typeof inputText === 'string';
+    const textareaText = hasProgrammaticInput ? inputText : String($('#send_textarea').val());
     const lastMessage = chat[chat.length - 1];
     if (power_user.continue_on_send &&
         !hasPendingFileAttachment() &&
@@ -1886,10 +1888,13 @@ export async function sendTextareaMessage() {
         await newAssistantChat({ temporary: false });
     }
 
-    let generation = await Generate(generateType);
+    let generation = await Generate(generateType, hasProgrammaticInput ? { userInput: inputText } : {});
     showSwipeButtons();
     return generation;
 }
+
+const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
+registerUserMessageSubmitter(({ text }) => userInputGenerateMutex.update({ inputText: text }));
 
 /**
  * Formats raw message text into an HTML string ready for DOM insertion.
@@ -4441,6 +4446,7 @@ function removeLastMessage() {
  * @property {string} [quietImage] Image URL to use for the quiet prompt (defaults to empty string)
  * @property {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
  * @property {number} [depth] Recursion depth for the generation. Used to prevent infinite loops in tool calls.
+ * @property {string} [userInput] Programmatic user message supplied by the core chat controller.
  * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  */
 
@@ -4452,7 +4458,7 @@ function removeLastMessage() {
  * @param {boolean} dryRun Whether to actually generate a message or just assemble the prompt
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0 } = {}, dryRun = false) {
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, userInput } = {}, dryRun = false) {
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();
@@ -4473,7 +4479,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const isImpersonate = type == 'impersonate';
 
     if (!(dryRun || depth || type == 'regenerate' || type == 'swipe' || type == 'quiet')) {
-        const interruptedByCommand = await processCommands(String($('#send_textarea').val()));
+        const commandInput = typeof userInput === 'string' ? userInput : String($('#send_textarea').val());
+        const interruptedByCommand = await processCommands(commandInput);
 
         if (interruptedByCommand) {
             //$("#send_textarea").val('')[0].dispatchEvent(new Event('input', { bubbles:true }));
@@ -4515,7 +4522,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     if (selected_group && !is_group_generating) {
         if (!dryRun) {
             // Returns the promise that generateGroupWrapper returns; resolves when generation is done
-            return generateGroupWrapper(false, type, { quiet_prompt, force_chid, signal: abortController.signal, quietImage, jsonSchema });
+            return generateGroupWrapper(false, type, { quiet_prompt, force_chid, signal: abortController.signal, quietImage, jsonSchema, userInput });
         }
 
         const characterIndexMap = new Map(characters.map((char, index) => [char.avatar, index]));
@@ -4563,8 +4570,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     let textareaText;
     if (type !== 'regenerate' && type !== 'swipe' && type !== 'quiet' && !isImpersonate && !dryRun && !depth) {
         is_send_press = true;
-        textareaText = String($('#send_textarea').val());
-        $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
+        if (typeof userInput === 'string') {
+            textareaText = userInput;
+        } else {
+            textareaText = String($('#send_textarea').val());
+            $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
+        }
     } else {
         textareaText = '';
         if (chat.length && lastMessage.is_user) {
@@ -11381,7 +11392,6 @@ jQuery(async function () {
         $('#option_continue').trigger('click');
     });
 
-    const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
     $('#send_but').on('click', async function () {
         await userInputGenerateMutex.update();
     });

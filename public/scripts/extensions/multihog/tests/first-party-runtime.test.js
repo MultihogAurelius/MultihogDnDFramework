@@ -37,4 +37,15 @@ describe('first-party runtime', () => {
         expect(hooks).not.toContain('globalThis.rpgTrackerInterceptor');
         expect(hooks).toContain('runMultihogPromptContribution');
     });
+
+    it('submits first-party player actions without synthetic chat DOM input', () => {
+        for (const file of ['../quickstart.js', '../adventure-companion.js', '../index.js']) {
+            const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+            expect(source).not.toContain("getElementById('send_textarea')");
+            expect(source).not.toContain("getElementById('send_but')");
+        }
+        const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
+        expect(core).toContain('registerUserMessageSubmitter');
+        expect(core).toContain('userInputGenerateMutex');
+    });
 });

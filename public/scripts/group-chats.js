@@ -975,7 +975,8 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         is_group_generating = true;
         setCharacterName('');
         setCharacterId(undefined);
-        const userInput = String($('#send_textarea').val());
+        const hasProgrammaticInput = typeof params.userInput === 'string';
+        const userInput = hasProgrammaticInput ? params.userInput : String($('#send_textarea').val());
 
         // id of this specific batch for regeneration purposes
         group_generation_id = Date.now();
@@ -1030,7 +1031,9 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             const bias = getBiasStrings(userInput, type);
             await sendMessageAsUser(userInput, bias.messageBias);
             await saveChatConditional();
-            $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
+            if (!hasProgrammaticInput) {
+                $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
+            }
         }
         groupChatQueueOrder = new Map();
 
@@ -1041,6 +1044,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
         await eventSource.emit(event_types.GROUP_WRAPPER_STARTED, { selected_group, type });
         // now the real generation begins: cycle through every activated character
+        let firstMember = true;
         for (const chId of activatedMembers) {
             throwIfAborted();
             deactivateSendButtons();
@@ -1053,12 +1057,17 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
 
             // Wait for generation to finish
             const generateType = ['swipe', 'impersonate', 'quiet', 'continue'].includes(type) ? type : 'normal';
-            textResult = await Generate(generateType, { automatic_trigger: byAutoMode, ...(params || {}) });
+            const generationParams = { automatic_trigger: byAutoMode, ...(params || {}) };
+            if (!firstMember) delete generationParams.userInput;
+            textResult = await Generate(generateType, generationParams);
+            firstMember = false;
             let messageChunk = textResult?.messageChunk;
 
             if (messageChunk) {
                 while (shouldAutoContinue(messageChunk, type === 'impersonate')) {
-                    textResult = await Generate('continue', { automatic_trigger: byAutoMode, ...(params || {}) });
+                    const continueParams = { automatic_trigger: byAutoMode, ...(params || {}) };
+                    delete continueParams.userInput;
+                    textResult = await Generate('continue', continueParams);
                     messageChunk = textResult?.messageChunk;
                 }
             }

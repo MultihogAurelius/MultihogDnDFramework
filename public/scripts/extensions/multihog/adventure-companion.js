@@ -11,6 +11,7 @@ import { isRouterRunning, runRouterPass, sendDirectPrompt } from './src/app/runt
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { formatDungeonMapForPlayer, stripDungeonMapSection } from './dungeon-reality.js';
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
+import { submitUserMessage } from '../../chat-submission-service.js';
 
 const FOLDER_NAME = (function () {
     try {
@@ -964,7 +965,7 @@ async function executeCompanionAction(action) {
                     };
                 }
                 const selected = choices[choiceIndex - 1];
-                selected.button.click();
+                await submitUserMessage(selected.text, { source: 'multihog:companion-cyoa' });
                 return {
                     action: 'Player Turn',
                     success: true,
@@ -984,27 +985,7 @@ async function executeCompanionAction(action) {
                         : 'Provide action_text for the player turn.',
                 };
             }
-            const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('send_textarea'));
-            const sendBtn = /** @type {HTMLElement|null} */ (document.getElementById('send_but'));
-            if (!textarea || !sendBtn || typeof sendBtn.click !== 'function') {
-                return {
-                    action: 'Player Turn',
-                    success: false,
-                    status: 'unavailable',
-                    message: 'The SillyTavern chat input is not available.',
-                };
-            }
-            if ('disabled' in sendBtn && sendBtn.disabled) {
-                return {
-                    action: 'Player Turn',
-                    success: false,
-                    status: 'busy',
-                    message: 'The SillyTavern chat input is currently busy.',
-                };
-            }
-            textarea.value = actionText;
-            textarea.dispatchEvent(new Event('input', { bubbles: true }));
-            sendBtn.click();
+            await submitUserMessage(actionText, { source: 'multihog:companion' });
             return {
                 action: 'Player Turn',
                 success: true,

@@ -35,7 +35,7 @@ export class SimpleMutex {
         // I'm free. Let's update!
         try {
             this.isBusy = true;
-            await this.callback(...args);
+            return await this.callback(...args);
         } finally {
             this.isBusy = false;
         }

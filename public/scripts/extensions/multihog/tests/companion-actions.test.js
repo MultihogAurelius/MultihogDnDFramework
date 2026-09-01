@@ -18,6 +18,19 @@ afterEach(() => {
     delete globalThis.HTMLButtonElement;
 });
 
+async function captureChatSubmissions() {
+    const submissions = [];
+    const { registerUserMessageSubmitter } = await import('../../../chat-submission-service.js');
+    registerUserMessageSubmitter(async request => submissions.push(request));
+    return submissions;
+}
+
+async function setMultihogSettings(value) {
+    testExtensionSettings.rpg_tracker = value;
+    const { getRuntimeSettings } = await import('../src/state/sqlite-state-store.js');
+    Object.assign(getRuntimeSettings(), value);
+}
+
 describe('Adventure Companion fallback actions', () => {
     it('treats natural requests and underspecified demos as action intent', async () => {
         const { COMPANION_PERSONA, COMPANION_ACTION_TOOLS } = await import('../adventure-companion.js');
@@ -173,7 +186,7 @@ I can take care of both.
     });
 
     it('can execute both native actions sequentially', async () => {
-        testExtensionSettings['rpg_tracker'] = { routerEnabled: true };
+        await setMultihogSettings({ routerEnabled: true });
         const { sendAgentTurn } = await import('../llm-client.js');
         const { configureRuntimeActions } = await import('../src/app/runtime-bridge.js');
         const sendDirectPrompt = vi.fn().mockResolvedValue({
@@ -223,11 +236,11 @@ I can take care of both.
     });
 
     it('executes a Map Updater command via fallback tags', async () => {
-        testExtensionSettings['rpg_tracker'] = {
+        await setMultihogSettings({
             locationMappingEnabled: true,
             mapUpdaterEnabled: true,
             mapUpdaterDirectLookback: 8,
-        };
+        });
         const { sendAgentTurn } = await import('../llm-client.js');
         const { runtimeState } = await import('../src/app/runtime-state.js');
         const runMapUpdaterPass = vi.fn().mockResolvedValue({ ok: true });
@@ -264,31 +277,11 @@ I can take care of both.
     });
 
     it('submits a normal chat action and ends the Companion loop when CYOA is off', async () => {
-        testExtensionSettings['rpg_tracker'] = {
+        await setMultihogSettings({
             syspromptModules: { CYOA_mode: false },
-        };
+        });
         const { sendAgentTurn } = await import('../llm-client.js');
-        const inputEvents = [];
-        const textarea = {
-            value: '',
-            dispatchEvent: vi.fn((event) => inputEvents.push(event.type)),
-        };
-        const sendButton = {
-            disabled: false,
-            click: vi.fn(),
-        };
-        globalThis.Event = class {
-            constructor(type) {
-                this.type = type;
-            }
-        };
-        globalThis.document = {
-            getElementById(id) {
-                if (id === 'send_textarea') return textarea;
-                if (id === 'send_but') return sendButton;
-                return null;
-            },
-        };
+        const submissions = await captureChatSubmissions();
         sendAgentTurn.mockResolvedValueOnce({
             content: '',
             toolCall: {
@@ -307,19 +300,18 @@ I can take care of both.
             { role: 'user', content: 'Take my turn.' },
         ], new AbortController().signal);
 
-        expect(textarea.value).toBe('I cautiously open the iron door.');
-        expect(inputEvents).toEqual(['input']);
-        expect(sendButton.click).toHaveBeenCalledOnce();
+        expect(submissions).toEqual([{ text: 'I cautiously open the iron door.', source: 'multihog:companion' }]);
         expect(sendAgentTurn).toHaveBeenCalledOnce();
         expect(reply).toBe('Nothing says “good idea” like volunteering to meet whatever is behind the ominous door.');
         expect(reply).not.toContain('Submitted player action');
     });
 
     it('clicks the selected current CYOA button and ends the Companion loop', async () => {
-        testExtensionSettings['rpg_tracker'] = {
+        await setMultihogSettings({
             syspromptModules: { CYOA_mode: true },
-        };
+        });
         const { sendAgentTurn } = await import('../llm-client.js');
+        const submissions = await captureChatSubmissions();
         globalThis.HTMLButtonElement = class {
             constructor(text) {
                 this.disabled = false;
@@ -355,38 +347,19 @@ I can take care of both.
         ], new AbortController().signal);
 
         expect(firstChoice.click).not.toHaveBeenCalled();
-        expect(secondChoice.click).toHaveBeenCalledOnce();
+        expect(secondChoice.click).not.toHaveBeenCalled();
+        expect(submissions).toEqual([{ text: '2. Search for another entrance', source: 'multihog:companion-cyoa' }]);
         expect(sendAgentTurn).toHaveBeenCalledOnce();
         expect(reply).toBe('The front door seemed far too emotionally available anyway.');
         expect(reply).not.toContain('Submitted CYOA choice');
     });
 
     it('submits a typed player action in CYOA mode when requested', async () => {
-        testExtensionSettings['rpg_tracker'] = {
+        await setMultihogSettings({
             syspromptModules: { CYOA_mode: true },
-        };
+        });
         const { sendAgentTurn } = await import('../llm-client.js');
-        const inputEvents = [];
-        const textarea = {
-            value: '',
-            dispatchEvent: vi.fn((event) => inputEvents.push(event.type)),
-        };
-        const sendButton = {
-            disabled: false,
-            click: vi.fn(),
-        };
-        globalThis.Event = class {
-            constructor(type) {
-                this.type = type;
-            }
-        };
-        globalThis.document = {
-            getElementById(id) {
-                if (id === 'send_textarea') return textarea;
-                if (id === 'send_but') return sendButton;
-                return null;
-            },
-        };
+        const submissions = await captureChatSubmissions();
         sendAgentTurn.mockResolvedValueOnce({
             content: '',
             toolCall: {
@@ -405,9 +378,7 @@ I can take care of both.
             { role: 'user', content: 'Type my action instead.' },
         ], new AbortController().signal);
 
-        expect(textarea.value).toBe('I ignore the menu and call out for the innkeeper.');
-        expect(inputEvents).toEqual(['input']);
-        expect(sendButton.click).toHaveBeenCalledOnce();
+        expect(submissions).toEqual([{ text: 'I ignore the menu and call out for the innkeeper.', source: 'multihog:companion' }]);
         expect(sendAgentTurn).toHaveBeenCalledOnce();
         expect(reply).toBe('Menus are temporary. Making yourself the innkeeper’s problem is forever.');
         expect(reply).not.toContain('Submitted player action');

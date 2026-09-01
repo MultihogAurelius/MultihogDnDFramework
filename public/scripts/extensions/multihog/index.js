@@ -16,6 +16,7 @@ import { isMapUpdaterRunning, onMapUpdaterUserMessage, runMapUpdaterPass, stopMa
 import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSite, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
+import { submitUserMessage } from '../../chat-submission-service.js';
 import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
 import { migrateAllEmbeddedPortraits, countEmbeddedPortraitDataUrls, purgeAllPortraitData, resolvePortraitDisplaySrc, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, isPortraitMigrationLocked, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
@@ -8780,12 +8781,10 @@ RULES:
                         e.stopPropagation();
                         const clickText = (btn.dataset.cyoaRaw || btn.textContent || '').trim();
                         if (!clickText) return;
-                        const textarea = document.getElementById('send_textarea');
-                        const sendBtn  = document.getElementById('send_but');
-                        if (!textarea || !sendBtn) return;
-                        textarea.value = clickText;
-                        textarea.dispatchEvent(new Event('input', { bubbles: true }));
-                        sendBtn.click();
+                        void submitUserMessage(clickText, { source: 'multihog:cyoa' }).catch((error) => {
+                            console.error('[Multihog] CYOA submission failed:', error);
+                            toastr.error(error?.message || 'Could not submit the selected action.', 'CYOA');
+                        });
                     });
                 });
             });

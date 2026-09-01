@@ -8,6 +8,7 @@ import {
 } from './character-creator.js';
 import { saveSettings, autoApplySysprompt } from './src/app/runtime-bridge.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
+import { submitUserMessage } from '../../chat-submission-service.js';
 import {
     buildInstantActionOpeningMessage,
     buildInstantActionPromptSection,
@@ -88,15 +89,8 @@ async function applyQuickStartConfiguration() {
  * Send an outgoing user chat message the same way CYOA buttons do.
  * @param {string} text
  */
-function sendOutgoingChatMessage(text) {
-    const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('send_textarea'));
-    const sendBtn = /** @type {HTMLButtonElement|null} */ (document.getElementById('send_but'));
-    if (!textarea || !sendBtn) {
-        throw new Error('Chat input is not available.');
-    }
-    textarea.value = text;
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    sendBtn.click();
+async function sendOutgoingChatMessage(text) {
+    await submitUserMessage(text, { source: 'multihog:quick-start' });
 }
 
 /**
@@ -184,7 +178,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         const readyDetail = instantActionInstructions ? 'custom instructions' : className;
         if (s.onboardingSendStarterMessage !== false) {
             setQuickStartStatus(root, 'Starting adventure…');
-            sendOutgoingChatMessage(buildInstantActionOpeningMessage(instantActionInstructions));
+            await sendOutgoingChatMessage(buildInstantActionOpeningMessage(instantActionInstructions));
             setQuickStartStatus(root, `Ready — ${charName} (${readyDetail})`);
         } else {
             setQuickStartStatus(root, `Ready — ${charName} (${readyDetail}). Type your first action.`);

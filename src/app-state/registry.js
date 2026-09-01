@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from './document-types.js';
 import { AppStateError } from './errors.js';
-import { migrateLegacySettings } from './migration.js';
 import { AppStateRepository } from './repository.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 
@@ -28,7 +28,15 @@ export function initializeAppStateRoot(userRoot) {
     if (repositories.has(userRoot)) return repositories.get(userRoot);
     try {
         const repository = new AppStateRepository(userRoot);
-        migrateLegacySettings(repository, userRoot);
+        if (!repository.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY)) {
+            repository.commitDocument({
+                type: DOCUMENT_TYPES.NATIVE_SETTINGS,
+                key: SINGLETON_DOCUMENT_KEY,
+                value: {},
+                expectedRevision: 0,
+                mutationId: 'first-party:initialize-native-settings',
+            });
+        }
         for (const filename of ['multihog_state_a.bin', 'multihog_state_b.bin']) {
             const retired = path.join(userRoot, 'files', filename);
             try { fs.rmSync(retired, { force: true }); } catch (error) {

@@ -1,13 +1,8 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 
-import {
-    MULTIHOG_COMPONENTS,
-    splitCampaignComponents,
-} from '../../public/scripts/multihog/schema-registry.js';
+import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import {
@@ -146,79 +141,10 @@ export class MultihogRepository {
             this.database.exec('PRAGMA busy_timeout = 5000');
             this.database.exec('PRAGMA wal_autocheckpoint = 256');
             this.database.exec('PRAGMA journal_size_limit = 33554432');
-            this.#createPreMigrationBackupIfNeeded();
-            this.#migrateSchema();
-            this.#migrateLegacyDocuments();
+            ensureMultihogSchema(this.database);
             this.assertHealthy();
         } catch (error) {
             try { this.database.close(); } catch { /* already closed */ }
-            throw error;
-        }
-    }
-
-    #createPreMigrationBackupIfNeeded() {
-        const migrated = this.database.prepare(`SELECT value FROM app_metadata
-            WHERE key = 'multihog-first-party-schema-version'`).get()?.value;
-        if (Number(migrated || 0) >= 1) return;
-        const directory = path.join(this.userRoot, 'backups', 'user-state');
-        fs.mkdirSync(directory, { recursive: true });
-        const destination = path.join(directory, 'user-state-pre-stage-1d.sqlite3');
-        if (fs.existsSync(destination)) return;
-        this.database.exec('PRAGMA wal_checkpoint(FULL)');
-        this.database.prepare('VACUUM INTO ?').run(destination);
-        const verification = new DatabaseSync(destination, { readOnly: true });
-        try {
-            const failures = verification.prepare('PRAGMA quick_check').all()
-                .filter(row => Object.values(row)[0] !== 'ok');
-            if (failures.length) throw new MultihogStateError('Stage 1D backup verification failed.', 'BACKUP_VERIFICATION_FAILED', 503);
-        } finally {
-            verification.close();
-        }
-    }
-
-    #migrateSchema() {
-        ensureMultihogSchema(this.database);
-    }
-
-    #migrateLegacyDocuments() {
-        const completed = this.database.prepare(`SELECT value FROM app_metadata
-            WHERE key = 'multihog-first-party-schema-version'`).get()?.value;
-        if (Number(completed || 0) >= 1) return;
-        const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const count = Number(this.database.prepare('SELECT count(*) AS count FROM multihog_components').get().count);
-            if (count) throw new MultihogStateError('First-party Multihog component migration is incomplete.', 'MIGRATION_CONFLICT', 503);
-            const insert = this.database.prepare(`INSERT INTO multihog_components(
-                scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-            const global = this.database.prepare(`SELECT revision, payload FROM documents
-                WHERE document_type = 'multihog-global' AND document_key = 'current'`).get();
-            const globalPayload = global?.payload || '{}';
-            insert.run(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
-                Number(global?.revision || 1), globalPayload, checksum(globalPayload), 'stage-1d:migrate:global', now);
-            const campaigns = this.database.prepare(`SELECT document_key, revision, payload FROM documents
-                WHERE document_type = 'multihog-campaign' ORDER BY document_key`).all();
-            for (const campaign of campaigns) {
-                const components = splitCampaignComponents(parse(campaign.payload, {}));
-                for (const [component, value] of Object.entries(components)) {
-                    const payload = serialize(value);
-                    insert.run(CAMPAIGN_SCOPE, campaign.document_key, component,
-                        Number(campaign.revision), payload, checksum(payload),
-                        `stage-1d:migrate:${campaign.document_key}:${component}`, now);
-                }
-            }
-            this.database.prepare(`INSERT INTO app_metadata(key, value) VALUES ('multihog-first-party-schema-version', '1')
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run();
-            this.database.prepare(`INSERT INTO app_metadata(key, value) VALUES ('multihog-first-party-migration', ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(serialize({
-                completedAt: now,
-                globalRevision: Number(global?.revision || 0),
-                campaigns: campaigns.length,
-            }));
-            this.database.exec('COMMIT');
-        } catch (error) {
-            this.database.exec('ROLLBACK');
             throw error;
         }
     }

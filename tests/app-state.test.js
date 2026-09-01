@@ -5,7 +5,6 @@ import path from 'node:path';
 import { createDatabaseBackup, restoreDatabaseBackup, verifyDatabaseFile } from '../src/app-state/backup.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../src/app-state/document-types.js';
 import { MutationReuseError, RevisionConflictError } from '../src/app-state/errors.js';
-import { splitLegacySettings } from '../src/app-state/migration.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 
 describe('race-proof application state', () => {
@@ -175,31 +174,6 @@ describe('race-proof application state', () => {
         await expect(verifyDatabaseFile(corrupt)).rejects.toThrow();
     });
 
-});
-
-describe('legacy Multihog split', () => {
-    test('preserves global configuration without resurrecting legacy campaigns', () => {
-        const result = splitLegacySettings({
-            username: 'player',
-            extension_settings: {
-                other: { enabled: true },
-                rpg_tracker: {
-                    chatLinkEnabled: true,
-                    chatStateProjectionOwner: 'chat-b',
-                    currentMemo: 'new live memo',
-                    chatStates: {
-                        'chat-a': { currentMemo: 'chat a' },
-                        'chat-b': { currentMemo: 'old memo', campaignBooks: ['Keep Me'], dungeonReality: { sites: { one: {} } } },
-                    },
-                },
-            },
-        });
-        expect(result.nativeSettings.extension_settings.rpg_tracker).toBeUndefined();
-        expect(result.nativeSettings.extension_settings.other).toEqual({ enabled: true });
-        expect(result.multihogGlobal).toEqual({ chatLinkEnabled: true });
-        expect(result).not.toHaveProperty('campaigns');
-        expect(result).not.toHaveProperty('projectionOwner');
-    });
 });
 
 describe('campaign image maps', () => {

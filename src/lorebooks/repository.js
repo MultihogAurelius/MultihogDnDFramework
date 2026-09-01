@@ -190,15 +190,13 @@ export class LorebookRepository {
         this.database.exec('PRAGMA busy_timeout = 5000');
         this.database.exec('PRAGMA wal_autocheckpoint = 128');
         this.database.exec('PRAGMA journal_size_limit = 8388608');
-        this.#createPreMigrationBackupIfNeeded();
-        this.#migrateSchema();
+        this.#ensureSchema();
         this.assertHealthy();
         this.repairSearchIndexIfNeeded();
-        if (options.importExisting !== false) this.#importUnknownProjectionFiles();
         this.reconcileProjections();
     }
 
-    #migrateSchema() {
+    #ensureSchema() {
         this.database.exec(`
             CREATE TABLE IF NOT EXISTS lorebook_metadata (
                 key TEXT PRIMARY KEY,
@@ -331,27 +329,6 @@ export class LorebookRepository {
             INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '2')
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         `);
-    }
-
-    #createPreMigrationBackupIfNeeded() {
-        const metadataExists = this.database.prepare(`SELECT 1 FROM sqlite_master
-            WHERE type = 'table' AND name = 'lorebook_metadata'`).get();
-        if (!metadataExists) return;
-        const version = Number(this.database.prepare(`SELECT value FROM lorebook_metadata WHERE key = 'schema-version'`).get()?.value || 0);
-        if (version >= 2) return;
-        const directory = path.join(this.userRoot, 'backups', 'lorebooks');
-        fs.mkdirSync(directory, { recursive: true });
-        const destination = path.join(directory, 'lorebooks-pre-stage-1b.sqlite3');
-        if (fs.existsSync(destination)) return;
-        this.database.exec('PRAGMA wal_checkpoint(FULL)');
-        this.database.prepare('VACUUM INTO ?').run(destination);
-        const verification = new DatabaseSync(destination, { readOnly: true });
-        try {
-            const failures = verification.prepare('PRAGMA quick_check').all().filter(row => Object.values(row)[0] !== 'ok');
-            if (failures.length) throw new Error('Pre-migration lorebook backup failed verification.');
-        } finally {
-            verification.close();
-        }
     }
 
     assertHealthy() {
@@ -1303,22 +1280,6 @@ export class LorebookRepository {
         return { ...metadata, entries };
     }
 
-    #importUnknownProjectionFiles() {
-        const files = fs.readdirSync(this.worldsDirectory, { withFileTypes: true })
-            .filter(item => item.isFile() && path.extname(item.name).toLowerCase() === '.json');
-        for (const file of files) {
-            const name = path.parse(file.name).name;
-            if (this.database.prepare('SELECT 1 FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name)) continue;
-            try {
-                const data = JSON.parse(fs.readFileSync(path.join(this.worldsDirectory, file.name), 'utf8'));
-                if (data && typeof data === 'object' && data.entries && typeof data.entries === 'object') {
-                    this.replaceBook(name, data);
-                }
-            } catch (error) {
-                console.warn(`[Lorebooks] Failed to import projection ${file.name}:`, error.message);
-            }
-        }
-    }
 }
 
 export { STABLE_ID_EXTENSION, checksum as checksumLorebookProjection, safeBookFilename };

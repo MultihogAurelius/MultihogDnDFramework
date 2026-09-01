@@ -5,7 +5,6 @@ import path from 'node:path';
 import {
     assertCampaignRegistryExhaustive,
     CAMPAIGN_STATE_KEYS,
-    mergeCampaignComponents,
     MULTIHOG_COMPONENTS,
 } from '../public/scripts/multihog/schema-registry.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
@@ -36,21 +35,9 @@ describe('first-party Multihog state', () => {
     beforeEach(() => {
         directories = makeDirectories();
         app = new AppStateRepository(directories.root);
-        app.commitDocument({
-            type: 'multihog-global', key: 'current', expectedRevision: 0, mutationId: 'legacy-global',
-            value: { enabled: true, theme: 'night' },
-        });
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
         chat = chats.createChat({
             kind: 'character', ownerKey: 'sera', name: 'Campaign', messages: [], mutationId: 'create-chat',
-        });
-        app.commitDocument({
-            type: 'multihog-campaign', key: chat.chatId, expectedRevision: 0, mutationId: 'legacy-campaign',
-            value: {
-                currentMemo: 'The live memo', dungeonReality: { sites: { mine: {} } },
-                customPortraits: { Sera: '/portrait.png' }, adventureCompanion: { history: [{ role: 'user', content: 'Hi' }] },
-                routerLookback: 24,
-            },
         });
         multihog = new MultihogRepository(directories.root);
     });
@@ -62,15 +49,21 @@ describe('first-party Multihog state', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
-    test('migrates whole documents once into independently revisioned components', () => {
+    test('starts first-party components empty and never imports legacy documents', () => {
+        app.commitDocument({
+            type: 'multihog-global', key: 'current', expectedRevision: 0, mutationId: 'legacy-global',
+            value: { mustNotImport: true },
+        });
+        app.commitDocument({
+            type: 'multihog-campaign', key: chat.chatId, expectedRevision: 0, mutationId: 'legacy-campaign',
+            value: { currentMemo: 'must not import' },
+        });
         const bootstrap = multihog.bootstrap(chat.chatId);
-        expect(bootstrap.global.value).toEqual({ enabled: true, theme: 'night' });
-        expect(bootstrap.campaign[MULTIHOG_COMPONENTS.TRACKER].value.currentMemo).toBe('The live memo');
-        expect(bootstrap.campaign[MULTIHOG_COMPONENTS.MAP].value.dungeonReality).toEqual({ sites: { mine: {} } });
-        expect(bootstrap.campaign[MULTIHOG_COMPONENTS.VISUAL].value.customPortraits).toEqual({ Sera: '/portrait.png' });
-        expect(bootstrap.campaign[MULTIHOG_COMPONENTS.COMPANION].value.adventureCompanion.history).toHaveLength(1);
-        expect(mergeCampaignComponents(bootstrap.campaign)).toMatchObject({ currentMemo: 'The live memo', routerLookback: 24 });
-        expect(fs.existsSync(path.join(directories.root, 'backups', 'user-state', 'user-state-pre-stage-1d.sqlite3'))).toBe(true);
+        expect(bootstrap.global).toMatchObject({ revision: 0, value: {} });
+        for (const component of Object.values(bootstrap.campaign)) {
+            expect(component).toMatchObject({ revision: 0, value: {} });
+        }
+        expect(fs.existsSync(path.join(directories.root, 'backups', 'user-state', 'user-state-pre-stage-1d.sqlite3'))).toBe(false);
     });
 
     test('writes only one owning component and enforces optimistic revisions', () => {
@@ -81,7 +74,7 @@ describe('first-party Multihog state', () => {
             mutationId: 'memo-change', operations: [{ type: 'set', path: 'currentMemo', value: 'Changed' }],
         });
         expect(result.value.currentMemo).toBe('Changed');
-        expect(multihog.bootstrap(chat.chatId).history.memoHistory).toEqual(['The live memo']);
+        expect(multihog.bootstrap(chat.chatId).history.memoHistory).toEqual([]);
         expect(multihog.bootstrap(chat.chatId).campaign[MULTIHOG_COMPONENTS.MAP].revision)
             .toBe(before.campaign[MULTIHOG_COMPONENTS.MAP].revision);
         expect(() => multihog.commitComponent({
@@ -94,7 +87,7 @@ describe('first-party Multihog state', () => {
     test('makes mutations idempotent and bounds append operations', () => {
         const request = {
             scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.TRACKER,
-            expectedRevision: 1, mutationId: 'append-log',
+            expectedRevision: 0, mutationId: 'append-log',
             operations: [{ type: 'collection.append', path: 'npcRelationshipLog.Sera', value: { delta: 1 }, maxItems: 2 }],
         };
         const first = multihog.commitComponent(request);
@@ -142,7 +135,7 @@ describe('first-party Multihog state', () => {
             const run = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
                 error: { code: 'INJECTED', attempt } });
             if (attempt < 4) {
-                expect(run.jobs[0].status).toBe('waiting_retry');
+                expect(run.jobs.find(item => item.id === job.id).status).toBe('waiting_retry');
                 multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
             }
         }

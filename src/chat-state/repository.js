@@ -25,7 +25,7 @@ const RECOVERY_TABLES = Object.freeze([
     'chat_messages', 'chat_stream_drafts', 'chat_owner_state', 'chats', 'chat_owners',
     'documents', 'campaign_history', 'campaign_redo', 'history_blobs', 'write_receipts',
     'lorebooks', 'projection_tombstones',
-    'chat_projection_tombstones', 'chat_migration_issues', 'chat_migration_manifests',
+    'chat_projection_tombstones',
     'chat_mutation_receipts', 'user_commit_ledger',
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants',
     'multihog_variant_selection', 'multihog_variant_effect_sets', 'multihog_stale_waivers',
@@ -64,27 +64,6 @@ function directoryBytes(directory) {
 function messageSearchText(payload) {
     return [payload?.name, payload?.mes, payload?.extra?.reasoning]
         .filter(value => typeof value === 'string').join('\n');
-}
-
-function campaignPrefix(value) {
-    return String(value || '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-}
-
-function remapLoreReferences(value, bookMap, entryMap) {
-    if (Array.isArray(value)) return value.map(item => remapLoreReferences(item, bookMap, entryMap));
-    if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-            remapLoreReferences(key, bookMap, entryMap), remapLoreReferences(item, bookMap, entryMap),
-        ]));
-    }
-    if (typeof value !== 'string') return value;
-    if (entryMap[value]) return entryMap[value];
-    if (bookMap[value]) return bookMap[value];
-    const separator = value.indexOf('::');
-    if (separator > 0 && bookMap[value.slice(0, separator)]) {
-        return `${bookMap[value.slice(0, separator)]}${value.slice(separator)}`;
-    }
-    return value;
 }
 
 function publicMessage(row) {
@@ -129,7 +108,6 @@ export class ChatStateRepository {
             registerRecoveryLog(this.userRoot, this.redo);
             this.#replayCommittedRecoveryChangesets();
             this.assertHealthy();
-            if (options.importExisting !== false) this.#importLegacyChats();
             this.repairSearchIndexIfNeeded();
             if (options.reconcileProjections !== false) this.reconcileProjections();
         } catch (error) {
@@ -227,24 +205,6 @@ export class ChatStateRepository {
             CREATE TABLE IF NOT EXISTS chat_projection_tombstones (
                 projection_path TEXT PRIMARY KEY,
                 created_at INTEGER NOT NULL
-            ) STRICT;
-            CREATE TABLE IF NOT EXISTS chat_migration_issues (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                source_path TEXT NOT NULL,
-                line_number INTEGER,
-                raw_text TEXT,
-                issue TEXT NOT NULL,
-                created_at INTEGER NOT NULL
-            ) STRICT;
-            CREATE TABLE IF NOT EXISTS chat_migration_manifests (
-                source_path TEXT PRIMARY KEY,
-                source_checksum TEXT NOT NULL,
-                source_bytes INTEGER NOT NULL,
-                line_count INTEGER NOT NULL,
-                message_count INTEGER NOT NULL,
-                issue_count INTEGER NOT NULL,
-                chat_id TEXT NOT NULL,
-                imported_at INTEGER NOT NULL
             ) STRICT;
             CREATE VIRTUAL TABLE IF NOT EXISTS chat_message_fts USING fts5(
                 search_text,
@@ -867,21 +827,16 @@ export class ChatStateRepository {
         return this.#mutation({ mutationId, chatId: id, payload: { action: 'chat.purge', chatId: id }, apply: () => {
             const row = this.#chatRow(id, true);
             if (row.deleted_at === null) throw new ChatStateError('Delete the chat before permanently purging it.', 'CHAT_NOT_DELETED', 409);
-            const campaign = this.database.prepare(`SELECT payload FROM documents
-                WHERE document_type = 'multihog-campaign' AND document_key = ?`).get(id);
             const firstPartyCampaign = this.database.prepare(`SELECT payload FROM multihog_components
                 WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
-            const scopeId = parse(firstPartyCampaign?.payload, {})?.lorebookScopeId
-                || (campaign ? parse(campaign.payload, {})?.lorebookScopeId : null);
+            const scopeId = parse(firstPartyCampaign?.payload, {})?.lorebookScopeId || null;
             this.database.prepare(`DELETE FROM multihog_mutation_receipts
                 WHERE scope_type = 'campaign' AND scope_id = ?`).run(id);
             this.database.prepare(`DELETE FROM multihog_components
                 WHERE scope_type = 'campaign' AND scope_id = ?`).run(id);
             this.database.prepare('DELETE FROM multihog_lifecycle_events WHERE chat_id = ?').run(id);
-            this.database.prepare("DELETE FROM documents WHERE document_type = 'multihog-campaign' AND document_key = ?").run(id);
             this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(id);
             this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(id);
-            this.database.prepare("DELETE FROM write_receipts WHERE document_type = 'multihog-campaign' AND document_key = ?").run(id);
             if (scopeId) {
                 const books = this.database.prepare(`SELECT l.id, l.name FROM scope_books sb
                     JOIN lorebooks l ON l.id = sb.lorebook_id WHERE sb.scope_id = ?`).all(scopeId);
@@ -939,8 +894,6 @@ export class ChatStateRepository {
                 }
                 const componentRows = this.database.prepare(`SELECT * FROM multihog_components
                     WHERE scope_type = 'campaign' AND scope_id = ? ORDER BY component_name`).all(source.id);
-                const campaign = this.database.prepare(`SELECT * FROM documents
-                    WHERE document_type = 'multihog-campaign' AND document_key = ?`).get(source.id);
                 let clonedLore = { scopeId: null, bookMap: {}, entryMap: {} };
                 if (componentRows.length) {
                     const combined = Object.assign({}, ...componentRows.map(row => parse(row.payload, {})));
@@ -956,18 +909,6 @@ export class ChatStateRepository {
                         insertComponent.run(targetId, row.component_name, componentPayload, checksum(componentPayload),
                             `${mutationId}:${row.component_name}`, now);
                     }
-                } else if (campaign) {
-                    const campaignValue = parse(campaign.payload, {});
-                    const sourceScopeId = campaignValue.lorebookScopeId;
-                    clonedLore = this.#cloneLoreScope(sourceScopeId, targetScopeId,
-                        campaignValue.routerCampaignPrefix || campaignPrefix(source.id), campaignPrefix(targetId), now);
-                    const remappedCampaign = remapLoreReferences(campaignValue, clonedLore.bookMap, clonedLore.entryMap);
-                    remappedCampaign.lorebookScopeId = targetScopeId;
-                    remappedCampaign.routerCampaignPrefix = campaignPrefix(targetId);
-                    const campaignPayload = json(remappedCampaign);
-                    this.database.prepare(`INSERT INTO documents(document_type, document_key, revision, payload, checksum,
-                        mutation_id, updated_at) VALUES ('multihog-campaign', ?, 1, ?, ?, ?, ?)`)
-                        .run(targetId, campaignPayload, checksum(campaignPayload), mutationId, now);
                 }
                 return { chatId: targetId, revision: 1, parentChatId: source.id,
                     lorebookScopeId: clonedLore.scopeId, bookIdMap: clonedLore.bookMap,
@@ -975,67 +916,6 @@ export class ChatStateRepository {
             } });
         this.#projectSafely(targetId);
         return { ...response, ...this.#loadResponseIdentity(targetId, 1) };
-    }
-
-    #cloneLoreScope(sourceScopeId, targetScopeId, sourcePrefix, targetPrefix, now) {
-        if (!sourceScopeId) return { scopeId: null, bookMap: {}, entryMap: {} };
-        const sourceBooks = this.database.prepare(`SELECT l.* FROM scope_books sb
-            JOIN lorebooks l ON l.id = sb.lorebook_id WHERE sb.scope_id = ? ORDER BY l.id`).all(sourceScopeId);
-        const bookMap = {};
-        const entryMap = {};
-        const destinationNames = new Set();
-        for (const book of sourceBooks) {
-            let destination = book.name;
-            if (sourcePrefix && book.name.toLocaleLowerCase() === sourcePrefix.toLocaleLowerCase()) destination = targetPrefix;
-            else if (sourcePrefix && book.name.toLocaleLowerCase().startsWith(`${sourcePrefix.toLocaleLowerCase()}_`)) {
-                destination = `${targetPrefix}${book.name.slice(sourcePrefix.length)}`;
-            } else destination = `${targetPrefix}_${book.name}`;
-            if (destinationNames.has(destination.toLocaleLowerCase())
-                || this.database.prepare('SELECT 1 FROM lorebooks WHERE name = ? COLLATE NOCASE').get(destination)) {
-                throw new ChatStateError(`Lorebook branch destination already exists: ${destination}`, 'LOREBOOK_NAME_CONFLICT', 409);
-            }
-            destinationNames.add(destination.toLocaleLowerCase());
-            bookMap[book.name] = destination;
-        }
-        for (const sourceBook of sourceBooks) {
-            const metadata = parse(sourceBook.metadata_json, {});
-            if (metadata.name === sourceBook.name) metadata.name = bookMap[sourceBook.name];
-            const insertedBook = this.database.prepare(`INSERT INTO lorebooks(name, metadata_json, revision,
-                projection_dirty, projected_revision, created_at, updated_at) VALUES (?, ?, 1, 1, 0, ?, ?)`)
-                .run(bookMap[sourceBook.name], json(metadata), now, now);
-            const targetBookId = Number(insertedBook.lastInsertRowid);
-            this.database.prepare('INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)')
-                .run(targetScopeId, targetBookId, now);
-            const sourceEntries = this.database.prepare('SELECT * FROM entries WHERE lorebook_id = ? ORDER BY uid').all(sourceBook.id);
-            for (const sourceEntry of sourceEntries) {
-                const placeholder = `PENDING:${crypto.randomUUID()}`;
-                const sourceExtra = parse(sourceEntry.extra_json, {});
-                const info = this.database.prepare(`INSERT INTO entries(public_id, id_prefix, lorebook_id, uid, category,
-                    label, normalized_label, content, search_keywords, extra_json, revision, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-                    .run(placeholder, sourceEntry.id_prefix, targetBookId, sourceEntry.uid, sourceEntry.category,
-                        sourceEntry.label, sourceEntry.normalized_label, sourceEntry.content, sourceEntry.search_keywords,
-                        json(sourceExtra), now, now);
-                const targetEntryId = Number(info.lastInsertRowid);
-                const targetPublicId = `${sourceEntry.id_prefix}:${targetEntryId}`;
-                const extensions = sourceExtra.extensions && typeof sourceExtra.extensions === 'object'
-                    ? { ...sourceExtra.extensions } : {};
-                extensions.multihogStableId = targetPublicId;
-                this.database.prepare('UPDATE entries SET public_id = ?, extra_json = ? WHERE id = ?')
-                    .run(targetPublicId, json({ ...sourceExtra, extensions }), targetEntryId);
-                this.database.prepare(`INSERT INTO entry_keywords(entry_id, kind, ordinal, value, normalized_value)
-                    SELECT ?, kind, ordinal, value, normalized_value FROM entry_keywords WHERE entry_id = ?`)
-                    .run(targetEntryId, sourceEntry.id);
-                entryMap[sourceEntry.public_id] = targetPublicId;
-            }
-        }
-        const sourceState = this.database.prepare('SELECT state_json FROM scope_state WHERE scope_id = ?').get(sourceScopeId);
-        if (sourceState) {
-            const state = remapLoreReferences(parse(sourceState.state_json, {}), bookMap, entryMap);
-            this.database.prepare(`INSERT INTO scope_state(scope_id, state_json, revision, updated_at)
-                VALUES (?, ?, 1, ?)`).run(targetScopeId, json(state), now);
-        }
-        return { scopeId: targetScopeId, bookMap, entryMap };
     }
 
     #cloneLoreScopeAssociations(sourceScopeId, targetScopeId, now) {
@@ -1447,124 +1327,6 @@ export class ChatStateRepository {
         }
     }
 
-    #groupOwnersByLegacyName() {
-        const result = new Map();
-        if (!fs.existsSync(this.directories.groups)) return result;
-        for (const entry of fs.readdirSync(this.directories.groups, { withFileTypes: true })) {
-            if (!entry.isFile() || path.extname(entry.name).toLowerCase() !== '.json') continue;
-            const group = parse(fs.readFileSync(path.join(this.directories.groups, entry.name), 'utf8'), {});
-            for (const name of Array.isArray(group.chats) ? group.chats : []) result.set(String(name), String(group.id || path.parse(entry.name).name));
-            if (group.chat_id) result.set(String(group.chat_id), String(group.id || path.parse(entry.name).name));
-        }
-        return result;
-    }
-
-    #legacyFiles() {
-        const files = [];
-        if (fs.existsSync(this.directories.chats)) {
-            for (const owner of fs.readdirSync(this.directories.chats, { withFileTypes: true })) {
-                if (!owner.isDirectory() || owner.isSymbolicLink()) continue;
-                const ownerPath = path.join(this.directories.chats, owner.name);
-                for (const entry of fs.readdirSync(ownerPath, { withFileTypes: true })) {
-                    if (entry.isFile() && path.extname(entry.name).toLowerCase() === '.jsonl' && !UUID_PATTERN.test(path.parse(entry.name).name)) {
-                        files.push({ path: path.join(ownerPath, entry.name), kind: 'character', ownerKey: owner.name });
-                    }
-                }
-            }
-        }
-        const groupOwners = this.#groupOwnersByLegacyName();
-        if (fs.existsSync(this.directories.groupChats)) {
-            for (const entry of fs.readdirSync(this.directories.groupChats, { withFileTypes: true })) {
-                const name = path.parse(entry.name).name;
-                if (entry.isFile() && path.extname(entry.name).toLowerCase() === '.jsonl' && !UUID_PATTERN.test(name)) {
-                    files.push({ path: path.join(this.directories.groupChats, entry.name), kind: 'group', ownerKey: groupOwners.get(name) || 'orphan-group' });
-                }
-            }
-        }
-        return files;
-    }
-
-    #importLegacyChats() {
-        if (this.database.prepare("SELECT value FROM app_metadata WHERE key = 'chat-jsonl-import-v1'").get()) return;
-        const files = this.#legacyFiles();
-        const imported = [];
-        const legacyMap = new Map();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            for (const source of files) {
-                const stat = fs.lstatSync(source.path);
-                if (!stat.isFile() || stat.isSymbolicLink()) {
-                    this.database.prepare(`INSERT INTO chat_migration_issues(source_path, issue, created_at)
-                        VALUES (?, 'Unsupported link or non-file source', ?)`).run(source.path, Date.now());
-                    continue;
-                }
-                const raw = fs.readFileSync(source.path, 'utf8');
-                const lines = raw.split(/\r?\n/);
-                let metadata = {};
-                const messages = [];
-                let issueCount = 0;
-                for (const [index, line] of lines.entries()) {
-                    if (!line.trim()) continue;
-                    let value;
-                    try {
-                        value = JSON.parse(line);
-                    } catch {
-                        this.database.prepare(`INSERT INTO chat_migration_issues(source_path, line_number, raw_text, issue, created_at)
-                            VALUES (?, ?, ?, 'Malformed JSONL line', ?)`).run(source.path, index + 1, line, Date.now());
-                        issueCount++;
-                        continue;
-                    }
-                    if (index === 0 && value?.chat_metadata) metadata = value.chat_metadata;
-                    else messages.push(value);
-                }
-                const embeddedId = metadata?.storage?.chatId;
-                const chatId = UUID_PATTERN.test(embeddedId) && !this.database.prepare('SELECT 1 FROM chats WHERE id = ?').get(embeddedId)
-                    ? embeddedId : crypto.randomUUID();
-                const owner = this.#getOrCreateOwner(source.kind, source.ownerKey);
-                const name = path.parse(source.path).name;
-                const now = Date.now();
-                this.database.prepare(`INSERT INTO chats(id, owner_id, kind, display_name, normalized_name, metadata_json,
-                    revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-                    .run(chatId, owner.id, source.kind, name, normalizeName(name), json(metadata), now, now);
-                for (const [ordinal, payload] of messages.entries()) {
-                    const embeddedMessageId = payload?.message_id;
-                    const messageId = UUID_PATTERN.test(embeddedMessageId)
-                        && !this.database.prepare('SELECT 1 FROM chat_messages WHERE message_id = ?').get(embeddedMessageId)
-                        ? embeddedMessageId : crypto.randomUUID();
-                    this.#insertMessage(chatId, messageId, ordinal, payload, now);
-                }
-                imported.push({ chatId, path: source.path });
-                this.database.prepare(`INSERT INTO chat_migration_manifests(source_path, source_checksum, source_bytes,
-                    line_count, message_count, issue_count, chat_id, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-                    .run(source.path, checksum(raw), Buffer.byteLength(raw), lines.length, messages.length,
-                        issueCount, chatId, Date.now());
-                if (!legacyMap.has(name)) legacyMap.set(name, []);
-                legacyMap.get(name).push(chatId);
-            }
-
-            for (const [legacyName, ids] of legacyMap.entries()) {
-                if (ids.length !== 1) continue;
-                const campaign = this.database.prepare(`SELECT 1 FROM documents
-                    WHERE document_type = 'multihog-campaign' AND document_key = ?`).get(legacyName);
-                if (!campaign || this.database.prepare(`SELECT 1 FROM documents
-                    WHERE document_type = 'multihog-campaign' AND document_key = ?`).get(ids[0])) continue;
-                this.database.prepare(`UPDATE documents SET document_key = ?
-                    WHERE document_type = 'multihog-campaign' AND document_key = ?`).run(ids[0], legacyName);
-                this.database.prepare('UPDATE campaign_history SET campaign_key = ? WHERE campaign_key = ?').run(ids[0], legacyName);
-                this.database.prepare('UPDATE campaign_redo SET campaign_key = ? WHERE campaign_key = ?').run(ids[0], legacyName);
-            }
-            this.database.prepare(`INSERT INTO app_metadata(key, value) VALUES ('chat-jsonl-import-v1', ?)`)
-                .run(json({ importedAt: Date.now(), count: imported.length }));
-            this.database.exec('COMMIT');
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
-        for (const item of imported) this.#projectSafely(item.chatId);
-        this.assertHealthy();
-        for (const item of imported) fs.rmSync(item.path, { force: true });
-    }
-
     getStatus() {
         const database = fs.statSync(this.databasePath);
         const walPath = `${this.databasePath}-wal`;
@@ -1580,8 +1342,6 @@ export class ChatStateRepository {
             draftBytes: Number(this.database.prepare('SELECT coalesce(sum(length(payload_json)), 0) AS bytes FROM chat_stream_drafts').get().bytes),
             dirtyProjections: Number(this.database.prepare('SELECT count(*) AS count FROM chats WHERE projection_dirty = 1').get().count),
             projectionTombstones: Number(this.database.prepare('SELECT count(*) AS count FROM chat_projection_tombstones').get().count),
-            migrationIssues: Number(this.database.prepare('SELECT count(*) AS count FROM chat_migration_issues').get().count),
-            migrationManifests: Number(this.database.prepare('SELECT count(*) AS count FROM chat_migration_manifests').get().count),
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM chat_mutation_receipts').get().count),
             commitSequence: Number(this.database.prepare('SELECT coalesce(max(sequence), 0) AS sequence FROM user_commit_ledger').get().sequence),
             projectionBytes: directoryBytes(this.directories.chats) + directoryBytes(this.directories.groupChats),

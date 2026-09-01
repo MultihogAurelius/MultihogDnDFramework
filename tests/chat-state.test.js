@@ -7,6 +7,7 @@ import { createDatabaseBackup, maintainRecoveryBases } from '../src/app-state/ba
 import { ChatLoadTokenError, ChatRevisionConflictError } from '../src/chat-state/errors.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
 function makeDirectories() {
@@ -26,6 +27,7 @@ describe('SQLite chat authority', () => {
     let directories;
     let app;
     let lore;
+    let multihog;
     let repository;
 
     beforeEach(() => {
@@ -33,10 +35,12 @@ describe('SQLite chat authority', () => {
         app = new AppStateRepository(directories.root);
         lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds, importExisting: false });
         repository = new ChatStateRepository(directories, { importExisting: false });
+        multihog = new MultihogRepository(directories.root);
     });
 
     afterEach(() => {
         repository?.close();
+        multihog?.close();
         lore?.close();
         app?.close();
         fs.rmSync(directories.root, { recursive: true, force: true });
@@ -191,21 +195,24 @@ describe('SQLite chat authority', () => {
         const sourceEntry = Object.values(book.data.entries)[0].extensions.multihogStableId;
         lore.saveScopeState({ scopeId: sourceScope, mutationId: 'scope-source', expectedRevision: 0,
             state: { activeRouterKeys: [sourceEntry], campaignBooks: ['Source_NPCs'] } });
-        app.commitDocument({ type: 'multihog-campaign', key: source.chatId, expectedRevision: 0,
-            mutationId: 'campaign-source', value: { lorebookScopeId: sourceScope,
-                routerCampaignPrefix: 'Source', npcRelationshipValues: { [sourceEntry]: { friendship: 3 } } } });
+        multihog.commitComponent({ scope: 'campaign', scopeId: source.chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'campaign-source',
+            operations: [{ type: 'set', path: 'lorebookScopeId', value: sourceScope }] });
+        multihog.commitComponent({ scope: 'campaign', scopeId: source.chatId, component: 'tracker',
+            expectedRevision: 0, mutationId: 'tracker-source',
+            operations: [{ type: 'set', path: 'npcRelationshipValues', value: { [sourceEntry]: { friendship: 3 } } }] });
 
         const targetId = crypto.randomUUID();
         const result = repository.branchChat({ sourceChatId: source.chatId, targetChatId: targetId,
             throughMessageId: repository.getChat(source.chatId).messages[0].message_id, name: 'Branch target',
             mutationId: 'atomic-branch', expectedRevision: 1, loadToken: source.loadToken });
-        const targetCampaign = app.getDocument('multihog-campaign', targetId).value;
+        const targetCampaign = multihog.bootstrap(targetId).campaign;
         const targetScope = lore.getScopeState(targetId).value;
 
         expect(result).toMatchObject({ chatId: targetId, parentChatId: source.chatId, lorebookScopeId: targetId });
-        expect(targetCampaign.lorebookScopeId).toBe(targetId);
-        expect(targetScope.activeRouterKeys[0]).not.toBe(sourceEntry);
-        expect(targetCampaign.npcRelationshipValues).toHaveProperty(targetScope.activeRouterKeys[0]);
+        expect(targetCampaign['campaign-config'].value.lorebookScopeId).toBe(targetId);
+        expect(targetScope.activeRouterKeys[0]).toBe(sourceEntry);
+        expect(targetCampaign.tracker.value.npcRelationshipValues).toHaveProperty(sourceEntry);
         expect(lore.catalog({ scopeId: targetId })).toHaveLength(1);
         expect(lore.getScopeState(sourceScope).value.activeRouterKeys).toEqual([sourceEntry]);
     });
@@ -218,6 +225,7 @@ describe('SQLite chat authority', () => {
             uid: 0, key: ['Needle'], comment: 'Needle', content: 'Recovered lore',
         } } });
         repository.close(); repository = null;
+        multihog.close(); multihog = null;
         lore.close(); lore = null;
         app.close(); app = null;
         fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'deliberately corrupt');
@@ -226,6 +234,7 @@ describe('SQLite chat authority', () => {
         app = new AppStateRepository(directories.root);
         lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds, importExisting: false });
         repository = new ChatStateRepository(directories, { importExisting: false });
+        multihog = new MultihogRepository(directories.root);
         expect(app.getDocument('multihog-global', 'current').value.custom).toBe('kept');
         expect(lore.getBook('Recovery')).not.toBeNull();
     });

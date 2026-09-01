@@ -1,7 +1,7 @@
 import { ChatStateRepository } from './repository.js';
 import { ChatStateError } from './errors.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
-import { migrateUnifiedUserState } from '../user-state/migration.js';
+import { initializeUserStateDatabase } from '../user-state/initialization.js';
 import { recoverUserStateDatabase } from '../user-state/recovery.js';
 
 const repositories = new Map();
@@ -13,7 +13,7 @@ export async function initializeUnifiedUserState() {
         const directories = getUserDirectories(handle);
         try {
             try {
-                await migrateUnifiedUserState(directories);
+                initializeUserStateDatabase(directories);
             } catch (error) {
                 console.error(`[User State] Primary database check failed for ${handle}; attempting verified recovery.`, error);
                 const recovered = recoverUserStateDatabase(directories);
@@ -23,12 +23,12 @@ export async function initializeUnifiedUserState() {
         } catch (error) {
             failures.set(directories.root, error);
             errors.push({ handle, error });
-            console.error(`[User State] Migration failed for ${handle}. Writes are blocked.`, error);
+            console.error(`[User State] Initialization failed for ${handle}. Writes are blocked.`, error);
         }
     }
     if (errors.length) {
-        throw new ChatStateError('One or more user databases could not be migrated safely.',
-            'MIGRATION_FAILED', 503, { users: errors.map(item => ({ handle: item.handle, reason: item.error.message })) });
+        throw new ChatStateError('One or more user databases could not be initialized safely.',
+            'INITIALIZATION_FAILED', 503, { users: errors.map(item => ({ handle: item.handle, reason: item.error.message })) });
     }
 }
 

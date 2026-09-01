@@ -291,7 +291,7 @@ export async function initializeSqliteStateStore(options) {
     const runtime = applyTopLevelOverrides(buildDefaultSettings(), data.global.value || {});
     delete runtime.chatStates;
     delete runtime.chatStateProjectionOwner;
-    applyCampaignState(runtime, mergeCampaignComponents(data.campaign));
+    applyCampaignState(runtime, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
     if (!runtime.lorebookScopeId) runtime.lorebookScopeId = crypto.randomUUID();
     await loadLoreScope(runtime);
     settingsRoot[moduleName] = runtime;
@@ -345,7 +345,7 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign load failed.');
-    applyCampaignState(settingsRoot[moduleName], mergeCampaignComponents(data.campaign));
+    applyCampaignState(settingsRoot[moduleName], { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
     if (!settingsRoot[moduleName].lorebookScopeId) settingsRoot[moduleName].lorebookScopeId = crypto.randomUUID();
     await loadLoreScope(settingsRoot[moduleName]);
     activeCampaignId = id;

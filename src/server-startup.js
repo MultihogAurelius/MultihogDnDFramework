@@ -53,6 +53,7 @@ import { router as imageMetadataRouter } from './endpoints/image-metadata.js';
 import { router as volcengineRouter } from './endpoints/volcengine.js';
 import { router as appStateRouter } from './endpoints/app-state.js';
 import { router as multihogRouter } from './endpoints/multihog.js';
+import { router as generationRouter } from './endpoints/generation.js';
 
 /**
  * @typedef {object} ServerStartupResult
@@ -170,6 +171,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/settings', settingsRouter);
     app.use('/api/app-state', appStateRouter);
     app.use('/api/multihog', multihogRouter);
+    app.use('/api/generation', generationRouter);
     app.use('/api/sd', stableDiffusionRouter);
     app.use('/api/horde', hordeRouter);
     app.use('/api/vector', vectorsRouter);

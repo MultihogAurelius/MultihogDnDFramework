@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import zlib from 'node:zlib';
 
 import {
     MULTIHOG_COMPONENTS,
@@ -14,6 +15,7 @@ import {
     MultihogRevisionConflictError,
     MultihogStateError,
 } from './errors.js';
+import { ensureMultihogSchema } from './schema.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -22,9 +24,11 @@ const RECEIPT_LIMIT = 1_000;
 const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 const EVENT_LIMIT = 2_000;
 const MAX_COMPONENT_BYTES = 16 * 1024 * 1024;
+const MAX_EFFECT_BYTES = 16 * 1024 * 1024;
+const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
 const RECOVERY_TABLES = Object.freeze([
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
-    'user_commit_ledger',
+    'campaign_history', 'campaign_redo', 'history_blobs', 'user_commit_ledger',
 ]);
 
 function serialize(value) {
@@ -173,48 +177,7 @@ export class MultihogRepository {
     }
 
     #migrateSchema() {
-        this.database.exec(`
-            CREATE TABLE IF NOT EXISTS multihog_components (
-                scope_type TEXT NOT NULL CHECK (scope_type IN ('global', 'campaign')),
-                scope_id TEXT NOT NULL,
-                component_name TEXT NOT NULL,
-                revision INTEGER NOT NULL CHECK (revision > 0),
-                payload TEXT NOT NULL CHECK (json_valid(payload)),
-                checksum TEXT NOT NULL,
-                mutation_id TEXT NOT NULL,
-                updated_at INTEGER NOT NULL,
-                PRIMARY KEY (scope_type, scope_id, component_name),
-                CHECK ((scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config')
-                    OR (scope_type = 'campaign' AND component_name != 'global-config'))
-            ) STRICT;
-            CREATE INDEX IF NOT EXISTS multihog_components_scope
-                ON multihog_components(scope_type, scope_id, component_name);
-            CREATE TABLE IF NOT EXISTS multihog_mutation_receipts (
-                mutation_id TEXT PRIMARY KEY,
-                scope_type TEXT NOT NULL,
-                scope_id TEXT NOT NULL,
-                component_name TEXT NOT NULL,
-                request_checksum TEXT NOT NULL,
-                expected_revision INTEGER NOT NULL,
-                response_json TEXT NOT NULL CHECK (json_valid(response_json)),
-                committed_at INTEGER NOT NULL
-            ) STRICT;
-            CREATE INDEX IF NOT EXISTS multihog_receipts_time ON multihog_mutation_receipts(committed_at);
-            CREATE TABLE IF NOT EXISTS multihog_lifecycle_events (
-                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                event_type TEXT NOT NULL,
-                chat_id TEXT,
-                message_id TEXT,
-                variant_id TEXT,
-                generation_id TEXT,
-                chat_revision INTEGER,
-                component_revisions_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(component_revisions_json)),
-                mutation_id TEXT NOT NULL,
-                payload_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(payload_json)),
-                committed_at INTEGER NOT NULL
-            ) STRICT;
-            CREATE INDEX IF NOT EXISTS multihog_events_chat ON multihog_lifecycle_events(chat_id, sequence DESC);
-        `);
+        ensureMultihogSchema(this.database);
     }
 
     #migrateLegacyDocuments() {
@@ -304,6 +267,7 @@ export class MultihogRepository {
         return {
             global,
             campaign,
+            history: chatId ? this.#campaignHistory(chatId) : { memoHistory: [], dungeonMapHistory: [] },
             chatId: chatId || null,
             schemaVersion: 1,
             summary: {
@@ -311,6 +275,54 @@ export class MultihogRepository {
                     FROM multihog_components WHERE scope_type = 'campaign'`).get().count),
             },
         };
+    }
+
+    #campaignHistory(chatId) {
+        const rows = this.database.prepare(`SELECT h.memo_checksum, h.map_checksum,
+            memo.compressed_payload AS memo_payload, map.compressed_payload AS map_payload
+            FROM campaign_history h
+            JOIN history_blobs memo ON memo.checksum = h.memo_checksum
+            LEFT JOIN history_blobs map ON map.checksum = h.map_checksum
+            WHERE h.campaign_key = ? ORDER BY h.position`).all(chatId);
+        return {
+            memoHistory: rows.map(row => JSON.parse(zlib.gunzipSync(row.memo_payload).toString('utf8'))),
+            dungeonMapHistory: rows.map(row => row.map_payload
+                ? JSON.parse(zlib.gunzipSync(row.map_payload).toString('utf8')) : null),
+        };
+    }
+
+    #recordMemoHistoryWithinTransaction(chatId, priorMemo, now) {
+        const serializedMemo = serialize(priorMemo ?? '');
+        const memoChecksum = checksum(serializedMemo);
+        const mapRow = this.database.prepare(`SELECT payload FROM multihog_components
+            WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'map'`).get(chatId);
+        const mapValue = parse(mapRow?.payload, {})?.dungeonReality ?? null;
+        let mapChecksum = null;
+        this.database.prepare(`INSERT INTO history_blobs(checksum, compressed_payload, raw_bytes, created_at)
+            VALUES (?, ?, ?, ?) ON CONFLICT(checksum) DO NOTHING`)
+            .run(memoChecksum, zlib.gzipSync(serializedMemo), Buffer.byteLength(serializedMemo), now);
+        if (mapValue !== null) {
+            const serializedMap = serialize(mapValue);
+            mapChecksum = checksum(serializedMap);
+            this.database.prepare(`INSERT INTO history_blobs(checksum, compressed_payload, raw_bytes, created_at)
+                VALUES (?, ?, ?, ?) ON CONFLICT(checksum) DO NOTHING`)
+                .run(mapChecksum, zlib.gzipSync(serializedMap), Buffer.byteLength(serializedMap), now);
+        }
+        const existing = this.database.prepare(`SELECT memo_checksum, map_checksum, created_at FROM campaign_history
+            WHERE campaign_key = ? ORDER BY position LIMIT 9`).all(chatId);
+        this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(chatId);
+        const insert = this.database.prepare(`INSERT INTO campaign_history(
+            campaign_key, position, memo_checksum, map_checksum, created_at) VALUES (?, ?, ?, ?, ?)`);
+        insert.run(chatId, 0, memoChecksum, mapChecksum, now);
+        existing.forEach((row, index) => insert.run(chatId, index + 1,
+            row.memo_checksum, row.map_checksum, Number(row.created_at)));
+        this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(chatId);
+        this.database.exec(`DELETE FROM history_blobs WHERE checksum NOT IN (
+            SELECT memo_checksum FROM campaign_history
+            UNION SELECT map_checksum FROM campaign_history WHERE map_checksum IS NOT NULL
+            UNION SELECT memo_checksum FROM campaign_redo
+            UNION SELECT map_checksum FROM campaign_redo WHERE map_checksum IS NOT NULL
+        )`);
     }
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations }) {
@@ -352,6 +364,12 @@ export class MultihogRepository {
             }
             const payloadChecksum = checksum(payload);
             const revision = actualRevision + 1;
+            const priorValue = parse(current?.payload, {});
+            if (scope === CAMPAIGN_SCOPE && component === MULTIHOG_COMPONENTS.TRACKER
+                && Object.hasOwn(value, 'currentMemo') && value.currentMemo !== priorValue.currentMemo
+                && priorValue.currentMemo !== undefined) {
+                this.#recordMemoHistoryWithinTransaction(scopeId, priorValue.currentMemo, now);
+            }
             this.database.prepare(`INSERT INTO multihog_components(
                 scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -423,6 +441,260 @@ export class MultihogRepository {
         }));
     }
 
+    saveGenerationProfile({ id = crypto.randomUUID(), name, provider, config = {}, secretRefs = {}, expectedRevision = 0 }) {
+        if (!name || !provider || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+            throw new MultihogStateError('A profile name, provider, and expectedRevision are required.', 'INVALID_PROFILE', 400);
+        }
+        const forbidden = Object.keys(config).filter(key => /(?:secret|password|api.?key|token)$/i.test(key));
+        if (forbidden.length) {
+            throw new MultihogStateError('Generation profiles may contain secret references, never secret values.',
+                'SECRET_VALUE_REJECTED', 400, { fields: forbidden });
+        }
+        const now = Date.now();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const current = this.database.prepare('SELECT revision FROM multihog_generation_profiles WHERE id = ?').get(id);
+            const actualRevision = Number(current?.revision || 0);
+            if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
+            const revision = actualRevision + 1;
+            this.database.prepare(`INSERT INTO multihog_generation_profiles(
+                id, name, provider, config_json, secret_refs_json, revision, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, provider = excluded.provider,
+                config_json = excluded.config_json, secret_refs_json = excluded.secret_refs_json,
+                revision = excluded.revision, updated_at = excluded.updated_at`)
+                .run(id, name, provider, serialize(config), serialize(secretRefs), revision, now, now);
+            this.database.exec('COMMIT');
+            return { id, name, provider, revision, config: clone(config), secretRefs: clone(secretRefs), updatedAt: now };
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    getGenerationRun(runId) {
+        const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
+        if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+        const jobs = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+            WHERE run_id = ? ORDER BY created_at, id`).all(run.id).map(row => ({
+            id: row.id, runId: row.run_id, chatId: row.chat_id, kind: row.kind,
+            required: Boolean(row.required), status: row.status, dependencies: parse(row.dependencies_json, []),
+            inputRevisions: parse(row.input_revisions_json, {}), payload: parse(row.payload_json, {}),
+            output: parse(row.output_json, null), attempts: Number(row.attempt_count),
+            nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at),
+            error: parse(row.error_json, null), completedAt: row.completed_at == null ? null : Number(row.completed_at),
+        }));
+        return {
+            id: run.id, chatId: run.chat_id, userMessageId: run.user_message_id,
+            assistantMessageId: run.assistant_message_id, selectedVariantId: run.selected_variant_id,
+            status: run.status, profile: parse(run.profile_snapshot_json, {}),
+            promptSnapshot: parse(run.prompt_snapshot_json, {}), inputRevisions: parse(run.input_revisions_json, {}),
+            draftId: run.draft_id, error: parse(run.error_json, null), createdAt: Number(run.created_at),
+            updatedAt: Number(run.updated_at), finalizedAt: run.finalized_at == null ? null : Number(run.finalized_at), jobs,
+        };
+    }
+
+    getJobsStatus({ chatId = null } = {}) {
+        const rows = chatId
+            ? this.database.prepare(`SELECT * FROM multihog_generation_jobs WHERE chat_id = ? ORDER BY created_at`).all(chatId)
+            : this.database.prepare(`SELECT * FROM multihog_generation_jobs
+                WHERE status NOT IN ('succeeded', 'waived', 'cancelled') ORDER BY created_at`).all();
+        const jobs = rows.map(row => ({ id: row.id, runId: row.run_id, chatId: row.chat_id, kind: row.kind,
+            required: Boolean(row.required), status: row.status, attempts: Number(row.attempt_count),
+            nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at), error: parse(row.error_json, null) }));
+        const failed = jobs.filter(job => job.required && job.status === 'failed');
+        const pending = jobs.filter(job => job.required
+            && ['queued', 'running', 'waiting_retry', 'awaiting_client_tool'].includes(job.status));
+        return { jobs, failed, requiredPending: pending.length, generationReady: !failed.length && !pending.length };
+    }
+
+    claimNextJob({ leaseMs = 30_000 } = {}) {
+        const now = Date.now();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', lease_token = NULL,
+                lease_expires_at = NULL, updated_at = ? WHERE status = 'running' AND lease_expires_at < ?`)
+                .run(now, now);
+            const row = this.database.prepare(`SELECT j.* FROM multihog_generation_jobs j
+                WHERE j.status IN ('queued', 'waiting_retry')
+                  AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM json_each(j.dependencies_json) dep
+                    LEFT JOIN multihog_generation_jobs parent ON parent.id = dep.value
+                    WHERE parent.id IS NULL OR parent.status NOT IN ('succeeded', 'waived')
+                  )
+                ORDER BY j.created_at, j.id LIMIT 1`).get(now);
+            if (!row) {
+                this.database.exec('COMMIT');
+                return null;
+            }
+            const leaseToken = crypto.randomUUID();
+            const attempt = Number(row.attempt_count) + 1;
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'running', attempt_count = ?,
+                lease_token = ?, lease_expires_at = ?, next_attempt_at = NULL, updated_at = ? WHERE id = ?`)
+                .run(attempt, leaseToken, now + Math.max(1_000, Number(leaseMs) || 30_000), now, row.id);
+            if (row.kind === 'narrator') {
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming', updated_at = ? WHERE id = ?`)
+                    .run(now, row.run_id);
+            }
+            this.database.exec('COMMIT');
+            return { ...this.getGenerationRun(row.run_id).jobs.find(job => job.id === row.id), leaseToken };
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    completeJob({ jobId, leaseToken, output = null, error = null }) {
+        const now = Date.now();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
+            if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+            if (job.status !== 'running' || job.lease_token !== leaseToken) {
+                throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+            }
+            if (!error && job.kind === 'narrator') {
+                throw new MultihogStateError('Narrator jobs must be finalized with their durable stream draft.',
+                    'NARRATOR_FINALIZATION_REQUIRED', 409);
+            }
+            if (!error) {
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
+                    error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
+                    WHERE id = ?`).run(serialize(output), now, now, job.id);
+                const remaining = Number(this.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
+                    WHERE run_id = ? AND required = 1 AND status NOT IN ('succeeded', 'waived', 'cancelled')`).get(job.run_id).count);
+                const runStatus = this.database.prepare('SELECT status FROM multihog_generation_runs WHERE id = ?').get(job.run_id)?.status;
+                if (!remaining && runStatus === 'streaming') {
+                    this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', updated_at = ?,
+                        finalized_at = ? WHERE id = ?`).run(now, now, job.run_id);
+                    this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                        event_type, chat_id, generation_id, component_revisions_json,
+                        mutation_id, payload_json, committed_at
+                    ) VALUES ('turn:barrier-satisfied', ?, ?, '{}', ?, '{}', ?)`)
+                        .run(job.chat_id, job.run_id, `job-complete:${job.id}`, now);
+                }
+            } else if (Number(job.attempt_count) < 4) {
+                const delay = RETRY_DELAYS_MS[Math.max(0, Number(job.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'waiting_retry', error_json = ?,
+                    next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
+                    .run(serialize(error), now + delay, now, job.id);
+            } else {
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'failed', error_json = ?,
+                    lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
+                    .run(serialize(error), now, now, job.id);
+                if (job.required) {
+                    this.database.prepare(`UPDATE multihog_generation_runs SET status = 'barrier_failed', error_json = ?,
+                        updated_at = ? WHERE id = ?`).run(serialize({ code: 'TURN_BARRIER_FAILED', jobId: job.id }), now, job.run_id);
+                }
+            }
+            this.database.exec('COMMIT');
+            return this.getGenerationRun(job.run_id);
+        } catch (caught) {
+            this.database.exec('ROLLBACK');
+            throw caught;
+        }
+    }
+
+    retryGeneration(runId) {
+        const now = Date.now();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const run = this.database.prepare('SELECT id FROM multihog_generation_runs WHERE id = ?').get(runId);
+            if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+            const result = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,
+                next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
+                completed_at = NULL, updated_at = ? WHERE run_id = ? AND status = 'failed'`).run(now, runId);
+            this.database.prepare(`UPDATE multihog_generation_runs SET status = 'queued', error_json = NULL, updated_at = ?
+                WHERE id = ? AND status IN ('failed', 'barrier_failed')`).run(now, runId);
+            this.database.exec('COMMIT');
+            return { retried: Number(result.changes), run: this.getGenerationRun(runId) };
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    waiveFailedJobs({ runId, jobIds, inputRevisions, mutationId }) {
+        if (!mutationId || !Array.isArray(jobIds) || !jobIds.length) {
+            throw new MultihogStateError('A mutationId and failed job IDs are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const run = this.getGenerationRun(runId);
+        if (serialize(run.inputRevisions) !== serialize(inputRevisions || {})) {
+            throw new MultihogStateError('The stale-state waiver no longer matches this run.', 'STALE_WAIVER_REVISION_CONFLICT', 409);
+        }
+        const failed = run.jobs.filter(job => job.required && job.status === 'failed').map(job => job.id);
+        if (jobIds.some(id => !failed.includes(id))) {
+            throw new MultihogStateError('Only named failed required jobs can be waived.', 'INVALID_STALE_WAIVER', 400);
+        }
+        if (run.jobs.some(job => job.kind === 'narrator' && jobIds.includes(job.id))) {
+            throw new MultihogStateError('A failed Narrator job cannot be waived.', 'NARRATOR_WAIVER_REJECTED', 400);
+        }
+        const now = Date.now();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const waiverId = crypto.randomUUID();
+            this.database.prepare(`INSERT INTO multihog_stale_waivers(
+                id, run_id, chat_id, failed_job_ids_json, input_revisions_json, mutation_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(waiverId, runId, run.chatId, serialize(jobIds),
+                serialize(inputRevisions || {}), mutationId, now);
+            const update = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'waived', updated_at = ?,
+                completed_at = ? WHERE id = ? AND run_id = ? AND status = 'failed'`);
+            for (const jobId of jobIds) update.run(now, now, jobId, runId);
+            const remaining = Number(this.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
+                WHERE run_id = ? AND required = 1 AND status NOT IN ('succeeded', 'waived', 'cancelled')`).get(runId).count);
+            if (!remaining) {
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', error_json = NULL,
+                    updated_at = ?, finalized_at = coalesce(finalized_at, ?) WHERE id = ?`).run(now, now, runId);
+            }
+            this.database.exec('COMMIT');
+            return { waiverId, waivedJobIds: jobIds, run: this.getGenerationRun(runId) };
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    abortGeneration(runId) {
+        const now = Date.now();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
+                WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
+                lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
+                AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
+            this.database.exec('COMMIT');
+            return { aborted: Boolean(result.changes), run: this.getGenerationRun(runId) };
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    pruneVariantEffects() {
+        let bytes = Number(this.database.prepare(`SELECT coalesce(sum(length(effect_json)), 0) AS bytes
+            FROM multihog_variant_effect_sets`).get().bytes);
+        if (bytes <= MAX_EFFECT_BYTES) return { bytes, pruned: 0 };
+        let pruned = 0;
+        const candidates = this.database.prepare(`SELECT variant_id, length(effect_json) AS bytes
+            FROM multihog_variant_effect_sets WHERE selected = 0 ORDER BY created_at, variant_id`).all();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            for (const candidate of candidates) {
+                if (bytes <= MAX_EFFECT_BYTES) break;
+                this.database.prepare('DELETE FROM multihog_variant_effect_sets WHERE variant_id = ?').run(candidate.variant_id);
+                bytes -= Number(candidate.bytes);
+                pruned++;
+            }
+            this.database.exec('COMMIT');
+            return { bytes, pruned };
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
     getStatus() {
         const walPath = `${this.databasePath}-wal`;
         return {
@@ -434,6 +706,11 @@ export class MultihogRepository {
             componentBytes: Number(this.database.prepare('SELECT coalesce(sum(length(payload)), 0) AS bytes FROM multihog_components').get().bytes),
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_mutation_receipts').get().count),
             eventRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events').get().count),
+            generationRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count),
+            generationJobs: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_jobs').get().count),
+            variantRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_message_variants').get().count),
+            effectBytes: Number(this.database.prepare(`SELECT coalesce(sum(length(effect_json)), 0) AS bytes
+                FROM multihog_variant_effect_sets`).get().bytes),
             walBytes: fs.existsSync(walPath) ? fs.statSync(walPath).size : 0,
         };
     }

@@ -15,6 +15,7 @@ import {
 import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
+import { ensureMultihogSchema } from '../multihog/schema.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -26,6 +27,9 @@ const RECOVERY_TABLES = Object.freeze([
     'lorebooks', 'projection_tombstones',
     'chat_projection_tombstones', 'chat_migration_issues', 'chat_migration_manifests',
     'chat_mutation_receipts', 'user_commit_ledger',
+    'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants',
+    'multihog_variant_selection', 'multihog_variant_effect_sets', 'multihog_stale_waivers',
+    'multihog_lifecycle_events', 'multihog_components', 'multihog_mutation_receipts',
 ]);
 
 function json(value) {
@@ -112,6 +116,7 @@ export class ChatStateRepository {
             this.database.exec('PRAGMA wal_autocheckpoint = 256');
             this.database.exec('PRAGMA journal_size_limit = 33554432');
             this.#migrateSchema();
+            this.#backfillMessageVariants();
             let tokenSecret = this.database.prepare("SELECT value FROM app_metadata WHERE key = 'chat-load-token-secret'").get()?.value;
             if (!/^[0-9a-f]{64}$/i.test(String(tokenSecret || ''))) {
                 tokenSecret = crypto.randomBytes(32).toString('hex');
@@ -269,6 +274,30 @@ export class ChatStateRepository {
             INSERT INTO app_metadata(key, value) VALUES ('chat-schema-version', '1')
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         `);
+        ensureMultihogSchema(this.database);
+    }
+
+    #backfillMessageVariants() {
+        const missing = this.database.prepare(`SELECT m.message_id, m.chat_id, m.payload_json, m.payload_checksum,
+            m.created_at FROM chat_messages m LEFT JOIN multihog_variant_selection s ON s.message_id = m.message_id
+            WHERE s.message_id IS NULL ORDER BY m.row_id`).all();
+        if (!missing.length) return;
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            for (const row of missing) {
+                const variantId = crypto.randomUUID();
+                this.database.prepare(`INSERT INTO multihog_message_variants(
+                    id, chat_id, message_id, payload_json, checksum, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)`).run(variantId, row.chat_id, row.message_id,
+                    row.payload_json, row.payload_checksum, Number(row.created_at));
+                this.database.prepare(`INSERT INTO multihog_variant_selection(message_id, variant_id, revision, selected_at)
+                    VALUES (?, ?, 1, ?)`).run(row.message_id, variantId, Date.now());
+            }
+            this.database.exec('COMMIT');
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
     }
 
     assertHealthy() {
@@ -627,6 +656,25 @@ export class ChatStateRepository {
             search_text, speaker, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
             .run(messageId, chatId, ordinal, serialized, checksum(serialized), messageSearchText(clean),
                 String(clean.name || ''), now, now);
+        this.#insertVariant(chatId, messageId, serialized, now);
+    }
+
+    #insertVariant(chatId, messageId, serializedPayload, now = Date.now(), sourceRunId = null) {
+        const payloadChecksum = checksum(serializedPayload);
+        const existing = this.database.prepare(`SELECT id FROM multihog_message_variants
+            WHERE message_id = ? AND checksum = ?`).get(messageId, payloadChecksum);
+        const variantId = existing?.id || crypto.randomUUID();
+        if (!existing) {
+            this.database.prepare(`INSERT INTO multihog_message_variants(
+                id, chat_id, message_id, source_run_id, payload_json, checksum, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(variantId, chatId, messageId, sourceRunId,
+                serializedPayload, payloadChecksum, now);
+        }
+        this.database.prepare(`INSERT INTO multihog_variant_selection(message_id, variant_id, revision, selected_at)
+            VALUES (?, ?, 1, ?) ON CONFLICT(message_id) DO UPDATE SET variant_id = excluded.variant_id,
+                revision = multihog_variant_selection.revision + 1, selected_at = excluded.selected_at`)
+            .run(messageId, variantId, now);
+        return variantId;
     }
 
     #replaceMessage(chatId, messageId, payload, now) {
@@ -638,6 +686,7 @@ export class ChatStateRepository {
             WHERE chat_id = ? AND message_id = ?`)
             .run(serialized, checksum(serialized), messageSearchText(clean), String(clean.name || ''), now, chatId, messageId);
         if (!result.changes) throw new ChatStateError(`Message not found: ${messageId}`, 'MESSAGE_NOT_FOUND', 404);
+        this.#insertVariant(chatId, messageId, serialized, now);
     }
 
     #parkMessageOrdinals(chatId, finalCount = 0) {
@@ -820,7 +869,15 @@ export class ChatStateRepository {
             if (row.deleted_at === null) throw new ChatStateError('Delete the chat before permanently purging it.', 'CHAT_NOT_DELETED', 409);
             const campaign = this.database.prepare(`SELECT payload FROM documents
                 WHERE document_type = 'multihog-campaign' AND document_key = ?`).get(id);
-            const scopeId = campaign ? parse(campaign.payload, {})?.lorebookScopeId : null;
+            const firstPartyCampaign = this.database.prepare(`SELECT payload FROM multihog_components
+                WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
+            const scopeId = parse(firstPartyCampaign?.payload, {})?.lorebookScopeId
+                || (campaign ? parse(campaign.payload, {})?.lorebookScopeId : null);
+            this.database.prepare(`DELETE FROM multihog_mutation_receipts
+                WHERE scope_type = 'campaign' AND scope_id = ?`).run(id);
+            this.database.prepare(`DELETE FROM multihog_components
+                WHERE scope_type = 'campaign' AND scope_id = ?`).run(id);
+            this.database.prepare('DELETE FROM multihog_lifecycle_events WHERE chat_id = ?').run(id);
             this.database.prepare("DELETE FROM documents WHERE document_type = 'multihog-campaign' AND document_key = ?").run(id);
             this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(id);
             this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(id);
@@ -880,10 +937,26 @@ export class ChatStateRepository {
                         ? branchMessagePayload : parse(row.payload_json, {});
                     this.#insertMessage(targetId, crypto.randomUUID(), ordinal, messagePayload, now);
                 }
+                const componentRows = this.database.prepare(`SELECT * FROM multihog_components
+                    WHERE scope_type = 'campaign' AND scope_id = ? ORDER BY component_name`).all(source.id);
                 const campaign = this.database.prepare(`SELECT * FROM documents
                     WHERE document_type = 'multihog-campaign' AND document_key = ?`).get(source.id);
                 let clonedLore = { scopeId: null, bookMap: {}, entryMap: {} };
-                if (campaign) {
+                if (componentRows.length) {
+                    const combined = Object.assign({}, ...componentRows.map(row => parse(row.payload, {})));
+                    const sourceScopeId = combined.lorebookScopeId;
+                    clonedLore = this.#cloneLoreScopeAssociations(sourceScopeId, targetScopeId, now);
+                    const insertComponent = this.database.prepare(`INSERT INTO multihog_components(
+                        scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at
+                    ) VALUES ('campaign', ?, ?, 1, ?, ?, ?, ?)`);
+                    for (const row of componentRows) {
+                        const value = parse(row.payload, {});
+                        if (row.component_name === 'campaign-config') value.lorebookScopeId = targetScopeId;
+                        const componentPayload = json(value);
+                        insertComponent.run(targetId, row.component_name, componentPayload, checksum(componentPayload),
+                            `${mutationId}:${row.component_name}`, now);
+                    }
+                } else if (campaign) {
                     const campaignValue = parse(campaign.payload, {});
                     const sourceScopeId = campaignValue.lorebookScopeId;
                     clonedLore = this.#cloneLoreScope(sourceScopeId, targetScopeId,
@@ -963,6 +1036,246 @@ export class ChatStateRepository {
                 VALUES (?, ?, 1, ?)`).run(targetScopeId, json(state), now);
         }
         return { scopeId: targetScopeId, bookMap, entryMap };
+    }
+
+    #cloneLoreScopeAssociations(sourceScopeId, targetScopeId, now) {
+        if (!sourceScopeId) return { scopeId: null, bookMap: {}, entryMap: {} };
+        this.database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at)
+            SELECT ?, lorebook_id, ? FROM scope_books WHERE scope_id = ?`).run(targetScopeId, now, sourceScopeId);
+        const sourceState = this.database.prepare('SELECT state_json FROM scope_state WHERE scope_id = ?').get(sourceScopeId);
+        if (sourceState) {
+            this.database.prepare(`INSERT INTO scope_state(scope_id, state_json, revision, updated_at)
+                VALUES (?, ?, 1, ?)`).run(targetScopeId, sourceState.state_json, now);
+        }
+        return { scopeId: targetScopeId, bookMap: {}, entryMap: {} };
+    }
+
+    queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
+        userMessageId: requestedUserMessageId, profileId = null, inputRevisions = {} }) {
+        const id = String(chatId || '');
+        if (!Number.isInteger(expectedRevision) || !userMessage || typeof userMessage !== 'object') {
+            throw new ChatStateError('A chat revision and user message are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        this.#verifyLoadToken(loadToken, id, expectedRevision);
+        const failed = this.database.prepare(`SELECT j.id, j.kind, j.error_json FROM multihog_generation_jobs j
+            WHERE j.chat_id = ? AND j.required = 1 AND j.status = 'failed' ORDER BY j.created_at`).all(id);
+        if (failed.length) {
+            throw new ChatStateError('Required post-turn work failed.', 'TURN_BARRIER_FAILED', 409, {
+                jobs: failed.map(row => ({ id: row.id, kind: row.kind, error: parse(row.error_json, {}) })),
+            });
+        }
+        const pending = this.database.prepare(`SELECT j.id, j.kind, j.status FROM multihog_generation_jobs j
+            WHERE j.chat_id = ? AND j.required = 1
+                AND j.status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool')
+            ORDER BY j.created_at`).all(id);
+        if (pending.length) {
+            throw new ChatStateError('Required post-turn work is still running.', 'TURN_BARRIER_PENDING', 409, { jobs: pending });
+        }
+        const runId = crypto.randomUUID();
+        const prePromptJobId = crypto.randomUUID();
+        const narratorJobId = crypto.randomUUID();
+        const userMessageId = UUID_PATTERN.test(requestedUserMessageId) ? requestedUserMessageId : crypto.randomUUID();
+        const assistantMessageId = crypto.randomUUID();
+        const draftId = crypto.randomUUID();
+        const profile = profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
+        if (profileId && !profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
+        const profileSnapshot = profile ? {
+            id: profile.id, name: profile.name, provider: profile.provider, revision: Number(profile.revision),
+            config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}),
+        } : { id: null, name: 'Unconfigured', provider: 'unconfigured', revision: 0, config: {}, secretRefs: {} };
+        const payload = { action: 'generation.queue', chatId: id, expectedRevision, userMessage,
+            userMessageId, profileId, inputRevisions };
+        const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
+            const chat = this.#chatRow(id);
+            if (Number(chat.revision) !== expectedRevision) {
+                throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
+            }
+            const now = Date.now();
+            const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
+                FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
+            this.#insertMessage(id, userMessageId, ordinal, userMessage, now);
+            const nextRevision = expectedRevision + 1;
+            this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
+                .run(nextRevision, now, id);
+            this.database.prepare(`INSERT INTO chat_stream_drafts(
+                draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
+            ) VALUES (?, ?, ?, 'append', '{}', 1, ?, ?)`)
+                .run(draftId, id, assistantMessageId, nextRevision, now);
+            const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision, inputRevisions };
+            this.database.prepare(`INSERT INTO multihog_generation_runs(
+                id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
+                prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`)
+                .run(runId, id, userMessageId, assistantMessageId, json(profileSnapshot), json(promptSnapshot),
+                    json(inputRevisions), draftId, mutationId, now, now);
+            this.database.prepare(`INSERT INTO multihog_generation_jobs(
+                id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
+                payload_json, attempt_count, created_at, updated_at
+            ) VALUES (?, ?, ?, 'pre-prompt-context', 1, 'queued', '[]', ?, '{}', 0, ?, ?)`)
+                .run(prePromptJobId, runId, id, json(inputRevisions), now, now);
+            this.database.prepare(`INSERT INTO multihog_generation_jobs(
+                id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
+                payload_json, attempt_count, created_at, updated_at
+            ) VALUES (?, ?, ?, 'narrator', 1, 'queued', ?, ?, '{}', 0, ?, ?)`)
+                .run(narratorJobId, runId, id, json([prePromptJobId]), json(inputRevisions), now, now);
+            this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                event_type, chat_id, message_id, generation_id, chat_revision,
+                component_revisions_json, mutation_id, payload_json, committed_at
+            ) VALUES ('generation:queued', ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(id, userMessageId, runId, nextRevision, json(inputRevisions), mutationId,
+                    json({ prePromptJobId, narratorJobId, draftId }), now);
+            return { chatId: id, revision: nextRevision, runId, prePromptJobId, narratorJobId, draftId,
+                userMessageId, assistantMessageId, status: 'queued' };
+        } });
+        this.#projectSafely(id);
+        return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
+    }
+
+    selectMessageVariant({ chatId, messageId, variantId, expectedRevision, loadToken, mutationId }) {
+        const id = String(chatId || '');
+        this.#verifyLoadToken(loadToken, id, expectedRevision);
+        const payload = { action: 'message.variant.select', chatId: id, messageId, variantId, expectedRevision };
+        const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
+            const chat = this.#chatRow(id);
+            if (Number(chat.revision) !== expectedRevision) {
+                throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
+            }
+            const variant = this.database.prepare(`SELECT v.*, m.ordinal FROM multihog_message_variants v
+                JOIN chat_messages m ON m.message_id = v.message_id
+                WHERE v.id = ? AND v.message_id = ? AND v.chat_id = ?`).get(String(variantId || ''), String(messageId || ''), id);
+            if (!variant) throw new ChatStateError('Message variant not found.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
+            const now = Date.now();
+            const messagePayload = parse(variant.payload_json, {});
+            this.database.prepare(`UPDATE chat_messages SET payload_json = ?, payload_checksum = ?, search_text = ?,
+                speaker = ?, revision = revision + 1, updated_at = ? WHERE message_id = ? AND chat_id = ?`)
+                .run(variant.payload_json, variant.checksum, messageSearchText(messagePayload),
+                    String(messagePayload.name || ''), now, messageId, id);
+            this.database.prepare(`INSERT INTO multihog_variant_selection(message_id, variant_id, revision, selected_at)
+                VALUES (?, ?, 1, ?) ON CONFLICT(message_id) DO UPDATE SET variant_id = excluded.variant_id,
+                    revision = multihog_variant_selection.revision + 1, selected_at = excluded.selected_at`)
+                .run(messageId, variantId, now);
+            this.database.prepare(`UPDATE multihog_variant_effect_sets SET selected = CASE WHEN variant_id = ? THEN 1 ELSE 0 END,
+                updated_at = ? WHERE variant_id IN (SELECT id FROM multihog_message_variants WHERE message_id = ?)`)
+                .run(variantId, now, messageId);
+            const maxOrdinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) AS ordinal
+                FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
+            let rebuildJobId = null;
+            if (Number(variant.ordinal) < maxOrdinal) {
+                this.database.prepare(`UPDATE multihog_variant_effect_sets SET invalidated_at = ?, updated_at = ?
+                    WHERE variant_id IN (
+                        SELECT v.id FROM multihog_message_variants v JOIN chat_messages m ON m.message_id = v.message_id
+                        WHERE v.chat_id = ? AND m.ordinal > ?
+                    )`).run(now, now, id, variant.ordinal);
+                const runId = crypto.randomUUID();
+                rebuildJobId = crypto.randomUUID();
+                this.database.prepare(`INSERT INTO multihog_generation_runs(
+                    id, chat_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json,
+                    mutation_id, created_at, updated_at
+                ) VALUES (?, ?, 'queued', '{}', '{}', ?, ?, ?, ?)`)
+                    .run(runId, id, json({ chatRevision: expectedRevision + 1 }), `variant-rebuild:${mutationId}`, now, now);
+                this.database.prepare(`INSERT INTO multihog_generation_jobs(
+                    id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
+                    payload_json, attempt_count, created_at, updated_at
+                ) VALUES (?, ?, ?, 'derived-state-rebuild', 1, 'queued', '[]', ?, ?, 0, ?, ?)`)
+                    .run(rebuildJobId, runId, id, json({ chatRevision: expectedRevision + 1 }),
+                        json({ fromOrdinal: Number(variant.ordinal) }), now, now);
+            }
+            const nextRevision = expectedRevision + 1;
+            this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
+                .run(nextRevision, now, id);
+            this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                event_type, chat_id, message_id, variant_id, chat_revision,
+                component_revisions_json, mutation_id, payload_json, committed_at
+            ) VALUES ('message:variant-selected', ?, ?, ?, ?, '{}', ?, ?, ?)`)
+                .run(id, messageId, variantId, nextRevision, mutationId, json({ rebuildJobId }), now);
+            return { chatId: id, messageId, variantId, revision: nextRevision,
+                rebuildRequired: Boolean(rebuildJobId), rebuildJobId };
+        } });
+        this.#projectSafely(id);
+        return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
+    }
+
+    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload }) {
+        if (!assistantPayload || typeof assistantPayload !== 'object') {
+            throw new ChatStateError('A complete assistant payload is required.', 'INVALID_GENERATION_RESULT', 400);
+        }
+        const initialRun = this.database.prepare('SELECT chat_id FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
+        if (!initialRun) throw new ChatStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+        const response = this.#mutation({ mutationId, chatId: initialRun.chat_id,
+            payload: { action: 'generation.finalize', runId, jobId, assistantPayload }, apply: () => {
+                const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(runId);
+                const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+                    WHERE id = ? AND run_id = ? AND kind = 'narrator'`).get(jobId, runId);
+                if (!run || !job) throw new ChatStateError('Narrator job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+                if (job.status !== 'running' || job.lease_token !== leaseToken) {
+                    throw new ChatStateError('Narrator job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                }
+                const draft = this.database.prepare('SELECT * FROM chat_stream_drafts WHERE draft_id = ?').get(run.draft_id);
+                if (!draft) throw new ChatStateError('Generation draft not found.', 'DRAFT_NOT_FOUND', 404);
+                const chat = this.#chatRow(run.chat_id);
+                if (Number(chat.revision) !== Number(draft.base_chat_revision)) {
+                    throw new ChatRevisionConflictError(Number(draft.base_chat_revision), Number(chat.revision));
+                }
+                const now = Date.now();
+                const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
+                    FROM chat_messages WHERE chat_id = ?`).get(chat.id).ordinal);
+                this.#insertMessage(chat.id, run.assistant_message_id, ordinal, assistantPayload, now);
+                const selected = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+                    .get(run.assistant_message_id);
+                this.database.prepare('UPDATE multihog_message_variants SET source_run_id = ? WHERE id = ?')
+                    .run(runId, selected.variant_id);
+                this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
+                const nextRevision = Number(chat.revision) + 1;
+                this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
+                    .run(nextRevision, now, chat.id);
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
+                    lease_token = NULL, lease_expires_at = NULL, error_json = NULL, updated_at = ?, completed_at = ?
+                    WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId: selected.variant_id }), now, now, job.id);
+                const pipeline = [
+                    ['map-and-relationships', [job.id]],
+                    ['keyword-activation', []],
+                    ['state-tracker', []],
+                    ['combat-rng', []],
+                    ['map-updater', []],
+                    ['world-progression', []],
+                    ['map-evolution', []],
+                    ['lorebook-agent', []],
+                    ['world-progression-recheck', []],
+                ];
+                const jobIds = {};
+                for (const [kind] of pipeline) jobIds[kind] = crypto.randomUUID();
+                const dependencies = {
+                    'map-and-relationships': [job.id],
+                    'keyword-activation': [jobIds['map-and-relationships']],
+                    'state-tracker': [jobIds['keyword-activation']],
+                    'combat-rng': [jobIds['state-tracker']],
+                    'map-updater': [jobIds['combat-rng']],
+                    'world-progression': [jobIds['combat-rng']],
+                    'map-evolution': [jobIds['combat-rng']],
+                    'lorebook-agent': [jobIds['map-updater'], jobIds['world-progression'], jobIds['map-evolution']],
+                    'world-progression-recheck': [jobIds['lorebook-agent']],
+                };
+                const insertJob = this.database.prepare(`INSERT INTO multihog_generation_jobs(
+                    id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
+                    payload_json, attempt_count, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 1, 'queued', ?, ?, '{}', 0, ?, ?)`);
+                for (const [kind] of pipeline) insertJob.run(jobIds[kind], runId, chat.id, kind,
+                    json(dependencies[kind]), run.input_revisions_json, now, now);
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming',
+                    selected_variant_id = ?, draft_id = NULL, updated_at = ? WHERE id = ?`)
+                    .run(selected.variant_id, now, runId);
+                this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                    event_type, chat_id, message_id, variant_id, generation_id, chat_revision,
+                    component_revisions_json, mutation_id, payload_json, committed_at
+                ) VALUES ('generation:finalized', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                    .run(chat.id, run.assistant_message_id, selected.variant_id, runId, nextRevision,
+                        run.input_revisions_json, mutationId, json({ jobs: jobIds }), now);
+                return { chatId: chat.id, revision: nextRevision, runId, messageId: run.assistant_message_id,
+                    variantId: selected.variant_id, status: 'streaming', jobs: jobIds };
+            } });
+        this.#projectSafely(response.chatId);
+        return { ...response, ...this.#loadResponseIdentity(response.chatId, response.revision),
+            projection: this.#projectionStatus(response.chatId) };
     }
 
     startStream({ chatId, expectedRevision, mutationId, loadToken, draftId: requestedDraftId,

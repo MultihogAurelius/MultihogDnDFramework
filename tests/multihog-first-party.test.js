@@ -81,6 +81,7 @@ describe('first-party Multihog state', () => {
             mutationId: 'memo-change', operations: [{ type: 'set', path: 'currentMemo', value: 'Changed' }],
         });
         expect(result.value.currentMemo).toBe('Changed');
+        expect(multihog.bootstrap(chat.chatId).history.memoHistory).toEqual(['The live memo']);
         expect(multihog.bootstrap(chat.chatId).campaign[MULTIHOG_COMPONENTS.MAP].revision)
             .toBe(before.campaign[MULTIHOG_COMPONENTS.MAP].revision);
         expect(() => multihog.commitComponent({
@@ -106,5 +107,106 @@ describe('first-party Multihog state', () => {
     test('keeps the shared campaign registry exhaustive and duplicate-free', () => {
         expect(assertCampaignRegistryExhaustive(CAMPAIGN_STATE_KEYS)).toBe(true);
         expect(new Set(CAMPAIGN_STATE_KEYS).size).toBe(CAMPAIGN_STATE_KEYS.length);
+    });
+
+    test('commits a user turn and durable Narrator job in one chat transaction', () => {
+        const profile = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0,
+        });
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-turn', userMessage: { name: 'Player', is_user: true, mes: 'Enter the mine.' },
+            profileId: profile.id, inputRevisions: { tracker: 1, lore: 2 },
+        });
+        expect(queued).toMatchObject({ revision: 2, status: 'queued' });
+        const stored = chats.getChat(chat.chatId);
+        expect(stored.messages.at(-1).mes).toBe('Enter the mine.');
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run).toMatchObject({ chatId: chat.chatId, status: 'queued', profile: { provider: 'openrouter' } });
+        expect(run.jobs).toEqual(expect.arrayContaining([
+            expect.objectContaining({ kind: 'pre-prompt-context', required: true, status: 'queued' }),
+            expect.objectContaining({ kind: 'narrator', required: true, status: 'queued' }),
+        ]));
+        expect(stored.drafts).toEqual([expect.objectContaining({ draftId: queued.draftId })]);
+    });
+
+    test('retries required jobs four times and then closes the turn barrier', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-failing-turn', userMessage: { name: 'Player', is_user: true, mes: 'Fail safely.' },
+        });
+        for (let attempt = 1; attempt <= 4; attempt++) {
+            const job = multihog.claimNextJob();
+            expect(job.attempts).toBe(attempt);
+            const run = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+                error: { code: 'INJECTED', attempt } });
+            if (attempt < 4) {
+                expect(run.jobs[0].status).toBe('waiting_retry');
+                multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+            }
+        }
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('barrier_failed');
+        expect(() => chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 2, loadToken: queued.loadToken,
+            mutationId: 'blocked-next-turn', userMessage: { mes: 'Must not commit.' },
+        })).toThrow(expect.objectContaining({ code: 'TURN_BARRIER_FAILED' }));
+        expect(multihog.retryGeneration(queued.runId).retried).toBe(1);
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
+    });
+
+    test('selects immutable message variants and queues downstream rebuilds for old messages', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-variant-turn', userMessage: { name: 'Player', is_user: true, mes: 'First form.' },
+        });
+        const replaced = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: 2, loadToken: queued.loadToken, mutationId: 'edit-variant',
+            operations: [{ type: 'message.replace', messageId: queued.userMessageId,
+                payload: { name: 'Player', is_user: true, mes: 'Second form.' } }],
+        });
+        const appended = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: 3, loadToken: replaced.loadToken, mutationId: 'append-after-variant',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Downstream.' } }],
+        });
+        const variants = multihog.database.prepare(`SELECT id, payload_json FROM multihog_message_variants
+            WHERE message_id = ? ORDER BY created_at, id`).all(queued.userMessageId);
+        expect(variants).toHaveLength(2);
+        const first = variants.find(row => JSON.parse(row.payload_json).mes === 'First form.');
+        const selected = chats.selectMessageVariant({
+            chatId: chat.chatId, messageId: queued.userMessageId, variantId: first.id,
+            expectedRevision: 4, loadToken: appended.loadToken, mutationId: 'select-old-variant',
+        });
+        expect(selected).toMatchObject({ revision: 5, rebuildRequired: true });
+        expect(chats.getChat(chat.chatId).messages[0].mes).toBe('First form.');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).jobs)
+            .toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'derived-state-rebuild', status: 'queued' })]));
+    });
+
+    test('promotes a Narrator draft and creates the complete required post-turn pipeline atomically', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-complete-turn', userMessage: { name: 'Player', is_user: true, mes: 'Proceed.' },
+        });
+        const prePrompt = multihog.claimNextJob();
+        expect(prePrompt.kind).toBe('pre-prompt-context');
+        multihog.completeJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken, output: { promptReady: true } });
+        const narrator = multihog.claimNextJob();
+        expect(narrator.kind).toBe('narrator');
+        const finalized = chats.finalizeGeneration({
+            runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'finalize-complete-turn', payload: { name: 'Narrator', is_user: false, mes: 'The gate opens.' },
+        });
+        expect(finalized).toMatchObject({ status: 'streaming', revision: 3 });
+        expect(multihog.getGenerationRun(queued.runId).jobs.map(job => job.kind)).toEqual(expect.arrayContaining([
+            'map-and-relationships', 'keyword-activation', 'state-tracker', 'combat-rng',
+            'map-updater', 'world-progression', 'map-evolution', 'lorebook-agent', 'world-progression-recheck',
+        ]));
+        let claimed;
+        while ((claimed = multihog.claimNextJob())) {
+            multihog.completeJob({ jobId: claimed.id, leaseToken: claimed.leaseToken, output: { ok: true } });
+        }
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
     });
 });

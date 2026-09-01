@@ -82,7 +82,10 @@ for (const [component, keys] of Object.entries(COMPONENT_KEYS)) {
     }
 }
 
-export const CAMPAIGN_STATE_KEYS = Object.freeze([...KEY_AUTHORITIES.keys()]);
+export const CAMPAIGN_STATE_KEYS = Object.freeze([
+    ...KEY_AUTHORITIES.keys(),
+    ...NORMALIZED_HISTORY_STATE_KEYS,
+]);
 
 export function campaignComponentForKey(key) {
     return KEY_AUTHORITIES.get(String(key || '')) || null;

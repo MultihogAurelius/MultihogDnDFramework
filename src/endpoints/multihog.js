@@ -76,8 +76,9 @@ router.get('/events', (request, response) => {
 
 router.get('/jobs/status', (request, response) => {
     try {
-        const status = repositoryFor(request).getStatus();
-        response.json({ healthy: status.healthy, requiredPending: 0, failed: [], generationReady: true });
+        response.json(repositoryFor(request).getJobsStatus({
+            chatId: request.query.chatId ? String(request.query.chatId) : null,
+        }));
     } catch (error) {
         sendError(response, error);
     }

@@ -593,6 +593,11 @@ router.post('/stream/abort', (request, response) => {
     catch (error) { return sendChatStateError(response, error); }
 });
 
+router.post('/variants/select', (request, response) => {
+    try { return response.json(sqliteChats(request).selectMessageVariant(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
 router.post('/branch', (request, response) => {
     try {
         const result = sqliteChats(request).branchChat(request.body || {});

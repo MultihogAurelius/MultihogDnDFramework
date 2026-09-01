@@ -1074,12 +1074,10 @@ async function buildNpcRelationsBlock(settings) {
     return `[NPC_RELATIONS]\n${header}\n\n${lines.join('\n\n')}\n[/NPC_RELATIONS]\n\n`;
 }
 
+let promptContribution = null;
+
 export function installInterceptor() {
-    // The former Prompt Manager injection path was removed. Clear any flag left
-    // behind by a hot-reloaded older build so this interceptor remains the one
-    // authoritative source of tracker and player-character prompt injection.
-    delete globalThis._rpgPromptManagerInterceptorActive;
-    globalThis.rpgTrackerInterceptor = async function (chat, contextSize, abort, type) {
+    promptContribution = async function (chat, contextSize, abort, type) {
         const settings = getSettings();
         const dungeonEnabled = isLocationMappingEnabled(settings);
 
@@ -1602,6 +1600,11 @@ export function installInterceptor() {
             }
         }
     };
+}
+
+export async function runMultihogPromptContribution(chat, contextSize, abort, type) {
+    if (!promptContribution) installInterceptor();
+    return promptContribution(chat, contextSize, abort, type);
 }
 
 /**

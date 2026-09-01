@@ -1,0 +1,40 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+import {
+    composeFirstPartyPrompt,
+    listPromptContributions,
+    registerPromptContribution,
+} from '../../../multihog/prompt-composer.js';
+
+describe('first-party runtime', () => {
+    it('is mounted by core without an extension manifest', () => {
+        const manifest = new URL('../manifest.json', import.meta.url);
+        const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
+        expect(existsSync(manifest)).toBe(false);
+        expect(core).toContain("import { initFirstPartyMultihog } from './scripts/multihog/runtime.js';");
+        expect(core).toContain('await initFirstPartyMultihog();');
+    });
+
+    it('applies prompt contributions deterministically without global hooks', async () => {
+        const calls = [];
+        const removeLate = registerPromptContribution({ id: 'test-late', order: 20, compose: () => calls.push('late') });
+        const removeEarly = registerPromptContribution({ id: 'test-early', order: 10, compose: () => calls.push('early') });
+        try {
+            await composeFirstPartyPrompt([], 0, () => {}, 'normal');
+            expect(calls.slice(-2)).toEqual(['early', 'late']);
+            expect(listPromptContributions()).toEqual(expect.arrayContaining([
+                { id: 'test-early', order: 10 }, { id: 'test-late', order: 20 },
+            ]));
+        } finally {
+            removeEarly();
+            removeLate();
+        }
+    });
+
+    it('does not publish the Multihog prompt interceptor on globalThis', () => {
+        const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
+        expect(hooks).not.toContain('globalThis.rpgTrackerInterceptor');
+        expect(hooks).toContain('runMultihogPromptContribution');
+    });
+});

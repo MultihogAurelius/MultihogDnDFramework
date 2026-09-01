@@ -210,6 +210,7 @@ import {
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
+import { initFirstPartyMultihog } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -873,6 +874,7 @@ async function firstLoadInit() {
     initNovelAISettings();
     initSystemPrompts();
     await initExtensions();
+    await initFirstPartyMultihog();
     initExtensionSlashCommands();
     ToolManager.initToolSlashCommands();
     await initPresetManager();

@@ -104,6 +104,7 @@ import {
     normalizeSavedMapThemePresets,
     resolveMapThemePreset,
 } from './src/state/map-themes.js';
+import { MULTIHOG_RELEASE } from '../../multihog/release.js';
 
 export { RENDERING_TAGS_LIBRARY };
 export { bindRenderedCardEvents };
@@ -5174,7 +5175,7 @@ function organizeConnectionSettingsUI() {
 /**
  * Initialization
  */
-(async function init() {
+export const multihogReady = (async function init() {
     // Guard against double-init (e.g. browser serving a cached copy of this script
     // while the fresh copy also loads). Remove any stale panel/settings first.
     document.getElementById('rpg-tracker-panel')?.remove();
@@ -5681,17 +5682,7 @@ function organizeConnectionSettingsUI() {
 
         // --- Version Upgrade Prompt Reset Dialog ---
         {
-            let currentVersion = '4.8.10'; // Fallback
-            try {
-                const manifestUrl = new URL('./manifest.json', import.meta.url);
-                const response = await fetch(manifestUrl);
-                const manifest = await response.json();
-                if (manifest && manifest.version) {
-                    currentVersion = manifest.version;
-                }
-            } catch (e) {
-                console.warn('[RPG Tracker] Could not fetch manifest.json for version check', e);
-            }
+            const currentVersion = MULTIHOG_RELEASE;
 
             const currentFingerprint = computeBundledPromptsFingerprint();
             const currentCategoryFingerprints = computeBundledPromptCategoryFingerprints();

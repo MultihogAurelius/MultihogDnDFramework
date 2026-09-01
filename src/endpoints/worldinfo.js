@@ -164,8 +164,11 @@ router.post('/edit', (request, response) => {
 router.post('/catalog', (request, response) => {
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
-        return response.json({ entries: repository.catalog({
-            scopeId: request.body?.scopeId,
+        const scopeId = request.body?.scopeId;
+        return response.json({
+            books: repository.listScopeBooks(scopeId),
+            entries: repository.catalog({
+            scopeId,
             bookNames: request.body?.bookNames,
             excludeIds: request.body?.excludeIds,
         }) });

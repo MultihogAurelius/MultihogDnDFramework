@@ -492,6 +492,12 @@ export class LorebookRepository {
         return row ? { value: JSON.parse(row.stateJson), revision: Number(row.revision) } : { value: {}, revision: 0 };
     }
 
+    listScopeBooks(scopeId) {
+        const scope = String(scopeId || '').trim();
+        if (!scope) return [];
+        return this.#scopeBookNames(scope);
+    }
+
     #writeScopeStateWithinTransaction(scopeId, state, now) {
         this.database.prepare(`INSERT INTO scope_state(scope_id, state_json, revision, updated_at)
             VALUES (?, ?, 1, ?) ON CONFLICT(scope_id) DO UPDATE SET state_json = excluded.state_json,

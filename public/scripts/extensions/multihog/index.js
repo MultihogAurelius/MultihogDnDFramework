@@ -597,6 +597,21 @@ function sleepMs(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+async function fetchAssociatedLorebookCatalog(scopeId = getSettings().lorebookScopeId || runtimeState.currentChatId) {
+    if (!scopeId) return { books: [], entries: [] };
+    const response = await fetch('/api/worldinfo/catalog', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ scopeId }),
+    });
+    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
+    const payload = await response.json();
+    return {
+        books: Array.isArray(payload?.books) ? payload.books : [],
+        entries: Array.isArray(payload?.entries) ? payload.entries : [],
+    };
+}
+
 /**
  * Read-only snapshot of chat id, prefixes, ST APIs, and which books would match (no slash commands).
  * @param {string} source
@@ -607,15 +622,19 @@ async function readLoreActivationDebugSnapshot(source) {
     const chatId = runtimeState.currentChatId || '';
     const scopeId = s.lorebookScopeId || chatId;
     let entries = [];
+    let books = [];
     let status = 0;
     try {
         const response = await fetch('/api/worldinfo/catalog', {
             method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ scopeId }),
         });
         status = response.status;
-        if (response.ok) entries = (await response.json()).entries || [];
+        if (response.ok) {
+            const payload = await response.json();
+            entries = payload.entries || [];
+            books = payload.books || [];
+        }
     } catch (_) { /* reflected by status 0 */ }
-    const books = [...new Set(entries.map(entry => entry.book).filter(Boolean))];
     return {
         ts: new Date().toISOString(),
         source,
@@ -1628,14 +1647,8 @@ async function activateCampaignBooks(opts = {}) {
     const scopeId = s.lorebookScopeId || runtimeState.currentChatId;
     if (!scopeId) return 0;
     s.lorebookScopeId = scopeId;
-    const response = await fetch('/api/worldinfo/catalog', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ scopeId }),
-    });
-    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
-    const payload = await response.json();
-    const bookNames = [...new Set((payload.entries || []).map(entry => entry.book).filter(Boolean))];
+    const payload = await fetchAssociatedLorebookCatalog(scopeId);
+    const bookNames = payload.books;
     s.campaignBooks = bookNames;
     await persistLorebookScopeState();
     saveSettings();
@@ -7061,38 +7074,11 @@ export const multihogReady = (async function init() {
         async function refreshLorebookList() {
             const $container = $('#rpg_tracker_lorebook_list');
             $container.empty();
-            const stCtx = SillyTavern.getContext();
             let worldNames = [];
             try {
-                worldNames = stCtx.getWorldInfoNames?.() ?? [];
-
-                // If empty, the in-memory world_names may not be populated yet.
-                // Force a backend refresh and retry.
-                if (!worldNames.length && stCtx.updateWorldInfoList) {
-                    if (settings.debugMode) console.log('[RPG Tracker] world_names empty — forcing backend refresh…');
-                    await stCtx.updateWorldInfoList();
-                    worldNames = stCtx.getWorldInfoNames?.() ?? [];
-                }
-
-                // Final fallback: direct backend fetch (covers edge cases and older ST versions)
-                if (!worldNames.length) {
-                    if (settings.debugMode) console.log('[RPG Tracker] world_names still empty — falling back to direct API fetch…');
-                    try {
-                        const resp = await fetch('/api/settings/get', {
-                            method: 'POST',
-                            headers: stCtx.getRequestHeaders(),
-                            body: JSON.stringify({}),
-                        });
-                        if (resp.ok) {
-                            const data = await resp.json();
-                            worldNames = data.world_names ?? [];
-                        }
-                    } catch (fetchErr) {
-                        console.warn('[RPG Tracker] Direct world_names fetch failed:', fetchErr);
-                    }
-                }
+                worldNames = (await fetchAssociatedLorebookCatalog()).books;
             } catch (e) {
-                console.warn('[RPG Tracker] getWorldInfoNames() failed:', e);
+                console.warn('[RPG Tracker] Scoped lorebook catalog failed:', e);
             }
 
             if (!worldNames || worldNames.length === 0) {
@@ -10296,25 +10282,9 @@ RULES:
 
         async function refreshSkeletonLorebookList() {
             $wpSkeletonLorebookList.empty();
-            const stCtx = SillyTavern.getContext();
             let worldNames = [];
             try {
-                worldNames = await Promise.resolve(stCtx.getWorldInfoNames?.() ?? []);
-                if (!worldNames.length && stCtx.updateWorldInfoList) {
-                    await stCtx.updateWorldInfoList();
-                    worldNames = await Promise.resolve(stCtx.getWorldInfoNames?.() ?? []);
-                }
-                if (!worldNames.length) {
-                    const response = await fetch('/api/settings/get', {
-                        method: 'POST',
-                        headers: stCtx.getRequestHeaders?.() || getRequestHeaders(),
-                        body: JSON.stringify({}),
-                    });
-                    if (response.ok) {
-                        const data = await response.json();
-                        worldNames = data.world_names ?? [];
-                    }
-                }
+                worldNames = (await fetchAssociatedLorebookCatalog()).books;
             } catch (error) {
                 console.warn('[RPG Tracker] Failed to refresh World Skeleton source lorebooks:', error);
             }
@@ -10350,11 +10320,16 @@ RULES:
 
         /** Refreshes the skeleton entry count label from the _Skeleton lorebook. */
         async function updateSkeletonStatus() {
-            const ctx = SillyTavern.getContext();
-            const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId || '');
+            const prefix = getEffectiveRouterCampaignPrefix(runtimeState.currentChatId || '');
             const skeletonBookName = prefix ? `${prefix}_Skeleton` : 'World_Skeleton';
             try {
-                const book = await ctx.loadWorldInfo(skeletonBookName);
+                const response = await fetch('/api/worldinfo/get', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ name: skeletonBookName }),
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const book = await response.json();
                 const entries = book?.entries ? Object.values(book.entries) : [];
                 // Legacy NPC seeds remain on disk but are intentionally inert
                 // and absent from the macro-skeleton status.

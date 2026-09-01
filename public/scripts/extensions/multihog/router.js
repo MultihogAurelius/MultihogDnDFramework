@@ -151,18 +151,9 @@ async function resolveLoreEntryId(id, allBooks, newlyCreatedMap = {}) {
     const cleanId = id.toLowerCase().trim();
     if (newlyCreatedMap[cleanId]) return newlyCreatedMap[cleanId];
 
-    const prefix = getLivePrefix();
-    const npcBookName = prefix ? `${prefix}_NPCs` : 'NPCs';
-    let npcBook = null;
-    try {
-        npcBook = await SillyTavern.getContext().loadWorldInfo(npcBookName);
-    } catch (_) {}
-
-    if (npcBook?.entries) {
-        for (const [uid, entry] of Object.entries(npcBook.entries)) {
-            const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-            if (label === cleanId) return getEntryReference(npcBookName, uid, entry);
-        }
+    for (const row of await fetchScopedLorebookRows()) {
+        const label = String(row.entry?.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
+        if (label === cleanId) return row.id;
     }
 
     for (const [bookName, bookData] of Object.entries(allBooks || {})) {
@@ -269,83 +260,16 @@ function broadcastStep(type, content, metadata = {}) {
     }));
 }
 
-/**
- * Compatibility helper for older SillyTavern versions.
- * Uses the frontend registry for the normal path and the dedicated backend
- * lorebook-list endpoint for a disk-authoritative refresh.
- *
- * Do not use /api/settings/get here. That endpoint returns the user's complete
- * settings payload, which can be hundreds of megabytes on long-running
- * Multihog installs. Parsing it during every manifest refresh was the main
- * Persistent Maps slowdown.
- */
-async function getWorldInfoNamesSafe(options = {}) {
-    const fullProbe = options.fullProbe !== false;
-    const ctx = SillyTavern.getContext();
-    const frontendNames = new Set();
-    
-    // 1. Check frontend registry (may be stale or incomplete if books aren't linked yet)
-    try {
-        if (typeof ctx.getWorldInfoNames === 'function') {
-            const res = await ctx.getWorldInfoNames();
-            if (Array.isArray(res)) res.forEach(n => frontendNames.add(n));
-        } else if (typeof ctx.getLorebookList === 'function') {
-            const res = await ctx.getLorebookList();
-            if (Array.isArray(res)) res.forEach(n => frontendNames.add(n));
-        }
-    } catch (_) {}
-
-    if (!fullProbe) {
-        return [...frontendNames];
-    }
-
-    // 2. Probe the dedicated backend list endpoint. Once it answers, its result
-    // is authoritative: unioning it with the frontend registry would resurrect
-    // deleted lorebooks that still exist only in SillyTavern's in-memory cache.
-    const backendNames = new Set();
-    let backendResponded = false;
-    try {
-        const r = await fetch('/api/worldinfo/list', { method: 'POST', headers: getRequestHeaders() });
-        if (r.ok) {
-            const j = await r.json();
-            if (Array.isArray(j)) {
-                backendResponded = true;
-                j.forEach(entry => { if (entry?.file_id) backendNames.add(entry.file_id); });
-            }
-        }
-    } catch (_) {}
-
-    return backendResponded ? [...backendNames] : [...frontendNames];
+/** Return the exact books associated with the active immutable campaign scope. */
+async function getScopedLorebookNames() {
+    const result = await fetchLorebookCatalogResult([], []);
+    return result.books;
 }
 
-/**
- * Cheap existence guard for passive reads. SillyTavern's /worldinfo/get returns
- * an empty dummy for a missing file and logs an error, so probing a generated
- * `<prefix>_Locations` name on every map/UI refresh creates an error storm.
- * The already-loaded frontend registry is authoritative when available.
- */
-export async function isWorldInfoBookKnown(bookName, ctx = SillyTavern.getContext()) {
+export async function isWorldInfoBookKnown(bookName) {
     const wanted = String(bookName || '').trim().toLowerCase();
     if (!wanted) return false;
-
-    try {
-        const getter = typeof ctx?.getWorldInfoNames === 'function'
-            ? ctx.getWorldInfoNames.bind(ctx)
-            : (typeof ctx?.getLorebookList === 'function' ? ctx.getLorebookList.bind(ctx) : null);
-        if (getter) {
-            const names = await getter();
-            if (Array.isArray(names)) {
-                return names.some(name => String(name || '').toLowerCase() === wanted);
-            }
-        }
-    } catch (_) {
-        // Fall through to the per-chat ownership list on older ST versions.
-    }
-
-    const settings = getSettings();
-    const chatId = getRouterChatId(ctx);
-    const knownBooks = chatId ? settings.campaignBooks : [];
-    return (knownBooks || []).some(name => String(name || '').toLowerCase() === wanted);
+    return (await getScopedLorebookNames()).some(name => String(name || '').toLowerCase() === wanted);
 }
 
 function cloneRouterValue(value, fallback) {
@@ -367,7 +291,7 @@ function ensureLorebookScopeId(settings = getSettings(), ctx = SillyTavern.getCo
     return settings.lorebookScopeId;
 }
 
-async function fetchLorebookCatalog(bookNames, activeIds = []) {
+async function fetchLorebookCatalogResult(bookNames, activeIds = []) {
     const response = await fetch('/api/worldinfo/catalog', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -379,7 +303,14 @@ async function fetchLorebookCatalog(bookNames, activeIds = []) {
     });
     if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
     const result = await response.json();
-    return Array.isArray(result?.entries) ? result.entries : [];
+    return {
+        books: Array.isArray(result?.books) ? result.books : [],
+        entries: Array.isArray(result?.entries) ? result.entries : [],
+    };
+}
+
+async function fetchLorebookCatalog(bookNames, activeIds = []) {
+    return (await fetchLorebookCatalogResult(bookNames, activeIds)).entries;
 }
 
 async function readCompactLorebookEntries(ids) {
@@ -400,6 +331,15 @@ async function readCompactLorebookEntry(id) {
 async function fetchScopedLorebookRows() {
     const catalog = await fetchLorebookCatalog([], []);
     return readCompactLorebookEntries(catalog.map(row => row.id));
+}
+
+async function loadScopedLorebookSnapshots() {
+    const books = {};
+    for (const name of await getScopedLorebookNames()) {
+        const snapshot = await loadWorldInfoFresh(name);
+        if (snapshot?.entries) books[name] = snapshot;
+    }
+    return books;
 }
 
 async function searchCompactLorebookEntries(query, bookNames) {
@@ -519,8 +459,8 @@ export function rememberCampaignBook(bookName, settings = getSettings()) {
     return changed;
 }
 
-/** Loads current disk data, bypassing SillyTavern's worldInfoCache. */
-async function loadWorldInfoFresh(bookName, ctx = SillyTavern.getContext()) {
+/** Loads the authoritative SQLite book snapshot. */
+async function loadWorldInfoFresh(bookName) {
     try {
         const response = await fetch('/api/worldinfo/get', {
             method: 'POST',
@@ -532,33 +472,7 @@ async function loadWorldInfoFresh(bookName, ctx = SillyTavern.getContext()) {
         const data = await response.json();
         return data && typeof data === 'object' && data.entries ? data : null;
     } catch (_) {
-        // Compatibility fallback for old builds where the direct endpoint is unavailable.
-        try {
-            const data = await ctx.loadWorldInfo(bookName);
-            return data?.entries ? data : null;
-        } catch (_) {
-            return null;
-        }
-    }
-}
-
-async function evictWorldInfoCache(bookName) {
-    try {
-        const { worldInfoCache } = await import('../../world-info.js');
-        worldInfoCache?.delete?.(bookName);
-    } catch (_) {
-        // The direct, authoritative reads below still keep the Agent UI correct on old builds.
-    }
-}
-
-export async function updateWorldInfoCache(bookName, bookData) {
-    try {
-        const { worldInfoCache } = await import('../../world-info.js');
-        if (typeof worldInfoCache?.set !== 'function') return false;
-        worldInfoCache.set(bookName, bookData);
-        return true;
-    } catch (_) {
-        return false;
+        return null;
     }
 }
 
@@ -571,7 +485,6 @@ async function deleteWorldInfoFresh(bookName) {
     if (!response.ok) {
         throw new Error(`Failed to delete ${bookName}: HTTP ${response.status}`);
     }
-    await evictWorldInfoCache(bookName);
 }
 
 async function saveWorldInfoSnapshot(bookName, bookData, ctx, operationLabel) {
@@ -584,12 +497,7 @@ async function saveWorldInfoSnapshot(bookName, bookData, ctx, operationLabel) {
         throw new Error(`${operationLabel}: failed to restore ${bookName}: HTTP ${response.status}`);
     }
     const result = await response.json();
-    const canonical = result?.data || bookData;
-    const cacheUpdated = await updateWorldInfoCache(bookName, canonical);
-    if (!cacheUpdated && typeof ctx.saveWorldInfo === 'function') {
-        try { await ctx.saveWorldInfo(bookName, canonical); } catch (_) { /* backend write already succeeded */ }
-    }
-    return canonical;
+    return result?.data || bookData;
 }
 
 /**
@@ -687,10 +595,6 @@ export async function syncDungeonMapsToLocationLorebook(chat, { capture = true }
     if (changed) {
         await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Dungeon map persistence');
         recordLiveDungeonMapSnapshot(getSettings(), collectDungeonMapHistorySnapshot(bookData.entries, bookName));
-        if (!bookKnown && typeof ctx.updateWorldInfoList === 'function') {
-            try { await ctx.updateWorldInfoList(); } catch (_) {}
-        }
-        if (typeof ctx.reloadWorldInfoEditor === 'function') ctx.reloadWorldInfoEditor(bookName);
         document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     }
 
@@ -969,14 +873,10 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
     rootEntry = savedBook.entries[rootEntry.uid];
     recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(savedBook.entries, bookName));
 
-    const chatId = ctx.chatId || (typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : '');
+    const chatId = getRouterChatId(ctx);
     if (chatId) {
         rememberCampaignBook(bookName, settings);
     }
-    if (!bookKnown && typeof ctx.updateWorldInfoList === 'function') {
-        try { await ctx.updateWorldInfoList(); } catch (_) {}
-    }
-    if (typeof ctx.reloadWorldInfoEditor === 'function') ctx.reloadWorldInfoEditor(bookName);
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
 
     return {
@@ -1037,11 +937,10 @@ export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
     const savedRootEntry = savedBook.entries[rootEntry.uid];
     recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(savedBook.entries, bookName));
 
-    const chatId = ctx.chatId || (typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : '');
+    const chatId = getRouterChatId(ctx);
     if (chatId) {
         rememberCampaignBook(bookName, settings);
     }
-    if (typeof ctx.reloadWorldInfoEditor === 'function') ctx.reloadWorldInfoEditor(bookName);
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
 
     return {
@@ -1132,7 +1031,6 @@ export async function deleteDungeonMapFromLocationEntry(id) {
     }
     persistMapEvolutionState();
 
-    if (typeof ctx.reloadWorldInfoEditor === 'function') ctx.reloadWorldInfoEditor(bookName);
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     return { ok: true, bookName, entryId: raw, siteRoot };
 }
@@ -1159,9 +1057,7 @@ export async function restoreActiveDungeonMapHistory(snapshot, ctx = SillyTavern
     const book = await loadWorldInfoFresh(snapshot.bookName, ctx);
     if (!book?.entries) return false;
     if (!applyDungeonMapHistorySnapshotToBook(book, snapshot)) return false;
-    await evictWorldInfoCache(snapshot.bookName);
     await saveWorldInfoSnapshot(snapshot.bookName, book, ctx, 'Dungeon map history restore');
-    if (typeof ctx.reloadWorldInfoEditor === 'function') ctx.reloadWorldInfoEditor(snapshot.bookName);
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'map-history-restore' } }));
     return true;
 }
@@ -1249,9 +1145,7 @@ export async function snapshotCampaignLocationsBook(ctx = SillyTavern.getContext
 /** Replace the live Locations book with a prior snapshot. */
 export async function restoreCampaignLocationsBook(snapshot, ctx = SillyTavern.getContext()) {
     if (!snapshot?.bookName || !snapshot?.book) return false;
-    await evictWorldInfoCache(snapshot.bookName);
     await saveWorldInfoSnapshot(snapshot.bookName, snapshot.book, ctx, 'Map Updater swipe restore');
-    if (typeof ctx.reloadWorldInfoEditor === 'function') ctx.reloadWorldInfoEditor(snapshot.bookName);
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'map-updater-swipe-restore' } }));
     return true;
 }
@@ -1448,7 +1342,6 @@ export async function applyDungeonMapCommit(transaction, expectedContext, allBoo
     await saveWorldInfoSnapshot(expectedContext.bookName, freshBook, ctx, 'Dungeon map transaction');
     allBooks[expectedContext.bookName] = freshBook;
     recordLiveDungeonMapSnapshot(getSettings(), collectDungeonMapHistorySnapshot(freshBook.entries, expectedContext.bookName));
-    if (typeof ctx.reloadWorldInfoEditor === 'function') ctx.reloadWorldInfoEditor(expectedContext.bookName);
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     return { ...applied, document: undefined };
 }
@@ -3190,15 +3083,11 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
         const { renamePortraitEntity } = await import('./portraits.js');
         await renamePortraitEntity(oldLabel, newLabel);
     }
-    if (booksWritten.size && typeof ctx.updateWorldInfoList === 'function') {
-        try { await ctx.updateWorldInfoList(); } catch { }
-    }
     for (const bookName of booksWritten) {
         try {
-            const fresh = await loadWorldInfoFresh(bookName, ctx);
+            const fresh = await loadWorldInfoFresh(bookName);
             if (fresh) {
                 allBooks[bookName] = fresh;
-                await updateWorldInfoCache(bookName, fresh);
             }
         } catch { }
     }
@@ -3384,30 +3273,9 @@ function parseBasicTags(text, archiveBooks) {
 /**
  * Shared helper to add an entry to a specific lorebook.
  */
-async function addLorebookEntry(lorebookName, entryData, allNames) {
+async function addLorebookEntry(lorebookName, entryData) {
     const ctx = SillyTavern.getContext();
-    if (!allNames) allNames = await getWorldInfoNamesSafe();
-    
-    let bookData = null;
-    if (allNames.includes(lorebookName)) {
-        try { bookData = await ctx.loadWorldInfo(lorebookName); } catch (_) {}
-    }
-    
-    if (!bookData) {
-        try {
-            const res = await fetch('/api/worldinfo/get', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ name: lorebookName })
-            });
-            if (res.ok) {
-                const data = await res.json();
-                if (data && typeof data === 'object' && data.entries) {
-                    bookData = data;
-                }
-            }
-        } catch (_) {}
-    }
+    let bookData = await loadWorldInfoFresh(lorebookName);
 
     if (!bookData) {
         if (getSettings().debugMode) console.log(`[RPG Tracker] Initializing new lorebook: ${lorebookName}`);
@@ -3451,15 +3319,7 @@ async function addLorebookEntry(lorebookName, entryData, allNames) {
     };
 
     const savedBook = await saveWorldInfoSnapshot(lorebookName, writeTarget, ctx, 'Lorebook entry creation');
-    
-    // Update allNames cache so subsequent calls know this book now exists
-    if (!allNames.includes(lorebookName)) allNames.push(lorebookName);
-    
-    // Trigger SillyTavern UI/Internal refresh
-    if (ctx.reloadWorldInfoEditor) ctx.reloadWorldInfoEditor(lorebookName);
-    if (ctx.eventSource && ctx.event_types) {
-        ctx.eventSource.emit(ctx.event_types.WORLD_INFO_UPDATED, lorebookName);
-    }
+    rememberCampaignBook(lorebookName);
     
     return getEntryReference(lorebookName, nextUid, savedBook.entries[nextUid]);
 }
@@ -4133,11 +3993,7 @@ function countRedundantPairs(content, threshold = 0.6) {
  * @returns {Promise<{ existed: boolean, cleared: number }>}
  */
 async function clearWorldInfoBookEntries(bookName) {
-    const ctx = SillyTavern.getContext();
-    let book = null;
-    try {
-        book = await ctx.loadWorldInfo(bookName);
-    } catch (_) { /* book may not exist yet */ }
+    const book = await loadWorldInfoFresh(bookName);
 
     const cleared = book?.entries ? Object.keys(book.entries).length : 0;
     if (!book && cleared === 0) {
@@ -4153,17 +4009,12 @@ async function clearWorldInfoBookEntries(bookName) {
         extensions: book?.extensions ?? {},
     };
 
-    await fetch('/api/worldinfo/edit', {
+    const response = await fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({ name: bookName, data: emptyBook, scopeId: ensureLorebookScopeId() }),
     });
-    if (typeof ctx.saveWorldInfo === 'function') {
-        try { await ctx.saveWorldInfo(bookName, emptyBook); } catch (_) { /* non-fatal */ }
-    }
-    if (typeof ctx.updateWorldInfoList === 'function') {
-        try { await ctx.updateWorldInfoList(); } catch (_) { /* non-fatal */ }
-    }
+    if (!response.ok) throw new Error(`Could not clear ${bookName}: HTTP ${response.status}.`);
 
     return { existed: true, cleared };
 }
@@ -4278,15 +4129,7 @@ export async function runWorldProgressionPass(timeStr, currentMinutes, extraInst
     //    Used for: duplicate check, full lore context, and applyAction verification.
     //    No double-fetch - archiveBooks is reused throughout the function.
     const ctx = SillyTavern.getContext();
-    const allBookNames = await getWorldInfoNamesSafe();
-    const archiveBooks = {};
-    for (const n of allBookNames) {
-        if (prefix && !bookBelongsToPrefix(n, prefix)) continue;
-        try {
-            const b = await ctx.loadWorldInfo(n);
-            if (b?.entries) archiveBooks[n] = b;
-        } catch (_) {}
-    }
+    const archiveBooks = await loadScopedLorebookSnapshots();
 
     // 2. Duplicate check - see if a report for this period already exists in the World book.
     const worldBook = archiveBooks[worldBookName] ?? null;
@@ -4390,7 +4233,7 @@ ${rawDump}`;
                 if (consolidatedContent && consolidatedContent.trim()) {
                     // Reload the world book from disk for a fresh write
                     let freshBook = null;
-                    try { freshBook = await ctx.loadWorldInfo(worldBookName); } catch (_) {}
+                    freshBook = await loadWorldInfoFresh(worldBookName);
                     if (!freshBook?.entries) freshBook = currentWorldBook;
 
                     // Add the consolidated entry
@@ -4422,13 +4265,8 @@ ${rawDump}`;
                     }
                     await persistLorebookScopeState();
 
-                    // Persist to disk
-                    await fetch('/api/worldinfo/edit', {
-                        method: 'POST',
-                        headers: getRequestHeaders(),
-                        body: JSON.stringify({ name: worldBookName, data: freshBook, scopeId: ensureLorebookScopeId() })
-                    });
-                    try { await ctx.saveWorldInfo(worldBookName, freshBook); } catch (_) {}
+                    freshBook = await saveWorldInfoSnapshot(
+                        worldBookName, freshBook, ctx, 'World Progression consolidation');
 
                     // Update the in-memory archive so the lore context build step reads fresh data
                     archiveBooks[worldBookName] = freshBook;
@@ -4578,7 +4416,7 @@ ${historicalDump}`;
     await new Promise(r => setTimeout(r, 300));
     let freshWorldBook = null;
     let reportId = '';
-    try { freshWorldBook = await ctx.loadWorldInfo(worldBookName); } catch (_) {}
+    freshWorldBook = await loadWorldInfoFresh(worldBookName);
     if (!freshWorldBook?.entries) {
         try {
             const r = await fetch('/api/worldinfo/get', {
@@ -4608,16 +4446,11 @@ ${historicalDump}`;
                 },
             };
             try {
-                const response = await fetch('/api/worldinfo/edit', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ name: worldBookName, data: freshWorldBook, scopeId: ensureLorebookScopeId() }),
-                });
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                freshWorldBook = await saveWorldInfoSnapshot(
+                    worldBookName, freshWorldBook, ctx, 'World Report routing metadata');
             } catch (error) {
                 console.warn('[RPG Tracker] Could not persist World Report routing metadata through the API.', error);
             }
-            try { await ctx.saveWorldInfo(worldBookName, freshWorldBook); } catch (_) {}
         }
         const allWorldIds = sorted.map(([uid, entry]) => getEntryReference(worldBookName, uid, entry));
         const toActivate = allWorldIds.slice(-keepActive);
@@ -4627,7 +4460,8 @@ ${historicalDump}`;
             // Reload archive after the new entry was written for accurate verification
             const freshArchive = {};
             for (const n of Object.keys(archiveBooks)) {
-                try { const b = await ctx.loadWorldInfo(n); if (b?.entries) freshArchive[n] = b; } catch (_) {}
+                const b = await loadWorldInfoFresh(n);
+                if (b?.entries) freshArchive[n] = b;
             }
             freshArchive[worldBookName] = freshWorldBook;
             await applyAction({
@@ -4791,9 +4625,7 @@ export async function runSkeletonGenerationPass(atmosphereSummary, append = fals
     const ctx = SillyTavern.getContext();
     let skeletonBook = null;
     if (append) {
-        try {
-            skeletonBook = await ctx.loadWorldInfo(skeletonBookName);
-        } catch (_) {}
+        skeletonBook = await loadWorldInfoFresh(skeletonBookName);
     }
     if (!skeletonBook || !skeletonBook.entries) {
         skeletonBook = { entries: {}, name: skeletonBookName, scan_depth: 4, token_budget: 400, recursive: false, extensions: {} };
@@ -4821,11 +4653,13 @@ export async function runSkeletonGenerationPass(atmosphereSummary, append = fals
             ? settings.worldProgressionSkeletonLorebookFilter
             : [];
         if (sourceBookNames.length === 0) {
-            sourceBookNames = await getWorldInfoNamesSafe();
+            sourceBookNames = await getScopedLorebookNames();
         }
+        const scopedBookNames = new Set(await getScopedLorebookNames());
+        sourceBookNames = sourceBookNames.filter(name => scopedBookNames.has(name));
         sourceLorebooksStr = await buildSkeletonLorebookSourceContext(
             sourceBookNames,
-            bookName => ctx.loadWorldInfo(bookName),
+            bookName => loadWorldInfoFresh(bookName),
             { lorebookOnly: !!settings.worldProgressionSkeletonLorebookOnly },
         );
         if (settings.worldProgressionSkeletonLorebookOnly) {
@@ -4961,15 +4795,7 @@ export async function runWorldProgressionConsolidationPass(targetCount) {
     };
 
     const ctx = SillyTavern.getContext();
-    const allBookNames = await getWorldInfoNamesSafe();
-    const archiveBooks = {};
-    for (const n of allBookNames) {
-        if (prefix && !bookBelongsToPrefix(n, prefix)) continue;
-        try {
-            const b = await ctx.loadWorldInfo(n);
-            if (b?.entries) archiveBooks[n] = b;
-        } catch (_) {}
-    }
+    const archiveBooks = await loadScopedLorebookSnapshots();
 
     const currentWorldBook = archiveBooks[worldBookName] ?? null;
     if (!currentWorldBook?.entries) {
@@ -5038,7 +4864,7 @@ ${rawDump}`;
 
     // Reload for fresh write
     let freshBook = null;
-    try { freshBook = await ctx.loadWorldInfo(worldBookName); } catch (_) {}
+    freshBook = await loadWorldInfoFresh(worldBookName);
     if (!freshBook?.entries) freshBook = currentWorldBook;
 
     const allUids = Object.keys(freshBook.entries).map(Number).filter(n => !isNaN(n));
@@ -5068,12 +4894,7 @@ ${rawDump}`;
     }
     await persistLorebookScopeState();
 
-    await fetch('/api/worldinfo/edit', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: worldBookName, data: freshBook, scopeId: ensureLorebookScopeId() })
-    });
-    try { await ctx.saveWorldInfo(worldBookName, freshBook); } catch (_) {}
+    await saveWorldInfoSnapshot(worldBookName, freshBook, ctx, 'World Progression consolidation');
 
     broadcastStep('finish', `\uD83C\uDF0D World Progression: "${consolidatedLabel}" consolidated — ${toDeleteUids.length} raw reports removed.`);
     return consolidatedLabel;

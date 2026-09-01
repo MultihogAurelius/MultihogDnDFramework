@@ -124,15 +124,28 @@ function selectedCharacterCardReference(card) {
 }
 
 async function mapCreationLorebookNames(ctx) {
-    let names = await Promise.resolve(ctx?.getWorldInfoNames?.() ?? []);
-    if (!names.length && ctx?.updateWorldInfoList) {
-        try {
-            await ctx.updateWorldInfoList();
-            names = await Promise.resolve(ctx.getWorldInfoNames?.() ?? []);
-        } catch (_) { /* list refresh is best effort */ }
-    }
-    return [...new Set((names || []).map(name => String(name || '').trim()).filter(Boolean))]
+    const scopeId = runtimeState.currentChatId;
+    if (!scopeId) return [];
+    const response = await fetch('/api/worldinfo/catalog', {
+        method: 'POST',
+        headers: ctx?.getRequestHeaders?.() || {},
+        body: JSON.stringify({ scopeId }),
+    });
+    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
+    const payload = await response.json();
+    return [...new Set((payload.books || []).map(name => String(name || '').trim()).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b));
+}
+
+async function loadLorebookSnapshot(bookName, ctx) {
+    const response = await fetch('/api/worldinfo/get', {
+        method: 'POST',
+        headers: ctx?.getRequestHeaders?.() || {},
+        body: JSON.stringify({ name: bookName }),
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    return payload?.entries ? payload : null;
 }
 
 async function populateMapCreationContextOptions(root, ctx) {
@@ -4486,7 +4499,7 @@ ${namingRule}`;
             let existingNpcNames = [];
             let targetBookData = null;
             try {
-                targetBookData = await ctx.loadWorldInfo(bookName);
+                targetBookData = await loadLorebookSnapshot(bookName, ctx);
                 if (targetBookData && targetBookData.entries) {
                     existingNpcNames = Object.values(targetBookData.entries)
                         .map(e => (e.comment || '').replace(/^\[.*?\]\s*/i, '').trim())
@@ -4606,7 +4619,7 @@ ${namingRule}`;
                 // Check for duplicate
                 let isDuplicate = false;
                 let bookData = null;
-                try { bookData = await ctx.loadWorldInfo(bookName); } catch (_) { }
+                try { bookData = await loadLorebookSnapshot(bookName, ctx); } catch (_) { }
                 if (bookData && bookData.entries) {
                     const cleanLabel = nameToAdd.toLowerCase().trim();
                     for (const [, entry] of Object.entries(bookData.entries)) {
@@ -4643,7 +4656,7 @@ ${namingRule}`;
 
                     // Final duplicate verification
                     let finalBookData = null;
-                    try { finalBookData = await ctx.loadWorldInfo(bookName); } catch (_) { }
+                    try { finalBookData = await loadLorebookSnapshot(bookName, ctx); } catch (_) { }
                     if (finalBookData && finalBookData.entries) {
                         const cleanLabel = finalName.toLowerCase().trim();
                         for (const [, entry] of Object.entries(finalBookData.entries)) {

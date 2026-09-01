@@ -128,6 +128,16 @@ describe('SQLite lorebook repository', () => {
         expect(new Set(rows.map(row => row.id)).size).toBe(2);
     });
 
+    test('lists every associated scope book including empty books', () => {
+        repository.replaceBook('NPCs', bookWithEntry('Sera', 'Known.'), { scopeId: 'campaign-a' });
+        repository.replaceBook('Empty World', { entries: {} }, { scopeId: 'campaign-a' });
+        repository.replaceBook('Other Campaign', { entries: {} }, { scopeId: 'campaign-b' });
+
+        expect(repository.listScopeBooks('campaign-a')).toEqual(['Empty World', 'NPCs']);
+        expect(repository.listScopeBooks('campaign-b')).toEqual(['Other Campaign']);
+        expect(repository.listScopeBooks('')).toEqual([]);
+    });
+
     test('keeps external-content FTS synchronized through SQL triggers', () => {
         const result = repository.replaceBook('NPCs', {
             entries: { 0: { uid: 0, key: ['Captain Venn'], keysecondary: [], comment: 'Sera', content: 'Conceals cargo.', extensions: { rpgCategory: 'NPC' } } },

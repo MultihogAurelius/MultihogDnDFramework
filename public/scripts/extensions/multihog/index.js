@@ -57,7 +57,6 @@ import {
     markMemoDirty,
     installDatabaseChatChangeGuard,
     ensureDatabaseCampaignLoaded,
-    deleteDatabaseCampaignById,
 } from './src/state/sqlite-state-store.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import {
@@ -5193,8 +5192,6 @@ export const multihogReady = (async function init() {
     // Load global configuration and the active campaign before building the UI.
     try {
         await initializeSqliteStateStore({
-            settingsRoot: ctx.extensionSettings,
-            moduleName: MODULE_NAME,
             getRequestHeaders,
             chatId: ctx.chatId || ctx.getCurrentChatId?.() || null,
             onStatus: syncPersistenceSafetyWarning,
@@ -5727,7 +5724,6 @@ export const multihogReady = (async function init() {
                 if (settings.autoResetPromptsOnUpdate) {
                     // Silently reset everything automatically
                     _runPromptDefaultsStartupAction = async () => {
-                        const { extensionSettings } = SillyTavern.getContext();
                         const fresh = getSettings();
 
                         // 1. Main System Prompt
@@ -5743,10 +5739,8 @@ export const multihogReady = (async function init() {
                         await autoApplySysprompt(true);
 
                         // 2. State Tracker
-                        if (extensionSettings[MODULE_NAME]) {
-                            delete extensionSettings[MODULE_NAME].systemPromptTemplate;
-                            delete extensionSettings[MODULE_NAME].userPromptSuffix;
-                        }
+                        delete fresh.systemPromptTemplate;
+                        delete fresh.userPromptSuffix;
                         const sTempTracker = getSettings();
                         sTempTracker.stockPrompts = JSON.parse(JSON.stringify(DEFAULT_STOCK_PROMPTS));
                         const $corePromptEl = $('#rpg_tracker_core_prompt');
@@ -5794,10 +5788,8 @@ export const multihogReady = (async function init() {
                         syncRouterPromptUi();
 
                         // 5. World Progression
-                        if (extensionSettings[MODULE_NAME]) {
-                            delete extensionSettings[MODULE_NAME].worldProgressionSystemPrompt;
-                            delete extensionSettings[MODULE_NAME].worldProgressionSkeletonSystemPrompt;
-                        }
+                        delete fresh.worldProgressionSystemPrompt;
+                        delete fresh.worldProgressionSkeletonSystemPrompt;
                         const $wpPromptEl = $('#rpg_world_progression_system_prompt');
                         if ($wpPromptEl.length) {
                             $wpPromptEl.val(sTemp.worldProgressionSystemPrompt).trigger('input');
@@ -5988,8 +5980,6 @@ export const multihogReady = (async function init() {
                             if (shouldUpgrade) {
                                 let resetCount = 0;
 
-                                const { extensionSettings } = SillyTavern.getContext();
-
                                 if (sysReset) {
                                     fresh.customSysprompt = false;
                                     const customSyspromptCb = document.getElementById('rpg_tracker_custom_sysprompt');
@@ -6008,10 +5998,8 @@ export const multihogReady = (async function init() {
                                 }
 
                                 if (trackerReset) {
-                                    if (extensionSettings[MODULE_NAME]) {
-                                        delete extensionSettings[MODULE_NAME].systemPromptTemplate;
-                                        delete extensionSettings[MODULE_NAME].userPromptSuffix;
-                                    }
+                                    delete fresh.systemPromptTemplate;
+                                    delete fresh.userPromptSuffix;
                                     const sTempTracker = getSettings();
                                     sTempTracker.stockPrompts = JSON.parse(JSON.stringify(DEFAULT_STOCK_PROMPTS));
                                     const $corePromptEl = $('#rpg_tracker_core_prompt');
@@ -6071,14 +6059,12 @@ export const multihogReady = (async function init() {
                                 }
 
                                 if (worldReset) {
-                                    if (extensionSettings[MODULE_NAME]) {
-                                        delete extensionSettings[MODULE_NAME].mapArchitectSystemPrompt;
-                                        delete extensionSettings[MODULE_NAME].mapUpdaterSystemPrompt;
-                                        delete extensionSettings[MODULE_NAME].mapEvolutionSystemPrompt;
-                                        delete extensionSettings[MODULE_NAME].mapEvolutionCompressSystemPrompt;
-                                        delete extensionSettings[MODULE_NAME].worldProgressionSystemPrompt;
-                                        delete extensionSettings[MODULE_NAME].worldProgressionSkeletonSystemPrompt;
-                                    }
+                                    delete fresh.mapArchitectSystemPrompt;
+                                    delete fresh.mapUpdaterSystemPrompt;
+                                    delete fresh.mapEvolutionSystemPrompt;
+                                    delete fresh.mapEvolutionCompressSystemPrompt;
+                                    delete fresh.worldProgressionSystemPrompt;
+                                    delete fresh.worldProgressionSkeletonSystemPrompt;
                                     const sTemp = getSettings();
                                     const $mapPromptEl = $('#rpg_map_architect_system_prompt');
                                     if ($mapPromptEl.length) {
@@ -6714,13 +6700,6 @@ export const multihogReady = (async function init() {
         const bootChatId = ctx.chatId || ctx.getCurrentChatId?.() || null;
         runtimeState.currentChatId = bootChatId;
         eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
-        const deleteCampaignForChat = (chatId) => {
-            void deleteDatabaseCampaignById(chatId).catch(error => {
-                console.warn('[RPG Tracker] Could not delete the retired campaign document:', error);
-            });
-        };
-        if (event_types.CHAT_DELETED) eventSource.on(event_types.CHAT_DELETED, deleteCampaignForChat);
-        if (event_types.GROUP_CHAT_DELETED) eventSource.on(event_types.GROUP_CHAT_DELETED, deleteCampaignForChat);
         if (event_types.CHAT_RENAMED) {
             eventSource.on(event_types.CHAT_RENAMED, (detail) => {
                 void onChatRenamedMigrate(detail || {}, {
@@ -7109,10 +7088,7 @@ export const multihogReady = (async function init() {
         $('#rpg_portrait_npc_btn_reset_prompt').on('click', function () {
             if (!confirm('Reset NPC/PC Portrait Prompt to default?')) return;
 
-            const { extensionSettings } = SillyTavern.getContext();
-            if (extensionSettings[MODULE_NAME]) {
-                delete extensionSettings[MODULE_NAME].portraitNpcSystemPrompt;
-            }
+            delete getSettings().portraitNpcSystemPrompt;
             const freshDefault = getDefaultPortraitNpcSystemPrompt();
 
             const s = getSettings();
@@ -7128,10 +7104,7 @@ export const multihogReady = (async function init() {
         $('#rpg_portrait_character_btn_reset_prompt').on('click', function () {
             if (!confirm('Reset Character/Party/Combat Portrait Prompt to default?')) return;
 
-            const { extensionSettings } = SillyTavern.getContext();
-            if (extensionSettings[MODULE_NAME]) {
-                delete extensionSettings[MODULE_NAME].portraitCharacterSystemPrompt;
-            }
+            delete getSettings().portraitCharacterSystemPrompt;
             const freshDefault = getDefaultPortraitCharacterSystemPrompt();
 
             const s = getSettings();
@@ -7147,10 +7120,7 @@ export const multihogReady = (async function init() {
         $('#rpg_portrait_location_btn_reset_prompt').on('click', function () {
             if (!confirm('Reset Location Scene Prompt to default?')) return;
 
-            const { extensionSettings } = SillyTavern.getContext();
-            if (extensionSettings[MODULE_NAME]) {
-                delete extensionSettings[MODULE_NAME].portraitLocationSystemPrompt;
-            }
+            delete getSettings().portraitLocationSystemPrompt;
 
             const s = getSettings();
             const freshDefault = getDefaultPortraitLocationSystemPrompt(!!s.portraitLocationIncludePresentNpcs);
@@ -8123,9 +8093,8 @@ RULES:
         $('#rpg_tracker_btn_reset_prompt').on('click', function () {
             if (!confirm('Reset the State Model prompt and user prompt suffix to the built-in defaults?')) return;
             // Re-read the default from the defaults object by temporarily clearing the stored value
-            const { extensionSettings } = SillyTavern.getContext();
-            delete extensionSettings[MODULE_NAME].systemPromptTemplate;
-            delete extensionSettings[MODULE_NAME].userPromptSuffix;
+            delete getSettings().systemPromptTemplate;
+            delete getSettings().userPromptSuffix;
             const freshSettings = getSettings(); // re-merges defaults
             $('#rpg_tracker_core_prompt').val(freshSettings.systemPromptTemplate);
             $('#rpg_tracker_user_prompt_suffix').val(freshSettings.userPromptSuffix);
@@ -8168,10 +8137,9 @@ RULES:
 
         $('#rpg_tracker_btn_reset_all_prompts').on('click', function () {
             if (!confirm('This will reset the Module Prompts, Active Modules, and Module Order to their factory defaults. Custom modules will be moved to the bottom of the list. Your Core Prompt will not be affected. Proceed?')) return;
-            const { extensionSettings } = SillyTavern.getContext();
-            delete extensionSettings[MODULE_NAME].stockPrompts;
-            delete extensionSettings[MODULE_NAME].blockOrder;
-            delete extensionSettings[MODULE_NAME].modules;
+            delete getSettings().stockPrompts;
+            delete getSettings().blockOrder;
+            delete getSettings().modules;
             refreshOrderList();
             saveSettings();
             toastr['success']('Stock modules, order, and prompts reset to factory defaults.', 'RPG Tracker');
@@ -8206,24 +8174,22 @@ RULES:
         $('#rpg_tracker_btn_reset_and_apply_sysprompt').on('click', async function () {
             if (!confirm('This will:\n\n1. Reset the Core State Model prompt to built-in default\n2. Reset all Stock Module prompts, Active Modules, and Module Order to factory defaults\n3. Reset all Lorebook Agent prompts and World Progression prompts to factory defaults\n4. Fetch the latest sysprompt.txt and write it directly into your Quick Prompt "Main" box\n5. Automatically re-enable any custom sysprompt sections that were already enabled\n\nYour custom modules will NOT be affected. Proceed?')) return;
 
-            const { extensionSettings } = SillyTavern.getContext();
-
             // 1. Reset Core prompt and user prompt suffix
-            delete extensionSettings[MODULE_NAME].systemPromptTemplate;
-            delete extensionSettings[MODULE_NAME].userPromptSuffix;
+            delete getSettings().systemPromptTemplate;
+            delete getSettings().userPromptSuffix;
             const freshSettings = getSettings();
             $('#rpg_tracker_core_prompt').val(freshSettings.systemPromptTemplate);
             $('#rpg_tracker_user_prompt_suffix').val(freshSettings.userPromptSuffix);
 
             // 2. Reset stock modules, order, active modules
-            delete extensionSettings[MODULE_NAME].stockPrompts;
-            delete extensionSettings[MODULE_NAME].blockOrder;
-            delete extensionSettings[MODULE_NAME].modules;
+            delete getSettings().stockPrompts;
+            delete getSettings().blockOrder;
+            delete getSettings().modules;
 
             // 3. Reset all Lorebook Agent prompts and World Progression prompts
             resetLorebookPromptTemplates(freshSettings, 'all');
-            delete extensionSettings[MODULE_NAME].worldProgressionSystemPrompt;
-            delete extensionSettings[MODULE_NAME].worldProgressionSkeletonSystemPrompt;
+            delete getSettings().worldProgressionSystemPrompt;
+            delete getSettings().worldProgressionSkeletonSystemPrompt;
 
             // Re-merge defaults
             const finalSettings = getSettings();
@@ -10503,10 +10469,7 @@ RULES:
         });
         $wpResetPrompt.on('click', function () {
             if (!confirm('Reset World Progression system prompt to default?')) return;
-            const { extensionSettings } = SillyTavern.getContext();
-            if (extensionSettings[MODULE_NAME]) {
-                delete extensionSettings[MODULE_NAME].worldProgressionSystemPrompt;
-            }
+            delete getSettings().worldProgressionSystemPrompt;
             const freshDefault = getSettings().worldProgressionSystemPrompt;
             getSettings().worldProgressionSystemPrompt = freshDefault;
             $wpSystemPrompt.val(freshDefault);
@@ -10889,10 +10852,7 @@ RULES:
 
         $wpResetSkeletonPrompt.on('click', function () {
             if (!confirm('Reset World Skeleton system prompt to default?')) return;
-            const { extensionSettings } = SillyTavern.getContext();
-            if (extensionSettings[MODULE_NAME]) {
-                delete extensionSettings[MODULE_NAME].worldProgressionSkeletonSystemPrompt;
-            }
+            delete getSettings().worldProgressionSkeletonSystemPrompt;
             const freshDefault = getSettings().worldProgressionSkeletonSystemPrompt;
             getSettings().worldProgressionSkeletonSystemPrompt = freshDefault;
             $wpSkeletonPrompt.val(freshDefault);
@@ -11027,10 +10987,9 @@ RULES:
 
             setPortraitMigrationLocked(true);
             try {
-                const { extensionSettings } = SillyTavern.getContext();
                 await purgeAllPortraitData(getSettings());
                 clearExtensionLocalStorageUiState();
-                applyFactoryReset(extensionSettings);
+                applyFactoryReset({ [MODULE_NAME]: getSettings() });
                 getSettings();
                 updateUIMemo('');
                 resetAutoGenerationTracking();

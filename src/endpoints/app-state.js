@@ -18,6 +18,11 @@ import { closeChatStateRepository } from '../chat-state/registry.js';
 
 export const router = express.Router();
 
+router.use('/multihog', (_request, response) => response.status(410).json({
+    error: 'The extension-era Multihog state API has been retired. Reload the application.',
+    code: 'MULTIHOG_RUNTIME_RETIRED',
+}));
+
 function repositoryFor(request) {
     return getAppStateRepository(request.user.directories.root);
 }

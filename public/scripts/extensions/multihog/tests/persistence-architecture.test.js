@@ -59,10 +59,18 @@ describe('SQLite-only persistence architecture', () => {
         for (const key of scopeKeys) expect(CAMPAIGN_STATE_KEYS).not.toContain(key);
     });
 
-    it('deletes campaign documents and lore scope when either chat kind is deleted', () => {
+    it('keeps the live Multihog object outside SillyTavern extension settings', () => {
+        const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+        const settings = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
+        expect(store).not.toContain('settingsRoot');
+        expect(store).not.toContain('moduleName');
+        expect(settings).not.toContain('SillyTavern.getContext()');
+        expect(settings).not.toContain('extensionSettings');
+    });
+
+    it('leaves campaign state in the SQLite recycle bin when a chat is soft-deleted', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(source).toContain('deleteDatabaseCampaignById');
-        expect(source).toContain('event_types.CHAT_DELETED');
-        expect(source).toContain('event_types.GROUP_CHAT_DELETED');
+        expect(source).not.toContain('deleteDatabaseCampaignById');
+        expect(source).not.toMatch(/eventSource\.on\(event_types\.(?:CHAT_DELETED|GROUP_CHAT_DELETED)/);
     });
 });

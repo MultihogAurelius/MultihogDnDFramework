@@ -1564,11 +1564,11 @@ export function clearExtensionLocalStorageUiState() {
 
  * Replace live extension settings with a pristine factory-default object.
 
- * @param {Record<string, unknown>} extensionSettings SillyTavern extensionSettings map
+ * @param {Record<string, unknown>} stateRoot First-party runtime state container
 
  */
 
-export function applyFactoryReset(extensionSettings) {
+export function applyFactoryReset(stateRoot) {
 
     const s = JSON.parse(JSON.stringify(buildDefaultSettings()));
 
@@ -1578,7 +1578,12 @@ export function applyFactoryReset(extensionSettings) {
 
     s.customLocationImages = {};
 
-    extensionSettings[MODULE_NAME] = s;
+    const current = stateRoot[MODULE_NAME] && typeof stateRoot[MODULE_NAME] === 'object'
+        ? stateRoot[MODULE_NAME] : {};
+    for (const key of Object.keys(current)) delete current[key];
+    Object.assign(current, s);
+    stateRoot[MODULE_NAME] = current;
+    return current;
 
 }
 

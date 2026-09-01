@@ -21,6 +21,7 @@ import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../../map-architect-prompt.
 import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../../map-updater-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../../map-evolution-prompt.js';
 import { normalizeMapTheme, normalizeSavedMapThemePresets } from './map-themes.js';
+import { getRuntimeSettings } from './sqlite-state-store.js';
 
 // Re-entrancy guard: some migration blocks below call buildNpcInstruction()/
 // buildLocInstruction()/buildFacInstruction(), which themselves call
@@ -42,44 +43,45 @@ function promptSignature(value) {
 }
 
 export function getSettings() {
-    const { extensionSettings } = SillyTavern.getContext();
+    const runtimeSettings = getRuntimeSettings();
+    const stateRoot = { [MODULE_NAME]: runtimeSettings };
 
     // Re-entrant call from within a migration block (e.g. via one of the
     // instruction builders) — just hand back the in-progress settings object
     // rather than re-running the merge/migration pipeline recursively.
     if (_gettingSettings) {
-        return extensionSettings[MODULE_NAME] || (extensionSettings[MODULE_NAME] = {});
+        return runtimeSettings;
     }
     _gettingSettings = true;
     try {
-        return getSettingsInternal(extensionSettings);
+        return getSettingsInternal(stateRoot);
     } finally {
         _gettingSettings = false;
     }
 }
 
-function getSettingsInternal(extensionSettings) {
+function getSettingsInternal(stateRoot) {
     const defaults = buildDefaultSettings();
 
-    if (!extensionSettings[MODULE_NAME]) {
-        extensionSettings[MODULE_NAME] = {};
+    if (!stateRoot[MODULE_NAME]) {
+        stateRoot[MODULE_NAME] = {};
     }
 
     // Deep merge — fills in missing keys without overwriting existing ones
     for (const [key, value] of Object.entries(defaults)) {
-        if (extensionSettings[MODULE_NAME][key] === undefined) {
-            extensionSettings[MODULE_NAME][key] = value;
+        if (stateRoot[MODULE_NAME][key] === undefined) {
+            stateRoot[MODULE_NAME][key] = value;
         } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-            if (extensionSettings[MODULE_NAME][key] === undefined) extensionSettings[MODULE_NAME][key] = {};
+            if (stateRoot[MODULE_NAME][key] === undefined) stateRoot[MODULE_NAME][key] = {};
             for (const [subKey, subValue] of Object.entries(value)) {
-                if (extensionSettings[MODULE_NAME][key][subKey] === undefined) {
-                    extensionSettings[MODULE_NAME][key][subKey] = subValue;
+                if (stateRoot[MODULE_NAME][key][subKey] === undefined) {
+                    stateRoot[MODULE_NAME][key][subKey] = subValue;
                 }
             }
         }
     }
     
-    const s = extensionSettings[MODULE_NAME];
+    const s = stateRoot[MODULE_NAME];
 
     // SQLite bootstrap already split campaign state from global configuration.
     // Never let retired browser/file recovery authorities re-enter the live model.
@@ -1309,7 +1311,7 @@ function getSettingsInternal(extensionSettings) {
         }
         s.macroOnlyWorldSkeletonMigrated = true;
     }
-    return extensionSettings[MODULE_NAME];
+    return stateRoot[MODULE_NAME];
 }
 
 // ── Bar color resolver ─────────────────────────────────────────────────────────
@@ -1415,15 +1417,8 @@ export function getEffectiveRouterCampaignPrefix(chatId) {
         return id && id === anchor ? sanitizedOv : sanitizeCampaignPrefixString(id);
     }
 
-    // Legacy unanchored override: only while evaluating the active chat.
-    try {
-        const ctx = SillyTavern.getContext();
-        const activeId = String(ctx?.getCurrentChatId?.() || ctx?.chatId || '');
-        if (id && activeId && id !== activeId) {
-            return sanitizeCampaignPrefixString(id);
-        }
-    } catch (_) { /* fall through */ }
-
+    // Legacy unanchored overrides are migrated as explicit configuration. Never
+    // infer ownership from whichever chat happens to be visible in the browser.
     return sanitizedOv;
 }
 

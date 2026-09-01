@@ -22,8 +22,7 @@ const RETIRED_LOCAL_KEYS = Object.freeze([
     'rpg_tracker_realtime_visualization_disabled', 'rpg_tracker_companion_by_chat_v1',
 ]);
 
-let settingsRoot;
-let moduleName;
+let runtimeSettings = {};
 let activeCampaignId = '';
 let globalRevision = 0;
 let globalValue = {};
@@ -144,7 +143,7 @@ export function applyCampaignState(runtime, campaign) {
 async function storeManagedImage(dataUrl) {
     if (!String(dataUrl || '').startsWith('data:image/')) return dataUrl;
     if (managedMedia.has(dataUrl)) return managedMedia.get(dataUrl);
-    const response = await appStateClient.post('/api/app-state/multihog/media/store', { dataUrl });
+    const response = await appStateClient.post('/api/multihog/media/store', { dataUrl });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Could not store the map background image.');
     managedMedia.set(dataUrl, result.reference);
@@ -162,7 +161,7 @@ async function externalizeMapThemeImages(settings) {
         if (!String(original || '').startsWith('data:image/')) continue;
         const reference = await storeManagedImage(original);
         theme.backgroundImage = reference;
-        const live = settingsRoot?.[moduleName];
+        const live = runtimeSettings;
         if (live?.mapTheme?.backgroundImage === original) live.mapTheme.backgroundImage = reference;
         for (const saved of Object.values(live?.savedMapThemePresets || {})) {
             if (saved?.backgroundImage === original) saved.backgroundImage = reference;
@@ -280,8 +279,6 @@ async function cleanupRetiredBrowserAuthorities() {
 }
 
 export async function initializeSqliteStateStore(options) {
-    settingsRoot = options.settingsRoot;
-    moduleName = options.moduleName;
     statusListener = options.onStatus || (() => {});
     const requestedChatId = String(options.chatId || '');
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: requestedChatId });
@@ -294,7 +291,7 @@ export async function initializeSqliteStateStore(options) {
     applyCampaignState(runtime, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
     if (!runtime.lorebookScopeId) runtime.lorebookScopeId = crypto.randomUUID();
     await loadLoreScope(runtime);
-    settingsRoot[moduleName] = runtime;
+    runtimeSettings = runtime;
     activeCampaignId = requestedChatId;
     globalRevision = Number(data.global.revision);
     globalValue = clone(data.global.value || {});
@@ -317,6 +314,7 @@ export async function initializeSqliteStateStore(options) {
 
 export function markStateDirty() { dirty = true; }
 export function markMemoDirty() { dirty = true; }
+export function getRuntimeSettings() { return runtimeSettings; }
 export function getStateStoreStatus() {
     return { unsafe: Boolean(failed), dirty, pending: Boolean(drainPromise), error: failed?.message || null };
 }
@@ -335,7 +333,7 @@ export function saveStateDocuments(settings) {
 export async function flushStateSaves() {
     if (drainPromise) await drainPromise;
     if (pendingSnapshot) await ensureSaveDrain();
-    if (dirty && settingsRoot?.[moduleName]) await saveStateDocuments(settingsRoot[moduleName]);
+    if (dirty && runtimeSettings) await saveStateDocuments(runtimeSettings);
 }
 
 export async function ensureDatabaseCampaignLoaded(chatId) {
@@ -345,9 +343,9 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign load failed.');
-    applyCampaignState(settingsRoot[moduleName], { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
-    if (!settingsRoot[moduleName].lorebookScopeId) settingsRoot[moduleName].lorebookScopeId = crypto.randomUUID();
-    await loadLoreScope(settingsRoot[moduleName]);
+    applyCampaignState(runtimeSettings, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
+    if (!runtimeSettings.lorebookScopeId) runtimeSettings.lorebookScopeId = crypto.randomUUID();
+    await loadLoreScope(runtimeSettings);
     activeCampaignId = id;
     campaignValues = Object.fromEntries(Object.entries(data.campaign || {})
         .map(([component, document]) => [component, clone(document?.value || {})]));
@@ -360,71 +358,6 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
 
 export function getActiveDatabaseCampaignId() { return activeCampaignId; }
 export function isDatabaseCampaignActive(chatId) { return String(chatId || '') === activeCampaignId; }
-
-async function lifecycle(url, body) {
-    const response = await appStateClient.post(url, body);
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Campaign operation failed with HTTP ${response.status}.`);
-    return result;
-}
-
-function currentCampaignRevision() {
-    return Math.max(0, ...campaignRevisions.values());
-}
-
-export const cloneDatabaseCampaign = (sourceChatId, targetChatId, expectedRevision = currentCampaignRevision()) => lifecycle(
-    '/api/app-state/multihog/campaign/clone', {
-        sourceChatId,
-        targetChatId,
-        expectedRevision,
-        mutationId: crypto.randomUUID(),
-    });
-export async function saveDatabaseCampaignDocument(chatId, value, expectedRevision) {
-    const components = splitCampaignComponents(value);
-    const results = [];
-    for (const [component, componentValue] of Object.entries(components)) {
-        const revision = Number.isInteger(expectedRevision) ? expectedRevision : Number(campaignRevisions.get(component) || 0);
-        const operations = topLevelOperations(campaignValues[component] || {}, componentValue);
-        if (operations.length) results.push(await postOperations('/api/multihog/campaign/commit', operations, revision, { chatId, component }));
-    }
-    return { components: results };
-}
-
-export async function rekeyDatabaseCampaign(sourceChatId, targetChatId, expectedRevision = currentCampaignRevision()) {
-    const result = await lifecycle('/api/app-state/multihog/campaign/rekey', {
-        sourceChatId,
-        targetChatId,
-        expectedRevision,
-    });
-    if (activeCampaignId === String(sourceChatId)) {
-        activeCampaignId = String(targetChatId);
-        campaignRevisions.clear();
-        campaignValues = {};
-    }
-    return result;
-}
-export async function deleteDatabaseCampaign(chatId, expectedRevision, scopeId = '') {
-    const result = await lifecycle('/api/app-state/multihog/campaign/delete', { chatId, expectedRevision });
-    if (scopeId) {
-        const response = await appStateClient.post('/api/worldinfo/scope/delete', { scopeId });
-        const detail = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(detail.error || 'Campaign deleted, but its lore scope cleanup failed.');
-        result.loreScopeDeleted = detail.deleted === true;
-    }
-    return result;
-}
-
-export async function deleteDatabaseCampaignById(chatId) {
-    const id = String(chatId || '').replace(/\.jsonl$/i, '');
-    if (!id) return { deleted: false };
-    const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'Campaign lookup before deletion failed.');
-    const campaign = mergeCampaignComponents(data.campaign);
-    const revisions = Object.values(data.campaign || {}).map(document => Number(document?.revision || 0));
-    if (!revisions.some(Boolean)) return { deleted: false };
-    return deleteDatabaseCampaign(id, Math.max(...revisions), campaign.lorebookScopeId || '');
-}
 
 export function installDatabaseChatChangeGuard(saveCurrent) {
     appStateClient.registerChatChangeGuard({

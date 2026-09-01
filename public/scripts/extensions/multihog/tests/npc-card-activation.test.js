@@ -34,17 +34,17 @@ describe('NPC card / lore activation after a newly created entry', () => {
         const creator = panel.slice(creatorStart, creatorEnd);
         expect(creator).toContain('rememberCampaignBook(bookName, s)');
         expect(creator).toContain('void saveSettings()');
-        expect(creator).toContain('updateWorldInfoCache(bookName, bookData)');
+        expect(creator).toContain('scopeId: s.lorebookScopeId');
         expect(creator.indexOf('rememberCampaignBook')).toBeLessThan(creator.indexOf('void saveSettings()'));
-        expect(creator.indexOf('/world state=on')).toBeGreaterThan(creator.indexOf('updateWorldInfoList'));
-        expect(creator).not.toContain('setTimeout(r, 300)');
+        expect(creator).not.toContain('/world state=on');
+        expect(creator).not.toContain('updateWorldInfoList');
     });
 
     it('uses the SQLite catalog as the authoritative full manifest source', () => {
-        expect(router).toContain('const catalog = await fetchLorebookCatalog(bookNames, []);');
+        expect(router).toContain('const catalog = await fetchLorebookCatalog([], []);');
         expect(router).toContain('const rows = await readCompactLorebookEntries(catalog.map(row => row.id));');
         expect(router).toContain('export async function updateWorldInfoCache');
         expect(router).toContain('export function rememberCampaignBook');
-        expect(router).toContain('resolveBooksToScan(knownBooks, registryNames, prefix');
+        expect(router).toContain('for (const row of await fetchScopedLorebookRows())');
     });
 });

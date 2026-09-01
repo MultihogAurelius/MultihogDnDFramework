@@ -22,13 +22,14 @@ describe('Persistent Maps world-info performance guards', () => {
         expect(guard.indexOf('return names.some')).toBeLessThan(guard.indexOf('campaignBooks'));
     });
 
-    it('does not fetch the complete settings payload during archive or manifest discovery', () => {
+    it('discovers archive and manifest entries from the immutable campaign scope', () => {
         const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
         expect(router).not.toContain("fetch('/api/settings/get'");
         const archiveStart = router.indexOf('async function fetchRouterArchiveBooks');
         const archiveEnd = router.indexOf('\n}', archiveStart);
         const archive = router.slice(archiveStart, archiveEnd);
-        expect(archive).toContain('getWorldInfoNamesSafe({ fullProbe: false })');
+        expect(archive).toContain('fetchScopedLorebookRows()');
+        expect(archive).not.toContain('getWorldInfoNamesSafe');
         expect(archive).not.toContain('updateWorldInfoList');
 
         expect(router).not.toContain('finalizeRouterHistorySnapshot');

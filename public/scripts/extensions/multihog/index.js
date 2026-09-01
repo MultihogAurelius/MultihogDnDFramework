@@ -11,7 +11,7 @@ import { unregisterLogQuestTool, checkQuestDeadlines, renderQuestsAsPlainText } 
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
-import { runRouterPass, rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, captureActiveDungeonMapHistory, restoreActiveDungeonMapHistory, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, disableManagedEntries, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, updateWorldInfoCache, persistLorebookScopeState } from './router.js';
+import { runRouterPass, rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, captureActiveDungeonMapHistory, restoreActiveDungeonMapHistory, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, persistLorebookScopeState } from './router.js';
 import { isMapUpdaterRunning, onMapUpdaterUserMessage, runMapUpdaterPass, stopMapUpdaterPass } from './map-updater.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSite, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
@@ -112,11 +112,6 @@ export { applyPanelBackgroundToDom, applyTrackerThemeToDom };
 RENDERING_TAGS_LIBRARY.push(...getMarkerLibraryKeys().map(key => `((${key})) ${MARKER_TYPE_MAP[key].example}`));
 
 export const FOLDER_NAME = 'multihog';
-
-let _prefixDeriveTimer = null; // Pending CHAT_CHANGED → prefix-derivation timer
-/** Set during init BOOTSTRAP so the immediate CHAT_CHANGED does not repeat /world scans. */
-let _sessionBootstrapChatId = null;
-let _bootstrapSyncPromise = null;
 
 function syncPersistenceSafetyWarning(status = getStateStoreStatus()) {
     const warningId = 'rpg-tracker-persistence-warning';
@@ -603,172 +598,35 @@ function sleepMs(ms) {
 }
 
 /**
- * POST /api/settings/get — returns world_names from JSON (diagnostic + fallback when ST client cache is empty).
- */
-async function probeSettingsWorldNamesApi() {
-    try {
-        const result = await fetch('/api/settings/get', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({}),
-        });
-        const status = result.status;
-        const ok = result.ok;
-        let names = [];
-        if (ok) {
-            try {
-                const data = await result.json();
-                if (Array.isArray(data?.world_names)) names = [...data.world_names];
-            } catch (_) { /* ignore */ }
-        }
-        return { ok, status, count: names.length, names };
-    } catch (e) {
-        return { ok: false, status: 0, count: 0, names: [], fetchError: String(e?.message || e) };
-    }
-}
-
-/**
- * Retries updateWorldInfoList, then compares client getWorldInfoNames vs API world_names.
- * @param {{ maxAttempts?: number, delayMs?: number }} [opts]
- */
-async function refreshWorldInfoRegistry(opts = {}) {
-    const maxAttempts = opts.maxAttempts ?? 1;
-    const delayMs = opts.delayMs ?? 160;
-    const ctx = SillyTavern.getContext();
-    const attempts = [];
-    let clientCount = 0;
-    for (let i = 0; i < maxAttempts; i++) {
-        let stError = null;
-        if (typeof ctx.updateWorldInfoList === 'function') {
-            try {
-                await ctx.updateWorldInfoList();
-            } catch (e) {
-                stError = String(e?.message || e);
-            }
-        } else {
-            stError = 'updateWorldInfoList missing';
-        }
-        let lastNames = [];
-        if (typeof ctx.getWorldInfoNames === 'function') {
-            try {
-                lastNames = ctx.getWorldInfoNames();
-            } catch (e) {
-                stError = stError || String(e?.message || e);
-            }
-        }
-        clientCount = Array.isArray(lastNames) ? lastNames.length : 0;
-        attempts.push({ attempt: i + 1, clientWorldNameCount: clientCount, stError });
-        if (clientCount > 0) break;
-        if (i < maxAttempts - 1) await sleepMs(delayMs);
-    }
-    const apiProbe = await probeSettingsWorldNamesApi();
-    const usedApiNameFallback = clientCount === 0 && apiProbe.ok && apiProbe.count > 0 && Array.isArray(apiProbe.names) && apiProbe.names.length > 0;
-    return {
-        clientWorldNameCount: clientCount,
-        attempts,
-        apiProbe,
-        usedApiNameFallback,
-    };
-}
-
-/**
- * @param {any} ctx
- * @param {{ clientWorldNameCount: number, apiProbe: { ok: boolean, names: string[] }, usedApiNameFallback: boolean }} reg
- */
-function resolveAllWorldNames(ctx, reg) {
-    if (reg.clientWorldNameCount > 0 && typeof ctx.getWorldInfoNames === 'function') {
-        const n = ctx.getWorldInfoNames();
-        return Array.isArray(n) ? [...n] : [];
-    }
-    if (reg.usedApiNameFallback && Array.isArray(reg.apiProbe.names)) return [...reg.apiProbe.names];
-    if (typeof ctx.getWorldInfoNames === 'function') {
-        const n = ctx.getWorldInfoNames();
-        return Array.isArray(n) ? [...n] : [];
-    }
-    return [];
-}
-
-/**
- * @param {string[]} allNames
- * @param {string} currentPrefix
- * @param {string[]} bookNames
- * @param {Record<string, any>} s
- * @returns {{ toDeactivate: string[], otherPrefixes: string[], managedOffCount: number, crossChatMatchCount: number }}
- */
-function computeWorldsToDeactivate(allNames, currentPrefix, bookNames, s) {
-    const currentSet = new Set(bookNames);
-    const allKnownManagedBooks = new Set(s.campaignBooks || []);
-    const managedOff = [...allKnownManagedBooks].filter(n => !currentSet.has(n));
-
-    const otherPrefixes = [];
-    const otherSet = new Set(otherPrefixes);
-    const crossChatOff = allNames.filter(n =>
-        [...otherSet].some(op => bookBelongsToPrefix(n, op))
-    );
-    const combined = [...managedOff, ...crossChatOff].filter(n => !currentSet.has(n));
-    const toDeactivate = [...new Set(combined)];
-    const managedSet = new Set(managedOff);
-    const crossChatOnlyCount = crossChatOff.filter(n => !managedSet.has(n)).length;
-    return {
-        toDeactivate,
-        otherPrefixes,
-        managedOffCount: managedOff.length,
-        crossChatMatchCount: crossChatOnlyCount,
-    };
-}
-
-/**
  * Read-only snapshot of chat id, prefixes, ST APIs, and which books would match (no slash commands).
  * @param {string} source
  * @returns {Promise<Record<string, any>>}
  */
 async function readLoreActivationDebugSnapshot(source) {
-    const ctx = SillyTavern.getContext();
     const s = getSettings();
-    const paramChatId = runtimeState.currentChatId || ctx.chatId || '';
-    const ctxChatId = ctx.chatId || '';
-    const derivedFromChatOnly = sanitizeCampaignPrefixString(paramChatId);
-    const overrideRaw = (s.routerCampaignPrefixOverride || '').trim();
-    const effectivePrefix = getEffectiveRouterCampaignPrefix(paramChatId);
-    const storedPrefix = (s.routerCampaignPrefix || '').trim();
-
-    const reg = await refreshWorldInfoRegistry();
-    const allNames = resolveAllWorldNames(ctx, reg);
-
-    const matchingEffective = effectivePrefix ? allNames.filter(n => bookBelongsToPrefix(n, effectivePrefix)) : [];
-    const matchingForStored = storedPrefix ? allNames.filter(n => bookBelongsToPrefix(n, storedPrefix)) : [];
-    const matchingDerivedOnly = derivedFromChatOnly ? allNames.filter(n => bookBelongsToPrefix(n, derivedFromChatOnly)) : [];
-    const allKnownManagedBooks = new Set(s.campaignBooks || []);
-    const toDeactivateForStored = storedPrefix
-        ? [...allKnownManagedBooks].filter(n => !matchingForStored.includes(n))
-        : [...allKnownManagedBooks];
+    const chatId = runtimeState.currentChatId || '';
+    const scopeId = s.lorebookScopeId || chatId;
+    let entries = [];
+    let status = 0;
+    try {
+        const response = await fetch('/api/worldinfo/catalog', {
+            method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ scopeId }),
+        });
+        status = response.status;
+        if (response.ok) entries = (await response.json()).entries || [];
+    } catch (_) { /* reflected by status 0 */ }
+    const books = [...new Set(entries.map(entry => entry.book).filter(Boolean))];
     return {
         ts: new Date().toISOString(),
         source,
         routerEnabled: !!s.routerEnabled,
         chatLinkEnabled: !!s.chatLinkEnabled,
-        paramChatId,
-        ctxChatId,
-        chatIdMismatch: paramChatId !== ctxChatId,
-        overrideRaw: overrideRaw || '(none)',
-        derivedFromChatIdOnly: derivedFromChatOnly || '(empty)',
-        effectivePrefix: effectivePrefix || '(empty)',
-        storedPrefix: storedPrefix || '(empty)',
-        bookMatchRule: 'Book matches if name === prefix OR name === prefix + "_" + single segment (no extra underscores in suffix).',
-        apis: {
-            executeSlashCommandsWithOptions: typeof ctx.executeSlashCommandsWithOptions,
-            updateWorldInfoList: typeof ctx.updateWorldInfoList,
-            getWorldInfoNames: typeof ctx.getWorldInfoNames,
-            addPromptManagerInterceptor: typeof ctx.addPromptManagerInterceptor,
-        },
-        worldRegistry: reg,
-        allWorldNamesCount: allNames.length,
-        matchingForEffectivePrefix: matchingEffective,
-        matchingForStoredPrefix: matchingForStored,
-        matchingForDerivedFromChatOnly: matchingDerivedOnly,
-        managedBooksInChatStates: [...allKnownManagedBooks],
-        wouldDeactivateForStoredPrefix: toDeactivateForStored,
-        priorSlashLog: _loreActivationDebugLast?.slashLog ?? null,
+        chatId,
+        scopeId,
+        catalogStatus: status,
+        associatedBooks: books,
+        associatedEntryCount: entries.length,
+        nativeActivationCommands: 0,
     };
 }
 
@@ -799,62 +657,20 @@ async function syncCampaignPrefixAndWorldsForChat(newChatId, source) {
         renderLoreActivationDebugPanel();
         return;
     }
-    const prefix = getEffectiveRouterCampaignPrefix(newChatId);
-    if (!prefix) {
-        s2.routerCampaignPrefix = '';
-        syncRouterPrefixDisplays('');
-        void scheduleAgentManifestRefresh();
-        _loreActivationDebugLast = {
-            ts: new Date().toISOString(),
-            source,
-            newChatId,
-            stopped: 'noPrefixFromChatId (transient rename or empty derive)',
-            derivedPrefix: '',
-        };
-        renderLoreActivationDebugPanel();
-        return;
+    if (!s2.lorebookScopeId) s2.lorebookScopeId = newChatId;
+    if (!s2.routerCampaignPrefix) {
+        s2.routerCampaignPrefix = sanitizeCampaignPrefixString(newChatId);
+        syncRouterPrefixDisplays(s2.routerCampaignPrefix);
     }
-    s2.routerCampaignPrefix = prefix;
-    syncRouterPrefixDisplays(prefix);
-
-    const ctx = SillyTavern.getContext();
-    const reg = await refreshWorldInfoRegistry();
-    const allNames = resolveAllWorldNames(ctx, reg);
-    const worldBookName = prefix ? `${prefix}_World` : 'World';
-    let matchingBooks = allNames.filter(n => bookBelongsToPrefix(n, prefix));
-    if (s2.worldProgressionEnabled) {
-        if (allNames.includes(worldBookName) && !matchingBooks.includes(worldBookName)) {
-            matchingBooks.push(worldBookName);
-        }
-        try {
-            const worldBook = await ctx.loadWorldInfo(worldBookName);
-            if (worldBook?.entries) {
-                const sorted = Object.entries(worldBook.entries)
-                    .sort(([a], [b]) => Number(a) - Number(b));
-                const allWorldIds = sorted.map(([uid, entry]) => getEntryReference(worldBookName, uid, entry));
-                const keepActive = s2.worldProgressionKeepActive || 1;
-                s2.activeWorldKeys = allWorldIds.slice(-keepActive);
-            } else {
-                s2.activeWorldKeys = [];
-            }
-        } catch (_) {
-            s2.activeWorldKeys = [];
-        }
-    } else {
-        matchingBooks = matchingBooks.filter(n => n !== worldBookName);
-        s2.activeWorldKeys = [];
-    }
-
-    s2.campaignBooks = matchingBooks;
-    await persistLorebookScopeState();
-    saveSettings();
     try {
-        await activateCampaignBooks({
+        const count = await activateCampaignBooks({
             debugSource: source,
-            syncMeta: { newChatId, matchingBooksCount: matchingBooks.length },
-            registry: reg,
-            allNames,
+            syncMeta: { newChatId },
         });
+        _loreActivationDebugLast = {
+            ts: new Date().toISOString(), source, newChatId,
+            scopeId: s2.lorebookScopeId, associatedBookCount: count,
+        };
     } catch (e) {
         _loreActivationDebugLast = {
             ...(_loreActivationDebugLast || {}),
@@ -864,14 +680,7 @@ async function syncCampaignPrefixAndWorldsForChat(newChatId, source) {
         };
         renderLoreActivationDebugPanel();
     }
-    // If ST's in-memory world list was empty but the server had names, run one silent follow-up
-    // so updateWorldInfoList can repopulate the client after our /world pass (avoids needing manual resync).
-    if (reg.usedApiNameFallback && reg.clientWorldNameCount === 0 && matchingBooks.length > 0 && !String(source).includes('registry-followup')) {
-        setTimeout(() => {
-            if (newChatId !== runtimeState.currentChatId) return;
-            void syncCampaignPrefixAndWorldsForChat(newChatId, `${source}(registry-followup)`).catch(() => { });
-        }, 450);
-    }
+    renderLoreActivationDebugPanel();
     void scheduleAgentManifestRefresh();
 }
 
@@ -1816,120 +1625,26 @@ function bookBelongsToPrefix(bookName, prefix) {
 async function activateCampaignBooks(opts = {}) {
     const debugSource = opts.debugSource || 'activateCampaignBooks';
     const s = getSettings();
-    const ctx = SillyTavern.getContext();
-    const baseDebug = {
-        ts: new Date().toISOString(),
-        source: debugSource,
-        ctxChatId: ctx.chatId || '',
-        trackedChatId: runtimeState.currentChatId,
-        routerEnabled: !!s.routerEnabled,
-        syncMeta: opts.syncMeta || null,
-    };
-
-    if (typeof ctx.executeSlashCommandsWithOptions !== 'function') {
-        _loreActivationDebugLast = {
-            ...baseDebug,
-            stopped: 'executeSlashCommandsWithOptions missing on SillyTavern context',
-            apis: {
-                executeSlashCommandsWithOptions: 'undefined',
-                updateWorldInfoList: typeof ctx.updateWorldInfoList,
-                getWorldInfoNames: typeof ctx.getWorldInfoNames,
-            },
-        };
-        renderLoreActivationDebugPanel();
-        return 0;
-    }
-
-    const prefix = s.routerCampaignPrefix || '';
-    if (!prefix) {
-        if (typeof ctx.executeSlashCommandsWithOptions === 'function') {
-            const reg = await refreshWorldInfoRegistry();
-            const allNames = resolveAllWorldNames(ctx, reg);
-            if (allNames.includes('World')) {
-                if (s.worldProgressionEnabled) {
-                    await ctx.executeSlashCommandsWithOptions('/world state=on silent=true "World"').catch(() => { });
-                } else {
-                    await ctx.executeSlashCommandsWithOptions('/world state=off silent=true "World"').catch(() => { });
-                }
-            }
-        }
-        _loreActivationDebugLast = {
-            ...baseDebug,
-            stopped: 'no routerCampaignPrefix (derive failed earlier or chat id empty)',
-            storedPrefix: '',
-        };
-        renderLoreActivationDebugPanel();
-        return 0;
-    }
-
-    const reg = opts.registry || await refreshWorldInfoRegistry();
-    const allNames = opts.allNames || resolveAllWorldNames(ctx, reg);
-
-    const worldBookName = prefix ? `${prefix}_World` : 'World';
-    let bookNames = allNames.filter(n => bookBelongsToPrefix(n, prefix));
-    // Exclude world progression books from native activation.
-    bookNames = bookNames.filter(n => {
-        const isWorld = n.toLowerCase().endsWith('_world') || n.toLowerCase() === 'world';
-        return !isWorld;
+    const scopeId = s.lorebookScopeId || runtimeState.currentChatId;
+    if (!scopeId) return 0;
+    s.lorebookScopeId = scopeId;
+    const response = await fetch('/api/worldinfo/catalog', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ scopeId }),
     });
-
-    const deact = computeWorldsToDeactivate(allNames, prefix, bookNames, s);
-    const toDeactivate = deact.toDeactivate;
-    if (allNames.includes(worldBookName) && !toDeactivate.includes(worldBookName)) {
-        toDeactivate.push(worldBookName);
-    }
-    const allKnownManagedBooks = new Set(s.campaignBooks || []);
-
-    /** @type {{ cmd: string, ok?: boolean, isError?: boolean, errorMessage?: string, isAborted?: boolean, abortReason?: string, thrown?: string }[]} */
-    const slashLog = [];
-
-    const runWorldCmd = async (cmd) => {
-        try {
-            const result = await ctx.executeSlashCommandsWithOptions(cmd, {
-                handleParserErrors: true,
-                handleExecutionErrors: true,
-            });
-            const row = { cmd };
-            if (!result) {
-                row.ok = true;
-                row.note = 'null result';
-            } else {
-                row.isError = !!result.isError;
-                row.errorMessage = result.errorMessage || undefined;
-                row.isAborted = !!result.isAborted;
-                row.abortReason = result.abortReason || undefined;
-                row.ok = !result.isError && !result.isAborted;
-            }
-            slashLog.push(row);
-        } catch (e) {
-            slashLog.push({ cmd, ok: false, thrown: String(e?.message || e) });
-        }
-    };
-
-    for (const name of toDeactivate) {
-        await runWorldCmd(`/world state=off silent=true "${name}"`);
-    }
-
-    for (const name of bookNames) {
-        await runWorldCmd(`/world state=on silent=true "${name}"`);
-    }
-
+    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
+    const payload = await response.json();
+    const bookNames = [...new Set((payload.entries || []).map(entry => entry.book).filter(Boolean))];
+    s.campaignBooks = bookNames;
+    await persistLorebookScopeState();
+    saveSettings();
     _loreActivationDebugLast = {
-        ...baseDebug,
-        storedPrefix: prefix,
-        worldRegistry: reg,
-        allWorldNamesCount: allNames.length,
-        matchingBookNames: bookNames,
-        matchingCount: bookNames.length,
-        managedBooksUnion: [...allKnownManagedBooks],
-        deactivateDetail: {
-            otherChatPrefixes: deact.otherPrefixes,
-            managedOffCount: deact.managedOffCount,
-            crossChatMatchCount: deact.crossChatMatchCount,
-        },
-        toDeactivate,
-        slashCommandsRun: slashLog.length,
-        slashLog,
+        ts: new Date().toISOString(), source: debugSource,
+        trackedChatId: runtimeState.currentChatId,
+        scopeId, associatedBooks: bookNames,
+        syncMeta: opts.syncMeta || null,
+        nativeActivationCommands: 0,
     };
     renderLoreActivationDebugPanel();
     return bookNames.length;
@@ -2047,7 +1762,6 @@ const loadChatState = createChatStateLoader({
     applyChatNpcRelMaxSettings,
     applyChatTimeFormatSettings,
     applyQuestSyncAndStripMemo,
-    disableManagedEntries,
     extractCurrentTimeStr,
     formatInWorldTime,
     getSettings,
@@ -2198,7 +1912,6 @@ async function onChatChanged(newChatId) {
     }
 
     const oldChatId = runtimeState.currentChatId;
-    const oldBooks = JSON.parse(JSON.stringify(s.campaignBooks || []));
 
     // Same-chat refresh (bare emit, F5, Copilot apply, etc.): keep live tracker state.
     if (!emitHadId || oldChatId === resolvedId) {
@@ -2243,12 +1956,11 @@ async function onChatChanged(newChatId) {
     resetRouterTick(false);
     void resetCombatProfileOverride(s);
 
-    // Auto-activate and prefix logic run regardless of chatLinkEnabled.
-    // Always re-derive the prefix from the chat ID so stale saved data never
-    // causes the wrong session's lorebooks to activate.
-    const prefix = getEffectiveRouterCampaignPrefix(resolvedId);
-    s.routerCampaignPrefix = prefix || '';
-    syncRouterPrefixDisplays(prefix || '');
+    // Scope ownership is immutable and independent of display names or global
+    // World Info activation. The prefix is retained only as a naming default.
+    if (!s.lorebookScopeId) s.lorebookScopeId = resolvedId;
+    if (!s.routerCampaignPrefix) s.routerCampaignPrefix = sanitizeCampaignPrefixString(resolvedId);
+    syncRouterPrefixDisplays(s.routerCampaignPrefix || '');
 
     // ── INSTANT UI REFRESH ──
     // Now that runtimeState.currentChatId AND routerCampaignPrefix are both correct,
@@ -2256,97 +1968,10 @@ async function onChatChanged(newChatId) {
     // memory so it renders in <1ms. force=true bypasses isAgentPanelVisible().
     scheduleAgentManifestRefresh(true);
 
-    // Init BOOTSTRAP may have just finished activation for this chat — skip duplicate /world pass.
-    if (resolvedId === _sessionBootstrapChatId) {
-        _sessionBootstrapChatId = null;
-        // Still swap Adventure Companion — flush already ran for the departing chat.
-        if (typeof globalThis._rpgLoadAdventureCompanionForChat === 'function') {
-            globalThis._rpgLoadAdventureCompanionForChat(resolvedId);
-        }
-        updateChatLinkUI();
-        return;
-    }
-
-    const chatBooks = s.campaignBooks;
-
-    if (chatBooks?.length) {
-        // Fast Path: This chat has a linked stack already recorded.
-        // Swap stacks instantly without the 800ms delay or the slow registry scan.
-        if (typeof SillyTavern.getContext().executeSlashCommandsWithOptions === 'function') {
-            (async () => {
-                const ctx = SillyTavern.getContext();
-                // 1. Turn OFF departing chat's books
-                for (const name of oldBooks) {
-                    await ctx.executeSlashCommandsWithOptions(`/world state=off silent=true "${name}"`).catch(() => { });
-                }
-                // Also turn off departing chat's world book explicitly
-                const oldPrefix = getEffectiveRouterCampaignPrefix(oldChatId);
-                const oldWorldBookName = oldPrefix ? `${oldPrefix}_World` : 'World';
-                await ctx.executeSlashCommandsWithOptions(`/world state=off silent=true "${oldWorldBookName}"`).catch(() => { });
-
-                // 2. Turn ON arriving chat's books
-                for (const name of chatBooks) {
-                    await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${name}"`).catch(() => { });
-                }
-                // Turn ON arriving chat's world book explicitly if World Progression is enabled
-                const newWorldBookName = prefix ? `${prefix}_World` : 'World';
-                if (s.worldProgressionEnabled) {
-                    await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${newWorldBookName}"`).catch(() => { });
-                } else {
-                    await ctx.executeSlashCommandsWithOptions(`/world state=off silent=true "${newWorldBookName}"`).catch(() => { });
-                }
-                // Re-render folder counts and active dots once the /world transitions complete
-                scheduleAgentManifestRefresh(true);
-            })();
-        }
-    } else if (isLorebookAgentRuntimeActive(s) && resolvedId) {
-        // No linked stack yet for the arriving chat.
-        // Capture the departing chat's book list NOW (before any async gap).
-        const _oldBooksDeferred = oldBooks;
-
-        // Helper: turn off the old books using only the known list — no registry scan.
-        const _deactivateOldBooks = async () => {
-            const _ctx = SillyTavern.getContext();
-            if (typeof _ctx.executeSlashCommandsWithOptions !== 'function') return;
-            if (_oldBooksDeferred.length) {
-                for (const name of _oldBooksDeferred) {
-                    await _ctx.executeSlashCommandsWithOptions(`/world state=off silent=true "${name}"`).catch(() => { });
-                }
-            }
-            // Also explicitly turn off departing chat's world book
-            const oldPrefix = getEffectiveRouterCampaignPrefix(oldChatId);
-            const oldWorldBookName = oldPrefix ? `${oldPrefix}_World` : 'World';
-            await _ctx.executeSlashCommandsWithOptions(`/world state=off silent=true "${oldWorldBookName}"`).catch(() => { });
-        };
-
-        // Cancel any pending derivation from a previous CHAT_CHANGED.
-        if (_prefixDeriveTimer) clearTimeout(_prefixDeriveTimer);
-        _prefixDeriveTimer = setTimeout(async () => {
-            _prefixDeriveTimer = null;
-            if (resolvedId !== runtimeState.currentChatId) return;
-
-            // If init BOOTSTRAP is still running the registry scan, wait for it instead of duplicating.
-            if (_bootstrapSyncPromise) {
-                try { await _bootstrapSyncPromise; } catch (_) { }
-                if (getSettings().campaignBooks?.length) {
-                    await _deactivateOldBooks();
-                    return;
-                }
-            }
-
-            // Pass 1 (~800ms): deactivate before the registry scan so books vanish fast.
-            await _deactivateOldBooks();
-
-            // Discover if the new chat actually has any linked books (needs registry scan).
-            await syncCampaignPrefixAndWorldsForChat(resolvedId, 'CHAT_CHANGED(debounced)');
-
-            // Pass 2 (~after scan): ST's deferred world-info state restoration can re-pin
-            // globally active books AFTER our first pass. A follow-up sweep catches this
-            // without needing another registry scan — just direct /world state=off commands.
-            if (resolvedId === runtimeState.currentChatId) {
-                await _deactivateOldBooks();
-            }
-        }, 800);
+    if (isLorebookAgentRuntimeActive(s)) {
+        void syncCampaignPrefixAndWorldsForChat(resolvedId, 'CHAT_CHANGED').catch(error => {
+            console.warn('[Multihog] Could not refresh scoped lore associations:', error);
+        });
     }
 
     loadChatState(resolvedId);
@@ -4428,7 +4053,6 @@ function createPanel() {
         updateAgentStatusIndicator,
         updateChatLinkUI,
         updateLorebookEntry,
-        updateWorldInfoCache,
         rememberCampaignBook,
         updatePanelStatus,
     });
@@ -6721,44 +6345,17 @@ export const multihogReady = (async function init() {
         // cannot overwrite freshly migrated paths before the synchronous disk flush.
         await runPortraitMigrationIfNeeded();
 
-        // Always run activation when Lorebook Agent is live — regardless of chatLinkEnabled —
-        // so the correct lorebook stack is live from the very first message.
+        // Load immutable scope associations before the first prompt. Managed
+        // books are never toggled in SillyTavern's global World Info state.
         if (isLorebookAgentRuntimeActive(settings) && bootChatId) {
-            _sessionBootstrapChatId = bootChatId;
-            const bootBooks = settings.campaignBooks;
-            if (bootBooks?.length && typeof ctx.executeSlashCommandsWithOptions === 'function') {
-                // Fast path: exact book list known — skip the slow registry scan.
-                (async () => {
-                    for (const name of bootBooks) {
-                        await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${name}"`).catch(() => { });
-                    }
-                    const bootPrefix = getEffectiveRouterCampaignPrefix(bootChatId);
-                    const worldBookName = bootPrefix ? `${bootPrefix}_World` : 'World';
-                    if (settings.worldProgressionEnabled) {
-                        await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${worldBookName}"`).catch(() => { });
-                    } else {
-                        await ctx.executeSlashCommandsWithOptions(`/world state=off silent=true "${worldBookName}"`).catch(() => { });
-                    }
-                })();
-            } else {
-                // Fallback for first-time chats where no saved book list exists yet.
-                _bootstrapSyncPromise = syncCampaignPrefixAndWorldsForChat(bootChatId, 'BOOTSTRAP')
-                    .finally(() => { _bootstrapSyncPromise = null; });
-            }
+            void syncCampaignPrefixAndWorldsForChat(bootChatId, 'BOOTSTRAP').catch(error => {
+                console.warn('[Multihog] Could not load scoped lore associations:', error);
+            });
         }
 
         // ─── Dice System ───
         installInterceptor();
         installRouterInterceptor();
-
-        // Ensure managed lorebook entries have disable:true so ST's native keyword
-        // scanner never injects them. Deferred so F5 startup stays responsive.
-        const s = getSettings();
-        if (isLorebookAgentRuntimeActive(s)) {
-            scheduleDeferred(() => {
-                disableManagedEntries().catch(e => console.warn('[RPG Tracker] disableManagedEntries on init failed:', e));
-            });
-        }
 
         registerDiceFunctionTool();
         syncLocationMappingRuntime();

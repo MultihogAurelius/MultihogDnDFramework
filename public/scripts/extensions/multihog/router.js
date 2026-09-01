@@ -4,6 +4,7 @@ import { getRequestHeaders } from '../../../script.js';
 import { extractCurrentTimeStr, cleanMessageContent, parseInWorldTime, formatInWorldTime, findNthUserMessageStartIdx, formatAgentChatLogFromIndex, sanitizeLorebookRecordContent, parseJsonWithColorRepair } from './memo-processor.js';
 import { recordSchedulerEvent } from './swipe-scheduler-debug.js';
 import { saveSettings } from './src/app/runtime-bridge.js';
+import { runtimeState } from './src/app/runtime-state.js';
 import {
     commitLorebookScopeState,
     listLorebookHistory,
@@ -196,25 +197,11 @@ function stripSkeletonFromRouterPools() {
  * @param {object} ctx
  */
 async function fetchRouterArchiveBooks(prefix, ctx) {
-    const settings = getSettings();
-    const chatId = getRouterChatId(ctx);
-    const ownedNames = chatId ? (settings.campaignBooks || []) : [];
-    // The per-chat ownership list is the hot path. Union the already-loaded ST
-    // registry for newly linked/legacy books, but never enumerate every lorebook
-    // on disk during an automatic Lorebook Agent pass.
-    const registryNames = await getWorldInfoNamesSafe({ fullProbe: false });
-    const allBookNames = [...new Set([...ownedNames, ...registryNames])];
-    const inScope = (n) => !prefix || bookBelongsToPrefix(n, prefix);
-    const scoped = new Set(prefix ? allBookNames.filter(inScope) : allBookNames);
-
     const books = {};
-    const loaded = await Promise.all([...scoped].map(async (n) => {
-        const b = await loadWorldInfoFresh(n, ctx);
-        if (!b?.entries) throw new Error(`Cannot safely load campaign lorebook "${n}".`);
-        return [n, b];
-    }));
-    for (const row of loaded) {
-        if (row) books[row[0]] = row[1];
+    for (const row of await fetchScopedLorebookRows()) {
+        if (isSkeletonBookName(row.book)) continue;
+        if (!books[row.book]) books[row.book] = { entries: {}, scan_depth: 4 };
+        books[row.book].entries[row.entry.uid] = row.entry;
     }
     return books;
 }
@@ -366,7 +353,7 @@ function cloneRouterValue(value, fallback) {
 }
 
 function getRouterChatId(ctx = SillyTavern.getContext()) {
-    return (typeof globalThis._rpgCurrentChatId === 'function' && globalThis._rpgCurrentChatId())
+    return runtimeState.currentChatId
         || ctx?.chatId
         || null;
 }
@@ -375,8 +362,7 @@ function ensureLorebookScopeId(settings = getSettings(), ctx = SillyTavern.getCo
     const chatId = getRouterChatId(ctx);
     if (!chatId) return '';
     if (!settings.lorebookScopeId) {
-        settings.lorebookScopeId = globalThis.crypto?.randomUUID?.()
-            || `scope-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        settings.lorebookScopeId = chatId;
     }
     return settings.lorebookScopeId;
 }
@@ -409,6 +395,11 @@ async function readCompactLorebookEntries(ids) {
 
 async function readCompactLorebookEntry(id) {
     return (await readCompactLorebookEntries([id]))[0] || null;
+}
+
+async function fetchScopedLorebookRows() {
+    const catalog = await fetchLorebookCatalog([], []);
+    return readCompactLorebookEntries(catalog.map(row => row.id));
 }
 
 async function searchCompactLorebookEntries(query, bookNames) {
@@ -509,10 +500,8 @@ function normalizeStoredLorebookIds(settings, allBooks) {
 }
 
 /**
- * Record a lorebook on the active chat's campaignBooks list so boot / chat-switch
- * `/world state=on` and the keyword scanner's fast path can find it. Newly created
- * NPCs books were previously omitted here, so ST native WI and the scanner both
- * skipped them until a manual Activate Campaign Lorebooks.
+ * Record a lorebook in the active scope's compatibility name list. Ownership is
+ * stored by the database association; this list is never used for activation.
  * @param {string} bookName
  * @param {object} [settings]
  * @returns {boolean} true when the list changed
@@ -3211,7 +3200,6 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
                 allBooks[bookName] = fresh;
                 await updateWorldInfoCache(bookName, fresh);
             }
-            await ctx.executeSlashCommandsWithOptions?.(`/world state=on silent=true "${bookName}"`);
         } catch { }
     }
 
@@ -3546,13 +3534,10 @@ Output a JSON object:
  */
 export async function getLorebookManifest(skipUpdate = false) {
     const settings = getSettings();
-    const prefix = getLivePrefix();
     const scopeSanitized = sanitizeRouterState(settings);
-
-    const names = await getWorldInfoNamesSafe({ fullProbe: !skipUpdate });
-    if (!prefix) return [];
-    const bookNames = names.filter(name => bookBelongsToPrefix(name, prefix) && !isSkeletonBookName(name));
-    const catalog = await fetchLorebookCatalog(bookNames, []);
+    const scopeId = ensureLorebookScopeId(settings);
+    if (!scopeId) return [];
+    const catalog = await fetchLorebookCatalog([], []);
     const rows = await readCompactLorebookEntries(catalog.map(row => row.id));
 
     const activeRouterSet = new Set(settings.activeRouterKeys || []);
@@ -3692,17 +3677,7 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
     if (!isLorebookAgentRuntimeActive(settings)) return [];
 
     const ctx = SillyTavern.getContext();
-    const prefix = getLivePrefix();
-    if (!prefix) return [];
-
-    // Fast path: campaignBooks avoids a disk re-index on every send. Union it
-    // with the in-memory registry so a newly created NPCs book that is not yet
-    // on the ownership list is still scanned (the exclusive fast path used to
-    // skip those books until Activate / Refresh Manifest).
-    const chatId = typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : null;
-    const knownBooks = chatId ? (settings.campaignBooks || []) : [];
-    const registryNames = await getWorldInfoNamesSafe({ fullProbe: knownBooks.length === 0 });
-    const booksToScan = resolveBooksToScan(knownBooks, registryNames, prefix);
+    const scopedRows = await fetchScopedLorebookRows();
 
     // ── Forward pass: activate entries whose keywords appear in the new narrative ──
     // ── or in the recent history window (Retroactive Lookback).            ──
@@ -3724,13 +3699,14 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
     /** @type {Map<string, any>} */
     const bookCache = new Map();
 
-    for (const bookName of booksToScan) {
+    for (const row of scopedRows) {
+        const bookName = row.book;
+        const entry = row.entry;
         if (isSkeletonBookName(bookName)) continue;
-        const book = await ctx.loadWorldInfo(bookName);
-        if (!book?.entries) continue;
-        bookCache.set(bookName, book);
-
-        for (const [uid, entry] of Object.entries(book.entries)) {
+        if (!bookCache.has(bookName)) bookCache.set(bookName, { entries: {}, scan_depth: 4 });
+        const book = bookCache.get(bookName);
+        const uid = entry.uid;
+        book.entries[uid] = entry;
             // Mapped roots are activated exclusively by the authoritative
             // current-location hierarchy, never by incidental keyword mentions.
             if (getDungeonMapAttachment(entry)) continue;
@@ -3760,7 +3736,6 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
                     historyMatches.push(fullId);
                 }
             }
-        }
     }
 
     // First process history matches (lower priority)
@@ -3941,16 +3916,9 @@ export async function scanRecentOutputForPresentNpcs(narrativeText) {
     const text = stripCyoaChoiceBlocks(rawText);
     if (!text.trim()) return [];
 
-    const ctx = SillyTavern.getContext();
-    const prefix = getLivePrefix();
-    if (!prefix) return [];
-
-    const chatId = typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : null;
-    const knownBooks = chatId ? (settings.campaignBooks || []) : [];
-    const registryNames = await getWorldInfoNamesSafe({ fullProbe: knownBooks.length === 0 });
-    const booksToScan = resolveBooksToScan(knownBooks, registryNames, prefix)
-        .filter(n => isNpcBookName(n));
-    if (!booksToScan.length) return [];
+    const scopedRows = (await fetchScopedLorebookRows())
+        .filter(row => row.category === 'NPC' || isNpcBookName(row.book));
+    if (!scopedRows.length) return [];
 
     const recentlyRecordedNpcIds = getRecentlyRecordedNpcIds(settings);
 
@@ -3958,16 +3926,10 @@ export async function scanRecentOutputForPresentNpcs(narrativeText) {
     const matched = [];
     const seenLabels = new Set();
 
-    for (const bookName of booksToScan) {
-        let book;
-        try {
-            book = await ctx.loadWorldInfo(bookName);
-        } catch {
-            continue;
-        }
-        if (!book?.entries) continue;
-
-        for (const [uid, entry] of Object.entries(book.entries)) {
+    for (const row of scopedRows) {
+            const bookName = row.book;
+            const entry = row.entry;
+            const uid = entry.uid;
             const fullId = getEntryReference(bookName, uid, entry);
             // Name-only: use the entry label (comment), never lorebook key[] keywords.
             const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').trim();
@@ -3985,7 +3947,6 @@ export async function scanRecentOutputForPresentNpcs(narrativeText) {
                 label,
                 content: (entry.content || '').trim(),
             });
-        }
     }
 
     if (settings.debugMode) {
@@ -4039,48 +4000,6 @@ function narrativeMentionsNpcName(narrativeText, npcLabel, opts = {}) {
  * keyword scanner never injects managed entries on user-message send.
  * Idempotent — safe to call on every init / chat-change.
  */
-export async function disableManagedEntries() {
-    const settings = getSettings();
-    if (!isLorebookAgentRuntimeActive(settings)) return;
-    // In native keyword mode, entries are left enabled for ST's keyword scanner to manage.
-    if (settings.routerNativeKeywordActivation) return;
-    const ctx = SillyTavern.getContext();
-    const prefix = getLivePrefix();
-    if (!prefix) return;
-
-    try {
-        /** @type {string[]} */
-        let scoped;
-        const chatId = ctx.chatId || '';
-        const savedBooks = chatId && settings.campaignBooks;
-        if (savedBooks?.length) {
-            scoped = savedBooks.filter(n => bookBelongsToPrefix(n, prefix) && !isSkeletonBookName(n));
-        } else {
-            const allNames = await getWorldInfoNamesSafe({ fullProbe: false });
-            scoped = allNames.filter(n => bookBelongsToPrefix(n, prefix) && !isSkeletonBookName(n));
-        }
-
-        await Promise.all(scoped.map(async (bookName) => {
-            try {
-                const book = await ctx.loadWorldInfo(bookName);
-                if (!book?.entries) return;
-                let changed = false;
-                for (const entry of Object.values(book.entries)) {
-                    if (!entry.disable) {
-                        entry.disable = true;
-                        changed = true;
-                    }
-                }
-                if (changed) {
-                    try { await ctx.saveWorldInfo(bookName, book); } catch (_) {}
-                }
-            } catch (_) { /* book may not exist yet */ }
-        }));
-    } catch (e) {
-        console.warn('[RPG Tracker] disableManagedEntries failed:', e);
-    }
-}
-
 /**
  * Removes duplicates and empty strings from an array of keywords.
  */
@@ -5010,42 +4929,10 @@ Only output factions, locations, and conflicts explicitly mentioned in the suppl
         throw new Error(`Save failed: ${saveRes.status}`);
     }
 
-    // Register book with ST's in-memory registry
-    try { await ctx.saveWorldInfo(skeletonBookName, skeletonBook); } catch (_) {}
-
     // Register in campaignBooks if not already there
-    const chatId = typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : null;
+    const chatId = runtimeState.currentChatId;
     if (chatId) {
         rememberCampaignBook(skeletonBookName, settings);
-    }
-
-    // Refresh the SillyTavern UI so it updates immediately without F5
-    if (typeof ctx.executeSlashCommandsWithOptions === 'function') {
-        try {
-            await new Promise(r => setTimeout(r, 300));
-            if (typeof ctx.updateWorldInfoList === 'function') {
-                await ctx.updateWorldInfoList();
-            }
-            await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${skeletonBookName}"`);
-            if (typeof ctx.reloadWorldInfoEditor === 'function') {
-                ctx.reloadWorldInfoEditor(skeletonBookName, true);
-            }
-        } catch (uiErr) {
-            console.warn('[RPG Tracker] UI refresh after skeleton generation failed:', uiErr);
-        }
-    } else {
-        setTimeout(async () => {
-            try {
-                if (typeof ctx.updateWorldInfoList === 'function') {
-                    await ctx.updateWorldInfoList();
-                }
-                if (typeof ctx.reloadWorldInfoEditor === 'function') {
-                    ctx.reloadWorldInfoEditor(skeletonBookName, true);
-                }
-            } catch (uiErr) {
-                console.warn('[RPG Tracker] UI refresh after skeleton generation failed:', uiErr);
-            }
-        }, 200);
     }
 
     broadcastStep('finish', `\uD83D\uDDE6 World Skeleton: ${records.length} entries generated and saved to "${skeletonBookName}".`);

@@ -723,7 +723,6 @@ export function createPanel(dependencies) {
         updateAgentStatusIndicator,
         updateChatLinkUI,
         updateLorebookEntry,
-        updateWorldInfoCache,
         rememberCampaignBook,
         updatePanelStatus,
     } = dependencies;
@@ -4008,18 +4007,15 @@ export function createPanel(dependencies) {
                 if (overrideKeys.length) keys = overrideKeys;
             }
 
-            // Load or create the book
+            // Load or create the authoritative SQLite book.
             let bookData = null;
-            try { bookData = await ctx.loadWorldInfo(bookName); } catch (_) { }
-            if (!bookData) {
-                try {
-                    const res = await fetch('/api/worldinfo/get', {
-                        method: 'POST', headers: getRequestHeaders(),
-                        body: JSON.stringify({ name: bookName })
-                    });
-                    if (res.ok) { const d = await res.json(); if (d?.entries) bookData = d; }
-                } catch (_) { }
-            }
+            try {
+                const res = await fetch('/api/worldinfo/get', {
+                    method: 'POST', headers: getRequestHeaders(),
+                    body: JSON.stringify({ name: bookName })
+                });
+                if (res.ok) { const d = await res.json(); if (d?.entries) bookData = d; }
+            } catch (_) { }
             if (!bookData) {
                 bookData = { entries: {}, name: bookName, scan_depth: 4, token_budget: 400, recursive: false, extensions: {} };
             }
@@ -4057,7 +4053,7 @@ export function createPanel(dependencies) {
             // Save via HTTP API
             const saveRes = await fetch('/api/worldinfo/edit', {
                 method: 'POST', headers: getRequestHeaders(),
-                body: JSON.stringify({ name: bookName, data: bookData })
+                body: JSON.stringify({ name: bookName, data: bookData, scopeId: s.lorebookScopeId })
             });
             if (!saveRes.ok) {
                 toastr['error']('Failed to save NPC entry.', 'NPC Import');
@@ -4065,12 +4061,6 @@ export function createPanel(dependencies) {
             }
             const saveResult = await saveRes.json();
             bookData = saveResult?.data || bookData;
-
-            // Sync in-memory cache (HTTP edit bypasses ST's worldInfoCache).
-            const cacheUpdated = await updateWorldInfoCache(bookName, bookData);
-            if (!cacheUpdated && typeof ctx.saveWorldInfo === 'function') {
-                try { await ctx.saveWorldInfo(bookName, bookData); } catch (_) { }
-            }
 
             rememberCampaignBook(bookName, s);
 
@@ -4089,14 +4079,6 @@ export function createPanel(dependencies) {
             }
 
             void saveSettings();
-
-            // Select the book in ST so native WI (and /world-dependent paths) can see it.
-            if (typeof ctx.executeSlashCommandsWithOptions === 'function') {
-                if (typeof ctx.updateWorldInfoList === 'function') {
-                    try { await ctx.updateWorldInfoList(); } catch (_) {}
-                }
-                await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${bookName}"`);
-            }
 
             // Embed portrait: library/package data URL or path, else ST character avatar
             let appliedPortrait = false;

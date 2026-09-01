@@ -48,4 +48,14 @@ describe('first-party runtime', () => {
         expect(core).toContain('registerUserMessageSubmitter');
         expect(core).toContain('userInputGenerateMutex');
     });
+
+    it('uses immutable lore scopes without slash-command activation', () => {
+        const sources = ['../index.js', '../router.js', '../src/ui/panel/panel-builder.js']
+            .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
+            .join('\n');
+        expect(sources).not.toMatch(/\/world\s+state=/i);
+        expect(sources).not.toMatch(/executeSlashCommandsWithOptions[^\n]*world/i);
+        expect(sources).toContain("fetch('/api/worldinfo/catalog'");
+        expect(sources).toContain('scopeId');
+    });
 });

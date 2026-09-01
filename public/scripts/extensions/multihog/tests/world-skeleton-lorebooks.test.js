@@ -7,6 +7,7 @@ import { testExtensionSettings } from './setup.js';
 const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 const persistenceSource = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+const schemaSource = readFileSync(new URL('../../../multihog/schema-registry.js', import.meta.url), 'utf8');
 
 describe('World Skeleton lorebook source context', () => {
     beforeEach(() => {
@@ -77,8 +78,9 @@ describe('World Skeleton lorebook source context', () => {
         expect(routerSource).not.toContain("'NPCS': 'NPC'");
         expect(routerSource).toContain('worldProgressionSkeletonLorebookFilter');
         expect(routerSource).toContain('LOREBOOK-ONLY MODE — OVERRIDES EXACT COUNTS');
-        expect(persistenceSource).toContain("'worldProgressionSkeletonUseExisting', 'worldProgressionSkeletonUseLorebooks'");
-        expect(persistenceSource).toContain("'worldProgressionSkeletonLorebookFilter', 'worldProgressionSkeletonLorebookOnly'");
+        expect(schemaSource).toContain("'worldProgressionSkeletonAtmosphereLookback', 'worldProgressionSkeletonUseExisting'");
+        expect(schemaSource).toContain("'worldProgressionSkeletonUseLorebooks', 'worldProgressionSkeletonLorebookFilter'");
+        expect(schemaSource).toContain("'worldProgressionSkeletonLorebookOnly'");
         expect(persistenceSource).not.toContain("'worldProgressionSkeletonNPCs'");
     });
 

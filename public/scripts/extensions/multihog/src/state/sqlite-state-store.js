@@ -289,7 +289,7 @@ export async function initializeSqliteStateStore(options) {
     delete runtime.chatStates;
     delete runtime.chatStateProjectionOwner;
     applyCampaignState(runtime, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
-    if (!runtime.lorebookScopeId) runtime.lorebookScopeId = crypto.randomUUID();
+    if (!runtime.lorebookScopeId) runtime.lorebookScopeId = requestedChatId;
     await loadLoreScope(runtime);
     runtimeSettings = runtime;
     activeCampaignId = requestedChatId;
@@ -344,7 +344,7 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign load failed.');
     applyCampaignState(runtimeSettings, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
-    if (!runtimeSettings.lorebookScopeId) runtimeSettings.lorebookScopeId = crypto.randomUUID();
+    if (!runtimeSettings.lorebookScopeId) runtimeSettings.lorebookScopeId = id;
     await loadLoreScope(runtimeSettings);
     activeCampaignId = id;
     campaignValues = Object.fromEntries(Object.entries(data.campaign || {})

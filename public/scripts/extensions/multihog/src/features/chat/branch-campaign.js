@@ -1,6 +1,7 @@
 import { createBranch } from '../../../../../bookmarks.js';
 import { saveItemizedPrompts } from '../../../../../itemized-prompts.js';
 import { runtimeState } from '../../app/runtime-state.js';
+import { flushAdventureCompanionForChat } from '../../../adventure-companion.js';
 import {
     cloneCampaignDocument,
     remapBookKeyedKey,
@@ -56,9 +57,7 @@ export async function branchCampaignChat({ saveSettings }) {
     if (!confirmed) return null;
 
     if (typeof globalThis._rpgFlushRawMemoChanges === 'function') globalThis._rpgFlushRawMemoChanges();
-    if (typeof globalThis._rpgFlushAdventureCompanionForChat === 'function') {
-        globalThis._rpgFlushAdventureCompanionForChat(sourceChatId);
-    }
+    flushAdventureCompanionForChat(sourceChatId);
     await Promise.resolve(saveSettings(true));
 
     let targetChatId = null;

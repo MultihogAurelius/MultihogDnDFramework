@@ -27,7 +27,7 @@ import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenera
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 import { bindCharacterCreationConnectionSettings, getCharacterCreationConnectionSettings } from './character-creation-connection.js';
 import { bindQuickStartEvents } from './quickstart.js';
-import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion } from './adventure-companion.js';
+import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion, flushAdventureCompanionForChat } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, openCustomFieldEditor, openPromptEditor, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, extractTopLevelSections, normalizeSectionOrder, getSectionRowDescriptor, transformBaseSectionContent, isBlankSectionContent, isSectionUnlocked, isEffectiveSectionEnabled } from './game-systems.js';
@@ -1944,9 +1944,7 @@ async function onChatChanged(newChatId) {
     }
 
     // Flush Adventure Companion into the departing SQLite campaign before switching.
-    if (typeof globalThis._rpgFlushAdventureCompanionForChat === 'function' && oldChatId) {
-        globalThis._rpgFlushAdventureCompanionForChat(oldChatId);
-    }
+    if (oldChatId) flushAdventureCompanionForChat(oldChatId);
     if (oldChatId) {
         await Promise.resolve(saveSettings(true));
         await flushStateSaves();

@@ -375,13 +375,6 @@ export function onChatChangedForAdventureCompanion(oldChatId, newChatId) {
     loadAdventureCompanionForChat(newChatId);
 }
 
-// Bridges for campaign UI refreshes without import cycles.
-globalThis._rpgGetAdventureCompanionSnapshot = getAdventureCompanionSnapshot;
-globalThis._rpgApplyAdventureCompanionSnapshot = applyAdventureCompanionSnapshot;
-globalThis._rpgFlushAdventureCompanionForChat = flushAdventureCompanionForChat;
-globalThis._rpgLoadAdventureCompanionForChat = loadAdventureCompanionForChat;
-globalThis._rpgOnChatChangedForAdventureCompanion = onChatChangedForAdventureCompanion;
-
 /** @type {ChatPrefs} */
 let _prefs = loadPrefs();
 // Hydrate the active campaign transcript. Safe if settings are not ready yet.

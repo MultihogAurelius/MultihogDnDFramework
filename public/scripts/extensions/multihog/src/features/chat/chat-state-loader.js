@@ -1,4 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
+import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { applyChatSetup, resetChatSetupToStock } from '../../state/chat-setup.js';
 import { ensureDungeonMapHistory } from '../../state/dungeon-map-history.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
@@ -333,11 +334,8 @@ export function createChatStateLoader({
     hydrateImmersionSceneArtPath(chatId);
 
     // Adventure Companion transcript belongs to this campaign document.
-    if (saved.adventureCompanion != null && typeof globalThis._rpgApplyAdventureCompanionSnapshot === 'function') {
-        globalThis._rpgApplyAdventureCompanionSnapshot(saved.adventureCompanion);
-    } else if (typeof globalThis._rpgLoadAdventureCompanionForChat === 'function') {
-        globalThis._rpgLoadAdventureCompanionForChat(chatId);
-    }
+    if (saved.adventureCompanion != null) applyAdventureCompanionSnapshot(saved.adventureCompanion);
+    else loadAdventureCompanionForChat(chatId);
 
     return true;
 

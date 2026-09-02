@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { testExtensionSettings } from './setup.js';
 
 let activeChatId = 'alpha';
+
+async function seedRuntimeSettings(value) {
+    const { getRuntimeSettings } = await import('../src/state/sqlite-state-store.js');
+    Object.assign(getRuntimeSettings(), value);
+    return getRuntimeSettings();
+}
 
 beforeEach(() => {
     vi.resetModules();
     localStorage.clear();
-    for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
     activeChatId = 'alpha';
     globalThis.SillyTavern.getContext = () => ({
-        extensionSettings: testExtensionSettings,
+        extensionSettings: {},
         chatId: activeChatId,
         getCurrentChatId: () => activeChatId,
         saveSettingsDebounced: () => {},
@@ -18,10 +22,10 @@ beforeEach(() => {
 
 describe('Adventure Companion campaign state', () => {
     it('loads the active campaign transcript and bounds it independently', async () => {
-        testExtensionSettings.rpg_tracker = {
+        const settings = await seedRuntimeSettings({
             adventureCompanionPreferences: { lookback: 5, lookbackAll: true },
             adventureCompanion: { history: [{ role: 'user', content: 'Alpha-only conversation' }] },
-        };
+        });
 
         const { runtimeState } = await import('../src/app/runtime-state.js');
         const companion = await import('../adventure-companion.js');
@@ -35,7 +39,7 @@ describe('Adventure Companion campaign state', () => {
 
         activeChatId = 'beta';
         runtimeState.currentChatId = 'beta';
-        delete testExtensionSettings.rpg_tracker.adventureCompanion;
+        delete settings.adventureCompanion;
         companion.loadAdventureCompanionForChat('beta');
 
         expect(companion.getAdventureCompanionSnapshot()).toEqual({
@@ -55,10 +59,10 @@ describe('Adventure Companion campaign state', () => {
     });
 
     it('keeps global lookback preferences when applying a campaign transcript', async () => {
-        testExtensionSettings.rpg_tracker = {
+        await seedRuntimeSettings({
             adventureCompanionPreferences: { lookback: 5, lookbackAll: true },
             adventureCompanion: { history: [{ role: 'user', content: 'hi' }] },
-        };
+        });
 
         const companion = await import('../adventure-companion.js');
         expect(companion.getAdventureCompanionSnapshot().lookbackAll).toBe(true);
@@ -71,10 +75,10 @@ describe('Adventure Companion campaign state', () => {
     });
 
     it('reads tutorial mode and transcript from SQLite-backed settings', async () => {
-        testExtensionSettings.rpg_tracker = {
+        await seedRuntimeSettings({
             adventureCompanionPreferences: { tutorialMode: true, lookback: 7, lookbackAll: false },
             adventureCompanion: { history: [{ role: 'user', content: 'How does RNG work?' }] },
-        };
+        });
 
         const companion = await import('../adventure-companion.js');
 
@@ -121,6 +125,7 @@ describe('Adventure Companion settings', () => {
     });
 
     it('persists settings-drawer changes to the same preferences used by CHAT', async () => {
+        const settings = await seedRuntimeSettings({});
         const companion = await import('../adventure-companion.js');
         const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
             ok: true,
@@ -144,7 +149,7 @@ describe('Adventure Companion settings', () => {
                 lookback: 17,
                 lookbackAll: true,
             });
-            expect(testExtensionSettings.rpg_tracker.adventureCompanionPreferences).toMatchObject({
+            expect(settings.adventureCompanionPreferences).toMatchObject({
                 tutorialMode: true,
                 injectLore: true,
                 injectMemo: true,

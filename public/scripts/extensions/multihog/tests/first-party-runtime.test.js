@@ -77,6 +77,11 @@ describe('first-party runtime', () => {
             '_rpgRenderRouterUI',
             '_rpgRefreshImmersionView',
             '_rpgCheckRealtimeSceneArt',
+            '_rpgGetAdventureCompanionSnapshot',
+            '_rpgApplyAdventureCompanionSnapshot',
+            '_rpgFlushAdventureCompanionForChat',
+            '_rpgLoadAdventureCompanionForChat',
+            '_rpgOnChatChangedForAdventureCompanion',
         ]) expect(sources).not.toContain(name);
         expect(sources).toContain('runtimeState.runStateModelPass');
         expect(sources).toContain('runtimeState.currentChatId');

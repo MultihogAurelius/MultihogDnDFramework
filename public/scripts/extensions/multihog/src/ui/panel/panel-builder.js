@@ -890,9 +890,9 @@ export function createPanel(dependencies) {
     const areAgentCharacterDetailHandlersReady = () => {
         const s = getSettings();
         const needsPcHandler = runtimeState.currentChatId && s.playerCharacter;
-        return typeof globalThis._rpgAgentOpenNpcDetail === 'function'
-            && typeof globalThis._rpgAgentParseRelationship === 'function'
-            && (!needsPcHandler || typeof globalThis._rpgAgentOpenPcDetail === 'function');
+        return typeof runtimeState.openNpcDetail === 'function'
+            && typeof runtimeState.parseNpcRelationship === 'function'
+            && (!needsPcHandler || typeof runtimeState.openPcDetail === 'function');
     };
     let updateAgentBtnUI = () => { };
     /** Assigned when Lorebook Agent detach wiring runs — reattach/clamp helpers. */
@@ -1103,7 +1103,7 @@ export function createPanel(dependencies) {
                 s.routerBasicMode = (/** @type {HTMLInputElement} */ (e.target)).checked;
                 $('#rpg_tracker_router_basic_mode').prop('checked', s.routerBasicMode);
                 saveSettings();
-                if (typeof globalThis._rpgSyncSettingsUi === 'function') globalThis._rpgSyncSettingsUi();
+                runtimeState.syncSettingsUi();
             });
         }
 
@@ -2027,7 +2027,7 @@ export function createPanel(dependencies) {
                             if (typeof toastr !== 'undefined') toastr.success('Player Character saved.', 'Campaign Records');
                         }
                     };
-                    globalThis._rpgAgentOpenPcDetail = openPcPopup;
+                    runtimeState.openPcDetail = openPcPopup;
 
                     const viewBtn = pcDiv.querySelector('.rt-npc-view');
                     if (viewBtn) {
@@ -2418,9 +2418,7 @@ export function createPanel(dependencies) {
 
                                             saveSettings();
                                             toastr['success']('NPC and PC card settings saved.', 'NPC and PC Card Settings');
-                                            if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                                                globalThis._rpgRenderAgentModules();
-                                            }
+                                            renderAgentModules();
                                             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
                                         }
                                     });
@@ -3057,8 +3055,8 @@ export function createPanel(dependencies) {
                                         }
                                     }
                                 };
-                                globalThis._rpgAgentOpenNpcDetail = openNpcDetailPopup;
-                                globalThis._rpgAgentParseRelationship = parseRelationship;
+                                runtimeState.openNpcDetail = openNpcDetailPopup;
+                                runtimeState.parseNpcRelationship = parseRelationship;
 
                             }
 
@@ -3211,7 +3209,7 @@ export function createPanel(dependencies) {
                                         okButton: 'Close', cancelButton: false, wide: true, large: true,
                                     });
                                 };
-                                globalThis._rpgAgentOpenLocationDetail = openLocationDetailPopup;
+                                runtimeState.openLocationDetail = openLocationDetailPopup;
                             }
 
                             // ════════════════════════════════════════════════════════════
@@ -5565,7 +5563,7 @@ ${namingRule}`;
             });
         };
         renderAgentModules();
-        globalThis._rpgRenderAgentModules = renderAgentModules;
+        runtimeState.renderAgentModules = renderAgentModules;
 
         const renderAgentCustomTags = () => {
             const s = getSettings();
@@ -5652,7 +5650,7 @@ ${namingRule}`;
             });
         }
         renderAgentCustomTags();
-        globalThis._rpgRenderAgentCustomTags = renderAgentCustomTags;
+        runtimeState.renderAgentCustomTags = renderAgentCustomTags;
 
 
 
@@ -6430,7 +6428,7 @@ ${namingRule}`;
             refreshDayNightCycleFromMemo(settings.currentMemo);
         }
     };
-    globalThis._rpgFlushRawMemoChanges = flushRawMemoChanges;
+    runtimeState.flushRawMemoChanges = flushRawMemoChanges;
 
     textarea.addEventListener('input', (e) => {
         if (runtimeState.historyViewIndex !== -1) return;
@@ -6531,9 +6529,7 @@ ${namingRule}`;
             syncRouterPrefixDisplays(s.routerCampaignPrefix || '');
             if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
             void Promise.resolve(refreshManifest()).then(() => {
-                if (typeof globalThis._rpgSyncAgentImmersionUi === 'function') {
-                    globalThis._rpgSyncAgentImmersionUi();
-                }
+                runtimeState.syncAgentImmersionUi();
             });
         } else {
             applyViewState();

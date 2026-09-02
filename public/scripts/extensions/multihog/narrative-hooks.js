@@ -608,7 +608,7 @@ export function syncLocationMappingRuntime() {
     stopMapEvolutionPass();
     if (runtimeState.hasActiveDungeonMap) {
         runtimeState.hasActiveDungeonMap = false;
-        globalThis._rpgSyncAgentImmersionUi?.();
+        runtimeState.syncAgentImmersionUi();
         void runtimeState.refreshImmersionView();
     }
 }
@@ -849,7 +849,7 @@ export function registerDiceSlashCommand() {
             if (!settings.enabled) {
                 return 'State Tracker is disabled.';
             }
-            if (typeof globalThis._rpgStateModelRunning === 'function' && globalThis._rpgStateModelRunning()) {
+            if (runtimeState.stateModelRunning) {
                 return 'State Tracker is already running.';
             }
             if (typeof runtimeState.runStateModelPass !== 'function') {
@@ -939,10 +939,7 @@ export function registerDiceSlashCommand() {
         aliases: ['rpgresetui', 'rtresetui'],
         callback: async (args) => {
             const quiet = String(args.quiet) === 'true';
-            if (typeof globalThis._rpgResetTrackerUi !== 'function') {
-                return 'UI reset is not ready yet.';
-            }
-            return globalThis._rpgResetTrackerUi({ quiet });
+            return runtimeState.resetTrackerUi({ quiet });
         },
         helpString: 'Emergency Multihog UI reset — rebuilds the State Tracker / Lorebook Agent panels and clears stuck layout (detached agent off-screen, missing tabs, hidden panel). Aliases: /rpgresetui, /rtresetui.',
         returns: 'status message',
@@ -1716,9 +1713,7 @@ function applyMemoSwipeRollback(lastAiMsg, settings) {
 
             if (lastAiMsg.extra.rpgMemoRollback) delete lastAiMsg.extra.rpgMemoRollback[swipeId];
 
-            if (typeof globalThis._rpgUpdateUIMemo === 'function') {
-                globalThis._rpgUpdateUIMemo(targetMemo);
-            }
+            runtimeState.updateUiMemo(targetMemo);
             anyChanged = true;
         }
     }
@@ -2758,7 +2753,7 @@ export async function onGenerationEnded() {
         return;
     }
 
-    const isStateRunning = typeof globalThis._rpgStateModelRunning === 'function' && globalThis._rpgStateModelRunning();
+    const isStateRunning = runtimeState.stateModelRunning;
     const routerActive = isLorebookAgentRuntimeActive(settings);
     if ((!settings.enabled && !routerActive) || isStateRunning) {
         recordSchedulerEvent('generation_ended_aborted', {
@@ -2893,7 +2888,7 @@ export async function onGenerationEnded() {
         }
 
         try {
-            await globalThis._rpgSyncDynamicRngPrompt?.(getSettings().currentMemo, settings);
+            await runtimeState.syncDynamicRngPrompt(getSettings().currentMemo, settings);
         } catch (e) {
             console.warn('[RPG Tracker] Dynamic RNG prompt sync failed:', e);
         }

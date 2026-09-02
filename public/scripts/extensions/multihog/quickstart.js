@@ -9,6 +9,7 @@ import {
 import { saveSettings, autoApplySysprompt } from './src/app/runtime-bridge.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
+import { runtimeState } from './src/app/runtime-state.js';
 import {
     buildInstantActionOpeningMessage,
     buildInstantActionPromptSection,
@@ -80,9 +81,7 @@ async function applyQuickStartConfiguration() {
     saveSettings();
     await autoApplySysprompt(true);
 
-    if (typeof globalThis._rpgRenderAgentModules === 'function') {
-        globalThis._rpgRenderAgentModules();
-    }
+    runtimeState.renderAgentModules();
 }
 
 /**

@@ -2620,9 +2620,7 @@ ${recordCategoryGuidance}`;
         persistRouterLastRunTimestamp();
 
         // Manual passes don't go through onGenerationEnded's throttle reset — treat like an auto run.
-        if (typeof globalThis._rpgResetRouterAutoTick === 'function') {
-            globalThis._rpgResetRouterAutoTick('lore_agent_pass_complete');
-        }
+        runtimeState.resetRouterAutoTick('lore_agent_pass_complete');
         document.dispatchEvent(new CustomEvent('rt_generation_tick'));
         recordSchedulerEvent('la_pass_complete', {
             runId: _routerSnapshotRunId,

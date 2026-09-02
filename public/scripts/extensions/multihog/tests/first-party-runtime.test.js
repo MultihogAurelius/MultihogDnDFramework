@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,6 +10,18 @@ import {
 } from '../../../multihog/prompt-composer.js';
 
 describe('first-party runtime', () => {
+    const runtimeRoot = fileURLToPath(new URL('..', import.meta.url));
+
+    function runtimeJavaScriptFiles(directory = runtimeRoot) {
+        return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+            if (entry.isDirectory()) {
+                if (['node_modules', 'tests'].includes(entry.name)) return [];
+                return runtimeJavaScriptFiles(join(directory, entry.name));
+            }
+            return entry.name.endsWith('.js') ? [join(directory, entry.name)] : [];
+        });
+    }
+
     it('is mounted by core without an extension manifest', () => {
         const manifest = new URL('../manifest.json', import.meta.url);
         const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
@@ -85,6 +99,13 @@ describe('first-party runtime', () => {
         ]) expect(sources).not.toContain(name);
         expect(sources).toContain('runtimeState.runStateModelPass');
         expect(sources).toContain('runtimeState.currentChatId');
+    });
+
+    it('publishes no Multihog runtime service through globalThis', () => {
+        const source = runtimeJavaScriptFiles().map(file => readFileSync(file, 'utf8')).join('\n');
+        expect(source).not.toContain('globalThis._rpg');
+        expect(source).not.toContain('globalThis.__rpg');
+        expect(source).not.toContain('window._rpg');
     });
 
     it('binds CYOA through the core message-render lifecycle without DOM observers', () => {

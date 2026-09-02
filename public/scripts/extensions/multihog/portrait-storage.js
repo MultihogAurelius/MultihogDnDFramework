@@ -1,26 +1,13 @@
 import { getRequestHeaders } from '../../../script.js';
 import { getActiveChatId } from './state-manager.js';
 import { decodeHtml } from './memo-processor.js';
+export { isPortraitMigrationLocked, setPortraitMigrationLocked } from './src/app/portrait-migration-state.js';
 
 /** Subfolder under `user/images/` for all Multihog portrait files. */
 export const PORTRAIT_STORAGE_FOLDER = 'multihogframework_portraits';
 
 /** @deprecated Pre-5.1.10 folder name — still recognized for purge/delete. */
 const LEGACY_PORTRAIT_STORAGE_FOLDERS = ['rpg_tracker_portraits'];
-
-let _portraitMigrationLocked = false;
-
-/** True while a bulk portrait migration is running — blocks chat state load/save races. */
-export function isPortraitMigrationLocked() {
-    return _portraitMigrationLocked;
-}
-
-function setPortraitMigrationLocked(locked) {
-    _portraitMigrationLocked = !!locked;
-    globalThis._rpgPortraitMigrationLocked = () => _portraitMigrationLocked;
-}
-
-export { setPortraitMigrationLocked };
 
 /** Strip a leading slash so stored paths match ST's relative path convention. */
 function normalizeStoredPortraitPath(path) {

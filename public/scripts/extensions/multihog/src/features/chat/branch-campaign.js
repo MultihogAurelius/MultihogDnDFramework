@@ -56,7 +56,7 @@ export async function branchCampaignChat({ saveSettings }) {
     `).catch(() => false);
     if (!confirmed) return null;
 
-    if (typeof globalThis._rpgFlushRawMemoChanges === 'function') globalThis._rpgFlushRawMemoChanges();
+    runtimeState.flushRawMemoChanges();
     flushAdventureCompanionForChat(sourceChatId);
     await Promise.resolve(saveSettings(true));
 

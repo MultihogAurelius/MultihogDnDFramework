@@ -4,6 +4,7 @@ import { applyChatSetup, resetChatSetupToStock } from '../../state/chat-setup.js
 import { ensureDungeonMapHistory } from '../../state/dungeon-map-history.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 import { isLorebookAgentRuntimeActive } from '../../state/section-enabled.js';
+import { isPortraitMigrationLocked } from '../../app/portrait-migration-state.js';
 
 /** Applies the active SQLite campaign document to dependent UI. */
 export function createChatStateLoader({
@@ -30,9 +31,7 @@ export function createChatStateLoader({
 }) {
     return function loadChatState(chatId) {
     if (!chatId) return false;
-    if (typeof globalThis._rpgPortraitMigrationLocked === 'function' && globalThis._rpgPortraitMigrationLocked()) {
-        return false;
-    }
+    if (isPortraitMigrationLocked()) return false;
     resetAutoGenerationTracking();
     const s = getSettings();
     // SQLite has already loaded the requested campaign into the live campaign
@@ -156,9 +155,7 @@ export function createChatStateLoader({
         opacity: lorebookOnlyActive ? '0.4' : '1',
         pointerEvents: lorebookOnlyActive ? 'none' : 'auto',
     }).find('input').prop('disabled', lorebookOnlyActive);
-    if (s.worldProgressionSkeletonUseLorebooks && typeof globalThis._rpgRefreshSkeletonLorebookList === 'function') {
-        void globalThis._rpgRefreshSkeletonLorebookList();
-    }
+    if (s.worldProgressionSkeletonUseLorebooks) void runtimeState.refreshSkeletonLorebookList();
     $('#rpg_world_progression_exclusion_list').val(s.worldProgressionExclusionList);
     $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport ?? 3);
     $('#rt-agent-world-locations').val(s.worldProgressionLocationsPerReport ?? 3);
@@ -298,9 +295,7 @@ export function createChatStateLoader({
 
     refreshOrderList();
     syncMemoView();
-    if (s.chatSetupLinkEnabled && typeof globalThis._rpgSyncSettingsUi === 'function') {
-        globalThis._rpgSyncSettingsUi();
-    }
+    if (s.chatSetupLinkEnabled) runtimeState.syncSettingsUi();
     scheduleAutoApply();
 
     // Refresh Lorebook Agent UI
@@ -312,12 +307,8 @@ export function createChatStateLoader({
     if (typeof runtimeState.refreshImmersionView === 'function') {
         void runtimeState.refreshImmersionView().catch(() => {});
     }
-    if (typeof globalThis._rpgSyncAgentImmersionUi === 'function') {
-        globalThis._rpgSyncAgentImmersionUi();
-    }
-    if (isAgentPanelVisible() && typeof globalThis._rpgRefreshLorebookAgentViews === 'function') {
-        void globalThis._rpgRefreshLorebookAgentViews();
-    }
+    runtimeState.syncAgentImmersionUi();
+    if (isAgentPanelVisible()) void runtimeState.refreshLorebookAgentViews();
 
     // Patch any managed entries that don't yet have disable:true so ST's
     // native keyword scanner cannot inject them on user-message send.
@@ -327,9 +318,7 @@ export function createChatStateLoader({
         });
     }
 
-    if (typeof globalThis._rpgUpdateSkeletonStatus === 'function') {
-        globalThis._rpgUpdateSkeletonStatus();
-    }
+    void runtimeState.updateSkeletonStatus();
 
     hydrateImmersionSceneArtPath(chatId);
 

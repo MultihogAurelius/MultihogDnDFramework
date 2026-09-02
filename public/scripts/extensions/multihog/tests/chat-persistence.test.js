@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getActiveChatId, saveChatState } from '../src/state/chat-persistence.js';
 import { configureRuntimeActions } from '../src/app/runtime-bridge.js';
+import { runtimeState } from '../src/app/runtime-state.js';
 
 describe('SQLite campaign persistence facade', () => {
     beforeEach(() => {
@@ -16,7 +17,7 @@ describe('SQLite campaign persistence facade', () => {
         const flush = vi.fn();
         const save = vi.fn();
         configureRuntimeActions({ saveSettings: save });
-        globalThis._rpgFlushRawMemoChanges = flush;
+        runtimeState.flushRawMemoChanges = flush;
         expect(getActiveChatId()).toBe('campaign-a');
         saveChatState('campaign-a');
         expect(flush).toHaveBeenCalledOnce();

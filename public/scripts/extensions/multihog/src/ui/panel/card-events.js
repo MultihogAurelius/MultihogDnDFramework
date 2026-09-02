@@ -74,7 +74,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         onboardingCyoaSettingsBtn.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            globalThis._rpgOpenCyoaSettings?.();
+            runtimeState.openCyoaSettings();
         });
     }
 
@@ -699,7 +699,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     // the live Scene View and any detached map window.
                     syncMapArchitectOpenerNestedVisibility(!!cb.checked);
                     runtimeState.hasActiveDungeonMap = false;
-                    globalThis._rpgSyncAgentImmersionUi?.();
+                    runtimeState.syncAgentImmersionUi();
                     void runtimeState.refreshImmersionView();
                 }
             });
@@ -735,9 +735,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 }
             });
             setTimeout(() => {
-                if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                    globalThis._rpgRenderAgentModules();
-                }
+                runtimeState.renderAgentModules();
                 if (typeof refreshAgentManifest === 'function') {
                     void refreshAgentManifest().catch(() => { });
                 }

@@ -1,5 +1,6 @@
 import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix } from './state-manager.js';
 import { saveSettings } from './src/app/runtime-bridge.js';
+import { runtimeState } from './src/app/runtime-state.js';
 import { sendStateRequest } from './llm-client.js';
 import { parseMemoBlocks } from './renderer.js';
 import { escapeHtml, memoForGmContext } from './memo-processor.js';
@@ -1961,7 +1962,7 @@ async function disableRealtimeLocationGenerationAfterFailure(err) {
     const s = getSettings();
     s.portraitAutoGenerateSceneView = false;
     s.portraitRegenerateVisitedLocations = false;
-    globalThis._rpgSyncLocationImageDependentUi?.();
+    runtimeState.syncLocationImageDependentUi();
     const detail = String(err?.message || err || 'Unknown image generation failure').substring(0, 140);
     imageGenToast('error', `Real-Time Visualization was disabled after one failed image request: ${detail}`, 'RPG Tracker');
     try {

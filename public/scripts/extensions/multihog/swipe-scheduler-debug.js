@@ -1,18 +1,12 @@
 /**
  * swipe-scheduler-debug.js — Lorebook Agent run-every counter & swipe-rollback instrumentation.
  *
- * Exposes live state and an event ring-buffer on:
- *   globalThis._rpgSwipeSchedulerDebug
- *
- * Usage (browser console):
- *   _rpgSwipeSchedulerDebug.dump()      — print current snapshot
- *   _rpgSwipeSchedulerDebug.snapshot() — get snapshot object
- *   _rpgSwipeSchedulerDebug.log()       — event history (newest first)
- *   _rpgSwipeSchedulerDebug.togglePanel()
+ * Maintains live scheduler diagnostics for the first-party debug panel.
  */
 
 import { getSettings } from './state-manager.js';
 import { isRouterRunning } from './router.js';
+import { runtimeState } from './src/app/runtime-state.js';
 
 const MAX_EVENTS = 400;
 /** @type {Array<Record<string, unknown>>} */
@@ -121,8 +115,7 @@ export function getSchedulerSnapshot() {
             routerSwipeRollback: settings.routerSwipeRollback !== false,
             routerWatermarkBaselinePending: !!settings.routerWatermarkBaselinePending,
             isRouterRunning: typeof isRouterRunning === 'function' ? isRouterRunning() : null,
-            isStateModelRunning: typeof globalThis._rpgStateModelRunning === 'function'
-                ? globalThis._rpgStateModelRunning() : null,
+            isStateModelRunning: runtimeState.stateModelRunning,
         },
         watermark: {
             routerLastRunChatLength: settings.routerLastRunChatLength ?? 0,
@@ -222,7 +215,7 @@ function ensureSchedulerPanel() {
             <div class="rpg-scheduler-log" style="max-height:200px;overflow:auto;background:rgba(0,0,0,0.25);padding:6px;border-radius:4px;"></div>
         </div>
         <div style="padding:6px 10px;border-top:1px solid rgba(255,255,255,0.08);opacity:0.65;font-size:11px;">
-            Console: <code>_rpgSwipeSchedulerDebug.dump()</code>
+            Scheduler diagnostics are available in this first-party panel.
         </div>
     `;
 
@@ -262,20 +255,5 @@ export function toggleSchedulerPanel(open) {
  */
 export function installSwipeSchedulerDebug(providersIn = {}) {
     registerSwipeSchedulerProviders(providersIn);
-
-    globalThis._rpgSwipeSchedulerDebug = {
-        snapshot: getSchedulerSnapshot,
-        dump: dumpSchedulerState,
-        log: getSchedulerEventLog,
-        clear: clearSchedulerEventLog,
-        togglePanel: toggleSchedulerPanel,
-        open: () => toggleSchedulerPanel(true),
-        close: () => toggleSchedulerPanel(false),
-    };
-
-    recordSchedulerEvent('debug_installed', {
-        hint: 'Call _rpgSwipeSchedulerDebug.dump() or .togglePanel()',
-    });
-
-    console.info('[RPG Scheduler] Debug API ready: globalThis._rpgSwipeSchedulerDebug');
+    recordSchedulerEvent('debug_installed');
 }

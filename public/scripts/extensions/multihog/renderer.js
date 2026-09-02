@@ -1,6 +1,6 @@
 import { getSettings, getBarBackground, getBarShowAsPercentage, getBarAnimateChanges } from './state-manager.js';
 import { lookupCustomPortraitSrc } from './portrait-storage.js';
-import { escapeHtml, decodeHtml, highlightParens, highlightNumbers, parseInWorldTime, isRestTimeUnset, formatTimeDiff, isArchivedQuestStatus, questHasEffectiveDeadline, isEmergentQuest } from './memo-processor.js';
+import { escapeHtml, decodeHtml, highlightParens, highlightNumbers, parseInWorldTime, isRestTimeUnset, formatTimeDiff, isArchivedQuestStatus, questHasEffectiveDeadline, isEmergentQuest, getQuestMood } from './memo-processor.js';
 import { BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, renderStartingGearTierOptions } from './constants.js';
 import { isResolvedCombatantStatusLine, parseCombatSideHeader } from './src/state/combat-persistence.js';
 import { buildDisplayGroupRenderPlan } from './src/features/display-groups.js';
@@ -3104,7 +3104,6 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
         const hasDeadline = questHasEffectiveDeadline(quest);
         const emergent = isEmergentQuest(quest);
 
-        const { getQuestMood } = /** @type {any} */ (globalThis.__rpgQuestUtils || {});
         const moodData = hasDeadline && !emergent && typeof getQuestMood === 'function'
             ? getQuestMood(quest, currentTime, showFrustration)
             : { label: '', color: '#00cc77', value: null };

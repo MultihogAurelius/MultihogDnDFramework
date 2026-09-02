@@ -19,6 +19,7 @@ import {
     autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
 import { syncAllNarratorTogglesForUnlockState } from './game-systems.js';
+import { runtimeState } from './src/app/runtime-state.js';
 
 const CARTRIDGE_FORMAT = 'multihog-game-cartridge';
 const CARTRIDGE_VERSION = 1;
@@ -307,9 +308,7 @@ export async function loadCartridge(cartridge) {
     syncAllNarratorTogglesForUnlockState();
     refreshRenderedView();
     await autoApplySysprompt(true);
-    if (typeof globalThis._rpgSyncSettingsUi === 'function') {
-        globalThis._rpgSyncSettingsUi();
-    }
+    runtimeState.syncSettingsUi();
     toastr['success'](`Cartridge "${cartridge.name}" loaded! 🎮`, 'Game Cartridges');
     return true;
 }
@@ -777,7 +776,5 @@ export async function openManageGameCartridges() {
     }, 100);
 
     await Popup.show.confirm('🎮 Manage Game Cartridges', html, { okButton: 'Close', cancelButton: false, ...GC_POPUP_LARGE });
-    if (typeof globalThis._rpgSyncSettingsUi === 'function') {
-        globalThis._rpgSyncSettingsUi();
-    }
+    runtimeState.syncSettingsUi();
 }

@@ -60,8 +60,6 @@ export function persistMapEvolutionState() {
  */
 export function saveChatState(chatId, options = {}) {
     if (!chatId) return;
-    if (typeof globalThis._rpgFlushRawMemoChanges === 'function') {
-        globalThis._rpgFlushRawMemoChanges();
-    }
+    runtimeState.flushRawMemoChanges();
     if (!options.skipDiskWrite) void requestSettingsSave();
 }

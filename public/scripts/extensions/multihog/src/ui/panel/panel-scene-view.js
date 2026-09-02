@@ -24,7 +24,7 @@ export function createSceneViewController({
 }) {
         const openMappedLocation = async (path) => {
             const item = await loadLocationEntryByPath(path);
-            const opener = globalThis._rpgAgentOpenLocationDetail;
+            const opener = runtimeState.openLocationDetail;
             if (item && typeof opener === 'function') {
                 await opener(item, path);
                 return;
@@ -74,10 +74,10 @@ export function createSceneViewController({
                     e.stopPropagation();
                     void (async () => {
                         if (tile.getAttribute('data-is-pc') === '1') {
-                            let opener = globalThis._rpgAgentOpenPcDetail;
+                            let opener = runtimeState.openPcDetail;
                             if (typeof opener !== 'function') {
                                 await runtimeState.refreshAgentManifest();
-                                opener = globalThis._rpgAgentOpenPcDetail;
+                                opener = runtimeState.openPcDetail;
                             }
                             if (typeof opener === 'function') {
                                 await opener(false);
@@ -87,12 +87,12 @@ export function createSceneViewController({
                         const entryId = tile.getAttribute('data-npc-entry-id');
                         if (!entryId) return;
                         const item = await loadNpcEntryByKey(entryId);
-                        let opener = globalThis._rpgAgentOpenNpcDetail;
-                        let parseRel = globalThis._rpgAgentParseRelationship;
+                        let opener = runtimeState.openNpcDetail;
+                        let parseRel = runtimeState.parseNpcRelationship;
                         if (typeof opener !== 'function' || typeof parseRel !== 'function') {
                             await runtimeState.refreshAgentManifest();
-                            opener = globalThis._rpgAgentOpenNpcDetail;
-                            parseRel = globalThis._rpgAgentParseRelationship;
+                            opener = runtimeState.openNpcDetail;
+                            parseRel = runtimeState.parseNpcRelationship;
                         }
                         if (item && typeof opener === 'function' && typeof parseRel === 'function') {
                             await opener(item, parseRel(entryId));
@@ -128,7 +128,7 @@ export function createSceneViewController({
                 vizBtn.setAttribute('aria-selected', showImmersion ? 'true' : 'false');
             }
         };
-        globalThis._rpgSyncAgentImmersionUi = syncAgentImmersionUi;
+        runtimeState.syncAgentImmersionUi = syncAgentImmersionUi;
 
         const performImmersionRefresh = async () => {
             const s = getSettings();

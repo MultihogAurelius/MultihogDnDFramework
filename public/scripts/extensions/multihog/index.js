@@ -562,9 +562,7 @@ async function confirmAndPurgeWorldHistory() {
             runtimeState.updateWorldProgressionLastFiredDisplayRef();
         }
         if (typeof runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();
-        if (typeof globalThis._rpgUpdateSkeletonStatus === 'function') {
-            await globalThis._rpgUpdateSkeletonStatus().catch(() => { });
-        }
+        await runtimeState.updateSkeletonStatus().catch(() => {});
         scheduleAgentManifestRefresh(true);
         toastr['success'](`Purged ${result.worldCleared} report(s) and ${result.skeletonCleared} skeleton entries.`, 'World Progression');
     } catch (e) {
@@ -1241,15 +1239,13 @@ export function syncLocationImageDependentUi(settings) {
     }
     if (realtimeGroup) realtimeGroup.classList.toggle('rt-loc-realtime-active', realTimeOn);
 
-    if (typeof globalThis._rpgSyncAgentImmersionUi === 'function') {
-        globalThis._rpgSyncAgentImmersionUi();
-    }
+    runtimeState.syncAgentImmersionUi();
 }
 
 // portraits.js owns the asynchronous generation failure path and cannot import
 // this controller without creating a circular dependency. Give it the same UI
 // refresh used by manual toggle changes.
-globalThis._rpgSyncLocationImageDependentUi = () => {
+runtimeState.syncLocationImageDependentUi = () => {
     syncLocationImageDependentUi(getSettings());
 };
 
@@ -1297,19 +1293,15 @@ export async function refreshLorebookAgentViewsNow(opts = {}) {
         if (typeof runtimeState.refreshImmersionView === 'function') {
             await runtimeState.refreshImmersionView().catch(() => {});
         }
-        if (typeof globalThis._rpgSyncAgentImmersionUi === 'function') {
-            globalThis._rpgSyncAgentImmersionUi();
-        }
+        runtimeState.syncAgentImmersionUi();
         return;
     }
     const source = opts.forceLayoutRefresh ? 'layout-toggle' : 'auto';
     await runtimeState.refreshAgentManifest(source);
-    if (typeof globalThis._rpgSyncAgentImmersionUi === 'function') {
-        globalThis._rpgSyncAgentImmersionUi();
-    }
+    runtimeState.syncAgentImmersionUi();
 }
 
-globalThis._rpgRefreshLorebookAgentViews = refreshLorebookAgentViewsNow;
+runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;
 
 /**
  * Sync every time/date format control across the whole extension (Modules &
@@ -1407,9 +1399,7 @@ export function setUseDdMmYyFormat(isDate) {
     $('#rpg_tracker_router_modular_prompt').val(s.routerModularPromptTemplate);
     $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
     refreshOrderList();
-    if (typeof globalThis._rpgRenderAgentModules === 'function') {
-        globalThis._rpgRenderAgentModules();
-    }
+    runtimeState.renderAgentModules();
     saveSettings();
     persistChatTimeFormatIfLinked();
     syncTimeFormatSettingsUi(s);
@@ -1434,9 +1424,7 @@ export function setUse24hTime(is24h) {
     $('#rpg_tracker_router_modular_prompt').val(s.routerModularPromptTemplate);
     $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
     refreshOrderList();
-    if (typeof globalThis._rpgRenderAgentModules === 'function') {
-        globalThis._rpgRenderAgentModules();
-    }
+    runtimeState.renderAgentModules();
     saveSettings();
     persistChatTimeFormatIfLinked();
     syncTimeFormatSettingsUi(s);
@@ -2481,12 +2469,9 @@ function resetTrackerUi(opts = {}) {
 }
 
 runtimeState.runStateModelPass = runStateModelPass;
-globalThis._rpgStateModelRunning = () => runtimeState.stateModelRunning;
-globalThis._rpgResetRouterAutoTick = resetRouterAutoTick;
-globalThis._rpgResetTrackerUi = resetTrackerUi;
-// Expose live prefix derivation for any module that needs the current prefix.
-globalThis._rpgGetCurrentPrefix = () => getEffectiveRouterCampaignPrefix(SillyTavern.getContext().chatId || '');
-globalThis._rpgUpdateUIMemo = (text) => {
+runtimeState.resetRouterAutoTick = resetRouterAutoTick;
+runtimeState.resetTrackerUi = resetTrackerUi;
+runtimeState.updateUiMemo = (text) => {
     if (typeof updateUIMemo === 'function') updateUIMemo(text);
     if (typeof syncMemoView === 'function') syncMemoView();
     if (typeof refreshRenderedView === 'function') refreshRenderedView();
@@ -4418,7 +4403,7 @@ export async function syncDynamicRngPrompt(memo, settings = getSettings()) {
     await autoApplySysprompt(true);
 }
 
-globalThis._rpgSyncDynamicRngPrompt = syncDynamicRngPrompt;
+runtimeState.syncDynamicRngPrompt = syncDynamicRngPrompt;
 
 function scheduleAutoApply() {
     syncLocationMappingRuntime();
@@ -5412,9 +5397,7 @@ export const multihogReady = (async function init() {
                                 fresh.routerModules[id].format = def.format;
                             }
                         }
-                        if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                            globalThis._rpgRenderAgentModules();
-                        }
+                        runtimeState.renderAgentModules();
                         const sTemp = getSettings();
                         syncRouterPromptUi();
 
@@ -5681,9 +5664,7 @@ export const multihogReady = (async function init() {
                                             fresh.routerModules[id].format = def.format;
                                         }
                                     }
-                                    if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                                        globalThis._rpgRenderAgentModules();
-                                    }
+                                    runtimeState.renderAgentModules();
                                     syncRouterPromptUi();
                                     resetCount++;
                                     console.log('[RPG Tracker] Lorebook Agent prompts reset to defaults.');
@@ -5953,7 +5934,7 @@ export const multihogReady = (async function init() {
             'Lorebook Agent background set.',
             'Lorebook Agent night background set.',
         );
-        globalThis._rpgSyncPanelBgSettingsUi = () => {
+        runtimeState.syncPanelBgSettingsUi = () => {
             syncTrackerPanelBgUi();
             syncAgentPanelBgUi();
         };
@@ -6365,12 +6346,9 @@ export const multihogReady = (async function init() {
         registerDiceSlashCommand();
 
         // ─── Quest System ───
-        import('./quests.js').then(({ unregisterLogQuestTool, installQuestDebugTools, computeFrustration }) => {
+        import('./quests.js').then(({ unregisterLogQuestTool, installQuestDebugTools }) => {
             unregisterLogQuestTool();
             installQuestDebugTools();
-            // Expose for renderQuestLog (renderer can't import dynamically)
-            // getQuestMood is from memo-processor.js (no circular dep)
-            globalThis.__rpgQuestUtils = { computeFrustration, getQuestMood };
         }).catch(e => console.error('[RPG Tracker] quests.js failed to load:', e));
 
         initializeDebugViewer();
@@ -8979,7 +8957,7 @@ RULES:
                     // Remove the live map surface immediately; the next scene
                     // refresh also closes any detached map window.
                     runtimeState.hasActiveDungeonMap = false;
-                    globalThis._rpgSyncAgentImmersionUi?.();
+                    runtimeState.syncAgentImmersionUi();
                     void runtimeState.refreshImmersionView();
                 }
             });
@@ -9013,7 +8991,7 @@ RULES:
         syncAllNarratorTogglesForUnlockState();
 
         // ── CYOA Settings Cog Buttons ──
-        globalThis._rpgOpenCyoaSettings = showCyoaSettingsPopup;
+        runtimeState.openCyoaSettings = showCyoaSettingsPopup;
         document.getElementById('rpg_cyoa_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup());
         document.getElementById('rt_onboarding_cyoa_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup());
 
@@ -9606,9 +9584,7 @@ RULES:
                 settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
             }
             saveSettings();
-            if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                globalThis._rpgRenderAgentModules();
-            }
+            runtimeState.renderAgentModules();
         });
         $('#rpg_tracker_npc_minor_words').val(settings.npcMinorWords ?? 135).on('change', function () {
             const raw = parseInt(String($(this).val() || ''), 10);
@@ -9619,9 +9595,7 @@ RULES:
                 settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
             }
             saveSettings();
-            if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                globalThis._rpgRenderAgentModules();
-            }
+            runtimeState.renderAgentModules();
         });
         const handleRelBarsChange = (val) => {
             settings.npcRelationshipBars = val;
@@ -9635,9 +9609,7 @@ RULES:
             saveSettings();
             scheduleAutoApply();
             setTimeout(() => {
-                if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                    globalThis._rpgRenderAgentModules();
-                }
+                runtimeState.renderAgentModules();
                 if (typeof runtimeState.refreshAgentManifest === 'function') {
                     void runtimeState.refreshAgentManifest().catch(() => { });
                 }
@@ -9669,9 +9641,7 @@ RULES:
                 settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
             }
             saveSettings();
-            if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                globalThis._rpgRenderAgentModules();
-            }
+            runtimeState.renderAgentModules();
         });
 
         // "Add as is" Import Mode — main settings panel radios
@@ -10437,9 +10407,8 @@ RULES:
 
         // Populate status on load
         updateSkeletonStatus();
-        // Expose globally so router.js auto-generation can trigger a UI refresh
-        globalThis._rpgUpdateSkeletonStatus = updateSkeletonStatus;
-        globalThis._rpgRefreshSkeletonLorebookList = refreshSkeletonLorebookList;
+        runtimeState.updateSkeletonStatus = updateSkeletonStatus;
+        runtimeState.refreshSkeletonLorebookList = refreshSkeletonLorebookList;
         // ── End World Progression settings ─────────────────────────────────────
 
 
@@ -10597,11 +10566,8 @@ RULES:
             $('#rpg_tracker_debug').prop('checked', !!s.debugMode);
             $('#rpg_tracker_daynight_cycle').prop('checked', !!s.dayNightCycleEnabled);
             $('#rpg_tracker_xp_bar_bottom').prop('checked', !!s.xpBarAtBottom);
-            if (typeof globalThis._rpgSyncPanelBgSettingsUi === 'function') {
-                globalThis._rpgSyncPanelBgSettingsUi();
-            } else {
-                applyPanelBackgroundToDom();
-            }
+            if (typeof runtimeState.syncPanelBgSettingsUi === 'function') runtimeState.syncPanelBgSettingsUi();
+            else applyPanelBackgroundToDom();
             $('#rpg_tracker_auto_reset_prompts').prop('checked', !!s.autoResetPromptsOnUpdate);
             $('#rpg_tracker_legacy_dice').prop('checked', !!s.legacyDiceNaming);
             $('#rpg_tracker_dice_d100_mode').prop('checked', !!s.diceD100Mode);
@@ -10753,17 +10719,13 @@ RULES:
             $('#rpg_world_progression_skeleton_system_prompt').val(s.worldProgressionSkeletonSystemPrompt || '');
 
             // Refresh Agent modules & custom tags list in the UI if present
-            if (typeof globalThis._rpgRenderAgentModules === 'function') {
-                globalThis._rpgRenderAgentModules();
-            }
-            if (typeof globalThis._rpgRenderAgentCustomTags === 'function') {
-                globalThis._rpgRenderAgentCustomTags();
-            }
+            runtimeState.renderAgentModules();
+            runtimeState.renderAgentCustomTags();
             // Cartridges can replace the CYOA setup, including its visual theme.
             // Rebuild the live style block so loaded button colours apply immediately.
             updateCyoaStyle();
         }
-        globalThis._rpgSyncSettingsUi = syncSettingsUi;
+        runtimeState.syncSettingsUi = syncSettingsUi;
 
     } catch (e) {
         console.error("[RPG Tracker] Failed to build settings UI", e);

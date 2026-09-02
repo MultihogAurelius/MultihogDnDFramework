@@ -1,0 +1,92 @@
+const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
+
+export function isTerminalGenerationStatus(status) {
+    return TERMINAL_RUN_STATUSES.has(String(status || ''));
+}
+
+export function collectGenerationEventBatch(repository, runId, after = 0) {
+    const run = repository.getGenerationRun(String(runId || ''));
+    const cursor = Math.max(0, Number(after) || 0);
+    const rows = repository.listEvents({ chatId: run.chatId, after: cursor, limit: 500 });
+    const events = rows.filter(event => event.generationId === run.id || event.payload?.runId === run.id);
+    return {
+        run,
+        events,
+        cursor: rows.reduce((latest, event) => Math.max(latest, Number(event.sequence) || 0), cursor),
+        terminal: isTerminalGenerationStatus(run.status),
+    };
+}
+
+function writeEvent(response, event, data, id = null) {
+    if (id != null) response.write(`id: ${id}\n`);
+    response.write(`event: ${event}\n`);
+    response.write(`data: ${JSON.stringify(data)}\n\n`);
+}
+
+/**
+ * Streams committed lifecycle rows and fresh run snapshots until the run enters
+ * a terminal state or the browser disconnects. Reconnecting with Last-Event-ID
+ * replays only rows after the acknowledged sequence.
+ */
+export function streamGenerationEvents(request, response, repository, runId, options = {}) {
+    let cursor = Math.max(0, Number(request.get?.('Last-Event-ID') || request.query?.after || 0) || 0);
+    let lastSnapshot = '';
+    let closed = false;
+    let polling = false;
+    const pollIntervalMs = Math.max(50, Number(options.pollIntervalMs) || 500);
+    const heartbeatMs = Math.max(1_000, Number(options.heartbeatMs) || 15_000);
+
+    response.status(200);
+    response.setHeader('Content-Type', 'text/event-stream');
+    response.setHeader('Cache-Control', 'no-cache, no-transform');
+    response.setHeader('Connection', 'keep-alive');
+    response.setHeader('X-Accel-Buffering', 'no');
+    response.flushHeaders?.();
+    response.write('retry: 1000\n\n');
+
+    let pollTimer;
+    let heartbeatTimer;
+    const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(pollTimer);
+        clearInterval(heartbeatTimer);
+    };
+    request.once?.('close', cleanup);
+
+    const poll = () => {
+        if (closed || polling) return;
+        polling = true;
+        try {
+            const batch = collectGenerationEventBatch(repository, runId, cursor);
+            for (const event of batch.events) writeEvent(response, event.type, event, event.sequence);
+            cursor = batch.cursor;
+            const snapshot = JSON.stringify(batch.run);
+            if (snapshot !== lastSnapshot) {
+                writeEvent(response, 'generation:snapshot', batch.run);
+                lastSnapshot = snapshot;
+            }
+            if (batch.terminal) {
+                cleanup();
+                response.end();
+            }
+        } catch (error) {
+            cleanup();
+            writeEvent(response, 'generation:error', { error: error.message, code: error.code || 'GENERATION_ERROR' });
+            response.end();
+        } finally {
+            polling = false;
+        }
+    };
+
+    poll();
+    if (!closed) {
+        pollTimer = setInterval(poll, pollIntervalMs);
+        heartbeatTimer = setInterval(() => {
+            if (!closed) response.write(`: heartbeat ${Date.now()}\n\n`);
+        }, heartbeatMs);
+        pollTimer.unref?.();
+        heartbeatTimer.unref?.();
+    }
+    return cleanup;
+}

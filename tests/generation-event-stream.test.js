@@ -1,0 +1,77 @@
+import { EventEmitter } from 'node:events';
+import { jest } from '@jest/globals';
+
+import {
+    collectGenerationEventBatch,
+    isTerminalGenerationStatus,
+    streamGenerationEvents,
+} from '../src/multihog/generation-event-stream.js';
+
+function repository(statuses = ['queued']) {
+    let read = 0;
+    return {
+        getGenerationRun: () => ({ id: 'run-1', chatId: 'chat-1', status: statuses[Math.min(read++, statuses.length - 1)] }),
+        listEvents: ({ after }) => after < 4 ? [
+            { sequence: 3, type: 'other', generationId: 'run-2', payload: {} },
+            { sequence: 4, type: 'generation:queued', generationId: 'run-1', payload: {} },
+            { sequence: 5, type: 'other', generationId: 'run-3', payload: {} },
+        ] : [],
+    };
+}
+
+function responseRecorder() {
+    return {
+        headers: {}, body: '', ended: false,
+        status() { return this; },
+        setHeader(name, value) { this.headers[name] = value; },
+        flushHeaders() {},
+        write(value) { this.body += value; },
+        end() { this.ended = true; },
+    };
+}
+
+describe('durable generation event streams', () => {
+    test('filters lifecycle rows to one run and advances its durable cursor', () => {
+        const batch = collectGenerationEventBatch(repository(), 'run-1', 0);
+        expect(batch.events.map(event => event.sequence)).toEqual([4]);
+        expect(batch.cursor).toBe(5);
+        expect(batch.terminal).toBe(false);
+    });
+
+    test.each(['finalized', 'failed', 'aborted', 'barrier_failed'])('recognizes %s as terminal', status => {
+        expect(isTerminalGenerationStatus(status)).toBe(true);
+    });
+
+    test('replays from Last-Event-ID and closes only after a terminal snapshot', () => {
+        jest.useFakeTimers();
+        const request = new EventEmitter();
+        request.query = {};
+        request.get = name => name === 'Last-Event-ID' ? '3' : '';
+        const response = responseRecorder();
+        streamGenerationEvents(request, response, repository(['queued', 'finalized']), 'run-1', {
+            pollIntervalMs: 50, heartbeatMs: 1_000,
+        });
+        expect(response.body).toContain('id: 4');
+        expect(response.ended).toBe(false);
+        jest.advanceTimersByTime(50);
+        expect(response.body).toContain('"status":"finalized"');
+        expect(response.ended).toBe(true);
+        jest.useRealTimers();
+    });
+
+    test('stops polling when the subscriber disconnects', () => {
+        jest.useFakeTimers();
+        const source = repository(['queued']);
+        const getRun = jest.spyOn(source, 'getGenerationRun');
+        const request = new EventEmitter();
+        request.query = {};
+        request.get = () => '';
+        const response = responseRecorder();
+        streamGenerationEvents(request, response, source, 'run-1', { pollIntervalMs: 50, heartbeatMs: 1_000 });
+        request.emit('close');
+        jest.advanceTimersByTime(500);
+        expect(getRun).toHaveBeenCalledTimes(1);
+        expect(response.ended).toBe(false);
+        jest.useRealTimers();
+    });
+});

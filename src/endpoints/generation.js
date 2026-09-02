@@ -1,6 +1,7 @@
 import express from 'express';
 
 import { getChatStateRepository } from '../chat-state/registry.js';
+import { streamGenerationEvents } from '../multihog/generation-event-stream.js';
 import { MultihogStateError } from '../multihog/errors.js';
 import { getMultihogRepository } from '../multihog/registry.js';
 
@@ -28,21 +29,11 @@ router.post('/start', (request, response) => {
 router.get('/:runId/events', (request, response) => {
     try {
         const repository = multihog(request);
-        const run = repository.getGenerationRun(String(request.params.runId || ''));
-        const after = Number(request.query.after || 0);
-        const events = repository.listEvents({ chatId: run.chatId, after, limit: 500 })
-            .filter(event => event.generationId === run.id || event.payload?.runId === run.id);
-        response.setHeader('Content-Type', 'text/event-stream');
-        response.setHeader('Cache-Control', 'no-cache, no-transform');
-        response.setHeader('Connection', 'keep-alive');
-        for (const event of events) response.write(`id: ${event.sequence}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-        response.write(`event: generation:snapshot\ndata: ${JSON.stringify(run)}\n\n`);
-        response.end();
+        const runId = String(request.params.runId || '');
+        repository.getGenerationRun(runId);
+        streamGenerationEvents(request, response, repository, runId);
     } catch (error) {
-        if (response.headersSent) {
-            response.write(`event: generation:error\ndata: ${JSON.stringify({ error: error.message, code: error.code })}\n\n`);
-            response.end();
-        } else sendError(response, error);
+        sendError(response, error);
     }
 });
 

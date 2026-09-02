@@ -1,28 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    partitionLooksEmpty,
-    preserveCampaignPrefixAfterRename,
-    stripChatFileExtension,
-} from '../src/features/chat/chat-rename-migrate.js';
+import { onChatRenamedMigrate } from '../src/features/chat/chat-rename-migrate.js';
+import { runtimeState } from '../src/app/runtime-state.js';
 
 describe('SQLite campaign rename helpers', () => {
-    it('normalizes transcript filenames', () => {
-        expect(stripChatFileExtension('campaign.jsonl')).toBe('campaign');
-    });
-
-    it('pins a linked lore prefix to the renamed active campaign', () => {
-        const settings = {
-            routerCampaignPrefix: 'Old_Campaign',
-            campaignBooks: ['Old_Campaign_NPCs'],
-        };
-        expect(preserveCampaignPrefixAfterRename(settings, 'old', 'new')).toBe(true);
-        expect(settings.routerCampaignPrefixOverride).toBe('Old_Campaign');
-        expect(settings.routerCampaignPrefixOverrideAnchorChatId).toBe('new');
-    });
-
-    it('retains the harmless legacy emptiness predicate without any migration authority', () => {
-        expect(partitionLooksEmpty({})).toBe(true);
-        expect(partitionLooksEmpty({ currentMemo: 'x' })).toBe(false);
+    it('keeps the immutable chat id and performs no filename or campaign migration', () => {
+        runtimeState.currentChatId = 'chat-uuid';
+        expect(onChatRenamedMigrate({ chatId: 'chat-uuid', oldName: 'Old', newName: 'New' })).toBe(true);
+        expect(runtimeState.currentChatId).toBe('chat-uuid');
     });
 });

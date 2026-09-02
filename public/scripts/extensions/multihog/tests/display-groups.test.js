@@ -6,7 +6,8 @@ vi.mock('../portrait-storage.js', () => ({
     lookupCustomPortraitSrc: () => '',
 }));
 
-import { getSettings, CHAT_STATE_GLOBAL_UI_KEYS } from '../state-manager.js';
+import { getSettings } from '../state-manager.js';
+import { CAMPAIGN_STATE_KEYS, getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { renderMemoAsCards, renderTabModeView } from '../renderer.js';
 import {
     buildDisplayGroupRenderPlan,
@@ -45,6 +46,8 @@ function configureGroups(enabled = true) {
 
 beforeEach(() => {
     for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
+    const runtime = getRuntimeSettings();
+    for (const key of Object.keys(runtime)) delete runtime[key];
     localStorage.clear();
 });
 
@@ -86,9 +89,9 @@ describe('Display Groups BETA safety and planning', () => {
     });
 
     it('keeps definitions and the master switch global rather than chat-linked', () => {
-        expect(CHAT_STATE_GLOBAL_UI_KEYS).toContain('displayGroupsEnabled');
-        expect(CHAT_STATE_GLOBAL_UI_KEYS).toContain('displayGroupsShowGaps');
-        expect(CHAT_STATE_GLOBAL_UI_KEYS).toContain('displayGroups');
+        expect(CAMPAIGN_STATE_KEYS).not.toContain('displayGroupsEnabled');
+        expect(CAMPAIGN_STATE_KEYS).not.toContain('displayGroupsShowGaps');
+        expect(CAMPAIGN_STATE_KEYS).not.toContain('displayGroups');
     });
 });
 

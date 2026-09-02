@@ -11,13 +11,13 @@ import {
     resetLorebookPromptTemplates,
 } from '../src/state/lorebook-prompt-templates.js';
 import { getSettings } from '../src/state/settings.js';
-import { MODULE_NAME } from '../src/state/schema-sections.js';
-import { testExtensionSettings } from './setup.js';
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 
 describe('Lorebook prompt templates', () => {
     beforeEach(() => {
-        for (const key of Object.keys(testExtensionSettings)) {
-            delete testExtensionSettings[key];
+        const runtime = getRuntimeSettings();
+        for (const key of Object.keys(runtime)) {
+            delete runtime[key];
         }
     });
 
@@ -49,7 +49,7 @@ describe('Lorebook prompt templates', () => {
                 npc: { enabled: true, tag: 'NPC', format: 'custom format', instruction: 'custom NPC instruction' },
             },
         };
-        testExtensionSettings[MODULE_NAME] = custom;
+        Object.assign(getRuntimeSettings(), custom);
 
         const settings = getSettings();
 
@@ -61,13 +61,12 @@ describe('Lorebook prompt templates', () => {
         expect(settings.routerModules.npc.format).toBe('custom format');
     });
 
-    it('preserves customized map prompts across the nested-site settings migration', () => {
-        testExtensionSettings[MODULE_NAME] = {
-            settingsVersion: '2026.8.22',
+    it('preserves customized map prompts in the current first-party document', () => {
+        Object.assign(getRuntimeSettings(), {
             mapArchitectSystemPrompt: 'custom architect prompt',
             mapUpdaterSystemPrompt: 'custom updater prompt',
             mapEvolutionSystemPrompt: 'custom evolution prompt',
-        };
+        });
 
         const settings = getSettings();
 

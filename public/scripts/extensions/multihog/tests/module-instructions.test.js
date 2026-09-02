@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
     buildNpcInstruction,
     buildLocInstruction,
@@ -13,6 +13,12 @@ import {
 } from '../state-manager.js';
 import { testExtensionSettings } from './setup.js';
 import { DEFAULT_STOCK_PROMPTS } from '../constants.js';
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+
+beforeEach(() => {
+    const runtime = getRuntimeSettings();
+    for (const key of Object.keys(runtime)) delete runtime[key];
+});
 
 describe('module instruction builders', () => {
     it('keeps CHARACTER and PARTY blocks free of biography fields', () => {
@@ -136,86 +142,44 @@ describe('getSettings fresh install', () => {
         expect(s.mapEvolutionOnSitePreset).toBe('dynamic');
     });
 
-    it('migrates only the untouched legacy Map Evolution cadence', () => {
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-        testExtensionSettings.rpg_tracker = {
-            settingsVersion: '2026.8.35',
-            mapEvolutionIntervalHours: 8,
-            mapEvolutionOnSiteIntervalHours: 8,
-        };
-        const migrated = getSettings();
-        expect(migrated.mapEvolutionIntervalHours).toBe(8);
-        expect(migrated.mapEvolutionOnSiteIntervalHours).toBe(1);
-        expect(migrated.mapEvolutionOnSiteIntervalMinutes).toBe(0);
-
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-        testExtensionSettings.rpg_tracker = {
-            settingsVersion: '2026.8.35',
+    it('preserves current Map Evolution cadence overrides', () => {
+        Object.assign(getRuntimeSettings(), {
             mapEvolutionIntervalHours: 8,
             mapEvolutionOnSiteIntervalHours: 4,
-        };
-        const customized = getSettings();
-        expect(customized.mapEvolutionIntervalHours).toBe(8);
-        expect(customized.mapEvolutionOnSiteIntervalHours).toBe(4);
-        expect(customized.mapEvolutionOnSiteIntervalMinutes).toBe(0);
+            mapEvolutionOnSiteIntervalMinutes: 15,
+        });
+        const settings = getSettings();
+        expect(settings.mapEvolutionIntervalHours).toBe(8);
+        expect(settings.mapEvolutionOnSiteIntervalHours).toBe(4);
+        expect(settings.mapEvolutionOnSiteIntervalMinutes).toBe(15);
     });
 
-    it('migrates the shipped 12h other-maps interval to 8h without rewriting custom cadences', () => {
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-        testExtensionSettings.rpg_tracker = {
-            settingsVersion: '2026.8.72',
-            mapEvolutionIntervalHours: 12,
-            mapEvolutionOnSiteIntervalHours: 1,
-            mapEvolutionOnSiteIntervalMinutes: 0,
-        };
-        const migrated = getSettings();
-        expect(migrated.mapEvolutionIntervalHours).toBe(8);
-        expect(migrated.mapEvolutionOnSiteIntervalHours).toBe(1);
-        expect(migrated.mapEvolutionOnSiteIntervalMinutes).toBe(0);
-        expect(migrated.mapEvolutionOtherMapsInterval8Applied).toBe(true);
-        expect(migrated.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
-
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-        testExtensionSettings.rpg_tracker = {
-            settingsVersion: '2026.8.72',
-            mapEvolutionIntervalHours: 12,
-            mapEvolutionOnSiteIntervalHours: 4,
-            mapEvolutionOnSiteIntervalMinutes: 0,
-        };
-        const customized = getSettings();
-        expect(customized.mapEvolutionIntervalHours).toBe(12);
-        expect(customized.mapEvolutionOnSiteIntervalHours).toBe(4);
-        expect(customized.mapEvolutionOtherMapsInterval8Applied).toBe(true);
-
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-        testExtensionSettings.rpg_tracker = {
-            settingsVersion: '2026.8.72',
-            mapEvolutionIntervalHours: 12,
-            mapEvolutionOnSiteIntervalHours: 1,
-            mapEvolutionOnSiteIntervalMinutes: 0,
-            mapEvolutionOtherMapsInterval8Applied: true,
-        };
-        const kept = getSettings();
-        expect(kept.mapEvolutionIntervalHours).toBe(12);
+    it('validates current cadence bounds without version-dependent rewrites', () => {
+        Object.assign(getRuntimeSettings(), {
+            settingsVersion: 'old-version-is-not-a-migration-trigger',
+            mapEvolutionIntervalHours: 999,
+            mapEvolutionOnSiteIntervalHours: -3,
+            mapEvolutionOnSiteIntervalMinutes: 80,
+        });
+        const settings = getSettings();
+        expect(settings.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
+        expect(settings.mapEvolutionIntervalHours).toBe(168);
+        expect(settings.mapEvolutionOnSiteIntervalHours).toBe(0);
+        expect(settings.mapEvolutionOnSiteIntervalMinutes).toBe(59);
     });
 
-    it('migrates shipped Map Evolution leave guidance without deleting customized cadences', () => {
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-        testExtensionSettings.rpg_tracker = {
+    it('does not rewrite user-authored prompts based on old version markers', () => {
+        Object.assign(getRuntimeSettings(), {
             settingsVersion: '2026.8.49.1',
             mapEvolutionLookback: 10,
             mapEvolutionSystemPrompt: 'Keep this wrapper.\n- Leaving this site: SET_ASSET state FLEEING or REMOVE_ASSET, with detail naming the destination in prose. You cannot MOVE_ASSET to another map.\n- REMOVE_ASSET deletes the record and its causal history. Use it only for mistaken clutter or when nothing of that identity should be remembered. Never REMOVE_ASSET a departure, visit, or flight that later ticks should continue.\nEnd.',
             mapUpdaterSystemPrompt: 'REMOVE vs DESTROYED (both valid — choose by lasting occupancy)\n- Default.\n- REMOVE_ASSET is additional, not a substitute for DESTROYED. Delete the record only when narration establishes nothing map-worthy remains: body disintegrated or was hauled away and gone, mistaken/retracted asset, NPC left the site permanently, summon dismissed into nothing.',
-        };
-        const migrated = getSettings();
-        expect(migrated.mapEvolutionLookback).toBe(20);
-        expect(migrated.mapEvolutionSystemPrompt).toContain('SET_ASSET state LEFT');
-        expect(migrated.mapEvolutionSystemPrompt).toContain('stale ACTIVE occupancy contradicted by RECENT STORY');
-        expect(migrated.mapEvolutionSystemPrompt).not.toContain('Leaving this site: SET_ASSET state FLEEING or REMOVE_ASSET');
-        expect(migrated.mapEvolutionSystemPrompt).toContain('Keep this wrapper.');
-        expect(migrated.mapUpdaterSystemPrompt).toContain('SET_ASSET state LEFT when a living CREATURE/GROUP departed');
-        expect(migrated.mapUpdaterSystemPrompt).not.toContain('NPC left the site permanently');
-        expect(migrated.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
+        });
+        const settings = getSettings();
+        expect(settings.mapEvolutionLookback).toBe(10);
+        expect(settings.mapEvolutionSystemPrompt).toContain('Keep this wrapper.');
+        expect(settings.mapEvolutionSystemPrompt).toContain('SET_ASSET state FLEEING or REMOVE_ASSET');
+        expect(settings.mapUpdaterSystemPrompt).toContain('NPC left the site permanently');
     });
 
     it('includes implicit spell-slot and resource accounting in the State Tracker core prompt', () => {
@@ -300,12 +264,9 @@ describe('shipped prompt fingerprint', () => {
     });
 });
 
-describe('5.5.17 lorebook prompt / word-target migration', () => {
-    it('strips {{example}}, seeds runtime fragments, and rescales per-section word targets', () => {
-        for (const key of Object.keys(testExtensionSettings)) {
-            delete testExtensionSettings[key];
-        }
-        testExtensionSettings.rpg_tracker = {
+describe('first-party lorebook prompt state', () => {
+    it('preserves explicit values without extension-version migrations', () => {
+        Object.assign(getRuntimeSettings(), {
             settingsVersion: '5.5.16',
             npcMajorWords: 25,
             npcMinorWords: 15,
@@ -313,24 +274,17 @@ describe('5.5.17 lorebook prompt / word-target migration', () => {
             routerModules: {
                 npc: { enabled: true, tag: 'NPC', format: 'Name | Description | Keywords', instruction: 'old' },
             },
-        };
+        });
 
         const s = getSettings();
         expect(s.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
-        expect(s.routerBasicSystemPromptTemplate).toBe('Rules end here.');
-        expect(s.routerBasicSystemPromptTemplate).not.toContain('{{example}}');
-        expect(s.npcMajorWords).toBe(25 * 9);
-        expect(s.npcMinorWords).toBe(15 * 9);
+        expect(s.routerBasicSystemPromptTemplate).toBe('Rules end here.\n{{example}}');
+        expect(s.npcMajorWords).toBe(25);
+        expect(s.npcMinorWords).toBe(15);
         expect(s.routerCombatProfileGuidanceBasicTemplate).toContain('COMBAT PROFILE');
         expect(s.routerAutoPassRestrictionTemplate).toContain('AUTOMATIC PASS RESTRICTION');
-        expect(s.routerModules.npc.instruction).toContain('total exactly 225 words');
-        expect(s.npcWordTargetRescaleNotice).toEqual({
-            fromMajor: 25,
-            fromMinor: 15,
-            toMajor: 225,
-            toMinor: 135,
-            sectionCount: 9,
-        });
+        expect(s.routerModules.npc.instruction).toBe('old');
+        expect(s.npcWordTargetRescaleNotice).toBeUndefined();
     });
 
     it('includes runtime fragments in the lorebook fingerprint snapshot', () => {

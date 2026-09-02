@@ -5,6 +5,7 @@ import { extractCharacterBlock, extractPartyBlock } from '../src/state/router-ut
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 const defaultsSource = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
 const storeSource = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+const registrySource = readFileSync(new URL('../../../multihog/schema-registry.js', import.meta.url), 'utf8');
 const characterCreatorSource = readFileSync(new URL('../character-creator.js', import.meta.url), 'utf8');
 
 describe('extractCharacterBlock', () => {
@@ -39,8 +40,9 @@ describe('cold-start PC [CHARACTER] seed wiring', () => {
     });
 
     it('persists and restores the flag per chat', () => {
-        expect(storeSource).toContain("'pcCharacterBlockSeeded'");
-        expect(storeSource).toContain('applyCampaignState(runtime, data.campaign?.value)');
+        expect(registrySource).toContain("'pcCharacterBlockSeeded'");
+        expect(storeSource).toContain('mergeCampaignComponents(data.campaign)');
+        expect(storeSource).toContain('applyCampaignState(runtime');
         expect(storeSource).toContain("? campaign[key]");
     });
 

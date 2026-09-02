@@ -157,8 +157,8 @@ describe('Map Architect component', () => {
         expect(defaults).not.toContain('mapArchitectMaxTokens: 6000');
         expect(index).not.toContain('mapArchitectMaxTokens ?? 6000');
         const settingsSource = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
-        expect(settingsSource).toContain('mapArchitectMaxTokensFloored');
-        expect(settingsSource).toContain('architectTokens < 25000');
+        expect(settingsSource).not.toContain('mapArchitectMaxTokensFloored');
+        expect(settingsSource).not.toContain('architectTokens < 25000');
         expect(defaults).not.toContain('mapArchitectMaxTokensFloored');
         expect(defaults).not.toContain('keywordOverflowMigratedTo6');
         expect(defaults).not.toContain('maxActiveKeysMigratedTo12');
@@ -303,31 +303,14 @@ describe('Map Architect component', () => {
         expect(hosting).toContain('Host Brief: ${hostBrief}');
     });
 
-    it('migrates only untouched shipped prompts to the new taxonomy defaults', () => {
+    it('ships the current taxonomy prompts directly without prompt-signature migrations', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
         const settings = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
         expect(defaults).toContain("FACTORY_SETTINGS_VERSION = '2026.8.80'");
-        expect(settings).toContain('promptSignature');
-        expect(settings).toContain("'14870:8b5acf86'");
-        expect(settings).toContain("'9025:d21f2f49'");
-        expect(settings).toContain("'19340:f2971ff8'");
-        expect(settings).toContain("'15245:3f89155f'");
-        expect(settings).toContain("'15899:9c4786b5'");
-        expect(settings).toContain("'9171:bc52dc99'");
-        expect(settings).toContain("'19287:beb4258a'");
-        expect(settings).toContain("'16167:7d0c5b25'");
-        expect(settings).toContain("'16952:206a52ae'");
-        expect(settings).toContain("'10260:25eac89f'");
-        expect(settings).toContain("'13803:3665a0ba'");
-        expect(settings).toContain("'14305:798ad4c6'");
-        expect(settings).toContain("'17180:395cfd6b'");
-        expect(settings).toContain("'18194:ff193c43'");
-        expect(settings).toContain("'16929:720ad8e2'");
-        expect(settings).toContain("'19809:21b3adcd'");
-        expect(settings).toContain("'18972:6771d6ba'");
-        expect(settings).toContain('DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT');
-        expect(settings).toContain('DEFAULT_MAP_UPDATER_SYSTEM_PROMPT');
-        expect(settings).toContain('DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT');
+        expect(settings).not.toContain('promptSignature');
+        expect(defaults).toContain('mapArchitectSystemPrompt: DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT');
+        expect(defaults).toContain('mapUpdaterSystemPrompt: DEFAULT_MAP_UPDATER_SYSTEM_PROMPT');
+        expect(defaults).toContain('mapEvolutionSystemPrompt: DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT');
     });
 
     it('defines a handshake-only brief contract for Auto map create', () => {

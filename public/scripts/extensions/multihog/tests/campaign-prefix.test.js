@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { getEffectiveRouterCampaignPrefix, getSettings, sanitizeCampaignPrefixString } from '../state-manager.js';
-import { preserveCampaignPrefixAfterRename } from '../src/features/chat/chat-rename-migrate.js';
-import { testExtensionSettings } from './setup.js';
+import { getEffectiveRouterCampaignPrefix, getSettings } from '../state-manager.js';
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 
 describe('getEffectiveRouterCampaignPrefix', () => {
     beforeEach(() => {
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
+        const runtime = getRuntimeSettings();
+        for (const key of Object.keys(runtime)) delete runtime[key];
         const base = SillyTavern.getContext();
         SillyTavern.getContext = () => ({
             ...base,
@@ -30,59 +30,13 @@ describe('getEffectiveRouterCampaignPrefix', () => {
         expect(getEffectiveRouterCampaignPrefix('Chat B')).toBe('Chat_B');
     });
 
-    it('legacy unanchored override applies only to the active chat', () => {
+    it('ignores an unanchored override instead of inferring ownership from visible chat state', () => {
         const s = getSettings();
         s.routerCampaignPrefixOverride = 'SharedStack';
         s.routerCampaignPrefixOverrideAnchorChatId = '';
 
-        expect(getEffectiveRouterCampaignPrefix('Active Chat')).toBe('SharedStack');
+        expect(getEffectiveRouterCampaignPrefix('Active Chat')).toBe('Active_Chat');
         expect(getEffectiveRouterCampaignPrefix('Other Chat')).toBe('Other_Chat');
-    });
-});
-
-describe('preserveCampaignPrefixAfterRename', () => {
-    beforeEach(() => {
-        for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-    });
-
-    it('pins the old lorebook prefix so rename does not split the stack', () => {
-        const s = getSettings();
-        s.campaignBooks = ['Old_Chat_NPCs', 'Old_Chat_Locations'];
-        s.routerCampaignPrefix = 'Old_Chat';
-        s.activeRouterKeys = ['NPC:1'];
-
-        expect(preserveCampaignPrefixAfterRename(s, 'Old Chat', 'Renamed Chat')).toBe(true);
-        expect(s.routerCampaignPrefixOverride).toBe('Old_Chat');
-        expect(s.routerCampaignPrefixOverrideAnchorChatId).toBe('Renamed Chat');
-        expect(s.routerCampaignPrefix).toBe('Old_Chat');
-        expect(getEffectiveRouterCampaignPrefix('Renamed Chat')).toBe('Old_Chat');
-        expect(getEffectiveRouterCampaignPrefix('Unrelated')).toBe(
-            sanitizeCampaignPrefixString('Unrelated'),
-        );
-    });
-
-    it('binds a legacy unanchored override to the renamed chat', () => {
-        const s = getSettings();
-        s.routerCampaignPrefixOverride = 'CustomPrefix';
-        s.routerCampaignPrefixOverrideAnchorChatId = '';
-        s.campaignBooks = ['CustomPrefix_NPCs'];
-        s.routerCampaignPrefix = 'CustomPrefix';
-
-        expect(preserveCampaignPrefixAfterRename(s, 'Old Chat', 'Renamed Chat')).toBe(true);
-        expect(s.routerCampaignPrefixOverrideAnchorChatId).toBe('Renamed Chat');
-        expect(getEffectiveRouterCampaignPrefix('Renamed Chat')).toBe('CustomPrefix');
-        expect(getEffectiveRouterCampaignPrefix('Other')).toBe('Other');
-    });
-
-    it('does not pin when there is no linked lore stack', () => {
-        const s = getSettings();
-        s.campaignBooks = [];
-        s.activeRouterKeys = [];
-        s.routerCampaignPrefix = '';
-
-        expect(preserveCampaignPrefixAfterRename(s, 'Old Chat', 'Renamed Chat')).toBe(false);
-        expect(s.routerCampaignPrefixOverride).toBe('');
-        expect(s.routerCampaignPrefixOverrideAnchorChatId).toBe('');
     });
 });
 

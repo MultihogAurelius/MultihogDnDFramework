@@ -1,29 +1,23 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { getSettings, MODULE_NAME } from '../state-manager.js';
-import { testExtensionSettings } from './setup.js';
+import { getSettings } from '../state-manager.js';
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 
 beforeEach(() => {
-    for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
+    const runtime = getRuntimeSettings();
+    for (const key of Object.keys(runtime)) delete runtime[key];
 });
 
-describe('Map Evolution queue settings migration', () => {
-    it('migrates the previously unused all-scope count of one to the new default', () => {
-        testExtensionSettings[MODULE_NAME] = {
-            settingsVersion: '2026.8.79',
-            mapEvolutionTickScope: 'all',
-            mapEvolutionTickCount: 1,
-        };
-
+describe('Map Evolution queue settings', () => {
+    it('uses the current factory queue size for a fresh state document', () => {
         expect(getSettings().mapEvolutionTickCount).toBe(2);
     });
 
     it('preserves a deliberate one-map count scope', () => {
-        testExtensionSettings[MODULE_NAME] = {
-            settingsVersion: '2026.8.79',
+        Object.assign(getRuntimeSettings(), {
             mapEvolutionTickScope: 'count',
             mapEvolutionTickCount: 1,
-        };
+        });
 
         expect(getSettings().mapEvolutionTickCount).toBe(1);
     });

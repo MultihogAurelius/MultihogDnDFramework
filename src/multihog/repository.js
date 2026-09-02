@@ -434,22 +434,143 @@ export class MultihogRepository {
         return { jobs, failed, requiredPending: pending.length, generationReady: !failed.length && !pending.length };
     }
 
-    claimNextJob({ leaseMs = 30_000 } = {}) {
+    completePromptSnapshotJob({ jobId, leaseToken }) {
         const now = Date.now();
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+                WHERE id = ? AND kind = 'pre-prompt-context'`).get(String(jobId || ''));
+            if (!job) throw new MultihogStateError('Prompt snapshot job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+            if (job.status !== 'running' || job.lease_token !== leaseToken) {
+                throw new MultihogStateError('Prompt snapshot job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+            }
+            const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(job.run_id);
+            const chat = this.database.prepare(`SELECT c.*, o.kind AS owner_kind, o.external_key AS owner_external_key,
+                o.aliases_json AS owner_aliases_json FROM chats c
+                JOIN chat_owners o ON o.id = c.owner_id WHERE c.id = ? AND c.deleted_at IS NULL`).get(job.chat_id);
+            if (!run || !chat) throw new MultihogStateError('Generation chat is unavailable.', 'GENERATION_CHAT_NOT_FOUND', 404);
+
+            const messages = this.database.prepare(`SELECT message_id, ordinal, payload_json, payload_checksum, revision
+                FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(chat.id).map(row => ({
+                id: row.message_id,
+                ordinal: Number(row.ordinal),
+                revision: Number(row.revision),
+                checksum: row.payload_checksum,
+                payload: parse(row.payload_json, {}),
+            }));
+            const componentRows = this.database.prepare(`SELECT scope_type, scope_id, component_name, revision,
+                payload, checksum FROM multihog_components
+                WHERE (scope_type = 'global' AND scope_id = 'current')
+                   OR (scope_type = 'campaign' AND scope_id = ?)
+                ORDER BY scope_type, component_name`).all(chat.id);
+            const components = {};
+            for (const row of componentRows) {
+                components[row.component_name] = {
+                    scope: row.scope_type,
+                    revision: Number(row.revision),
+                    checksum: row.checksum,
+                    value: parse(row.payload, {}),
+                };
+            }
+            const campaignConfig = components[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]?.value || {};
+            const scopeId = String(campaignConfig.lorebookScopeId || chat.id);
+            const scopeRow = this.database.prepare('SELECT state_json, revision FROM scope_state WHERE scope_id = ?').get(scopeId);
+            const scopeState = parse(scopeRow?.state_json, {});
+            const activeIds = [...new Set([
+                ...(scopeState.activeRouterKeys || []),
+                ...(scopeState.activeWorldKeys || []),
+                ...(scopeState.keywordActivatedKeys || []),
+            ].map(value => String(value || '').trim()).filter(Boolean))];
+            const activeLore = activeIds.length ? this.database.prepare(`SELECT e.public_id, e.category, e.label,
+                e.content, e.search_keywords, e.revision, l.name AS book_name
+                FROM entries e JOIN lorebooks l ON l.id = e.lorebook_id
+                JOIN scope_books sb ON sb.lorebook_id = l.id
+                WHERE sb.scope_id = ? AND e.public_id IN (${activeIds.map(() => '?').join(',')})
+                ORDER BY e.public_id COLLATE NOCASE`).all(scopeId, ...activeIds).map(row => ({
+                id: row.public_id,
+                category: row.category,
+                label: row.label,
+                content: row.content,
+                keywords: row.search_keywords,
+                revision: Number(row.revision),
+                book: row.book_name,
+            })) : [];
+
+            const snapshotBody = {
+                version: 1,
+                runId: run.id,
+                capturedAt: now,
+                inputRevisions: parse(run.input_revisions_json, {}),
+                profile: parse(run.profile_snapshot_json, {}),
+                chat: {
+                    id: chat.id,
+                    revision: Number(chat.revision),
+                    displayName: chat.display_name,
+                    metadata: parse(chat.metadata_json, {}),
+                    owner: {
+                        id: chat.owner_id,
+                        kind: chat.owner_kind,
+                        externalKey: chat.owner_external_key,
+                        aliases: parse(chat.owner_aliases_json, []),
+                    },
+                    messages,
+                },
+                components,
+                lore: {
+                    scopeId,
+                    revision: Number(scopeRow?.revision || 0),
+                    activeIds,
+                    activeEntries: activeLore,
+                },
+            };
+            const promptSnapshot = { ...snapshotBody, checksum: checksum(snapshotBody) };
+            this.database.prepare(`UPDATE multihog_generation_runs SET prompt_snapshot_json = ?, updated_at = ?
+                WHERE id = ?`).run(serialize(promptSnapshot), now, run.id);
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
+                error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
+                WHERE id = ?`).run(serialize({ checksum: promptSnapshot.checksum }), now, now, job.id);
+            this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                event_type, chat_id, generation_id, chat_revision, component_revisions_json,
+                mutation_id, payload_json, committed_at
+            ) VALUES ('prompt:snapshot-committed', ?, ?, ?, ?, ?, ?, ?)`).run(
+                chat.id,
+                run.id,
+                Number(chat.revision),
+                serialize(Object.fromEntries(componentRows.map(row => [row.component_name, Number(row.revision)]))),
+                `prompt-snapshot:${job.id}`,
+                serialize({ jobId: job.id, checksum: promptSnapshot.checksum }),
+                now,
+            );
+            this.database.exec('COMMIT');
+            return { jobId: job.id, runId: run.id, checksum: promptSnapshot.checksum, snapshot: promptSnapshot };
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    claimNextJob({ leaseMs = 30_000, kinds = null } = {}) {
+        const now = Date.now();
+        const selectedKinds = Array.isArray(kinds)
+            ? [...new Set(kinds.map(value => String(value || '').trim()).filter(Boolean))]
+            : null;
+        if (Array.isArray(selectedKinds) && !selectedKinds.length) return null;
         this.database.exec('BEGIN IMMEDIATE');
         try {
             this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', lease_token = NULL,
                 lease_expires_at = NULL, updated_at = ? WHERE status = 'running' AND lease_expires_at < ?`)
                 .run(now, now);
+            const kindFilter = selectedKinds ? `AND j.kind IN (${selectedKinds.map(() => '?').join(',')})` : '';
             const row = this.database.prepare(`SELECT j.* FROM multihog_generation_jobs j
                 WHERE j.status IN ('queued', 'waiting_retry')
                   AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)
+                  ${kindFilter}
                   AND NOT EXISTS (
                     SELECT 1 FROM json_each(j.dependencies_json) dep
                     LEFT JOIN multihog_generation_jobs parent ON parent.id = dep.value
                     WHERE parent.id IS NULL OR parent.status NOT IN ('succeeded', 'waived')
                   )
-                ORDER BY j.created_at, j.id LIMIT 1`).get(now);
+                ORDER BY j.created_at, j.id LIMIT 1`).get(now, ...(selectedKinds || []));
             if (!row) {
                 this.database.exec('COMMIT');
                 return null;

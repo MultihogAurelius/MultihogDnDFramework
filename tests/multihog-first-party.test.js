@@ -9,7 +9,9 @@ import {
 } from '../public/scripts/multihog/schema-registry.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogMutationReuseError, MultihogRevisionConflictError } from '../src/multihog/errors.js';
+import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 
 function makeDirectories() {
@@ -29,6 +31,7 @@ describe('first-party Multihog state', () => {
     let directories;
     let app;
     let chats;
+    let lorebooks;
     let multihog;
     let chat;
 
@@ -36,6 +39,7 @@ describe('first-party Multihog state', () => {
         directories = makeDirectories();
         app = new AppStateRepository(directories.root);
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        lorebooks = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds });
         chat = chats.createChat({
             kind: 'character', ownerKey: 'sera', name: 'Campaign', messages: [], mutationId: 'create-chat',
         });
@@ -44,6 +48,7 @@ describe('first-party Multihog state', () => {
 
     afterEach(() => {
         multihog?.close();
+        lorebooks?.close();
         chats?.close();
         app?.close();
         fs.rmSync(directories.root, { recursive: true, force: true });
@@ -122,6 +127,42 @@ describe('first-party Multihog state', () => {
             expect.objectContaining({ kind: 'narrator', required: true, status: 'queued' }),
         ]));
         expect(stored.drafts).toEqual([expect.objectContaining({ draftId: queued.draftId })]);
+    });
+
+    test('server coordinator commits a checksummed prompt snapshot without claiming unsupported jobs', () => {
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+            expectedRevision: 0, mutationId: 'seed-tracker',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[TIME] Day 1, 8:00 AM [/TIME]' }],
+        });
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-snapshot-turn', userMessage: { name: 'Player', is_user: true, mes: 'Open the gate.' },
+            inputRevisions: { tracker: 1 },
+        });
+        const coordinator = new GenerationCoordinator(multihog);
+        expect(coordinator.runOnce()).toBe(1);
+
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.promptSnapshot).toMatchObject({
+            version: 1,
+            runId: queued.runId,
+            inputRevisions: { tracker: 1 },
+            chat: {
+                id: chat.chatId,
+                revision: 2,
+                messages: [expect.objectContaining({ payload: expect.objectContaining({ mes: 'Open the gate.' }) })],
+            },
+            components: {
+                tracker: expect.objectContaining({ revision: 1, value: { currentMemo: '[TIME] Day 1, 8:00 AM [/TIME]' } }),
+            },
+        });
+        expect(run.promptSnapshot.checksum).toMatch(/^[a-f0-9]{64}$/);
+        expect(run.jobs.find(job => job.kind === 'pre-prompt-context')).toMatchObject({
+            status: 'succeeded', output: { checksum: run.promptSnapshot.checksum },
+        });
+        expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');
+        expect(multihog.claimNextJob({ kinds: ['not-implemented'] })).toBeNull();
     });
 
     test('retries required jobs four times and then closes the turn barrier', () => {

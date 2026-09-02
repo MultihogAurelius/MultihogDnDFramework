@@ -1,8 +1,10 @@
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { MultihogStateError } from './errors.js';
+import { GenerationCoordinator } from './generation-coordinator.js';
 import { MultihogRepository } from './repository.js';
 
 const repositories = new Map();
+const coordinators = new Map();
 const failures = new Map();
 
 export async function initializeMultihog() {
@@ -25,6 +27,9 @@ export function initializeMultihogRoot(userRoot) {
     try {
         const repository = new MultihogRepository(userRoot);
         repositories.set(userRoot, repository);
+        const coordinator = new GenerationCoordinator(repository);
+        coordinator.start();
+        coordinators.set(userRoot, coordinator);
         failures.delete(userRoot);
         return repository;
     } catch (error) {
@@ -55,12 +60,16 @@ export function getMultihogStatus(userRoot) {
 }
 
 export function closeMultihogRepository(userRoot) {
+    coordinators.get(userRoot)?.stop();
+    coordinators.delete(userRoot);
     repositories.get(userRoot)?.close();
     repositories.delete(userRoot);
     failures.delete(userRoot);
 }
 
 export function closeAllMultihogRepositories() {
+    for (const coordinator of coordinators.values()) coordinator.stop();
+    coordinators.clear();
     for (const repository of repositories.values()) repository.close();
     repositories.clear();
     failures.clear();

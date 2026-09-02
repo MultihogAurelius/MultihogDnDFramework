@@ -109,8 +109,7 @@ export class AppStateClient {
     #renderReadyState() {
         if (this.#failed || this.#pendingWrites > 0) return;
         if (!this.startupReady) return this.#renderStatus('Database connected; finishing startup…', 'pending');
-        this.#renderStatus('All changes saved', 'saved');
-        setTimeout(() => { if (this.#banner?.dataset.state === 'saved') this.#banner.hidden = true; }, 2500);
+        if (this.#banner) this.#banner.hidden = true;
     }
 
     #notifyStartupReady() {
@@ -142,7 +141,7 @@ export class AppStateClient {
             });
             document.body.append(this.#banner);
         }
-        const colors = { error: '#9d2424', pending: '#315f88', saved: '#267147' };
+        const colors = { error: '#9d2424', pending: '#315f88' };
         this.#banner.style.background = colors[state] || colors.pending;
         this.#banner.dataset.state = state;
         this.#banner.textContent = message;

@@ -15,6 +15,7 @@ export const runtimeState = {
     renderRouterUI: null,
     runStateModelPass: null,
     checkRealtimeSceneArt: async () => {},
+    finalizeCyoaNarratorRender: () => {},
     refreshAgentManifest: async () => {},
     refreshImmersionView: async () => {},
     hasActiveDungeonMap: false,

@@ -81,4 +81,19 @@ describe('first-party runtime', () => {
         expect(sources).toContain('runtimeState.runStateModelPass');
         expect(sources).toContain('runtimeState.currentChatId');
     });
+
+    it('binds CYOA through the core message-render lifecycle without DOM observers', () => {
+        const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
+        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const cyoa = index.slice(
+            index.indexOf('// ── CYOA Clickable Choice Engine'),
+            index.indexOf('// ── CYOA Settings Popup'),
+        );
+        expect(core).toContain("import { notifyMessageRendered } from './scripts/message-render-service.js';");
+        expect(core).toContain('generationUpdate: true');
+        expect(cyoa).toContain('registerMessageRenderHandler');
+        expect(cyoa).not.toContain('new MutationObserver');
+        expect(cyoa).not.toContain('scheduleCyoaBind');
+        expect(cyoa).not.toContain('STREAM_TOKEN_RECEIVED');
+    });
 });

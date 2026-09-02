@@ -17,6 +17,7 @@ import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSit
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
+import { registerMessageRenderHandler } from '../../message-render-service.js';
 import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
 import { migrateAllEmbeddedPortraits, countEmbeddedPortraitDataUrls, purgeAllPortraitData, resolvePortraitDisplaySrc, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, isPortraitMigrationLocked, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
@@ -8323,17 +8324,20 @@ RULES:
             if (_cyoaGenerating) syncCyoaStreamingPlaceholders();
         }
 
-        function cyoaBindChoiceButtons({ allowFlatten = true } = {}) {
+        function cyoaBindChoiceButtons({ allowFlatten = true, root = document } = {}) {
             const s = getSettings();
             if (!s.cyoaConfig?.useButtonTags) return;
             if (!isCyoaEnabled(s)) return;
+            const blocks = root instanceof Element && root.matches('.mes_text')
+                ? [root]
+                : root.querySelectorAll(root === document ? '#chat .mes_text' : '.mes_text');
             // Welcome screen (no chat) + welcome_prompt/welcome system messages host ST
             // drawer chrome — never flatten/bind those as CYOA choices.
             if (isSillyTavernWelcomeScreen()) {
-                document.querySelectorAll('#chat .mes_text').forEach(repairHijackedSillyTavernChromeButtons);
+                blocks.forEach(repairHijackedSillyTavernChromeButtons);
                 return;
             }
-            document.querySelectorAll('#chat .mes_text').forEach(block => {
+            blocks.forEach(block => {
                 if (isSillyTavernWelcomeMesBlock(block)) {
                     repairHijackedSillyTavernChromeButtons(block);
                     return;
@@ -8368,23 +8372,19 @@ RULES:
             });
         }
 
-        function scheduleCyoaBind(delayMs = 0, opts = {}) {
-            setTimeout(() => {
-                updateCyoaStyle();
-                cyoaBindChoiceButtons(opts);
-            }, delayMs);
-        }
-
-        // The State Tracker's async GENERATION_ENDED handler is registered before
-        // this UI listener. Expose the DOM-only finalizer so it can run before the
-        // tracker starts its network pass, rather than making CYOA styling wait for it.
         function finalizeCyoaNarratorRender({ stopped = false } = {}) {
             setCyoaGenerating(false);
-            scheduleCyoaBind(0);
-            scheduleCyoaBind(250);
-            if (!stopped) scheduleCyoaBind(800);
+            updateCyoaStyle();
+            const latest = document.querySelector('#chat .mes:last-child');
+            if (latest) cyoaBindChoiceButtons({ root: latest, allowFlatten: true });
         }
-        globalThis._rpgFinalizeCyoaNarratorRender = finalizeCyoaNarratorRender;
+        runtimeState.finalizeCyoaNarratorRender = finalizeCyoaNarratorRender;
+
+        registerMessageRenderHandler(({ messageElement, streaming, generationUpdate }) => {
+            if (generationUpdate && !streaming) setCyoaGenerating(false);
+            updateCyoaStyle();
+            cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
+        });
 
         if (event_types.GENERATION_STARTED) {
             eventSource.on(event_types.GENERATION_STARTED, (...args) => {
@@ -8394,48 +8394,10 @@ RULES:
                 setCyoaGenerating(true);
             });
         }
-        // Re-bind after every generation (ST may re-render HTML slightly later)
-        eventSource.on(event_types.GENERATION_ENDED, () => {
-            finalizeCyoaNarratorRender();
-        });
-        eventSource.on(event_types.GENERATION_STOPPED, () => {
-            finalizeCyoaNarratorRender({ stopped: true });
-        });
-        // Also bind on chat load / message swipe
-        eventSource.on(event_types.CHAT_CHANGED, () => scheduleCyoaBind(300));
-        if (event_types.MESSAGE_SWIPED) eventSource.on(event_types.MESSAGE_SWIPED, () => scheduleCyoaBind(100));
-        if (event_types.MESSAGE_EDITED) eventSource.on(event_types.MESSAGE_EDITED, () => scheduleCyoaBind(100));
-        // During stream: refresh placeholder visibility only (no flatten)
-        if (event_types.MESSAGE_RECEIVED) eventSource.on(event_types.MESSAGE_RECEIVED, () => scheduleCyoaBind(50));
-        if (event_types.MESSAGE_UPDATED) eventSource.on(event_types.MESSAGE_UPDATED, () => scheduleCyoaBind(30));
-        if (event_types.MORE_MESSAGES_LOADED) eventSource.on(event_types.MORE_MESSAGES_LOADED, () => scheduleCyoaBind(100));
-        if (event_types.STREAM_TOKEN_RECEIVED) {
-            let _cyoaStreamTimer = null;
-            eventSource.on(event_types.STREAM_TOKEN_RECEIVED, () => {
-                if (_cyoaStreamTimer) clearTimeout(_cyoaStreamTimer);
-                _cyoaStreamTimer = setTimeout(() => syncCyoaStreamingPlaceholders(), 40);
-            });
-        }
-        // ST re-renders .mes_text from stored HTML and can undo flatten; watch for br-separated buttons.
-        let _cyoaMutTimer = null;
-        const _cyoaChatRoot = document.getElementById('chat');
-        if (_cyoaChatRoot) {
-            new MutationObserver(() => {
-                if (_cyoaGenerating) {
-                    syncCyoaStreamingPlaceholders();
-                    return;
-                }
-                if (_cyoaMutTimer) clearTimeout(_cyoaMutTimer);
-                _cyoaMutTimer = setTimeout(() => {
-                    if (document.querySelector('#chat .mes_text p:has(> button + br + button)')) {
-                        scheduleCyoaBind(0);
-                    }
-                }, 100);
-            }).observe(_cyoaChatRoot, { childList: true, subtree: true, characterData: true });
-        }
-        // Initial bind for existing chat history
-        scheduleCyoaBind(500);
-        scheduleCyoaBind(1500);
+        eventSource.on(event_types.GENERATION_ENDED, () => finalizeCyoaNarratorRender());
+        eventSource.on(event_types.GENERATION_STOPPED, () => finalizeCyoaNarratorRender({ stopped: true }));
+        updateCyoaStyle();
+        cyoaBindChoiceButtons();
 
         // ── CYOA Settings Popup ───────────────────────────────────────────────────
 

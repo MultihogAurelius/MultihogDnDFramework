@@ -2738,7 +2738,7 @@ export async function onGenerationEnded() {
     // CYOA decoration is independent of tracker state. Finalize it before this
     // handler awaits scanning or a State Tracker model pass.
     try {
-        globalThis._rpgFinalizeCyoaNarratorRender?.();
+        runtimeState.finalizeCyoaNarratorRender();
     } catch (error) {
         console.warn('[RPG Tracker] CYOA render finalization failed:', error);
     }

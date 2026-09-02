@@ -304,6 +304,7 @@ import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { registerUserMessageSubmitter } from './scripts/chat-submission-service.js';
+import { notifyMessageRendered } from './scripts/message-render-service.js';
 import { AudioPlayer } from './scripts/audio-player.js';
 import { MacroEnvBuilder } from './scripts/macros/engine/MacroEnvBuilder.js';
 import { MessageFormatter } from './scripts/message-formatter.js';
@@ -2171,6 +2172,12 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true 
 
     addCopyToCodeBlocks(messageElement);
     appendMediaToMessage(message, messageElement);
+    notifyMessageRendered({
+        messageElement: messageElement[0],
+        messageId,
+        message,
+        streaming: false,
+    });
 }
 
 /**
@@ -2824,6 +2831,12 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
     messageElement.find('.mes_text').html(messageHTML);
+    notifyMessageRendered({
+        messageElement: messageElement[0],
+        messageId,
+        message: mes,
+        streaming: false,
+    });
     addCopyToCodeBlocks(messageElement);
 
     // Set the swipes counter for all non-user messages.
@@ -3877,6 +3890,13 @@ class StreamingProcessor {
                 } else {
                     this.messageTextDom.innerHTML = formattedText;
                 }
+                notifyMessageRendered({
+                    messageElement: this.messageDom,
+                    messageId,
+                    message: chat[messageId],
+                    streaming: !isFinal,
+                    generationUpdate: true,
+                });
             }
 
             const timePassed = formatGenerationTimer(this.timeStarted, currentTime, currentTokenCount, this.reasoningHandler.getDuration(), this.timeToFirstToken);
@@ -8558,6 +8578,12 @@ async function messageEditCancel(messageId = this_edit_mes_id) {
         ));
     appendMediaToMessage(chat[messageId], thisMesDiv);
     addCopyToCodeBlocks(thisMesDiv);
+    notifyMessageRendered({
+        messageElement: thisMesDiv[0],
+        messageId,
+        message: chat[messageId],
+        streaming: false,
+    });
 
     const reasoningEditDone = thisMesBlock.find('.mes_reasoning_edit_cancel:visible');
     if (reasoningEditDone.length > 0) {
@@ -8652,6 +8678,12 @@ async function messageEditDone(div) {
     mesBlock.find('.mes_bias').append(messageFormatting(bias, '', false, false, -1, {}, false));
     appendMediaToMessage(mes, div.closest('.mes'));
     addCopyToCodeBlocks(div.closest('.mes'));
+    notifyMessageRendered({
+        messageElement: div.closest('.mes')[0],
+        messageId: this_edit_mes_id,
+        message: mes,
+        streaming: false,
+    });
 
     const reasoningEditDone = mesBlock.find('.mes_reasoning_edit_done:visible');
     if (reasoningEditDone.length > 0) {

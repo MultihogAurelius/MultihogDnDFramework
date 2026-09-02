@@ -1003,7 +1003,7 @@ export class LorebookRepository {
             const tombstones = this.database.prepare('SELECT filename FROM projection_tombstones').all();
             for (const row of tombstones) {
                 fs.rmSync(path.join(this.worldsDirectory, row.filename), { force: true });
-                this.#immediateTransaction(() => {
+                this.#recoveryTransaction(() => {
                     this.database.prepare('DELETE FROM projection_tombstones WHERE filename = ?').run(row.filename);
                 });
             }
@@ -1024,7 +1024,7 @@ export class LorebookRepository {
                     || currentChecksum !== renderedChecksum;
                 if (requiresWrite) writeFileAtomicSync(destination, rendered, 'utf8');
                 if (requiresWrite || Number(book.projection_dirty) === 1) {
-                    this.#immediateTransaction(() => {
+                    this.#recoveryTransaction(() => {
                         this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0, projected_revision = revision,
                             projection_checksum = ? WHERE id = ?`).run(renderedChecksum, book.id);
                     });
@@ -1063,6 +1063,7 @@ export class LorebookRepository {
     #recoveryTransaction(callback, requestedMutationId = '') {
         const recovery = getRegisteredRecoveryLog(this.userRoot);
         if (!recovery) return this.#immediateTransaction(callback);
+        recovery.reconcileCommittedLedger(this.database);
         const sequence = recovery.reserveSequence();
         const mutationId = requestedMutationId || `lore:${crypto.randomUUID()}`;
         const requestChecksum = checksum(json({ mutationId }));
@@ -1092,6 +1093,7 @@ export class LorebookRepository {
         const temporaryFiles = [];
         let result;
         const recovery = getRegisteredRecoveryLog(this.userRoot);
+        recovery?.reconcileCommittedLedger(this.database);
         const sequence = recovery?.reserveSequence();
         const recoveryMutationId = requestedMutationId || `lore:${crypto.randomUUID()}`;
         const requestChecksum = checksum(json({ mutationId: recoveryMutationId }));
@@ -1134,16 +1136,11 @@ export class LorebookRepository {
             try {
                 this.testHooks.beforeProjectionPublish?.(item);
                 fs.renameSync(item.temporary, item.destination);
-                this.database.exec('BEGIN IMMEDIATE');
-                try {
+                this.#recoveryTransaction(() => {
                     this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0,
                         projected_revision = revision, projection_checksum = ? WHERE id = ?`)
                         .run(checksum(item.serialized), item.bookId);
-                    this.database.exec('COMMIT');
-                } catch (error) {
-                    this.database.exec('ROLLBACK');
-                    throw error;
-                }
+                });
             } catch (error) {
                 projectionFailures.push({ bookId: item.bookId, error });
                 fs.rmSync(item.temporary, { force: true });
@@ -1154,7 +1151,7 @@ export class LorebookRepository {
             try {
                 this.testHooks.beforeProjectionDelete?.(row.filename);
                 fs.rmSync(path.join(this.worldsDirectory, row.filename), { force: true });
-                this.#immediateTransaction(() => {
+                this.#recoveryTransaction(() => {
                     this.database.prepare('DELETE FROM projection_tombstones WHERE filename = ?').run(row.filename);
                 });
             } catch (error) {

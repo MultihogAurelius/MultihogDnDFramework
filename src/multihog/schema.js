@@ -31,6 +31,15 @@ export function ensureMultihogSchema(database) {
             committed_at INTEGER NOT NULL
         ) STRICT;
         CREATE INDEX IF NOT EXISTS multihog_receipts_time ON multihog_mutation_receipts(committed_at);
+        CREATE TABLE IF NOT EXISTS multihog_generation_receipts (
+            mutation_id TEXT PRIMARY KEY,
+            request_checksum TEXT NOT NULL,
+            response_json TEXT NOT NULL CHECK (json_valid(response_json)),
+            commit_sequence INTEGER NOT NULL,
+            committed_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_generation_receipts_time
+            ON multihog_generation_receipts(committed_at);
         CREATE TABLE IF NOT EXISTS multihog_lifecycle_events (
             sequence INTEGER PRIMARY KEY AUTOINCREMENT,
             event_type TEXT NOT NULL,

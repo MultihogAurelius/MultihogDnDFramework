@@ -22,6 +22,14 @@ export class UserStateRedoLog {
         this.frames = this.#readFrames();
         try { this.coveredThrough = Number(JSON.parse(fs.readFileSync(this.coveragePath, 'utf8')).sequence || 0); }
         catch { this.coveredThrough = 0; }
+        this.pendingPrepared = new Map();
+        for (const frame of this.frames) {
+            if (frame.kind === 'PREPARED' && Number(frame.sequence) > this.coveredThrough) {
+                this.pendingPrepared.set(Number(frame.sequence), frame.mutationId);
+            } else if (frame.kind === 'COMMITTED') {
+                this.pendingPrepared.delete(Number(frame.sequence));
+            }
+        }
         this.lastHash = this.frames.at(-1)?.frameHash || '0'.repeat(64);
         this.nextSequence = Math.max(Number(floorSequence) || 0,
             this.frames.reduce((value, frame) => Math.max(value, Number(frame.sequence) || 0), 0)) + 1;
@@ -86,11 +94,12 @@ export class UserStateRedoLog {
             changesets: encodedChangesets,
             at: Date.now(),
         });
+        this.pendingPrepared.set(Number(sequence), mutationId);
         return sequence;
     }
 
     commit(sequence, mutationId, resultChecksum) {
-        return this.#append({
+        const frame = this.#append({
             version: 1,
             kind: 'COMMITTED',
             sequence,
@@ -98,6 +107,19 @@ export class UserStateRedoLog {
             resultChecksum,
             at: Date.now(),
         });
+        this.pendingPrepared.delete(Number(sequence));
+        return frame;
+    }
+
+    /** Finish bookkeeping only when the authoritative DB proves that PREPARED committed. */
+    reconcileCommittedLedger(database) {
+        const read = database.prepare('SELECT mutation_id, result_checksum FROM user_commit_ledger WHERE sequence = ?');
+        for (const [sequence, mutationId] of this.pendingPrepared) {
+            const row = read.get(sequence);
+            if (!row) continue; // Rolled back or interrupted before SQLite commit.
+            if (row.mutation_id !== mutationId) throw new Error(`Recovery ledger mismatch at sequence ${sequence}.`);
+            this.commit(sequence, mutationId, row.result_checksum);
+        }
     }
 
     hasCommit(sequence, mutationId) {
@@ -142,6 +164,9 @@ export class UserStateRedoLog {
         this.coveredThrough = Math.max(this.coveredThrough, floor);
         fs.writeFileSync(this.coveragePath, JSON.stringify({ sequence: this.coveredThrough, at: Date.now() }), { flush: true });
         this.frames = rewritten;
+        for (const sequence of this.pendingPrepared.keys()) {
+            if (sequence <= floor) this.pendingPrepared.delete(sequence);
+        }
         this.lastHash = rewritten.at(-1)?.frameHash || '0'.repeat(64);
         return { prunedThrough: floor, remainingFrames: rewritten.length };
     }

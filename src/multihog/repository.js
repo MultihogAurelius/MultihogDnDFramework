@@ -12,6 +12,7 @@ import {
     MultihogStateError,
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
+import { commitGenerationMutation } from './generation-transaction.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -127,6 +128,7 @@ function applyOperations(current, operations) {
 export class MultihogRepository {
     constructor(userRoot, options = {}) {
         this.userRoot = userRoot;
+        this.testHooks = options.testHooks || {};
         this.databasePath = options.databasePath || userStateDatabasePath(userRoot);
         this.database = new DatabaseSync(this.databasePath, {
             allowExtension: false,
@@ -261,6 +263,7 @@ export class MultihogRepository {
         const requestChecksum = checksum(request);
         const now = Date.now();
         const recovery = getRegisteredRecoveryLog(this.userRoot);
+        recovery?.reconcileCommittedLedger(this.database);
         const sequence = recovery?.reserveSequence();
         this.database.exec('BEGIN IMMEDIATE');
         const sessions = recovery ? RECOVERY_TABLES.map(table => ({ table,
@@ -368,35 +371,33 @@ export class MultihogRepository {
         }));
     }
 
-    saveGenerationProfile({ id = crypto.randomUUID(), name, provider, config = {}, secretRefs = {}, expectedRevision = 0 }) {
+    saveGenerationProfile({ id = null, name, provider, config = {}, secretRefs = {}, expectedRevision = 0, mutationId }) {
         if (!name || !provider || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
             throw new MultihogStateError('A profile name, provider, and expectedRevision are required.', 'INVALID_PROFILE', 400);
         }
+        if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         const forbidden = Object.keys(config).filter(key => /(?:secret|password|api.?key|token)$/i.test(key));
         if (forbidden.length) {
             throw new MultihogStateError('Generation profiles may contain secret references, never secret values.',
                 'SECRET_VALUE_REJECTED', 400, { fields: forbidden });
         }
         const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const current = this.database.prepare('SELECT revision FROM multihog_generation_profiles WHERE id = ?').get(id);
-            const actualRevision = Number(current?.revision || 0);
-            if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
-            const revision = actualRevision + 1;
-            this.database.prepare(`INSERT INTO multihog_generation_profiles(
+        return commitGenerationMutation(this, { mutationId,
+            request: { action: 'generation.profile', id, name, provider, config, secretRefs, expectedRevision }, apply: () => {
+                const profileId = id || crypto.randomUUID();
+                const current = this.database.prepare('SELECT revision FROM multihog_generation_profiles WHERE id = ?').get(profileId);
+                const actualRevision = Number(current?.revision || 0);
+                if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
+                const revision = actualRevision + 1;
+                this.database.prepare(`INSERT INTO multihog_generation_profiles(
                 id, name, provider, config_json, secret_refs_json, revision, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET name = excluded.name, provider = excluded.provider,
                 config_json = excluded.config_json, secret_refs_json = excluded.secret_refs_json,
                 revision = excluded.revision, updated_at = excluded.updated_at`)
-                .run(id, name, provider, serialize(config), serialize(secretRefs), revision, now, now);
-            this.database.exec('COMMIT');
-            return { id, name, provider, revision, config: clone(config), secretRefs: clone(secretRefs), updatedAt: now };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
+                    .run(profileId, name, provider, serialize(config), serialize(secretRefs), revision, now, now);
+                return { id: profileId, name, provider, revision, config: clone(config), secretRefs: clone(secretRefs), updatedAt: now };
+            } });
     }
 
     getGenerationRun(runId) {
@@ -437,126 +438,124 @@ export class MultihogRepository {
 
     completePromptSnapshotJob({ jobId, leaseToken }) {
         const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+        const result = commitGenerationMutation(this, {
+            mutationId: `prompt-snapshot:${jobId}:${leaseToken}`,
+            request: { action: 'prompt-snapshot', jobId, leaseToken }, apply: () => {
+                const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
                 WHERE id = ? AND kind = 'prompt-snapshot'`).get(String(jobId || ''));
-            if (!job) throw new MultihogStateError('Prompt snapshot job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
-            if (job.status !== 'running' || job.lease_token !== leaseToken) {
-                throw new MultihogStateError('Prompt snapshot job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
-            }
-            const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(job.run_id);
-            const chat = this.database.prepare(`SELECT c.*, o.kind AS owner_kind, o.external_key AS owner_external_key,
+                if (!job) throw new MultihogStateError('Prompt snapshot job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+                if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
+                    throw new MultihogStateError('Prompt snapshot job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                }
+                const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(job.run_id);
+                const chat = this.database.prepare(`SELECT c.*, o.kind AS owner_kind, o.external_key AS owner_external_key,
                 o.aliases_json AS owner_aliases_json FROM chats c
                 JOIN chat_owners o ON o.id = c.owner_id WHERE c.id = ? AND c.deleted_at IS NULL`).get(job.chat_id);
-            if (!run || !chat) throw new MultihogStateError('Generation chat is unavailable.', 'GENERATION_CHAT_NOT_FOUND', 404);
-            const draft = this.database.prepare(`SELECT base_chat_revision FROM chat_stream_drafts
+                if (!run || !chat) throw new MultihogStateError('Generation chat is unavailable.', 'GENERATION_CHAT_NOT_FOUND', 404);
+                const draft = this.database.prepare(`SELECT base_chat_revision FROM chat_stream_drafts
                 WHERE draft_id = ? AND chat_id = ?`).get(run.draft_id, chat.id);
-            if (!draft || Number(draft.base_chat_revision) !== Number(chat.revision)) {
-                throw new MultihogStateError('The chat changed after this turn was queued. Reload before generating.',
-                    'PROMPT_SNAPSHOT_REVISION_CONFLICT', 409, {
-                        expectedRevision: draft ? Number(draft.base_chat_revision) : null,
-                        actualRevision: Number(chat.revision),
-                    });
-            }
+                if (!draft || Number(draft.base_chat_revision) !== Number(chat.revision)) {
+                    throw new MultihogStateError('The chat changed after this turn was queued. Reload before generating.',
+                        'PROMPT_SNAPSHOT_REVISION_CONFLICT', 409, {
+                            expectedRevision: draft ? Number(draft.base_chat_revision) : null,
+                            actualRevision: Number(chat.revision),
+                        });
+                }
 
-            const messages = this.database.prepare(`SELECT message_id, ordinal, payload_json, payload_checksum, revision
+                const messages = this.database.prepare(`SELECT message_id, ordinal, payload_json, payload_checksum, revision
                 FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(chat.id).map(row => ({
-                id: row.message_id,
-                ordinal: Number(row.ordinal),
-                revision: Number(row.revision),
-                checksum: row.payload_checksum,
-                payload: parse(row.payload_json, {}),
-            }));
-            const componentRows = this.database.prepare(`SELECT scope_type, scope_id, component_name, revision,
+                    id: row.message_id,
+                    ordinal: Number(row.ordinal),
+                    revision: Number(row.revision),
+                    checksum: row.payload_checksum,
+                    payload: parse(row.payload_json, {}),
+                }));
+                const componentRows = this.database.prepare(`SELECT scope_type, scope_id, component_name, revision,
                 payload, checksum FROM multihog_components
                 WHERE (scope_type = 'global' AND scope_id = 'current')
                    OR (scope_type = 'campaign' AND scope_id = ?)
                 ORDER BY scope_type, component_name`).all(chat.id);
-            const components = {};
-            for (const row of componentRows) {
-                components[row.component_name] = {
-                    scope: row.scope_type,
-                    revision: Number(row.revision),
-                    checksum: row.checksum,
-                    value: parse(row.payload, {}),
-                };
-            }
-            const campaignConfig = components[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]?.value || {};
-            const scopeId = String(campaignConfig.lorebookScopeId || chat.id);
-            const scopeRow = this.database.prepare('SELECT state_json, revision FROM scope_state WHERE scope_id = ?').get(scopeId);
-            const scopeState = parse(scopeRow?.state_json, {});
-            const activeIds = [...new Set([
-                ...(scopeState.activeRouterKeys || []),
-                ...(scopeState.activeWorldKeys || []),
-                ...(scopeState.keywordActivatedKeys || []),
-            ].map(value => String(value || '').trim()).filter(Boolean))];
-            const activeLore = activeIds.length ? this.database.prepare(`SELECT e.public_id, e.category, e.label,
+                const components = {};
+                for (const row of componentRows) {
+                    components[row.component_name] = {
+                        scope: row.scope_type,
+                        revision: Number(row.revision),
+                        checksum: row.checksum,
+                        value: parse(row.payload, {}),
+                    };
+                }
+                const campaignConfig = components[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]?.value || {};
+                const scopeId = String(campaignConfig.lorebookScopeId || chat.id);
+                const scopeRow = this.database.prepare('SELECT state_json, revision FROM scope_state WHERE scope_id = ?').get(scopeId);
+                const scopeState = parse(scopeRow?.state_json, {});
+                const activeIds = [...new Set([
+                    ...(scopeState.activeRouterKeys || []),
+                    ...(scopeState.activeWorldKeys || []),
+                    ...(scopeState.keywordActivatedKeys || []),
+                ].map(value => String(value || '').trim()).filter(Boolean))];
+                const activeLore = activeIds.length ? this.database.prepare(`SELECT e.public_id, e.category, e.label,
                 e.content, e.search_keywords, e.revision, l.name AS book_name
                 FROM entries e JOIN lorebooks l ON l.id = e.lorebook_id
                 JOIN scope_books sb ON sb.lorebook_id = l.id
                 WHERE sb.scope_id = ? AND e.public_id IN (${activeIds.map(() => '?').join(',')})
                 ORDER BY e.public_id COLLATE NOCASE`).all(scopeId, ...activeIds).map(row => ({
-                id: row.public_id,
-                category: row.category,
-                label: row.label,
-                content: row.content,
-                keywords: row.search_keywords,
-                revision: Number(row.revision),
-                book: row.book_name,
-            })) : [];
+                    id: row.public_id,
+                    category: row.category,
+                    label: row.label,
+                    content: row.content,
+                    keywords: row.search_keywords,
+                    revision: Number(row.revision),
+                    book: row.book_name,
+                })) : [];
 
-            const snapshotBody = {
-                version: 1,
-                runId: run.id,
-                capturedAt: now,
-                inputRevisions: parse(run.input_revisions_json, {}),
-                profile: parse(run.profile_snapshot_json, {}),
-                chat: {
-                    id: chat.id,
-                    revision: Number(chat.revision),
-                    displayName: chat.display_name,
-                    metadata: parse(chat.metadata_json, {}),
-                    owner: {
-                        id: chat.owner_id,
-                        kind: chat.owner_kind,
-                        externalKey: chat.owner_external_key,
-                        aliases: parse(chat.owner_aliases_json, []),
+                const snapshotBody = {
+                    version: 1,
+                    runId: run.id,
+                    capturedAt: now,
+                    inputRevisions: parse(run.input_revisions_json, {}),
+                    profile: parse(run.profile_snapshot_json, {}),
+                    chat: {
+                        id: chat.id,
+                        revision: Number(chat.revision),
+                        displayName: chat.display_name,
+                        metadata: parse(chat.metadata_json, {}),
+                        owner: {
+                            id: chat.owner_id,
+                            kind: chat.owner_kind,
+                            externalKey: chat.owner_external_key,
+                            aliases: parse(chat.owner_aliases_json, []),
+                        },
+                        messages,
                     },
-                    messages,
-                },
-                components,
-                lore: {
-                    scopeId,
-                    revision: Number(scopeRow?.revision || 0),
-                    activeIds,
-                    activeEntries: activeLore,
-                },
-            };
-            const promptSnapshot = { ...snapshotBody, checksum: checksum(snapshotBody) };
-            this.database.prepare(`UPDATE multihog_generation_runs SET prompt_snapshot_json = ?, updated_at = ?
+                    components,
+                    lore: {
+                        scopeId,
+                        revision: Number(scopeRow?.revision || 0),
+                        activeIds,
+                        activeEntries: activeLore,
+                    },
+                };
+                const promptSnapshot = { ...snapshotBody, checksum: checksum(snapshotBody) };
+                this.database.prepare(`UPDATE multihog_generation_runs SET prompt_snapshot_json = ?, updated_at = ?
                 WHERE id = ?`).run(serialize(promptSnapshot), now, run.id);
-            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                 error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
                 WHERE id = ?`).run(serialize({ checksum: promptSnapshot.checksum }), now, now, job.id);
-            this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                 event_type, chat_id, generation_id, chat_revision, component_revisions_json,
                 mutation_id, payload_json, committed_at
             ) VALUES ('prompt:snapshot-committed', ?, ?, ?, ?, ?, ?, ?)`).run(
-                chat.id,
-                run.id,
-                Number(chat.revision),
-                serialize(Object.fromEntries(componentRows.map(row => [row.component_name, Number(row.revision)]))),
-                `prompt-snapshot:${job.id}`,
-                serialize({ jobId: job.id, checksum: promptSnapshot.checksum }),
-                now,
-            );
-            this.database.exec('COMMIT');
-            return { jobId: job.id, runId: run.id, checksum: promptSnapshot.checksum, snapshot: promptSnapshot };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
+                    chat.id,
+                    run.id,
+                    Number(chat.revision),
+                    serialize(Object.fromEntries(componentRows.map(row => [row.component_name, Number(row.revision)]))),
+                    `prompt-snapshot:${job.id}`,
+                    serialize({ jobId: job.id, checksum: promptSnapshot.checksum }),
+                    now,
+                );
+                return { jobId: job.id, runId: run.id, checksum: promptSnapshot.checksum };
+            } });
+        return { ...result, snapshot: this.getGenerationRun(result.runId).promptSnapshot };
     }
 
     claimNextJob({ leaseMs = 30_000, kinds = null } = {}) {
@@ -565,13 +564,8 @@ export class MultihogRepository {
             ? [...new Set(kinds.map(value => String(value || '').trim()).filter(Boolean))]
             : null;
         if (Array.isArray(selectedKinds) && !selectedKinds.length) return null;
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', lease_token = NULL,
-                lease_expires_at = NULL, updated_at = ? WHERE status = 'running' AND lease_expires_at < ?`)
-                .run(now, now);
-            const kindFilter = selectedKinds ? `AND j.kind IN (${selectedKinds.map(() => '?').join(',')})` : '';
-            const row = this.database.prepare(`SELECT j.* FROM multihog_generation_jobs j
+        const kindFilter = selectedKinds ? `AND j.kind IN (${selectedKinds.map(() => '?').join(',')})` : '';
+        const ready = this.database.prepare(`SELECT j.* FROM multihog_generation_jobs j
                 WHERE j.status IN ('queued', 'waiting_retry')
                   AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)
                   ${kindFilter}
@@ -580,157 +574,181 @@ export class MultihogRepository {
                     LEFT JOIN multihog_generation_jobs parent ON parent.id = dep.value
                     WHERE parent.id IS NULL OR parent.status NOT IN ('succeeded', 'waived')
                   )
-                ORDER BY j.created_at, j.id LIMIT 1`).get(now, ...(selectedKinds || []));
-            if (!row) {
-                this.database.exec('COMMIT');
-                return null;
-            }
-            const leaseToken = crypto.randomUUID();
-            const attempt = Number(row.attempt_count) + 1;
-            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'running', attempt_count = ?,
+                ORDER BY j.created_at, j.id LIMIT 1`);
+        // Idle polls must not write receipts, recovery frames or WAL pages.
+        const expired = this.database.prepare(`SELECT id FROM multihog_generation_jobs
+            WHERE status = 'running' AND lease_expires_at <= ? LIMIT 1`).get(now);
+        if (!expired && !ready.get(now, ...(selectedKinds || []))) return null;
+        const result = commitGenerationMutation(this, {
+            mutationId: `job-claim:${crypto.randomUUID()}`,
+            request: { action: 'job.claim', kinds: selectedKinds, leaseMs }, apply: () => {
+                const expiredJobs = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+                WHERE status = 'running' AND lease_expires_at <= ?`).all(now);
+                for (const job of expiredJobs) {
+                    this.#failJobWithinTransaction(job, { code: 'GENERATION_JOB_LEASE_EXPIRED',
+                        message: 'The worker did not finish before its lease expired.' }, now);
+                }
+                const row = ready.get(now, ...(selectedKinds || []));
+                if (!row) return null;
+                const leaseToken = crypto.randomUUID();
+                const attempt = Number(row.attempt_count) + 1;
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'running', attempt_count = ?,
                 lease_token = ?, lease_expires_at = ?, next_attempt_at = NULL, updated_at = ? WHERE id = ?`)
-                .run(attempt, leaseToken, now + Math.max(1_000, Number(leaseMs) || 30_000), now, row.id);
-            if (row.kind === 'narrator') {
-                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming', updated_at = ? WHERE id = ?`)
-                    .run(now, row.run_id);
+                    .run(attempt, leaseToken, now + Math.max(1_000, Number(leaseMs) || 30_000), now, row.id);
+                if (row.kind === 'narrator') {
+                    this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming', updated_at = ? WHERE id = ?`)
+                        .run(now, row.run_id);
+                }
+                return { id: row.id, runId: row.run_id, leaseToken };
+            } });
+        return result ? { ...this.getGenerationRun(result.runId).jobs.find(job => job.id === result.id),
+            leaseToken: result.leaseToken } : null;
+    }
+
+    #failJobWithinTransaction(job, error, now) {
+        if (Number(job.attempt_count) < 4) {
+            const delay = RETRY_DELAYS_MS[Math.max(0, Number(job.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'waiting_retry', error_json = ?,
+                next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
+                .run(serialize(error), now + delay, now, job.id);
+        } else {
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'failed', error_json = ?,
+                lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
+                .run(serialize(error), now, now, job.id);
+            if (job.required) {
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'barrier_failed', error_json = ?,
+                    updated_at = ? WHERE id = ?`).run(serialize({ code: 'TURN_BARRIER_FAILED', jobId: job.id }), now, job.run_id);
             }
-            this.database.exec('COMMIT');
-            return { ...this.getGenerationRun(row.run_id).jobs.find(job => job.id === row.id), leaseToken };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
         }
     }
 
     completeJob({ jobId, leaseToken, output = null, error = null }) {
         const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
-            if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
-            if (job.status !== 'running' || job.lease_token !== leaseToken) {
-                throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
-            }
-            if (!error && job.kind === 'narrator') {
-                throw new MultihogStateError('Narrator jobs must be finalized with their durable stream draft.',
-                    'NARRATOR_FINALIZATION_REQUIRED', 409);
-            }
-            if (!error && job.kind === 'prompt-snapshot') {
-                throw new MultihogStateError('Prompt snapshot jobs must commit their validated snapshot.',
-                    'PROMPT_SNAPSHOT_REQUIRED', 409);
-            }
-            if (!error) {
-                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
+        const result = commitGenerationMutation(this, {
+            mutationId: `job-complete:${jobId}:${leaseToken}`,
+            request: { action: 'job.complete', jobId, leaseToken, output, error }, apply: () => {
+                const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
+                if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+                if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
+                    throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                }
+                if (!error && job.kind === 'narrator') {
+                    throw new MultihogStateError('Narrator jobs must be finalized with their durable stream draft.',
+                        'NARRATOR_FINALIZATION_REQUIRED', 409);
+                }
+                if (!error && job.kind === 'prompt-snapshot') {
+                    throw new MultihogStateError('Prompt snapshot jobs must commit their validated snapshot.',
+                        'PROMPT_SNAPSHOT_REQUIRED', 409);
+                }
+                if (!error) {
+                    this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(serialize(output), now, now, job.id);
-                const remaining = Number(this.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
+                    const remaining = Number(this.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
                     WHERE run_id = ? AND required = 1 AND status NOT IN ('succeeded', 'waived', 'cancelled')`).get(job.run_id).count);
-                const runStatus = this.database.prepare('SELECT status FROM multihog_generation_runs WHERE id = ?').get(job.run_id)?.status;
-                if (!remaining && runStatus === 'streaming') {
-                    this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', updated_at = ?,
+                    const runStatus = this.database.prepare('SELECT status FROM multihog_generation_runs WHERE id = ?').get(job.run_id)?.status;
+                    if (!remaining && runStatus === 'streaming') {
+                        this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', updated_at = ?,
                         finalized_at = ? WHERE id = ?`).run(now, now, job.run_id);
-                    this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                        this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                         event_type, chat_id, generation_id, component_revisions_json,
                         mutation_id, payload_json, committed_at
                     ) VALUES ('turn:barrier-satisfied', ?, ?, '{}', ?, '{}', ?)`)
-                        .run(job.chat_id, job.run_id, `job-complete:${job.id}`, now);
+                            .run(job.chat_id, job.run_id, `job-complete:${job.id}`, now);
+                    }
+                } else {
+                    this.#failJobWithinTransaction(job, error, now);
                 }
-            } else if (Number(job.attempt_count) < 4) {
-                const delay = RETRY_DELAYS_MS[Math.max(0, Number(job.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
-                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'waiting_retry', error_json = ?,
-                    next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
-                    .run(serialize(error), now + delay, now, job.id);
-            } else {
-                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'failed', error_json = ?,
-                    lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
-                    .run(serialize(error), now, now, job.id);
-                if (job.required) {
-                    this.database.prepare(`UPDATE multihog_generation_runs SET status = 'barrier_failed', error_json = ?,
-                        updated_at = ? WHERE id = ?`).run(serialize({ code: 'TURN_BARRIER_FAILED', jobId: job.id }), now, job.run_id);
-                }
-            }
-            this.database.exec('COMMIT');
-            return this.getGenerationRun(job.run_id);
-        } catch (caught) {
-            this.database.exec('ROLLBACK');
-            throw caught;
-        }
+                return { runId: job.run_id };
+            } });
+        return this.getGenerationRun(result.runId);
     }
 
     retryGeneration(runId) {
         const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const run = this.database.prepare('SELECT id FROM multihog_generation_runs WHERE id = ?').get(runId);
-            if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
-            const result = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,
+        const result = commitGenerationMutation(this, {
+            mutationId: `generation-retry:${crypto.randomUUID()}`,
+            request: { action: 'generation.retry', runId }, apply: () => {
+                const run = this.database.prepare('SELECT id FROM multihog_generation_runs WHERE id = ?').get(runId);
+                if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+                const result = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,
                 next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
                 completed_at = NULL, updated_at = ? WHERE run_id = ? AND status = 'failed'`).run(now, runId);
-            this.database.prepare(`UPDATE multihog_generation_runs SET status = 'queued', error_json = NULL, updated_at = ?
+                this.database.prepare(`UPDATE multihog_generation_runs SET
+                status = CASE WHEN selected_variant_id IS NULL THEN 'queued' ELSE 'streaming' END,
+                error_json = NULL, updated_at = ?
                 WHERE id = ? AND status IN ('failed', 'barrier_failed')`).run(now, runId);
-            this.database.exec('COMMIT');
-            return { retried: Number(result.changes), run: this.getGenerationRun(runId) };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
+                return { retried: Number(result.changes) };
+            } });
+        return { ...result, run: this.getGenerationRun(runId) };
     }
 
     waiveFailedJobs({ runId, jobIds, inputRevisions, mutationId }) {
         if (!mutationId || !Array.isArray(jobIds) || !jobIds.length) {
             throw new MultihogStateError('A mutationId and failed job IDs are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        const run = this.getGenerationRun(runId);
-        if (serialize(run.inputRevisions) !== serialize(inputRevisions || {})) {
-            throw new MultihogStateError('The stale-state waiver no longer matches this run.', 'STALE_WAIVER_REVISION_CONFLICT', 409);
-        }
-        const failed = run.jobs.filter(job => job.required && job.status === 'failed').map(job => job.id);
-        if (jobIds.some(id => !failed.includes(id))) {
-            throw new MultihogStateError('Only named failed required jobs can be waived.', 'INVALID_STALE_WAIVER', 400);
-        }
-        if (run.jobs.some(job => job.kind === 'narrator' && jobIds.includes(job.id))) {
-            throw new MultihogStateError('A failed Narrator job cannot be waived.', 'NARRATOR_WAIVER_REJECTED', 400);
-        }
         const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const waiverId = crypto.randomUUID();
-            this.database.prepare(`INSERT INTO multihog_stale_waivers(
+        const result = commitGenerationMutation(this, { mutationId,
+            request: { action: 'generation.waive', runId, jobIds, inputRevisions }, apply: () => {
+                const run = this.getGenerationRun(runId);
+                if (serialize(run.inputRevisions) !== serialize(inputRevisions || {})) {
+                    throw new MultihogStateError('The stale-state waiver no longer matches this run.', 'STALE_WAIVER_REVISION_CONFLICT', 409);
+                }
+                const failed = run.jobs.filter(job => job.required && job.status === 'failed').map(job => job.id);
+                if (jobIds.some(id => !failed.includes(id))) {
+                    throw new MultihogStateError('Only named failed required jobs can be waived.', 'INVALID_STALE_WAIVER', 400);
+                }
+                if (run.jobs.some(job => job.kind === 'narrator' && jobIds.includes(job.id))) {
+                    throw new MultihogStateError('A failed Narrator job cannot be waived.', 'NARRATOR_WAIVER_REJECTED', 400);
+                }
+                if (run.jobs.some(job => job.kind === 'prompt-snapshot' && jobIds.includes(job.id))) {
+                    throw new MultihogStateError('A validated prompt snapshot is required before generation.',
+                        'PROMPT_SNAPSHOT_WAIVER_REJECTED', 400);
+                }
+                const waiverId = crypto.randomUUID();
+                this.database.prepare(`INSERT INTO multihog_stale_waivers(
                 id, run_id, chat_id, failed_job_ids_json, input_revisions_json, mutation_id, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(waiverId, runId, run.chatId, serialize(jobIds),
-                serialize(inputRevisions || {}), mutationId, now);
-            const update = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'waived', updated_at = ?,
+                    serialize(inputRevisions || {}), mutationId, now);
+                const update = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'waived', updated_at = ?,
                 completed_at = ? WHERE id = ? AND run_id = ? AND status = 'failed'`);
-            for (const jobId of jobIds) update.run(now, now, jobId, runId);
-            const remaining = Number(this.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
+                for (const jobId of jobIds) update.run(now, now, jobId, runId);
+                const remaining = Number(this.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
                 WHERE run_id = ? AND required = 1 AND status NOT IN ('succeeded', 'waived', 'cancelled')`).get(runId).count);
-            if (!remaining) {
-                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', error_json = NULL,
+                if (!remaining) {
+                    this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', error_json = NULL,
                     updated_at = ?, finalized_at = coalesce(finalized_at, ?) WHERE id = ?`).run(now, now, runId);
-            }
-            this.database.exec('COMMIT');
-            return { waiverId, waivedJobIds: jobIds, run: this.getGenerationRun(runId) };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
+                } else {
+                    this.database.prepare(`UPDATE multihog_generation_runs SET
+                    status = CASE WHEN selected_variant_id IS NULL THEN 'queued' ELSE 'streaming' END,
+                    error_json = NULL, updated_at = ? WHERE id = ? AND status = 'barrier_failed'
+                    AND NOT EXISTS (SELECT 1 FROM multihog_generation_jobs
+                        WHERE run_id = ? AND required = 1 AND status = 'failed')`).run(now, runId, runId);
+                }
+                return { waiverId, waivedJobIds: jobIds };
+            } });
+        return { ...result, run: this.getGenerationRun(runId) };
     }
 
     abortGeneration(runId) {
         const now = Date.now();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
+        const result = commitGenerationMutation(this, {
+            mutationId: `generation-abort:${crypto.randomUUID()}`,
+            request: { action: 'generation.abort', runId }, apply: () => {
+                const run = this.getGenerationRun(runId);
+                if (run.selectedVariantId && run.jobs.some(job => job.required
+                    && !['succeeded', 'waived', 'cancelled'].includes(job.status))) {
+                    throw new MultihogStateError('The reply is committed. Required post-turn work must finish or be explicitly waived.',
+                        'TURN_BARRIER_ABORT_REJECTED', 409);
+                }
+                const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
                 WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
-            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
                 lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
                 AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
-            this.database.exec('COMMIT');
-            return { aborted: Boolean(result.changes), run: this.getGenerationRun(runId) };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
+                return { aborted: Boolean(result.changes) };
+            } });
+        return { ...result, run: this.getGenerationRun(runId) };
     }
 
     pruneVariantEffects() {
@@ -740,20 +758,16 @@ export class MultihogRepository {
         let pruned = 0;
         const candidates = this.database.prepare(`SELECT variant_id, length(effect_json) AS bytes
             FROM multihog_variant_effect_sets WHERE selected = 0 ORDER BY created_at, variant_id`).all();
-        this.database.exec('BEGIN IMMEDIATE');
-        try {
-            for (const candidate of candidates) {
-                if (bytes <= MAX_EFFECT_BYTES) break;
-                this.database.prepare('DELETE FROM multihog_variant_effect_sets WHERE variant_id = ?').run(candidate.variant_id);
-                bytes -= Number(candidate.bytes);
-                pruned++;
-            }
-            this.database.exec('COMMIT');
-            return { bytes, pruned };
-        } catch (error) {
-            this.database.exec('ROLLBACK');
-            throw error;
-        }
+        return commitGenerationMutation(this, {
+            mutationId: `effects-prune:${crypto.randomUUID()}`, request: { action: 'effects.prune' }, apply: () => {
+                for (const candidate of candidates) {
+                    if (bytes <= MAX_EFFECT_BYTES) break;
+                    this.database.prepare('DELETE FROM multihog_variant_effect_sets WHERE variant_id = ?').run(candidate.variant_id);
+                    bytes -= Number(candidate.bytes);
+                    pruned++;
+                }
+                return { bytes, pruned };
+            } });
     }
 
     getStatus() {
@@ -766,6 +780,7 @@ export class MultihogRepository {
             componentRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_components').get().count),
             componentBytes: Number(this.database.prepare('SELECT coalesce(sum(length(payload)), 0) AS bytes FROM multihog_components').get().bytes),
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_mutation_receipts').get().count),
+            generationReceiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_receipts').get().count),
             eventRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events').get().count),
             generationRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count),
             generationJobs: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_jobs').get().count),

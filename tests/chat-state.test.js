@@ -224,6 +224,9 @@ describe('SQLite chat authority', () => {
         lore.replaceBook('Recovery', { entries: { 0: {
             uid: 0, key: ['Needle'], comment: 'Needle', content: 'Recovered lore',
         } } });
+        lore.replaceBook('Recovery', { entries: { 0: {
+            uid: 0, key: ['Needle'], comment: 'Needle', content: 'Recovered updated lore',
+        } } });
         repository.close(); repository = null;
         multihog.close(); multihog = null;
         lore.close(); lore = null;
@@ -236,7 +239,7 @@ describe('SQLite chat authority', () => {
         repository = new ChatStateRepository(directories, { importExisting: false });
         multihog = new MultihogRepository(directories.root);
         expect(app.getDocument('multihog-global', 'current').value.custom).toBe('kept');
-        expect(lore.getBook('Recovery')).not.toBeNull();
+        expect(lore.getBook('Recovery').entries['0'].content).toBe('Recovered updated lore');
     });
 
     test('never credits an old backup with the live database newer commit sequence', async () => {

@@ -482,6 +482,7 @@ export class ChatStateRepository {
 
     #mutation({ mutationId, chatId = null, payload, apply }) {
         if (!mutationId) throw new ChatStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        this.redo.reconcileCommittedLedger(this.database);
         const requestChecksum = checksum(payload);
         const prior = this.#receipt(mutationId, requestChecksum);
         if (prior) return prior;
@@ -558,12 +559,7 @@ export class ChatStateRepository {
             this.database.exec('PRAGMA foreign_keys = ON');
             this.database.enableDefensive(true);
         }
-        for (const row of this.database.prepare(`SELECT sequence, mutation_id, result_checksum
-            FROM user_commit_ledger WHERE domain = 'chat' ORDER BY sequence`).all()) {
-            if (!this.redo.hasCommit(row.sequence, row.mutation_id)) {
-                this.redo.commit(row.sequence, row.mutation_id, row.result_checksum);
-            }
-        }
+        this.redo.reconcileCommittedLedger(this.database);
     }
 
     createChat({ chatId: requestedChatId, kind, ownerKey, name, metadata = {}, messages = [], mutationId,
@@ -1288,14 +1284,13 @@ export class ChatStateRepository {
             this.testHooks.beforeProjection?.();
             writeFileAtomicSync(filePath, data, { encoding: 'utf8', fsync: true });
             const digest = checksum(data);
-            this.database.exec('BEGIN IMMEDIATE');
-            try {
-                this.database.prepare(`UPDATE chats SET projection_dirty = 0, projected_revision = revision,
-                    projection_checksum = ? WHERE id = ? AND revision = ?`).run(digest, chatId, row.revision);
-                this.database.exec('COMMIT');
-            } catch (error) {
-                this.database.exec('ROLLBACK');
-                throw error;
+            if (row.projection_dirty || row.projected_revision !== row.revision || row.projection_checksum !== digest) {
+                this.#mutation({ mutationId: `chat-projection:${crypto.randomUUID()}`, chatId,
+                    payload: { action: 'chat.projection', chatId, revision: row.revision, checksum: digest }, apply: () => {
+                        this.database.prepare(`UPDATE chats SET projection_dirty = 0, projected_revision = revision,
+                            projection_checksum = ? WHERE id = ? AND revision = ?`).run(digest, chatId, row.revision);
+                        return { chatId, projectedRevision: row.revision, checksum: digest };
+                    } });
             }
             this.projectionError = null;
             this.#writeProjectionCatalog();
@@ -1321,7 +1316,11 @@ export class ChatStateRepository {
         for (const row of this.database.prepare('SELECT projection_path FROM chat_projection_tombstones').all()) {
             try {
                 fs.rmSync(row.projection_path, { force: true });
-                this.database.prepare('DELETE FROM chat_projection_tombstones WHERE projection_path = ?').run(row.projection_path);
+                this.#mutation({ mutationId: `chat-projection-delete:${crypto.randomUUID()}`,
+                    payload: { action: 'chat.projection.delete', path: row.projection_path }, apply: () => {
+                        this.database.prepare('DELETE FROM chat_projection_tombstones WHERE projection_path = ?').run(row.projection_path);
+                        return { removed: row.projection_path };
+                    } });
             } catch (error) {
                 this.projectionError = error;
             }
@@ -1330,8 +1329,14 @@ export class ChatStateRepository {
 
     reconcileProjections() {
         this.#processProjectionTombstones();
-        for (const row of this.database.prepare('SELECT id FROM chats WHERE projection_dirty = 1 AND deleted_at IS NULL').all()) {
-            this.#projectSafely(row.id);
+        for (const row of this.database.prepare('SELECT * FROM chats WHERE deleted_at IS NULL').all()) {
+            const target = this.#projectionPath(row);
+            let current = false;
+            try {
+                current = !row.projection_dirty && row.projected_revision === row.revision
+                    && checksum(fs.readFileSync(target, 'utf8')) === row.projection_checksum;
+            } catch { /* A missing or unreadable compatibility projection must be regenerated. */ }
+            if (!current) this.#projectSafely(row.id);
         }
     }
 

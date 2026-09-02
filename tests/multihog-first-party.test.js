@@ -110,7 +110,7 @@ describe('first-party Multihog state', () => {
     test('commits a user turn and durable Narrator job in one chat transaction', () => {
         const profile = multihog.saveGenerationProfile({
             name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
-            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0,
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'create-profile',
         });
         const queued = chats.queueGeneration({
             chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,

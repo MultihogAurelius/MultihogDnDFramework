@@ -332,6 +332,7 @@ export class AppStateRepository {
         const payloadChecksum = checksumDocument(payload);
         const now = Date.now();
         const recovery = getRegisteredRecoveryLog(this.userRoot);
+        recovery?.reconcileCommittedLedger(this.database);
         const sequence = recovery?.reserveSequence();
         this.database.exec('BEGIN IMMEDIATE');
         const sessions = recovery ? APP_RECOVERY_TABLES.map(table => ({ table,

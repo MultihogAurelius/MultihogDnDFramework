@@ -64,9 +64,8 @@ describe('first-party runtime', () => {
     });
 
     it('uses immutable lore scopes without slash-command activation', () => {
-        const sources = ['../index.js', '../router.js', '../src/ui/panel/panel-builder.js']
-            .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
-            .join('\n');
+        const sources = runtimeJavaScriptFiles().map(file => readFileSync(file, 'utf8')).join('\n');
+        expect(sources).not.toContain('disableManagedEntries');
         expect(sources).not.toMatch(/\/world\s+state=/i);
         expect(sources).not.toMatch(/executeSlashCommandsWithOptions[^\n]*world/i);
         expect(sources).toContain("fetch('/api/worldinfo/catalog'");

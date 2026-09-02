@@ -1774,7 +1774,6 @@ const loadChatState = createChatStateLoader({
     sanitizeRouterState,
     scheduleAgentManifestRefresh,
     scheduleAutoApply,
-    scheduleDeferred,
     syncLocationImageDependentUi,
     syncMemoView,
     syncNpcPortraitDependentUi,

@@ -3,7 +3,6 @@ import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '
 import { applyChatSetup, resetChatSetupToStock } from '../../state/chat-setup.js';
 import { ensureDungeonMapHistory } from '../../state/dungeon-map-history.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
-import { isLorebookAgentRuntimeActive } from '../../state/section-enabled.js';
 import { isPortraitMigrationLocked } from '../../app/portrait-migration-state.js';
 
 /** Applies the active SQLite campaign document to dependent UI. */
@@ -11,7 +10,6 @@ export function createChatStateLoader({
     applyChatNpcRelMaxSettings,
     applyChatTimeFormatSettings,
     applyQuestSyncAndStripMemo,
-    disableManagedEntries,
     extractCurrentTimeStr,
     formatInWorldTime,
     getSettings,
@@ -24,7 +22,6 @@ export function createChatStateLoader({
     sanitizeRouterState,
     scheduleAgentManifestRefresh,
     scheduleAutoApply,
-    scheduleDeferred,
     syncLocationImageDependentUi,
     syncMemoView,
     syncNpcPortraitDependentUi,
@@ -309,14 +306,6 @@ export function createChatStateLoader({
     }
     runtimeState.syncAgentImmersionUi();
     if (isAgentPanelVisible()) void runtimeState.refreshLorebookAgentViews();
-
-    // Patch any managed entries that don't yet have disable:true so ST's
-    // native keyword scanner cannot inject them on user-message send.
-    if (isLorebookAgentRuntimeActive(s)) {
-        scheduleDeferred(() => {
-            disableManagedEntries().catch(e => console.warn('[RPG Tracker] disableManagedEntries on chat change failed:', e));
-        });
-    }
 
     void runtimeState.updateSkeletonStatus();
 

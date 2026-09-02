@@ -5,10 +5,10 @@ import { captureDungeonMapViewport, restoreDungeonMapViewport } from '../src/ui/
 import { runtimeState } from '../src/app/runtime-state.js';
 
 afterEach(() => {
-    delete globalThis._rpgRefreshImmersionView;
-    delete globalThis._rpgCheckRealtimeSceneArt;
     delete globalThis._rpgSyncAgentImmersionUi;
     runtimeState.hasActiveDungeonMap = false;
+    runtimeState.refreshImmersionView = async () => {};
+    runtimeState.checkRealtimeSceneArt = async () => {};
 });
 
 function mountController(settings, extra = {}) {

@@ -75,8 +75,8 @@ export function createSceneViewController({
                     void (async () => {
                         if (tile.getAttribute('data-is-pc') === '1') {
                             let opener = globalThis._rpgAgentOpenPcDetail;
-                            if (typeof opener !== 'function' && typeof globalThis._rpgRefreshAgentManifest === 'function') {
-                                await globalThis._rpgRefreshAgentManifest();
+                            if (typeof opener !== 'function') {
+                                await runtimeState.refreshAgentManifest();
                                 opener = globalThis._rpgAgentOpenPcDetail;
                             }
                             if (typeof opener === 'function') {
@@ -90,9 +90,7 @@ export function createSceneViewController({
                         let opener = globalThis._rpgAgentOpenNpcDetail;
                         let parseRel = globalThis._rpgAgentParseRelationship;
                         if (typeof opener !== 'function' || typeof parseRel !== 'function') {
-                            if (typeof globalThis._rpgRefreshAgentManifest === 'function') {
-                                await globalThis._rpgRefreshAgentManifest();
-                            }
+                            await runtimeState.refreshAgentManifest();
                             opener = globalThis._rpgAgentOpenNpcDetail;
                             parseRel = globalThis._rpgAgentParseRelationship;
                         }
@@ -170,8 +168,7 @@ export function createSceneViewController({
             }
         };
         runtimeState.refreshImmersionView = createCoalescedRefresh(performImmersionRefresh);
-        globalThis._rpgRefreshImmersionView = runtimeState.refreshImmersionView;
-        globalThis._rpgCheckRealtimeSceneArt = runRealtimeSceneArtCheck;
+        runtimeState.checkRealtimeSceneArt = runRealtimeSceneArtCheck;
 
         if (isDungeonMapDetached()) {
             const enabled = isLocationMappingEnabled(getSettings());

@@ -58,4 +58,27 @@ describe('first-party runtime', () => {
         expect(sources).toContain("fetch('/api/worldinfo/catalog'");
         expect(sources).toContain('scopeId');
     });
+
+    it('uses imported runtime services instead of Multihog browser globals', () => {
+        const sources = [
+            '../index.js',
+            '../router.js',
+            '../immersion.js',
+            '../narrative-hooks.js',
+            '../src/state/chat-persistence.js',
+            '../src/ui/panel/panel-agent-activity.js',
+            '../src/ui/panel/panel-router-view.js',
+            '../src/ui/panel/panel-scene-view.js',
+        ].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
+        for (const name of [
+            '_rpgCurrentChatId',
+            '_rpgRunStateModelPass',
+            '_rpgRefreshAgentManifest',
+            '_rpgRenderRouterUI',
+            '_rpgRefreshImmersionView',
+            '_rpgCheckRealtimeSceneArt',
+        ]) expect(sources).not.toContain(name);
+        expect(sources).toContain('runtimeState.runStateModelPass');
+        expect(sources).toContain('runtimeState.currentChatId');
+    });
 });

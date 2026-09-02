@@ -13,6 +13,8 @@ export const runtimeState = {
     liveDungeonMapBackup: null,
     renderedViewActive: false,
     renderRouterUI: null,
+    runStateModelPass: null,
+    checkRealtimeSceneArt: async () => {},
     refreshAgentManifest: async () => {},
     refreshImmersionView: async () => {},
     hasActiveDungeonMap: false,

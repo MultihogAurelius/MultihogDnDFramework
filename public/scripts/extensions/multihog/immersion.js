@@ -372,7 +372,7 @@ const _lastLocSessionKey = (chatId) => `rpg_rt_last_loc_${chatId || 'default'}`;
 const _lastChatLenSessionKey = (chatId) => `rpg_rt_last_loc_chatlen_${chatId || 'default'}`;
 
 function getActiveChatId() {
-    return typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : null;
+    return runtimeState.currentChatId;
 }
 
 function getChatMessageCount() {
@@ -500,9 +500,7 @@ export async function runRealtimeSceneArtCheck() {
     try {
         const scene = await buildImmersionSceneState(s.currentMemo, s);
         maybeAutoGenerateImmersionSceneArt(scene, () => {
-            if (typeof globalThis._rpgRefreshImmersionView === 'function') {
-                void globalThis._rpgRefreshImmersionView();
-            }
+            void runtimeState.refreshImmersionView();
         });
     } catch (err) {
         console.error('[RPG Tracker] runRealtimeSceneArtCheck failed:', err);

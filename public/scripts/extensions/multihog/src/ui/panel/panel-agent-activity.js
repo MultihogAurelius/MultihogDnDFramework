@@ -3,7 +3,6 @@ import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 
 function getActiveLoreHistoryScope(settings = {}) {
     const chatId = runtimeState.currentChatId
-        || (typeof globalThis._rpgCurrentChatId === 'function' ? globalThis._rpgCurrentChatId() : null)
         || (typeof SillyTavern !== 'undefined' ? SillyTavern.getContext()?.chatId : null)
         || null;
     return {

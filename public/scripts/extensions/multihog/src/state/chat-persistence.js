@@ -8,14 +8,12 @@
 
 import { getSettings } from './settings.js';
 import { saveSettings as requestSettingsSave } from '../app/runtime-bridge.js';
+import { runtimeState } from '../app/runtime-state.js';
 
 /** Active chat id — prefer the id already accepted by the campaign store. */
 export function getActiveChatId() {
     const context = SillyTavern.getContext();
-    const tracked = typeof globalThis._rpgCurrentChatId === 'function'
-        ? globalThis._rpgCurrentChatId()
-        : null;
-    return tracked || context.getCurrentChatId?.() || context.chatId || null;
+    return runtimeState.currentChatId || context.getCurrentChatId?.() || context.chatId || null;
 }
 
 function persistCampaign() {

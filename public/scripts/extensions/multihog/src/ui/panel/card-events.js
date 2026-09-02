@@ -700,7 +700,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     syncMapArchitectOpenerNestedVisibility(!!cb.checked);
                     runtimeState.hasActiveDungeonMap = false;
                     globalThis._rpgSyncAgentImmersionUi?.();
-                    void globalThis._rpgRefreshImmersionView?.();
+                    void runtimeState.refreshImmersionView();
                 }
             });
         }

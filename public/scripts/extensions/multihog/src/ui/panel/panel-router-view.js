@@ -143,9 +143,7 @@ export function createRouterViewRenderer({
                 if (!key || typeof setLorebookEntryPinned !== 'function') return;
                 await setLorebookEntryPinned(key, false);
                 runtimeState.renderRouterUI();
-                if (typeof globalThis._rpgRefreshAgentManifest === 'function') {
-                    void globalThis._rpgRefreshAgentManifest();
-                }
+                void runtimeState.refreshAgentManifest();
             });
         });
 

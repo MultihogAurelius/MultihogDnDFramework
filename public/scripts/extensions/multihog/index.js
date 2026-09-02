@@ -131,14 +131,12 @@ function syncPersistenceSafetyWarning(status = getStateStoreStatus()) {
 }
 
 let _pillDeselectHandler = null;
-globalThis._rpgRenderRouterUI = () => { if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI(); };
 /** Rebuilds CAMPAIGN RECORDS; assigned in createPanel when the agent panel is wired. */
-globalThis._rpgRefreshImmersionView = () => { void runtimeState.refreshImmersionView(); };
-globalThis._rpgCheckRealtimeSceneArt = () => { void runRealtimeSceneArtCheck().catch(() => {}); };
-globalThis._rpgRefreshAgentManifest = async () => {
+runtimeState.checkRealtimeSceneArt = () => runRealtimeSceneArtCheck();
+async function refreshAgentManifestIfVisible() {
     if (!isAgentPanelVisible()) return;
     if (typeof runtimeState.refreshAgentManifest === 'function') await runtimeState.refreshAgentManifest();
-};
+}
 /** Refreshes the NPC card grid; assigned in createPanel so module-level code can call it. */
 
 // Combined refresh: updates both the tracker panel and the Lorebook Terminal NPC grid.
@@ -2483,11 +2481,8 @@ function resetTrackerUi(opts = {}) {
     return msg;
 }
 
-// ── Phase-5 bridge: exposes runStateModelPass for narrative-hooks.js/onGenerationEnded ──
-// Removed when memo-processor.js is created in Phase 5.
-globalThis._rpgRunStateModelPass = runStateModelPass;
+runtimeState.runStateModelPass = runStateModelPass;
 globalThis._rpgStateModelRunning = () => runtimeState.stateModelRunning;
-globalThis._rpgCurrentChatId = () => runtimeState.currentChatId;
 globalThis._rpgResetRouterAutoTick = resetRouterAutoTick;
 globalThis._rpgResetTrackerUi = resetTrackerUi;
 // Expose live prefix derivation for any module that needs the current prefix.
@@ -3936,7 +3931,7 @@ export function refreshRenderedView() {
         scheduleDeferred(() => checkAndTriggerAutoGenerations(refreshAll));
     }
 
-    void globalThis._rpgRefreshAgentManifest().catch(() => { });
+    void refreshAgentManifestIfVisible().catch(() => { });
 }
 
 
@@ -9029,7 +9024,7 @@ RULES:
                     // refresh also closes any detached map window.
                     runtimeState.hasActiveDungeonMap = false;
                     globalThis._rpgSyncAgentImmersionUi?.();
-                    void globalThis._rpgRefreshImmersionView?.();
+                    void runtimeState.refreshImmersionView();
                 }
             });
 

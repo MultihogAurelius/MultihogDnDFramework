@@ -4482,9 +4482,7 @@ ${historicalDump}`;
     persistWorldProgressionTimer();
 
     broadcastStep('finish', `\uD83C\uDF0D World Progression: "${periodLabel}" report saved.`);
-    if (typeof globalThis._rpgRenderRouterUI === 'function') {
-        globalThis._rpgRenderRouterUI();
-    }
+    if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
     return {
         ok: true,
         reportContent: reportContent.trim(),

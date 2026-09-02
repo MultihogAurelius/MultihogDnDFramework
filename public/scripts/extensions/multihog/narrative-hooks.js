@@ -609,7 +609,7 @@ export function syncLocationMappingRuntime() {
     if (runtimeState.hasActiveDungeonMap) {
         runtimeState.hasActiveDungeonMap = false;
         globalThis._rpgSyncAgentImmersionUi?.();
-        void globalThis._rpgRefreshImmersionView?.();
+        void runtimeState.refreshImmersionView();
     }
 }
 
@@ -852,7 +852,7 @@ export function registerDiceSlashCommand() {
             if (typeof globalThis._rpgStateModelRunning === 'function' && globalThis._rpgStateModelRunning()) {
                 return 'State Tracker is already running.';
             }
-            if (typeof globalThis._rpgRunStateModelPass !== 'function') {
+            if (typeof runtimeState.runStateModelPass !== 'function') {
                 return 'State Tracker is not ready yet.';
             }
 
@@ -903,7 +903,7 @@ export function registerDiceSlashCommand() {
                     'RPG Tracker',
                 );
             }
-            await globalThis._rpgRunStateModelPass(narrative, isFullAudit, customLookbackN);
+            await runtimeState.runStateModelPass(narrative, isFullAudit, customLookbackN);
             return isFullAudit ? 'State Tracker full audit started.' : 'State Tracker update started.';
         },
         helpString: 'Run the State Tracker update (useful after /sendas, which does not auto-trigger it). '
@@ -1383,9 +1383,7 @@ export function installInterceptor() {
             console.log('newly triggered this scan:', triggered);
             console.log(`scan finished @ ${performance.now().toFixed(1) }ms`);
 
-            if (triggered.length > 0 && typeof globalThis._rpgRenderRouterUI === 'function') {
-                globalThis._rpgRenderRouterUI();
-            }
+            if (triggered.length > 0 && typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
             console.groupEnd();
         }
 
@@ -1939,7 +1937,7 @@ export async function handleRelationshipSwipeChange() {
         refreshRelationshipBarsDOM(settings);
         // Force a synchronous chat-state snapshot so relationship deltas and memo
         // changes are not lost if the user closes the page before the debounce fires.
-        // Use getActiveChatId() (which defers to _rpgCurrentChatId) — never ctx.chatId
+        // Use the campaign store's accepted immutable chat id — never ctx.chatId
         // directly, which can be stale during MESSAGE_SWIPED/EDITED events and would
         // snapshot the wrong chat's state (the original cross-chat leakage bug).
         if (settings.chatLinkEnabled) {
@@ -2256,7 +2254,7 @@ function persistRelationshipCommandChanges(ctx, settings, passChatId = null) {
  * Lightweight bar-only DOM refresh. Finds every `.rt-npc-card[data-entry-id]` in the
  * Campaign Records panel and surgically re-renders its relationship bar widths and
  * value labels without triggering a full `getLorebookManifest()` reload.
- * Falls back to the heavy `_rpgRefreshAgentManifest` if no cards exist yet.
+ * Falls back to the full manifest refresh if no cards exist yet.
  */
 function refreshRelationshipBarsDOM(settings) {
     if (!settings.npcRelationshipBars) return;
@@ -2289,9 +2287,7 @@ function refreshRelationshipBarsDOM(settings) {
 
     const cards = document.querySelectorAll('.rt-npc-card[data-entry-id]');
     if (!cards.length) {
-        if (!document.querySelector('.rt-agent-entry-rel-stats[data-entry-id]') && typeof globalThis._rpgRefreshAgentManifest === 'function') {
-            globalThis._rpgRefreshAgentManifest();
-        }
+        if (!document.querySelector('.rt-agent-entry-rel-stats[data-entry-id]')) void runtimeState.refreshAgentManifest();
         return;
     }
 
@@ -2853,9 +2849,7 @@ export async function onGenerationEnded() {
     // Real-Time Visualization: scene art every-N / location-change (independent of router throttle).
     // Defer one tick so the new assistant message is in chat before we count outputs.
     setTimeout(() => {
-        if (typeof globalThis._rpgCheckRealtimeSceneArt === 'function') {
-            void globalThis._rpgCheckRealtimeSceneArt();
-        }
+        void runtimeState.checkRealtimeSceneArt();
     }, 0);
 
     if (settings.debugMode) console.log("[RPG Tracker] Assistant generation ended. Running keyword scanner...");
@@ -2875,9 +2869,7 @@ export async function onGenerationEnded() {
             }
 
             // Trigger UI refresh
-            if (typeof globalThis._rpgRenderRouterUI === 'function') {
-                globalThis._rpgRenderRouterUI();
-            }
+            if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
         }
     }
 
@@ -2888,9 +2880,7 @@ export async function onGenerationEnded() {
         if (_stateTrackerAutoTick >= stateRunEvery) {
             _stateTrackerAutoTick = 0;
             if (settings.debugMode) console.log("[RPG Tracker] Triggering State Model pass...", combinedNarrative);
-            if (typeof globalThis._rpgRunStateModelPass === 'function') {
-                await globalThis._rpgRunStateModelPass(combinedNarrative);
-            }
+            if (typeof runtimeState.runStateModelPass === 'function') await runtimeState.runStateModelPass(combinedNarrative);
         } else {
             if (settings.debugMode) console.log(`[RPG Tracker] State Tracker skipped (tick ${_stateTrackerAutoTick}/${stateRunEvery}).`);
         }
@@ -2909,9 +2899,7 @@ export async function onGenerationEnded() {
         }
 
         // Re-check scene art after State Tracker may have updated location in memo.
-        if (typeof globalThis._rpgCheckRealtimeSceneArt === 'function') {
-            void globalThis._rpgCheckRealtimeSceneArt();
-        }
+        void runtimeState.checkRealtimeSceneArt();
     }
 
     // Map Updater cadence is independent of Lorebook Agent. It can run every turn
@@ -3106,7 +3094,7 @@ async function maybeRunWorldProgression() {
         // Never fired — record current time as start of the first interval, don't fire yet.
         settings.worldProgressionLastFiredPeriodLabel = formatInWorldTime(currentMinutes);
         persistWorldProgressionTimer();
-        if (typeof globalThis._rpgRenderRouterUI === 'function') globalThis._rpgRenderRouterUI();
+        if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
         return;
     }
 

@@ -1,4 +1,4 @@
-const SUPPORTED_JOB_KINDS = Object.freeze(['pre-prompt-context']);
+const SUPPORTED_JOB_KINDS = Object.freeze(['prompt-snapshot']);
 
 /**
  * Executes only generation jobs for which the server has a real handler.

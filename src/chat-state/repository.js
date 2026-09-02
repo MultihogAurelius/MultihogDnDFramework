@@ -936,40 +936,43 @@ export class ChatStateRepository {
         if (!Number.isInteger(expectedRevision) || !userMessage || typeof userMessage !== 'object') {
             throw new ChatStateError('A chat revision and user message are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        this.#verifyLoadToken(loadToken, id, expectedRevision);
-        const failed = this.database.prepare(`SELECT j.id, j.kind, j.error_json FROM multihog_generation_jobs j
-            WHERE j.chat_id = ? AND j.required = 1 AND j.status = 'failed' ORDER BY j.created_at`).all(id);
-        if (failed.length) {
-            throw new ChatStateError('Required post-turn work failed.', 'TURN_BARRIER_FAILED', 409, {
-                jobs: failed.map(row => ({ id: row.id, kind: row.kind, error: parse(row.error_json, {}) })),
-            });
-        }
-        const pending = this.database.prepare(`SELECT j.id, j.kind, j.status FROM multihog_generation_jobs j
-            WHERE j.chat_id = ? AND j.required = 1
-                AND j.status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool')
-            ORDER BY j.created_at`).all(id);
-        if (pending.length) {
-            throw new ChatStateError('Required post-turn work is still running.', 'TURN_BARRIER_PENDING', 409, { jobs: pending });
-        }
-        const runId = crypto.randomUUID();
-        const prePromptJobId = crypto.randomUUID();
-        const narratorJobId = crypto.randomUUID();
-        const userMessageId = UUID_PATTERN.test(requestedUserMessageId) ? requestedUserMessageId : crypto.randomUUID();
-        const assistantMessageId = crypto.randomUUID();
-        const draftId = crypto.randomUUID();
-        const profile = profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
-        if (profileId && !profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
-        const profileSnapshot = profile ? {
-            id: profile.id, name: profile.name, provider: profile.provider, revision: Number(profile.revision),
-            config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}),
-        } : { id: null, name: 'Unconfigured', provider: 'unconfigured', revision: 0, config: {}, secretRefs: {} };
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, userMessage,
-            userMessageId, profileId, inputRevisions };
+            userMessageId: requestedUserMessageId ?? null, profileId, inputRevisions };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
+            // Receipts are checked before this transaction: a retry must not be
+            // rejected by its own jobs or allocate a second set of identities.
+            this.#verifyLoadToken(loadToken, id, expectedRevision);
             const chat = this.#chatRow(id);
             if (Number(chat.revision) !== expectedRevision) {
                 throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
             }
+            const failed = this.database.prepare(`SELECT j.id, j.kind, j.error_json FROM multihog_generation_jobs j
+                WHERE j.chat_id = ? AND j.required = 1 AND j.status = 'failed' ORDER BY j.created_at`).all(id);
+            if (failed.length) {
+                throw new ChatStateError('Required post-turn work failed.', 'TURN_BARRIER_FAILED', 409, {
+                    jobs: failed.map(row => ({ id: row.id, kind: row.kind, error: parse(row.error_json, {}) })),
+                });
+            }
+            const pending = this.database.prepare(`SELECT j.id, j.kind, j.status FROM multihog_generation_jobs j
+                WHERE j.chat_id = ? AND j.required = 1
+                    AND j.status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool')
+                ORDER BY j.created_at`).all(id);
+            if (pending.length) {
+                throw new ChatStateError('Required post-turn work is still running.', 'TURN_BARRIER_PENDING', 409, { jobs: pending });
+            }
+            const runId = crypto.randomUUID();
+            const prePromptJobId = crypto.randomUUID();
+            const promptSnapshotJobId = crypto.randomUUID();
+            const narratorJobId = crypto.randomUUID();
+            const userMessageId = UUID_PATTERN.test(requestedUserMessageId) ? requestedUserMessageId : crypto.randomUUID();
+            const assistantMessageId = crypto.randomUUID();
+            const draftId = crypto.randomUUID();
+            const profile = profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
+            if (profileId && !profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
+            const profileSnapshot = profile ? {
+                id: profile.id, name: profile.name, provider: profile.provider, revision: Number(profile.revision),
+                config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}),
+            } : { id: null, name: 'Unconfigured', provider: 'unconfigured', revision: 0, config: {}, secretRefs: {} };
             const now = Date.now();
             const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                 FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
@@ -996,15 +999,20 @@ export class ChatStateRepository {
             this.database.prepare(`INSERT INTO multihog_generation_jobs(
                 id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
                 payload_json, attempt_count, created_at, updated_at
+            ) VALUES (?, ?, ?, 'prompt-snapshot', 1, 'queued', ?, ?, '{}', 0, ?, ?)`)
+                .run(promptSnapshotJobId, runId, id, json([prePromptJobId]), json(inputRevisions), now, now);
+            this.database.prepare(`INSERT INTO multihog_generation_jobs(
+                id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
+                payload_json, attempt_count, created_at, updated_at
             ) VALUES (?, ?, ?, 'narrator', 1, 'queued', ?, ?, '{}', 0, ?, ?)`)
-                .run(narratorJobId, runId, id, json([prePromptJobId]), json(inputRevisions), now, now);
+                .run(narratorJobId, runId, id, json([promptSnapshotJobId]), json(inputRevisions), now, now);
             this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                 event_type, chat_id, message_id, generation_id, chat_revision,
                 component_revisions_json, mutation_id, payload_json, committed_at
             ) VALUES ('generation:queued', ?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(id, userMessageId, runId, nextRevision, json(inputRevisions), mutationId,
-                    json({ prePromptJobId, narratorJobId, draftId }), now);
-            return { chatId: id, revision: nextRevision, runId, prePromptJobId, narratorJobId, draftId,
+                    json({ prePromptJobId, promptSnapshotJobId, narratorJobId, draftId }), now);
+            return { chatId: id, revision: nextRevision, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
                 userMessageId, assistantMessageId, status: 'queued' };
         } });
         this.#projectSafely(id);

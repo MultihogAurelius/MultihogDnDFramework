@@ -2,6 +2,8 @@ import { beforeAll, beforeEach, afterEach, describe, test, expect } from '@jest/
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setConfigFilePath } from '../src/util.js';
 
 // chats.js reads these config values at module load. Environment variables take
 // precedence over config.yaml, so setting them here lets the module import
@@ -11,11 +13,13 @@ process.env.SILLYTAVERN_BACKUPS_CHAT_ENABLED = 'false';
 process.env.SILLYTAVERN_BACKUPS_CHAT_MAXTOTALBACKUPS = '-1';
 process.env.SILLYTAVERN_BACKUPS_CHAT_THROTTLEINTERVAL = '0';
 process.env.SILLYTAVERN_BACKUPS_CHAT_CHECKINTEGRITY = 'true';
+process.env.SILLYTAVERN_ALLOWKEYSEXPOSURE = 'false';
 
 /** @type {import('../src/endpoints/chats.js')} */
 let chats;
 
 beforeAll(async () => {
+    setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
     chats = await import('../src/endpoints/chats.js');
 });
 

@@ -124,9 +124,33 @@ describe('first-party Multihog state', () => {
         expect(run).toMatchObject({ chatId: chat.chatId, status: 'queued', profile: { provider: 'openrouter' } });
         expect(run.jobs).toEqual(expect.arrayContaining([
             expect.objectContaining({ kind: 'pre-prompt-context', required: true, status: 'queued' }),
-            expect.objectContaining({ kind: 'narrator', required: true, status: 'queued' }),
+            expect.objectContaining({ kind: 'prompt-snapshot', required: true, status: 'queued', dependencies: [queued.prePromptJobId] }),
+            expect.objectContaining({ kind: 'narrator', required: true, status: 'queued', dependencies: [queued.promptSnapshotJobId] }),
         ]));
         expect(stored.drafts).toEqual([expect.objectContaining({ draftId: queued.draftId })]);
+    });
+
+    test('retries a queued turn without duplicating its generated IDs or hitting its own barrier', () => {
+        const request = {
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'retry-queued-turn', userMessage: { name: 'Player', is_user: true, mes: 'Only once.' },
+        };
+        const first = chats.queueGeneration(request);
+        const second = chats.queueGeneration(request);
+        expect(second).toMatchObject({
+            runId: first.runId, userMessageId: first.userMessageId, assistantMessageId: first.assistantMessageId,
+            prePromptJobId: first.prePromptJobId, promptSnapshotJobId: first.promptSnapshotJobId,
+            narratorJobId: first.narratorJobId, draftId: first.draftId, revision: first.revision,
+        });
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        expect(multihog.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count).toBe(1);
+        expect(multihog.getGenerationRun(first.runId).jobs).toHaveLength(3);
+        expect(() => chats.queueGeneration({ ...request, userMessage: { mes: 'Different request.' } }))
+            .toThrow(expect.objectContaining({ code: 'MUTATION_ID_REUSE' }));
+        expect(() => chats.queueGeneration({
+            ...request, mutationId: 'next-turn', expectedRevision: first.revision, loadToken: first.loadToken,
+        })).toThrow(expect.objectContaining({ code: 'TURN_BARRIER_PENDING' }));
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
     });
 
     test('server coordinator commits a checksummed prompt snapshot without claiming unsupported jobs', () => {
@@ -141,7 +165,12 @@ describe('first-party Multihog state', () => {
             inputRevisions: { tracker: 1 },
         });
         const coordinator = new GenerationCoordinator(multihog);
+        expect(coordinator.runOnce()).toBe(0);
+        expect(multihog.getGenerationRun(queued.runId).promptSnapshot.status).toBe('pending');
+        const prePrompt = multihog.claimNextJob({ kinds: ['pre-prompt-context'] });
+        multihog.completeJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken });
         expect(coordinator.runOnce()).toBe(1);
+        expect(coordinator.runOnce()).toBe(0);
 
         const run = multihog.getGenerationRun(queued.runId);
         expect(run.promptSnapshot).toMatchObject({
@@ -158,11 +187,34 @@ describe('first-party Multihog state', () => {
             },
         });
         expect(run.promptSnapshot.checksum).toMatch(/^[a-f0-9]{64}$/);
-        expect(run.jobs.find(job => job.kind === 'pre-prompt-context')).toMatchObject({
+        expect(run.jobs.find(job => job.kind === 'prompt-snapshot')).toMatchObject({
             status: 'succeeded', output: { checksum: run.promptSnapshot.checksum },
         });
         expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');
         expect(multihog.claimNextJob({ kinds: ['not-implemented'] })).toBeNull();
+    });
+
+    test('does not snapshot edited chat text or bypass snapshot validation with generic completion', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-edited-turn', userMessage: { name: 'Player', is_user: true, mes: 'Original.' },
+        });
+        const prePrompt = multihog.claimNextJob();
+        multihog.completeJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken });
+        const snapshotJob = multihog.claimNextJob({ kinds: ['prompt-snapshot'] });
+        expect(() => multihog.completeJob({ jobId: snapshotJob.id, leaseToken: snapshotJob.leaseToken }))
+            .toThrow(expect.objectContaining({ code: 'PROMPT_SNAPSHOT_REQUIRED' }));
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: queued.revision, loadToken: queued.loadToken,
+            mutationId: 'edit-queued-turn', operations: [{ type: 'message.replace', messageId: queued.userMessageId,
+                payload: { name: 'Player', is_user: true, mes: 'Edited after queueing.' } }],
+        });
+        expect(() => multihog.completePromptSnapshotJob({ jobId: snapshotJob.id, leaseToken: snapshotJob.leaseToken }))
+            .toThrow(expect.objectContaining({ code: 'PROMPT_SNAPSHOT_REVISION_CONFLICT' }));
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.promptSnapshot.status).toBe('pending');
+        expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');
+        expect(multihog.claimNextJob({ kinds: ['narrator'] })).toBeNull();
     });
 
     test('retries required jobs four times and then closes the turn barrier', () => {
@@ -225,6 +277,7 @@ describe('first-party Multihog state', () => {
         const prePrompt = multihog.claimNextJob();
         expect(prePrompt.kind).toBe('pre-prompt-context');
         multihog.completeJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken, output: { promptReady: true } });
+        expect(new GenerationCoordinator(multihog).runOnce()).toBe(1);
         const narrator = multihog.claimNextJob();
         expect(narrator.kind).toBe('narrator');
         const finalized = chats.finalizeGeneration({

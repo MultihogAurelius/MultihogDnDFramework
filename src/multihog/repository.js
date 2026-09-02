@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 
@@ -439,7 +440,7 @@ export class MultihogRepository {
         this.database.exec('BEGIN IMMEDIATE');
         try {
             const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
-                WHERE id = ? AND kind = 'pre-prompt-context'`).get(String(jobId || ''));
+                WHERE id = ? AND kind = 'prompt-snapshot'`).get(String(jobId || ''));
             if (!job) throw new MultihogStateError('Prompt snapshot job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
             if (job.status !== 'running' || job.lease_token !== leaseToken) {
                 throw new MultihogStateError('Prompt snapshot job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
@@ -449,6 +450,15 @@ export class MultihogRepository {
                 o.aliases_json AS owner_aliases_json FROM chats c
                 JOIN chat_owners o ON o.id = c.owner_id WHERE c.id = ? AND c.deleted_at IS NULL`).get(job.chat_id);
             if (!run || !chat) throw new MultihogStateError('Generation chat is unavailable.', 'GENERATION_CHAT_NOT_FOUND', 404);
+            const draft = this.database.prepare(`SELECT base_chat_revision FROM chat_stream_drafts
+                WHERE draft_id = ? AND chat_id = ?`).get(run.draft_id, chat.id);
+            if (!draft || Number(draft.base_chat_revision) !== Number(chat.revision)) {
+                throw new MultihogStateError('The chat changed after this turn was queued. Reload before generating.',
+                    'PROMPT_SNAPSHOT_REVISION_CONFLICT', 409, {
+                        expectedRevision: draft ? Number(draft.base_chat_revision) : null,
+                        actualRevision: Number(chat.revision),
+                    });
+            }
 
             const messages = this.database.prepare(`SELECT message_id, ordinal, payload_json, payload_checksum, revision
                 FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(chat.id).map(row => ({
@@ -604,6 +614,10 @@ export class MultihogRepository {
             if (!error && job.kind === 'narrator') {
                 throw new MultihogStateError('Narrator jobs must be finalized with their durable stream draft.',
                     'NARRATOR_FINALIZATION_REQUIRED', 409);
+            }
+            if (!error && job.kind === 'prompt-snapshot') {
+                throw new MultihogStateError('Prompt snapshot jobs must commit their validated snapshot.',
+                    'PROMPT_SNAPSHOT_REQUIRED', 409);
             }
             if (!error) {
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,

@@ -51,18 +51,14 @@ export function restoreUserMacro(text, names = []) {
 // ── Connection Profile Helpers ─────────────────────────────────────────────────
 
 export async function checkConnectionProfilesActive() {
-    return $('#sys-settings-button').find('#connection_profiles').length > 0;
+    const settings = SillyTavern.getContext().extensionSettings;
+    return !settings?.disabledExtensions?.includes('connection-manager')
+        && Array.isArray(settings?.connectionManager?.profiles);
 }
 
 export async function getConnectionProfiles() {
     if (!(await checkConnectionProfilesActive())) return [];
-    const { executeSlashCommandsWithOptions } = SillyTavern.getContext();
-    const result = await executeSlashCommandsWithOptions(`/profile-list`);
-    try {
-        return JSON.parse(result.pipe);
-    } catch {
-        return [];
-    }
+    return SillyTavern.getContext().extensionSettings.connectionManager.profiles.map(profile => profile.name);
 }
 
 export async function getCurrentCompletionPreset() {

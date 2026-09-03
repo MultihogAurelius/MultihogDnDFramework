@@ -82,8 +82,8 @@ describe('shared Character Creation connection', () => {
         expect(resolveCharacterCreationProfileId('Missing Profile', profiles)).toBe('');
 
         const source = readFileSync(new URL('../character-creation-connection.js', import.meta.url), 'utf8');
-        expect(source).toContain('service.handleDropdown(');
-        expect(source).toContain("selectedProfile?.id || ''");
+        expect(source).toContain('tryBindConnectionProfileDropdown(');
+        expect(source).toContain('getSettings().characterCreationConnectionProfileId = profileId');
     });
 
     it('routes Character Creator, Instant Action, and Other Ways through the shared overlay', () => {

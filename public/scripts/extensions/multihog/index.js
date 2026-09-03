@@ -17,6 +17,7 @@ import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSit
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
+import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
 import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
@@ -4455,35 +4456,6 @@ export function buildSysprompt(rawText) {
     return content
         .replace(/\n{3,}/g, "\n\n")
         .trim();
-}
-
-/**
- * Binds a Connection Manager profile dropdown when the element and extension are available.
- * @param {string} selector
- * @param {string} initialProfileId
- * @param {(profileId: string) => void} onProfileIdChange
- * @returns {boolean}
- */
-function tryBindConnectionProfileDropdown(selector, initialProfileId, onProfileIdChange) {
-    if (!$(selector).length) {
-        console.warn(`[RPG Tracker] Connection profile dropdown not found: ${selector}`);
-        return false;
-    }
-    const ctx = SillyTavern.getContext();
-    const svc = ctx.ConnectionManagerRequestService;
-    const cmDisabled = ctx.extensionSettings?.disabledExtensions?.includes('connection-manager');
-    if (!svc?.handleDropdown || cmDisabled) return false;
-    try {
-        svc.handleDropdown(
-            selector,
-            initialProfileId || '',
-            (profile) => onProfileIdChange(profile?.id || ''),
-        );
-        return true;
-    } catch (e) {
-        console.warn(`[RPG Tracker] Could not bind connection profile dropdown ${selector}:`, e);
-        return false;
-    }
 }
 
 /**

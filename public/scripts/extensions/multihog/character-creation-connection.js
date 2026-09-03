@@ -4,6 +4,7 @@ import {
     fetchOpenAIModels,
 } from './llm-client.js';
 import { saveSettings } from './src/app/runtime-bridge.js';
+import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 
 /** Shared connection overlay for every onboarding character-creation path. */
 export function getCharacterCreationConnectionSettings(baseSettings) {
@@ -156,23 +157,12 @@ export function bindCharacterCreationConnectionSettings(rootEl) {
         saveSettings();
     }
     const service = context.ConnectionManagerRequestService;
-    const connectionManagerDisabled = context.extensionSettings?.disabledExtensions?.includes('connection-manager');
-    let profileDropdownBound = false;
-    if (profile instanceof HTMLSelectElement && service?.handleDropdown && !connectionManagerDisabled) {
-        try {
-            service.handleDropdown(
-                '#rt-character-creation-connection-profile',
-                savedProfileId,
-                selectedProfile => {
-                    getSettings().characterCreationConnectionProfileId = selectedProfile?.id || '';
-                    saveSettings();
-                },
-            );
-            profileDropdownBound = true;
-        } catch (error) {
-            console.warn('[RPG Tracker] Could not bind Character Creation profile dropdown:', error);
-        }
-    }
+    const profileDropdownBound = profile instanceof HTMLSelectElement && tryBindConnectionProfileDropdown(
+        '#rt-character-creation-connection-profile', savedProfileId, profileId => {
+            getSettings().characterCreationConnectionProfileId = profileId;
+            saveSettings();
+        },
+    );
     if (profile instanceof HTMLSelectElement && !profileDropdownBound) {
         profile.innerHTML = '<option value="">-- No Profile Selected --</option>';
         const supportedProfiles = connectionProfiles.filter(candidate => {

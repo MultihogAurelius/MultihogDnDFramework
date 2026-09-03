@@ -18,6 +18,7 @@ import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionInterv
 import { getRequestHeaders } from '../../../script.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
+import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
 import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
@@ -4462,10 +4463,10 @@ export function buildSysprompt(rawText) {
  * Bind one feature-specific connection drawer to the standard request settings
  * shape without coupling that feature to the State Tracker connection.
  *
- * @param {{uiPrefix:string, keyPrefix:string, settings:Record<string, any>, presetManager:any}} options
+ * @param {{uiPrefix:string, keyPrefix:string, settings:Record<string, any>}} options
  */
 async function bindFeatureConnectionSettings(options) {
-    const { uiPrefix, keyPrefix, settings, presetManager } = options;
+    const { uiPrefix, keyPrefix, settings } = options;
     const source = $(`#${uiPrefix}_connection_source`);
     if (!source.length) return;
 
@@ -4587,20 +4588,9 @@ async function bindFeatureConnectionSettings(options) {
         });
     }
 
-    presetSelect.empty().append('<option value="">-- Use Current Settings --</option>');
-    if (presetManager && typeof presetManager.getAllPresets === 'function') {
-        presetManager.getAllPresets().forEach((preset) => {
-            presetSelect.append($('<option></option>').val(preset).text(preset));
-        });
-    }
     const presetKey = key('CompletionPresetId');
-    const savedPreset = String(settings[presetKey] || '');
-    const hasSavedPreset = presetSelect.find('option').toArray().some((option) => option.value === savedPreset);
-    if (savedPreset && !hasSavedPreset) {
-        presetSelect.append($('<option></option>').val(savedPreset).text(savedPreset));
-    }
-    presetSelect.val(savedPreset).on('change', function () {
-        settings[presetKey] = String($(this).val() || '');
+    bindCompletionPresetDropdown(presetSelect, settings[presetKey], preset => {
+        settings[presetKey] = preset;
         saveSettings();
     });
 }
@@ -4773,7 +4763,6 @@ export const multihogReady = (async function init() {
 
     const ctx = SillyTavern.getContext();
     const { eventSource, event_types, renderExtensionTemplateAsync } = ctx;
-    const pm = ctx.getPresetManager ? ctx.getPresetManager() : null;
     let _runPromptDefaultsDialog = null;
     let _runPromptDefaultsStartupAction = null;
 
@@ -4944,25 +4933,21 @@ export const multihogReady = (async function init() {
             uiPrefix: 'rpg_adventure_companion',
             keyPrefix: 'adventureCompanion',
             settings,
-            presetManager: pm,
         });
         await bindFeatureConnectionSettings({
             uiPrefix: 'rpg_map_architect',
             keyPrefix: 'mapArchitect',
             settings,
-            presetManager: pm,
         });
         await bindFeatureConnectionSettings({
             uiPrefix: 'rpg_map_runtime',
             keyPrefix: 'mapRuntime',
             settings,
-            presetManager: pm,
         });
         await bindFeatureConnectionSettings({
             uiPrefix: 'rpg_map_evolution',
             keyPrefix: 'mapEvolution',
             settings,
-            presetManager: pm,
         });
         applyMapArchitectOpenerToUi(settings.mapArchitectOpener);
         syncMapArchitectOpenerNestedVisibility(settings.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
@@ -6079,22 +6064,10 @@ export const multihogReady = (async function init() {
         }
 
         const combatPresetSelect = $('#rpg_combat_completion_preset');
-        if (pm && typeof pm.getAllPresets === 'function') {
-            const presets = pm.getAllPresets();
-            combatPresetSelect.empty().append('<option value="">-- Use Profile Preset --</option>');
-            presets.forEach(p => combatPresetSelect.append($('<option></option>').val(p).text(p)));
-            combatPresetSelect.val(settings.combatCompletionPresetId || '');
-        } else {
-            combatPresetSelect.empty().append('<option value="">-- Use Profile Preset --</option>');
-            if (settings.combatCompletionPresetId) {
-                combatPresetSelect.append($('<option></option>').val(settings.combatCompletionPresetId).text(settings.combatCompletionPresetId));
-                combatPresetSelect.val(settings.combatCompletionPresetId);
-            }
-        }
-        combatPresetSelect.on('change', function () {
-            settings.combatCompletionPresetId = String($(this).val() || '');
+        bindCompletionPresetDropdown(combatPresetSelect, settings.combatCompletionPresetId, preset => {
+            settings.combatCompletionPresetId = preset;
             saveSettings();
-        });
+        }, '-- Use Profile Preset --');
 
         // RNG Help Popup Trigger (Settings)
         $('.rt-rng-help-icon').on('click', (e) => {
@@ -6580,14 +6553,8 @@ export const multihogReady = (async function init() {
             });
         }
 
-        if (pm && typeof pm.getAllPresets === 'function') {
-            const presets = pm.getAllPresets();
-            portraitPresetSelect.empty().append('<option value="">-- Use Current Settings --</option>');
-            presets.forEach(p => portraitPresetSelect.append($('<option></option>').val(p).text(p)));
-            portraitPresetSelect.val(settings.portraitCompletionPresetId || '');
-        }
-        portraitPresetSelect.on('change', function () {
-            settings.portraitCompletionPresetId = String($(this).val() || '');
+        bindCompletionPresetDropdown(portraitPresetSelect, settings.portraitCompletionPresetId, preset => {
+            settings.portraitCompletionPresetId = preset;
             saveSettings();
         });
 
@@ -6822,14 +6789,8 @@ export const multihogReady = (async function init() {
             });
         }
 
-        if (pm && typeof pm.getAllPresets === 'function') {
-            const presets = pm.getAllPresets();
-            worldPresetSelect.empty().append('<option value="">-- Use Current Settings --</option>');
-            presets.forEach(p => worldPresetSelect.append($('<option></option>').val(p).text(p)));
-            worldPresetSelect.val(settings.worldCompletionPresetId || '');
-        }
-        worldPresetSelect.on('change', function () {
-            settings.worldCompletionPresetId = String($(this).val() || '');
+        bindCompletionPresetDropdown(worldPresetSelect, settings.worldCompletionPresetId, preset => {
+            settings.worldCompletionPresetId = preset;
             saveSettings();
         });
 
@@ -6942,14 +6903,8 @@ export const multihogReady = (async function init() {
             });
         }
 
-        if (pm && typeof pm.getAllPresets === 'function') {
-            const presets = pm.getAllPresets();
-            gsWizardPresetSelect.empty().append('<option value="">-- Use Current Settings --</option>');
-            presets.forEach(p => gsWizardPresetSelect.append($('<option></option>').val(p).text(p)));
-            gsWizardPresetSelect.val(settings.gameSystemWizardCompletionPresetId || '');
-        }
-        gsWizardPresetSelect.on('change', function () {
-            settings.gameSystemWizardCompletionPresetId = String($(this).val() || '');
+        bindCompletionPresetDropdown(gsWizardPresetSelect, settings.gameSystemWizardCompletionPresetId, preset => {
+            settings.gameSystemWizardCompletionPresetId = preset;
             saveSettings();
         });
 
@@ -7182,22 +7137,8 @@ export const multihogReady = (async function init() {
 
         // Populate presets
         const presetSelect = $('#rpg_tracker_completion_preset');
-        if (pm && typeof pm.getAllPresets === 'function') {
-            const presets = pm.getAllPresets();
-            presetSelect.empty().append('<option value="">-- Use Current Settings --</option>');
-            presets.forEach(p => {
-                presetSelect.append($('<option></option>').val(p).text(p));
-            });
-            presetSelect.val(settings.completionPresetId || '');
-        } else {
-            presetSelect.empty().append('<option value="">-- Use Current Settings --</option>');
-            if (settings.completionPresetId) {
-                presetSelect.append($('<option></option>').val(settings.completionPresetId).text(settings.completionPresetId));
-                presetSelect.val(settings.completionPresetId);
-            }
-        }
-        presetSelect.on('change', function () {
-            settings.completionPresetId = $(this).val();
+        bindCompletionPresetDropdown(presetSelect, settings.completionPresetId, preset => {
+            settings.completionPresetId = preset;
             saveSettings();
         });
 
@@ -9429,14 +9370,8 @@ RULES:
             });
         }
 
-        if (pm && typeof pm.getAllPresets === 'function') {
-            const presets = pm.getAllPresets();
-            routerPresetSelect.empty().append('<option value="">-- Use Current Settings --</option>');
-            presets.forEach(p => routerPresetSelect.append($('<option></option>').val(p).text(p)));
-            routerPresetSelect.val(settings.routerCompletionPresetId || '');
-        }
-        routerPresetSelect.on('change', function () {
-            settings.routerCompletionPresetId = String($(this).val() || '');
+        bindCompletionPresetDropdown(routerPresetSelect, settings.routerCompletionPresetId, preset => {
+            settings.routerCompletionPresetId = preset;
             saveSettings();
         });
 

@@ -5,6 +5,7 @@ import {
 } from './llm-client.js';
 import { saveSettings } from './src/app/runtime-bridge.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
+import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 
 /** Shared connection overlay for every onboarding character-creation path. */
 export function getCharacterCreationConnectionSettings(baseSettings) {
@@ -186,11 +187,8 @@ export function bindCharacterCreationConnectionSettings(rootEl) {
     }
 
     if (preset instanceof HTMLSelectElement) {
-        const manager = SillyTavern.getContext().getPresetManager?.();
-        const presets = manager?.getAllPresets?.() || [];
-        setOptions(preset, presets, '-- Use Current Settings --', s.characterCreationCompletionPresetId);
-        preset.addEventListener('change', () => {
-            getSettings().characterCreationCompletionPresetId = preset.value;
+        bindCompletionPresetDropdown(preset, s.characterCreationCompletionPresetId, value => {
+            getSettings().characterCreationCompletionPresetId = value;
             saveSettings();
         });
     }

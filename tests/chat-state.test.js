@@ -99,6 +99,32 @@ describe('SQLite chat authority', () => {
         expect(repository.getChat(created.chatId).messages).toHaveLength(1);
     });
 
+    test('saves metadata and an empty snapshot on an already-empty chat without authorizing deletion', () => {
+        const created = repository.createChat({ kind: 'character', ownerKey: 'sera', name: 'Empty',
+            messages: [], metadata: { old: true }, mutationId: 'empty-create' });
+        const saved = repository.commitChat({ chatId: created.chatId, expectedRevision: created.revision,
+            loadToken: created.loadToken, mutationId: 'empty-metadata',
+            operations: [{ type: 'metadata.replace', metadata: { persona: 'Cormac.png', custom: { x: 1 } } }] });
+        expect(repository.getChat(created.chatId)).toMatchObject({ messages: [],
+            metadata: { persona: 'Cormac.png', custom: { x: 1 } } });
+        expect(repository.getChat(created.chatId).metadata.old).toBeUndefined();
+        repository.commitChat({ chatId: created.chatId, expectedRevision: saved.revision,
+            loadToken: saved.loadToken, mutationId: 'empty-noop',
+            operations: [{ type: 'snapshot.replace', messages: [], metadata: { persona: 'Cormac.png' } }] });
+        expect(repository.getChat(created.chatId).messages).toEqual([]);
+    });
+
+    test('metadata replacement never touches messages and stale metadata writes fail closed', () => {
+        const created = create();
+        const messages = repository.getChat(created.chatId).messages;
+        const request = { chatId: created.chatId, expectedRevision: created.revision, loadToken: created.loadToken,
+            mutationId: 'metadata-only', operations: [{ type: 'metadata.replace', metadata: { persona: 'Cormac.png' } }] };
+        repository.commitChat(request);
+        expect(repository.getChat(created.chatId).messages).toEqual(messages);
+        expect(() => repository.commitChat({ ...request, mutationId: 'stale-metadata' })).toThrow(ChatRevisionConflictError);
+        expect(repository.getChat(created.chatId).messages).toEqual(messages);
+    });
+
     test('inserts a new snapshot message before a retained message without an ordinal collision', () => {
         const created = create();
         const retained = repository.getChat(created.chatId).messages[0];

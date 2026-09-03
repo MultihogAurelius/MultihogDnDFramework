@@ -239,6 +239,33 @@ export async function recoverSqliteDrafts({ drafts, messages, headers }) {
     return { recovered, unresolved };
 }
 
+/** Metadata writes cannot delete or replace messages, including on a new empty chat. */
+export async function saveSqliteChatMetadata({ metadata, headers, identity = getChatIdentity() }) {
+    if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
+        const error = new Error('Chat metadata save rejected because no successfully loaded SQLite revision is active.');
+        error.code = 'LOAD_TOKEN_REQUIRED';
+        throw error;
+    }
+    const snapshot = JSON.parse(JSON.stringify(metadata));
+    return enqueue(identity.chatId, async () => {
+        const live = getChatIdentity();
+        if (live.chatId !== identity.chatId || live.state !== 'loaded') throw new Error('The active chat changed before its metadata save began.');
+        const mutationId = crypto.randomUUID();
+        const body = { chatId: live.chatId, expectedRevision: live.revision, loadToken: live.loadToken, mutationId,
+            operations: [{ type: 'metadata.replace', metadata: snapshot }] };
+        await outboxWrite({ mutationId, url: '/api/chats/commit', body, chatId: live.chatId, createdAt: Date.now() });
+        try {
+            const result = await post('/api/chats/commit', body, headers);
+            await outboxDelete(mutationId);
+            if (current.chatId === live.chatId && current.state === 'loaded') setLoadedChatIdentity({ ...live, ...result });
+            return result;
+        } catch (error) {
+            if (error.status === 409 && current.chatId === live.chatId) current = { ...current, state: 'conflict', conflict: error };
+            throw error;
+        }
+    });
+}
+
 export async function saveSqliteChatSnapshot({ messages, metadata, headers, allowClear = false }) {
     const identity = getChatIdentity();
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
@@ -247,27 +274,29 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
         throw error;
     }
     ensureStableMessageIds(messages);
+    const snapshotMessages = JSON.parse(JSON.stringify(messages));
+    const snapshotMetadata = metadata === undefined ? undefined : JSON.parse(JSON.stringify(metadata));
     return enqueue(identity.chatId, async () => {
         const live = getChatIdentity();
         if (live.chatId !== identity.chatId || live.state !== 'loaded') throw new Error('The active chat changed before its save began.');
         const mutationId = crypto.randomUUID();
-        const header = { chat_metadata: metadata, user_name: 'unused', character_name: 'unused' };
+        const header = { chat_metadata: snapshotMetadata, user_name: 'unused', character_name: 'unused' };
         const body = {
             chatId: live.chatId,
             expectedRevision: live.revision,
             loadToken: live.loadToken,
             mutationId,
-            chat: [header, ...messages],
+            chat: [header, ...snapshotMessages],
             clearConfirmation: allowClear ? 'CLEAR_CHAT' : undefined,
         };
         await outboxWrite({ mutationId, url: '/api/chats/save', body, chatId: live.chatId, createdAt: Date.now() });
         try {
             const result = await post('/api/chats/save', body, headers);
             await outboxDelete(mutationId);
-            setLoadedChatIdentity({ ...live, ...result });
+            if (current.chatId === live.chatId && current.state === 'loaded') setLoadedChatIdentity({ ...live, ...result });
             return result;
         } catch (error) {
-            if (error.status === 409) current = { ...current, state: 'conflict', conflict: error };
+            if (error.status === 409 && current.chatId === live.chatId) current = { ...current, state: 'conflict', conflict: error };
             throw error;
         }
     });

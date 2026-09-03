@@ -201,6 +201,7 @@ import {
     recoverSqliteDrafts,
     renameSqliteChat,
     saveSqliteChatSnapshot,
+    saveSqliteChatMetadata,
     selectSqliteChat,
     setLoadedChatIdentity,
     stageSqliteStreamCheckpoint,
@@ -9672,10 +9673,13 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1) {
 }
 
 export async function saveMetadata() {
-    return await saveChatConditional();
+    return await saveChatConditional({ metadataOnly: true });
 }
 
-export async function saveChatConditional({ throwOnError = false } = {}) {
+export async function saveChatConditional({ throwOnError = false, metadataOnly = false } = {}) {
+    const metadataSave = metadataOnly
+        ? { identity: getChatIdentity(), metadata: structuredClone(chat_metadata), headers: getRequestHeaders() }
+        : null;
     try {
         await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
     } catch (error) {
@@ -9685,11 +9689,13 @@ export async function saveChatConditional({ throwOnError = false } = {}) {
     }
 
     try {
-        cancelDebouncedChatSave();
+        if (!metadataOnly) cancelDebouncedChatSave();
 
         isChatSaving = true;
 
-        if (selected_group) {
+        if (metadataOnly) {
+            await saveSqliteChatMetadata(metadataSave);
+        } else if (selected_group) {
             await saveGroupChat(selected_group, true);
         } else {
             await saveChat();

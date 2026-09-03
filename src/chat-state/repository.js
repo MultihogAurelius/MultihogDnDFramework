@@ -679,6 +679,13 @@ export class ChatStateRepository {
             const createdMessageIds = {};
             for (const operation of operations) {
                 switch (operation?.type) {
+                    case 'metadata.replace': {
+                        if (!operation.metadata || typeof operation.metadata !== 'object' || Array.isArray(operation.metadata)) {
+                            throw new ChatStateError('Chat metadata must be an object.', 'INVALID_METADATA', 400);
+                        }
+                        this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(operation.metadata), id);
+                        break;
+                    }
                     case 'metadata.patch': {
                         const current = parse(this.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(id).metadata_json, {});
                         const next = { ...current, ...(operation.patch || {}) };
@@ -728,7 +735,7 @@ export class ChatStateRepository {
     }
 
     #replaceSnapshot(chatId, messages, metadata, now, allowClear) {
-        if (!Array.isArray(messages) || (!messages.length && !allowClear)) {
+        if (!Array.isArray(messages)) {
             throw new ChatStateError('An empty snapshot requires explicit clear authorization.', 'EMPTY_SNAPSHOT_REJECTED', 400);
         }
         const ids = messages.map(message => String(message?.message_id || ''));
@@ -737,6 +744,9 @@ export class ChatStateRepository {
         }
         const existing = new Map(this.database.prepare(`SELECT message_id, payload_checksum FROM chat_messages WHERE chat_id = ?`)
             .all(chatId).map(row => [row.message_id, row.payload_checksum]));
+        if (!messages.length && existing.size && !allowClear) {
+            throw new ChatStateError('An empty snapshot requires explicit clear authorization.', 'EMPTY_SNAPSHOT_REJECTED', 400);
+        }
         const keep = new Set(ids);
         for (const currentId of existing.keys()) {
             if (!keep.has(currentId)) this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?').run(chatId, currentId);

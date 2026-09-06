@@ -22,6 +22,7 @@ import { NEW_NPC_NAMING_RULE } from '../../state/defaults.js';
 import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
+import { groupLorebookManifest } from './lorebook-display-groups.js';
 import { clearMemoAndMapHistory, getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
@@ -2096,28 +2097,11 @@ export function createPanel(dependencies) {
                         const existingLoading = list.querySelector('#rt-agent-manifest-loading');
                         if (existingLoading) existingLoading.remove();
 
-                        // Group entries by lorebook
-                        /** @type {Map<string, typeof manifest>} */
-                        const byBook = new Map();
-                        for (const item of manifest) {
-                            if (item.book.endsWith('_Skeleton')) continue;
-                            if (!byBook.has(item.book)) byBook.set(item.book, []);
-                            byBook.get(item.book).push(item);
-                        }
-
-                        // Ensure NPC book is always represented so the user can add NPCs
-                        if (prefix) {
-                            const npcBookName = `${prefix}_NPCs`;
-                            if (!byBook.has(npcBookName)) {
-                                byBook.set(npcBookName, []);
-                            }
-                            if (dungeonRealityEnabled) {
-                                const locBookName = `${prefix}_Locations`;
-                                if (!byBook.has(locBookName)) {
-                                    byBook.set(locBookName, []);
-                                }
-                            }
-                        }
+                        const displayGroups = groupLorebookManifest(manifest, {
+                            prefix,
+                            ensureNpcs: Boolean(prefix),
+                            ensureLocations: Boolean(prefix && dungeonRealityEnabled),
+                        });
 
                         // list.innerHTML = ''; // DO NOT CLEAR! This wipes the instantly-rendered PC card!
 
@@ -2130,16 +2114,12 @@ export function createPanel(dependencies) {
                             return;
                         }
 
-                        for (const [bookName, items] of byBook) {
+                        for (const { key: groupKey, bookName, displayName, items } of displayGroups) {
                             if (gen !== _manifestRenderGen) return;
-                            // Strip campaign prefix from display name: "Eldoria_Factions" → "Factions"
-                            const displayName = prefix && bookName.startsWith(prefix + '_')
-                                ? bookName.slice(prefix.length + 1)
-                                : bookName;
 
                             const activeCount = items.filter(i => i.is_active).length;
                             const totalTokens = items.reduce((sum, item) => sum + Math.round((item.content || '').length / 4), 0);
-                            const isOpen = _manifestOpenFolders.has(bookName);
+                            const isOpen = _manifestOpenFolders.has(groupKey);
 
                             // ── Detect NPC books ──
                             const bookNameLowerFull = bookName.toLowerCase();
@@ -2184,8 +2164,8 @@ export function createPanel(dependencies) {
                                 const opening = folderBody.style.display === 'none';
                                 folderBody.style.display = opening ? 'flex' : 'none';
                                 folderHdr.querySelector('.rt-mf-icon').textContent = opening ? '▼' : '▶';
-                                if (opening) _manifestOpenFolders.add(bookName);
-                                else _manifestOpenFolders.delete(bookName);
+                                if (opening) _manifestOpenFolders.add(groupKey);
+                                else _manifestOpenFolders.delete(groupKey);
                             });
 
                             // NPC/PC Manager + settings gear

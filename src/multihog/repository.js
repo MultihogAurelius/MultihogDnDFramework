@@ -436,6 +436,36 @@ export class MultihogRepository {
         return { jobs, failed, requiredPending: pending.length, generationReady: !failed.length && !pending.length };
     }
 
+    #generationInputRevisions(chatId, profileRevision = 0) {
+        const actual = { chat: Number(this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL')
+            .get(chatId)?.revision || 0), profile: Number(profileRevision || 0) };
+        for (const component of Object.values(MULTIHOG_COMPONENTS)) actual[component] = 0;
+        const components = this.database.prepare(`SELECT component_name, revision FROM multihog_components
+            WHERE (scope_type = 'global' AND scope_id = 'current')
+               OR (scope_type = 'campaign' AND scope_id = ?)`).all(chatId);
+        for (const row of components) actual[row.component_name] = Number(row.revision);
+        const config = this.database.prepare(`SELECT payload FROM multihog_components
+            WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
+        const scopeId = String(parse(config?.payload, {})?.lorebookScopeId || chatId);
+        actual.loreScope = Number(this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0);
+        return { revisions: actual, scopeId };
+    }
+
+    completePrePromptContextJob({ jobId, leaseToken }) {
+        const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+            WHERE id = ? AND kind = 'pre-prompt-context'`).get(String(jobId || ''));
+        if (!job) throw new MultihogStateError('Pre-prompt context job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+        const expected = parse(job.input_revisions_json, {});
+        const run = this.database.prepare('SELECT profile_snapshot_json FROM multihog_generation_runs WHERE id = ?').get(job.run_id);
+        const profile = parse(run?.profile_snapshot_json, {});
+        const { revisions: actual, scopeId } = this.#generationInputRevisions(job.chat_id, profile.revision);
+        if (serialize(actual) !== serialize(expected)) {
+            throw new MultihogStateError('Generation inputs changed before prompt construction.',
+                'GENERATION_INPUT_REVISION_CONFLICT', 409, { expected, actual });
+        }
+        return this.completeJob({ jobId, leaseToken, output: { inputRevisions: actual, scopeId }, validated: true });
+    }
+
     completePromptSnapshotJob({ jobId, leaseToken }) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {
@@ -452,6 +482,13 @@ export class MultihogRepository {
                 o.aliases_json AS owner_aliases_json FROM chats c
                 JOIN chat_owners o ON o.id = c.owner_id WHERE c.id = ? AND c.deleted_at IS NULL`).get(job.chat_id);
                 if (!run || !chat) throw new MultihogStateError('Generation chat is unavailable.', 'GENERATION_CHAT_NOT_FOUND', 404);
+                const expectedInputs = parse(run.input_revisions_json, {});
+                const profile = parse(run.profile_snapshot_json, {});
+                const actualInputs = this.#generationInputRevisions(chat.id, profile.revision).revisions;
+                if (serialize(actualInputs) !== serialize(expectedInputs)) {
+                    throw new MultihogStateError('Generation inputs changed before prompt snapshot commit.',
+                        'GENERATION_INPUT_REVISION_CONFLICT', 409, { expected: expectedInputs, actual: actualInputs });
+                }
                 const draft = this.database.prepare(`SELECT base_chat_revision FROM chat_stream_drafts
                 WHERE draft_id = ? AND chat_id = ?`).get(run.draft_id, chat.id);
                 if (!draft || Number(draft.base_chat_revision) !== Number(chat.revision)) {
@@ -622,7 +659,7 @@ export class MultihogRepository {
         }
     }
 
-    completeJob({ jobId, leaseToken, output = null, error = null }) {
+    completeJob({ jobId, leaseToken, output = null, error = null, validated = false }) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {
             mutationId: `job-complete:${jobId}:${leaseToken}`,
@@ -636,7 +673,7 @@ export class MultihogRepository {
                     throw new MultihogStateError('Narrator jobs must be finalized with their durable stream draft.',
                         'NARRATOR_FINALIZATION_REQUIRED', 409);
                 }
-                if (!error && job.kind === 'prompt-snapshot') {
+                if (!error && !validated && job.kind === 'prompt-snapshot') {
                     throw new MultihogStateError('Prompt snapshot jobs must commit their validated snapshot.',
                         'PROMPT_SNAPSHOT_REQUIRED', 409);
                 }

@@ -1,4 +1,4 @@
-const SUPPORTED_JOB_KINDS = Object.freeze(['prompt-snapshot']);
+const SUPPORTED_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
 
 /**
  * Executes only generation jobs for which the server has a real handler.
@@ -19,12 +19,16 @@ export class GenerationCoordinator {
             const job = this.repository.claimNextJob({ kinds: SUPPORTED_JOB_KINDS });
             if (!job) break;
             try {
-                this.repository.completePromptSnapshotJob({ jobId: job.id, leaseToken: job.leaseToken });
+                if (job.kind === 'pre-prompt-context') {
+                    this.repository.completePrePromptContextJob({ jobId: job.id, leaseToken: job.leaseToken });
+                } else {
+                    this.repository.completePromptSnapshotJob({ jobId: job.id, leaseToken: job.leaseToken });
+                }
             } catch (error) {
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: { code: error.code || 'PROMPT_SNAPSHOT_FAILED', message: error.message },
+                    error: { code: error.code || 'GENERATION_CONTEXT_FAILED', message: error.message },
                 });
             }
             completed++;

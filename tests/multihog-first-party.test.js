@@ -115,13 +115,15 @@ describe('first-party Multihog state', () => {
         const queued = chats.queueGeneration({
             chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
             mutationId: 'queue-turn', userMessage: { name: 'Player', is_user: true, mes: 'Enter the mine.' },
-            profileId: profile.id, inputRevisions: { tracker: 1, lore: 2 },
+            profileId: profile.id, inputRevisions: { tracker: 999, loreScope: 999 },
         });
         expect(queued).toMatchObject({ revision: 2, status: 'queued' });
         const stored = chats.getChat(chat.chatId);
         expect(stored.messages.at(-1).mes).toBe('Enter the mine.');
         const run = multihog.getGenerationRun(queued.runId);
         expect(run).toMatchObject({ chatId: chat.chatId, status: 'queued', profile: { provider: 'openrouter' } });
+        expect(run.inputRevisions).toMatchObject({ chat: 2, profile: 1, tracker: 0, loreScope: 0 });
+        expect(run.inputRevisions).not.toMatchObject({ tracker: 999, loreScope: 999 });
         expect(run.jobs).toEqual(expect.arrayContaining([
             expect.objectContaining({ kind: 'pre-prompt-context', required: true, status: 'queued' }),
             expect.objectContaining({ kind: 'prompt-snapshot', required: true, status: 'queued', dependencies: [queued.prePromptJobId] }),
@@ -162,14 +164,10 @@ describe('first-party Multihog state', () => {
         const queued = chats.queueGeneration({
             chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
             mutationId: 'queue-snapshot-turn', userMessage: { name: 'Player', is_user: true, mes: 'Open the gate.' },
-            inputRevisions: { tracker: 1 },
+            inputRevisions: { tracker: 999 },
         });
         const coordinator = new GenerationCoordinator(multihog);
-        expect(coordinator.runOnce()).toBe(0);
-        expect(multihog.getGenerationRun(queued.runId).promptSnapshot.status).toBe('pending');
-        const prePrompt = multihog.claimNextJob({ kinds: ['pre-prompt-context'] });
-        multihog.completeJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken });
-        expect(coordinator.runOnce()).toBe(1);
+        expect(coordinator.runOnce()).toBe(2);
         expect(coordinator.runOnce()).toBe(0);
 
         const run = multihog.getGenerationRun(queued.runId);
@@ -194,6 +192,22 @@ describe('first-party Multihog state', () => {
         expect(multihog.claimNextJob({ kinds: ['not-implemented'] })).toBeNull();
     });
 
+    test('pre-prompt validation fails closed when authoritative component revisions change', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-stale-context', userMessage: { name: 'Player', is_user: true, mes: 'Wait.' },
+        });
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+            expectedRevision: 0, mutationId: 'late-tracker-change',
+            operations: [{ type: 'set', path: 'currentMemo', value: 'Changed after queue.' }],
+        });
+        const job = multihog.claimNextJob({ kinds: ['pre-prompt-context'] });
+        expect(() => multihog.completePrePromptContextJob({ jobId: job.id, leaseToken: job.leaseToken }))
+            .toThrow(expect.objectContaining({ code: 'GENERATION_INPUT_REVISION_CONFLICT' }));
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
     test('does not snapshot edited chat text or bypass snapshot validation with generic completion', () => {
         const queued = chats.queueGeneration({
             chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
@@ -210,7 +224,7 @@ describe('first-party Multihog state', () => {
                 payload: { name: 'Player', is_user: true, mes: 'Edited after queueing.' } }],
         });
         expect(() => multihog.completePromptSnapshotJob({ jobId: snapshotJob.id, leaseToken: snapshotJob.leaseToken }))
-            .toThrow(expect.objectContaining({ code: 'PROMPT_SNAPSHOT_REVISION_CONFLICT' }));
+            .toThrow(expect.objectContaining({ code: 'GENERATION_INPUT_REVISION_CONFLICT' }));
         const run = multihog.getGenerationRun(queued.runId);
         expect(run.promptSnapshot.status).toBe('pending');
         expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');

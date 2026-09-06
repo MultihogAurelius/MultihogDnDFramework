@@ -16,6 +16,7 @@ import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { ensureMultihogSchema } from '../multihog/schema.js';
+import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -936,14 +937,29 @@ export class ChatStateRepository {
         return { scopeId: targetScopeId, bookMap: {}, entryMap: {} };
     }
 
+    #captureGenerationInputRevisions(chatId, chatRevision, profileRevision) {
+        const revisions = { chat: Number(chatRevision), profile: Number(profileRevision || 0) };
+        for (const component of Object.values(MULTIHOG_COMPONENTS)) revisions[component] = 0;
+        const rows = this.database.prepare(`SELECT component_name, revision FROM multihog_components
+            WHERE (scope_type = 'global' AND scope_id = 'current')
+               OR (scope_type = 'campaign' AND scope_id = ?)`).all(chatId);
+        for (const row of rows) revisions[row.component_name] = Number(row.revision);
+        const campaignConfig = this.database.prepare(`SELECT payload FROM multihog_components
+            WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
+        const scopeId = String(parse(campaignConfig?.payload, {})?.lorebookScopeId || chatId);
+        const scope = this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId);
+        revisions.loreScope = Number(scope?.revision || 0);
+        return revisions;
+    }
+
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
-        userMessageId: requestedUserMessageId, profileId = null, inputRevisions = {} }) {
+        userMessageId: requestedUserMessageId, profileId = null }) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !userMessage || typeof userMessage !== 'object') {
             throw new ChatStateError('A chat revision and user message are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, userMessage,
-            userMessageId: requestedUserMessageId ?? null, profileId, inputRevisions };
+            userMessageId: requestedUserMessageId ?? null, profileId };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
             // Receipts are checked before this transaction: a retry must not be
             // rejected by its own jobs or allocate a second set of identities.
@@ -990,6 +1006,7 @@ export class ChatStateRepository {
                 draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
             ) VALUES (?, ?, ?, 'append', '{}', 1, ?, ?)`)
                 .run(draftId, id, assistantMessageId, nextRevision, now);
+            const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision, inputRevisions };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
@@ -1019,7 +1036,7 @@ export class ChatStateRepository {
                 .run(id, userMessageId, runId, nextRevision, json(inputRevisions), mutationId,
                     json({ prePromptJobId, promptSnapshotJobId, narratorJobId, draftId }), now);
             return { chatId: id, revision: nextRevision, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
-                userMessageId, assistantMessageId, status: 'queued' };
+                userMessageId, assistantMessageId, inputRevisions, status: 'queued' };
         } });
         this.#projectSafely(id);
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };

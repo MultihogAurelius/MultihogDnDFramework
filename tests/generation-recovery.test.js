@@ -118,6 +118,7 @@ describe('durable generation bookkeeping', () => {
         const coordinator = new GenerationCoordinator(multihog);
         for (const withPendingTurn of [false, true]) {
             if (withPendingTurn) queue();
+            if (withPendingTurn) expect(coordinator.runOnce()).toBe(2);
             const before = multihog.database.prepare('SELECT max(sequence) AS sequence FROM user_commit_ledger').get();
             const status = multihog.getStatus();
             for (let count = 0; count < 50; count++) expect(coordinator.runOnce()).toBe(0);
@@ -156,7 +157,8 @@ describe('durable generation bookkeeping', () => {
             multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: 'INJECTED' } });
             multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
         }
-        const waiver = { runId: queued.runId, jobIds: [queued.prePromptJobId], inputRevisions: {}, mutationId: 'waive-context' };
+        const waiver = { runId: queued.runId, jobIds: [queued.prePromptJobId],
+            inputRevisions: queued.inputRevisions, mutationId: 'waive-context' };
         const first = multihog.waiveFailedJobs(waiver);
         expect(multihog.waiveFailedJobs(waiver).waiverId).toBe(first.waiverId);
         expect(first.run.status).toBe('queued');

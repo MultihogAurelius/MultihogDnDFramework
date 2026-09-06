@@ -687,7 +687,7 @@ export function createPanel(dependencies) {
         parseInWorldTime,
         persistLorebookScopeState,
         reapplyRouterPass,
-        markMemoDirty,
+        saveMemoDocument,
         refreshAgentManifestNow,
         refreshAll,
         refreshDayNightCycleFromMemo,
@@ -6444,8 +6444,7 @@ ${namingRule}`;
         _rawMemoDirty = true;
         settings.currentMemo = applyQuestSyncAndStripMemo(newText);
         _rawMemoDirty = false;
-        markMemoDirty();
-        saveSettings(false, 600);
+        void saveMemoDocument(settings.currentMemo, 600);
         refreshRenderedView();
     });
 

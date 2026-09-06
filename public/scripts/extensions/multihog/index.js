@@ -58,7 +58,7 @@ import {
     getStateStoreStatus,
     initializeSqliteStateStore,
     markStateDirty,
-    markMemoDirty,
+    saveMemoDocument,
     installDatabaseChatChangeGuard,
     ensureDatabaseCampaignLoaded,
 } from './src/state/sqlite-state-store.js';
@@ -3997,7 +3997,7 @@ function createPanel() {
         parseInWorldTime,
         persistLorebookScopeState,
         reapplyRouterPass,
-        markMemoDirty,
+        saveMemoDocument,
         refreshAgentManifestNow,
         refreshAll,
         refreshDayNightCycleFromMemo,

@@ -73,4 +73,13 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).not.toContain('deleteDatabaseCampaignById');
         expect(source).not.toMatch(/eventSource\.on\(event_types\.(?:CHAT_DELETED|GROUP_CHAT_DELETED)/);
     });
+
+    it('commits raw memo typing through its tracker-only 600 ms path', () => {
+        const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+        const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        expect(store).toContain('export function saveMemoDocument(value, delay = 600)');
+        expect(store).toContain("{ type: 'set', path: 'currentMemo', value }");
+        expect(panel).toContain('void saveMemoDocument(settings.currentMemo, 600);');
+        expect(panel).not.toContain('saveSettings(false, 600);');
+    });
 });

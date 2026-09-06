@@ -32,6 +32,9 @@ let globalQueue = Promise.resolve();
 const campaignQueues = new Map();
 let pendingSnapshot = null;
 let drainPromise = null;
+let pendingMemo = null;
+let memoTimer = null;
+let memoDrainPromise = null;
 let removeStartupReadyListener = null;
 let dirty = false;
 let failed = null;
@@ -216,7 +219,8 @@ function enqueueGlobal(value) {
 }
 
 function enqueueCampaignComponent(chatId, component, value) {
-    const prior = campaignQueues.get(component) || Promise.resolve();
+    const queueKey = `${chatId}\u0000${component}`;
+    const prior = campaignQueues.get(queueKey) || Promise.resolve();
     const queued = prior.then(async () => {
         if (!chatId) return;
         const operations = topLevelOperations(campaignValues[component] || {}, value);
@@ -226,8 +230,46 @@ function enqueueCampaignComponent(chatId, component, value) {
         campaignRevisions.set(component, Number(result.revision));
         campaignValues[component] = clone(result.value || value);
     });
-    campaignQueues.set(component, queued);
+    campaignQueues.set(queueKey, queued);
     return queued;
+}
+
+function enqueueMemo(chatId, value) {
+    const component = MULTIHOG_COMPONENTS.TRACKER;
+    const queueKey = `${chatId}\u0000${component}`;
+    const prior = campaignQueues.get(queueKey) || Promise.resolve();
+    const queued = prior.then(async () => {
+        if (!chatId || chatId !== activeCampaignId) {
+            throw new Error('The memo campaign changed before its save completed. Reload before editing.');
+        }
+        const stored = campaignValues[component] || {};
+        if (stored.currentMemo === value) return;
+        const result = await postOperations('/api/multihog/campaign/commit', [
+            { type: 'set', path: 'currentMemo', value },
+        ], Number(campaignRevisions.get(component) || 0), { chatId, component });
+        campaignRevisions.set(component, Number(result.revision));
+        campaignValues[component] = clone(result.value || { ...stored, currentMemo: value });
+    });
+    campaignQueues.set(queueKey, queued);
+    return queued;
+}
+
+function ensureMemoDrain() {
+    if (memoDrainPromise) return memoDrainPromise;
+    memoDrainPromise = (async () => {
+        while (pendingMemo) {
+            const snapshot = pendingMemo;
+            pendingMemo = null;
+            try {
+                await enqueueMemo(snapshot.chatId, snapshot.value);
+            } catch (error) {
+                if (!pendingMemo) pendingMemo = snapshot;
+                throw error;
+            }
+        }
+        if (!pendingSnapshot && !drainPromise) dirty = false;
+    })().finally(() => { memoDrainPromise = null; });
+    return memoDrainPromise;
 }
 
 async function persistSnapshot(settings) {
@@ -313,7 +355,21 @@ export async function initializeSqliteStateStore(options) {
 }
 
 export function markStateDirty() { dirty = true; }
-export function markMemoDirty() { dirty = true; }
+/** Queue only the tracker memo field; no other component is cloned or compared. */
+export function saveMemoDocument(value, delay = 600) {
+    dirty = true;
+    pendingMemo = { chatId: activeCampaignId, value: String(value ?? '') };
+    if (memoTimer) clearTimeout(memoTimer);
+    if (delay > 0) {
+        memoTimer = setTimeout(() => {
+            memoTimer = null;
+            void ensureMemoDrain().catch(() => {});
+        }, delay);
+        return Promise.resolve();
+    }
+    memoTimer = null;
+    return ensureMemoDrain();
+}
 export function getRuntimeSettings() { return runtimeSettings; }
 export function getStateStoreStatus() {
     return { unsafe: Boolean(failed), dirty, pending: Boolean(drainPromise), error: failed?.message || null };
@@ -333,6 +389,12 @@ export function saveStateDocuments(settings) {
 export async function flushStateSaves() {
     if (drainPromise) await drainPromise;
     if (pendingSnapshot) await ensureSaveDrain();
+    if (memoTimer) {
+        clearTimeout(memoTimer);
+        memoTimer = null;
+    }
+    if (memoDrainPromise) await memoDrainPromise;
+    if (pendingMemo) await ensureMemoDrain();
     if (dirty && runtimeSettings) await saveStateDocuments(runtimeSettings);
 }
 

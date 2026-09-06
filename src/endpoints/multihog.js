@@ -88,6 +88,21 @@ router.get('/jobs/status', (request, response) => {
     }
 });
 
+router.get('/profiles', (request, response) => {
+    try { response.json({ profiles: repositoryFor(request).listGenerationProfiles() }); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/profiles/save', (request, response) => {
+    try { response.json(repositoryFor(request).saveGenerationProfile(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/profiles/delete', (request, response) => {
+    try { response.json(repositoryFor(request).deleteGenerationProfile(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/media/store', (request, response) => {
     try {
         const match = String(request.body?.dataUrl || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/);

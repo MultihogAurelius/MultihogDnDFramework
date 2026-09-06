@@ -13,6 +13,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { commitGenerationMutation } from './generation-transaction.js';
+import { SECRET_KEYS } from '../secret-keys.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -42,6 +43,42 @@ function clone(value) {
 
 function parse(value, fallback = null) {
     try { return JSON.parse(value); } catch { return fallback; }
+}
+
+function profileRow(row) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        name: row.name,
+        provider: row.provider,
+        config: parse(row.config_json, {}),
+        secretRefs: parse(row.secret_refs_json, {}),
+        revision: Number(row.revision),
+        createdAt: Number(row.created_at),
+        updatedAt: Number(row.updated_at),
+    };
+}
+
+function sensitiveConfigPaths(value, prefix = '') {
+    if (!value || typeof value !== 'object') return [];
+    const paths = [];
+    for (const [key, child] of Object.entries(value)) {
+        const path = prefix ? `${prefix}.${key}` : key;
+        if (/(?:secret|password|api.?key|access.?token|authorization|cookie)/i.test(key)) paths.push(path);
+        else paths.push(...sensitiveConfigPaths(child, path));
+    }
+    return paths;
+}
+
+function invalidSecretReferencePaths(secretRefs) {
+    const knownKeys = new Set(Object.values(SECRET_KEYS).filter(key => key !== SECRET_KEYS._MIGRATED));
+    const invalid = [];
+    for (const [name, reference] of Object.entries(secretRefs)) {
+        const key = typeof reference === 'string' ? reference : reference?.key;
+        const id = typeof reference === 'object' && reference ? reference.id : null;
+        if (!knownKeys.has(key) || (id != null && (typeof id !== 'string' || id.length > 128))) invalid.push(name);
+    }
+    return invalid;
 }
 
 function componentRow(row) {
@@ -195,6 +232,7 @@ export class MultihogRepository {
         }
         return {
             global,
+            generationProfiles: this.listGenerationProfiles(),
             campaign,
             history: chatId ? this.#campaignHistory(chatId) : { memoHistory: [], dungeonMapHistory: [] },
             chatId: chatId || null,
@@ -372,18 +410,34 @@ export class MultihogRepository {
     }
 
     saveGenerationProfile({ id = null, name, provider, config = {}, secretRefs = {}, expectedRevision = 0, mutationId }) {
-        if (!name || !provider || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+        const cleanName = String(name || '').trim();
+        const cleanProvider = String(provider || '').trim().toLowerCase();
+        if (!cleanName || cleanName.length > 120 || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(cleanProvider)
+            || !config || typeof config !== 'object' || Array.isArray(config)
+            || !secretRefs || typeof secretRefs !== 'object' || Array.isArray(secretRefs)
+            || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
             throw new MultihogStateError('A profile name, provider, and expectedRevision are required.', 'INVALID_PROFILE', 400);
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
-        const forbidden = Object.keys(config).filter(key => /(?:secret|password|api.?key|token)$/i.test(key));
+        const forbidden = sensitiveConfigPaths(config);
         if (forbidden.length) {
             throw new MultihogStateError('Generation profiles may contain secret references, never secret values.',
                 'SECRET_VALUE_REJECTED', 400, { fields: forbidden });
         }
+        const invalidRefs = invalidSecretReferencePaths(secretRefs);
+        if (invalidRefs.length) {
+            throw new MultihogStateError('Generation profiles may reference only registered server secret authorities.',
+                'INVALID_SECRET_REFERENCE', 400, { fields: invalidRefs });
+        }
+        const configJson = serialize(config);
+        const secretRefsJson = serialize(secretRefs);
+        if (Buffer.byteLength(configJson) > 256 * 1024 || Buffer.byteLength(secretRefsJson) > 16 * 1024) {
+            throw new MultihogStateError('Generation profile configuration is too large.', 'PROFILE_TOO_LARGE', 413);
+        }
         const now = Date.now();
         return commitGenerationMutation(this, { mutationId,
-            request: { action: 'generation.profile', id, name, provider, config, secretRefs, expectedRevision }, apply: () => {
+            request: { action: 'generation.profile.save', id, name: cleanName, provider: cleanProvider,
+                config, secretRefs, expectedRevision }, apply: () => {
                 const profileId = id || crypto.randomUUID();
                 const current = this.database.prepare('SELECT revision FROM multihog_generation_profiles WHERE id = ?').get(profileId);
                 const actualRevision = Number(current?.revision || 0);
@@ -395,9 +449,34 @@ export class MultihogRepository {
             ON CONFLICT(id) DO UPDATE SET name = excluded.name, provider = excluded.provider,
                 config_json = excluded.config_json, secret_refs_json = excluded.secret_refs_json,
                 revision = excluded.revision, updated_at = excluded.updated_at`)
-                    .run(profileId, name, provider, serialize(config), serialize(secretRefs), revision, now, now);
-                return { id: profileId, name, provider, revision, config: clone(config), secretRefs: clone(secretRefs), updatedAt: now };
+                    .run(profileId, cleanName, cleanProvider, configJson, secretRefsJson, revision, now, now);
+                return profileRow(this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId));
             } });
+    }
+
+    listGenerationProfiles() {
+        return this.database.prepare(`SELECT * FROM multihog_generation_profiles
+            ORDER BY name COLLATE NOCASE, id`).all().map(profileRow);
+    }
+
+    deleteGenerationProfile({ id, expectedRevision, mutationId }) {
+        const profileId = String(id || '');
+        if (!profileId || !Number.isInteger(expectedRevision) || expectedRevision < 1) {
+            throw new MultihogStateError('A profile ID and expectedRevision are required.', 'INVALID_PROFILE', 400);
+        }
+        if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        return commitGenerationMutation(this, {
+            mutationId,
+            request: { action: 'generation.profile.delete', id: profileId, expectedRevision },
+            apply: () => {
+                const current = this.database.prepare('SELECT revision FROM multihog_generation_profiles WHERE id = ?').get(profileId);
+                if (!current) throw new MultihogStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
+                const actualRevision = Number(current.revision);
+                if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
+                this.database.prepare('DELETE FROM multihog_generation_profiles WHERE id = ?').run(profileId);
+                return { id: profileId, deleted: true, revision: actualRevision };
+            },
+        });
     }
 
     getGenerationRun(runId) {
@@ -814,6 +893,9 @@ export class MultihogRepository {
             writable: true,
             databasePath: this.databasePath,
             schemaVersion: 1,
+            generationProfileRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_profiles').get().count),
+            generationProfileBytes: Number(this.database.prepare(`SELECT coalesce(sum(length(config_json) + length(secret_refs_json)), 0) AS bytes
+                FROM multihog_generation_profiles`).get().bytes),
             componentRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_components').get().count),
             componentBytes: Number(this.database.prepare('SELECT coalesce(sum(length(payload)), 0) AS bytes FROM multihog_components').get().bytes),
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_mutation_receipts').get().count),

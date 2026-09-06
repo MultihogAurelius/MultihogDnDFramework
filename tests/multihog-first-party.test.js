@@ -102,6 +102,40 @@ describe('first-party Multihog state', () => {
         })).toThrow(MultihogMutationReuseError);
     });
 
+    test('manages revisioned generation profiles without storing nested secrets', () => {
+        const created = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'OpenRouter', config: { model: 'test/model', routing: { order: ['A'] } },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'profile-create',
+        });
+        expect(created).toMatchObject({ name: 'Narrator', provider: 'openrouter', revision: 1,
+            secretRefs: { apiKey: 'api_key_openrouter' } });
+        expect(multihog.listGenerationProfiles()).toEqual([created]);
+        expect(multihog.bootstrap(chat.chatId).generationProfiles).toEqual([created]);
+
+        const updated = multihog.saveGenerationProfile({
+            id: created.id, name: 'Narrator 2', provider: 'openrouter', config: { model: 'next/model' },
+            secretRefs: created.secretRefs, expectedRevision: 1, mutationId: 'profile-update',
+        });
+        expect(updated).toMatchObject({ id: created.id, name: 'Narrator 2', revision: 2 });
+        expect(() => multihog.saveGenerationProfile({
+            id: created.id, name: 'Stale', provider: 'openrouter', expectedRevision: 1, mutationId: 'profile-stale',
+        })).toThrow(MultihogRevisionConflictError);
+        expect(() => multihog.saveGenerationProfile({
+            name: 'Leaky', provider: 'openrouter', config: { routing: { headers: { Authorization: 'Bearer value' } } },
+            expectedRevision: 0, mutationId: 'profile-secret',
+        })).toThrow(expect.objectContaining({ code: 'SECRET_VALUE_REJECTED',
+            details: { fields: ['routing.headers.Authorization'] } }));
+        expect(() => multihog.saveGenerationProfile({
+            name: 'Raw secret', provider: 'openrouter', secretRefs: { apiKey: 'sk-actual-secret' },
+            expectedRevision: 0, mutationId: 'profile-raw-secret',
+        })).toThrow(expect.objectContaining({ code: 'INVALID_SECRET_REFERENCE' }));
+
+        const removal = { id: created.id, expectedRevision: 2, mutationId: 'profile-delete' };
+        expect(multihog.deleteGenerationProfile(removal)).toMatchObject({ id: created.id, deleted: true, revision: 2 });
+        expect(multihog.deleteGenerationProfile(removal)).toMatchObject({ id: created.id, deleted: true, revision: 2 });
+        expect(multihog.listGenerationProfiles()).toEqual([]);
+    });
+
     test('keeps the shared campaign registry exhaustive and duplicate-free', () => {
         expect(assertCampaignRegistryExhaustive(CAMPAIGN_STATE_KEYS)).toBe(true);
         expect(new Set(CAMPAIGN_STATE_KEYS).size).toBe(CAMPAIGN_STATE_KEYS.length);

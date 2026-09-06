@@ -3,6 +3,7 @@ import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
 import {
     CAMPAIGN_STATE_KEYS as FIRST_PARTY_CAMPAIGN_STATE_KEYS,
+    campaignComponentForKey,
     LORE_SCOPE_STATE_KEYS as FIRST_PARTY_LORE_SCOPE_STATE_KEYS,
     mergeCampaignComponents,
     MULTIHOG_COMPONENTS,
@@ -234,6 +235,32 @@ function enqueueCampaignComponent(chatId, component, value) {
     return queued;
 }
 
+function enqueueCampaignFieldOperations(chatId, component, snapshot) {
+    const queueKey = `${chatId}\u0000${component}`;
+    const prior = campaignQueues.get(queueKey) || Promise.resolve();
+    const queued = prior.then(async () => {
+        if (!chatId) return;
+        const stored = campaignValues[component] || {};
+        const operations = [];
+        for (const [key, field] of Object.entries(snapshot)) {
+            if (!field.present) {
+                if (Object.hasOwn(stored, key)) operations.push({ type: 'delete', path: key });
+            } else if (JSON.stringify(stored[key]) !== JSON.stringify(field.value)) {
+                operations.push({ type: 'set', path: key, value: clone(field.value) });
+            }
+        }
+        if (!operations.length) return;
+        const result = await postOperations('/api/multihog/campaign/commit', operations,
+            Number(campaignRevisions.get(component) || 0), { chatId, component });
+        if (activeCampaignId === chatId) {
+            campaignRevisions.set(component, Number(result.revision));
+            campaignValues[component] = clone(result.value || stored);
+        }
+    });
+    campaignQueues.set(queueKey, queued);
+    return queued;
+}
+
 function enqueueMemo(chatId, value) {
     const component = MULTIHOG_COMPONENTS.TRACKER;
     const queueKey = `${chatId}\u0000${component}`;
@@ -370,6 +397,37 @@ export function saveMemoDocument(value, delay = 600) {
     memoTimer = null;
     return ensureMemoDrain();
 }
+
+/**
+ * Persist selected campaign fields through their owning component queues.
+ * Values are captured at call time so navigation cannot redirect a late write
+ * to the newly active campaign.
+ */
+export function saveCampaignFields(keys) {
+    const chatId = activeCampaignId;
+    if (!chatId) return Promise.resolve();
+    const grouped = new Map();
+    const defaults = buildDefaultSettings();
+    for (const key of [...new Set(Array.isArray(keys) ? keys : [keys])]) {
+        const component = campaignComponentForKey(key);
+        if (!component) throw new TypeError(`No campaign component owns ${key}.`);
+        if (!grouped.has(component)) grouped.set(component, {});
+        const present = Object.hasOwn(runtimeSettings, key)
+            && JSON.stringify(runtimeSettings[key]) !== JSON.stringify(defaults[key]);
+        grouped.get(component)[key] = present
+            ? { present: true, value: clone(runtimeSettings[key]) }
+            : { present: false };
+    }
+    if (!grouped.size) return Promise.resolve();
+    dirty = true;
+    return Promise.all([...grouped.entries()]
+        .map(([component, snapshot]) => enqueueCampaignFieldOperations(chatId, component, snapshot)))
+        .then(() => {
+            failed = null;
+            if (!pendingSnapshot && !pendingMemo) dirty = false;
+            statusListener({ unsafe: false });
+        });
+}
 export function getRuntimeSettings() { return runtimeSettings; }
 export function getStateStoreStatus() {
     return { unsafe: Boolean(failed), dirty, pending: Boolean(drainPromise), error: failed?.message || null };
@@ -395,6 +453,7 @@ export async function flushStateSaves() {
     }
     if (memoDrainPromise) await memoDrainPromise;
     if (pendingMemo) await ensureMemoDrain();
+    await Promise.all([...campaignQueues.values()]);
     if (dirty && runtimeSettings) await saveStateDocuments(runtimeSettings);
 }
 

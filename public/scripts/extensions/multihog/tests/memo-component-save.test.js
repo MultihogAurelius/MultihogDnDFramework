@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
-import { initializeSqliteStateStore, saveMemoDocument } from '../src/state/sqlite-state-store.js';
+import {
+    getRuntimeSettings,
+    initializeSqliteStateStore,
+    saveCampaignFields,
+    saveMemoDocument,
+} from '../src/state/sqlite-state-store.js';
 
 describe('tracker-only memo persistence', () => {
     let requests;
@@ -17,11 +22,22 @@ describe('tracker-only memo persistence', () => {
             if (url === '/api/multihog/bootstrap') {
                 return new Response(JSON.stringify({
                     global: { revision: 0, value: {} },
-                    campaign: { tracker: { revision: 3, value: { currentMemo: 'Before' } } },
+                    campaign: {
+                        tracker: { revision: 3, value: { currentMemo: 'Before' } },
+                        scheduler: { revision: 7, value: { routerLastRunAt: 10, routerLastRunChatLength: 2 } },
+                    },
                     history: {}, summary: { campaignCount: 1 },
                 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
             }
             if (url === '/api/multihog/campaign/commit') {
+                if (body.component === 'scheduler') {
+                    return new Response(JSON.stringify({
+                        revision: 8,
+                        value: body.operations[0]?.type === 'delete'
+                            ? { routerLastRunChatLength: 2 }
+                            : { routerLastRunAt: 20, routerLastRunChatLength: 2 },
+                    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+                }
                 return new Response(JSON.stringify({
                     revision: 4, value: { currentMemo: 'After' },
                 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -54,5 +70,34 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         await saveMemoDocument('Before', 0);
         expect(requests.filter(request => request.url.endsWith('/commit'))).toEqual([]);
+    });
+
+    it('writes a scheduler watermark without serializing any other component', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().routerLastRunAt = 20;
+        await saveCampaignFields('routerLastRunAt');
+        expect(requests.at(-1)).toEqual({
+            url: '/api/multihog/campaign/commit',
+            body: {
+                chatId: 'chat-uuid', component: 'scheduler', expectedRevision: 7,
+                mutationId: expect.any(String),
+                operations: [{ type: 'set', path: 'routerLastRunAt', value: 20 }],
+            },
+        });
+    });
+
+    it('rejects fields that have no campaign authority', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        expect(() => saveCampaignFields('debugMode')).toThrow('No campaign component owns debugMode.');
+    });
+
+    it('deletes a stored override when a field returns to its factory default', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().routerLastRunAt = 0;
+        await saveCampaignFields('routerLastRunAt');
+        expect(requests.at(-1).body).toMatchObject({
+            chatId: 'chat-uuid', component: 'scheduler', expectedRevision: 7,
+            operations: [{ type: 'delete', path: 'routerLastRunAt' }],
+        });
     });
 });

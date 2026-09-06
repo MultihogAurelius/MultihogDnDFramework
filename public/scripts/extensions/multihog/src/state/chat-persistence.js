@@ -9,6 +9,24 @@
 import { getSettings } from './settings.js';
 import { saveSettings as requestSettingsSave } from '../app/runtime-bridge.js';
 import { runtimeState } from '../app/runtime-state.js';
+import { saveCampaignFields } from './sqlite-state-store.js';
+
+const WORLD_TIMER_FIELDS = Object.freeze([
+    'worldProgressionLocationLastAdvanced',
+    'worldProgressionLastFiredAtMinutes',
+    'worldProgressionLastFiredPeriodLabel',
+]);
+const MAP_UPDATER_FIELDS = Object.freeze([
+    'mapUpdaterLastRunChatLength', 'mapUpdaterLastRunAt',
+    'mapUpdaterLastSiteRoot', 'mapUpdaterPendingExitRoot',
+]);
+const MAP_EVOLUTION_FIELDS = Object.freeze([
+    'mapEvolutionLastFiredBySite', 'mapEvolutionTickScope', 'mapEvolutionTickCount',
+    'mapEvolutionTickRandomize', 'mapEvolutionIntervalHoursBySite',
+    'mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite', 'mapEvolutionLastSiteRoot',
+    'mapEvolutionPendingExitRoot', 'mapEvolutionSelectedRoots',
+    'mapEvolutionWorldReportLookback', 'mapEvolutionWorldReportApplications',
+]);
 
 /** Active chat id — prefer the id already accepted by the campaign store. */
 export function getActiveChatId() {
@@ -16,42 +34,42 @@ export function getActiveChatId() {
     return runtimeState.currentChatId || context.getCurrentChatId?.() || context.chatId || null;
 }
 
-function persistCampaign() {
-    const chatId = getActiveChatId();
-    if (chatId) saveChatState(chatId);
-    else void requestSettingsSave();
+function persistFields(fields) {
+    void saveCampaignFields(fields).catch(() => {
+        // The state store records the failure and blocks unsafe follow-up writes.
+    });
 }
 
 export function persistWorldProgressionTimer() {
-    persistCampaign();
+    persistFields(WORLD_TIMER_FIELDS);
 }
 
 export function persistRouterLastRunWatermark(length) {
     getSettings().routerLastRunChatLength = length;
-    persistCampaign();
+    persistFields('routerLastRunChatLength');
 }
 
 export function persistRouterLastRunTimestamp(epochMs = Date.now()) {
     getSettings().routerLastRunAt = epochMs;
-    persistCampaign();
+    persistFields('routerLastRunAt');
 }
 
 export function persistMapUpdaterLastRunWatermark(length) {
     getSettings().mapUpdaterLastRunChatLength = length;
-    persistCampaign();
+    persistFields('mapUpdaterLastRunChatLength');
 }
 
 export function persistMapUpdaterLastRunTimestamp(epochMs = Date.now()) {
     getSettings().mapUpdaterLastRunAt = epochMs;
-    persistCampaign();
+    persistFields('mapUpdaterLastRunAt');
 }
 
 export function persistMapUpdaterState() {
-    persistCampaign();
+    persistFields(MAP_UPDATER_FIELDS);
 }
 
 export function persistMapEvolutionState() {
-    persistCampaign();
+    persistFields(MAP_EVOLUTION_FIELDS);
 }
 
 /**

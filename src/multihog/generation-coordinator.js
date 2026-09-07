@@ -1,11 +1,13 @@
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { DETERMINISTIC_POST_TURN_KINDS, executePostTurnJob } from './post-turn-executor.js';
+import { executeMapUpdaterJob, MAP_UPDATER_LEASE_MS } from './map-updater-executor.js';
 import { redactSecrets } from './provider-dispatch.js';
 import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
 
 const CONTEXT_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
 const NARRATOR_JOB_KIND = 'narrator';
 const STATE_TRACKER_JOB_KIND = 'state-tracker';
+const MAP_UPDATER_JOB_KIND = 'map-updater';
 
 /**
  * Executes generation jobs that have a real server handler. Unimplemented
@@ -89,6 +91,16 @@ export class GenerationCoordinator {
                 completed++;
             }
         }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const job = this.repository.claimNextJob({
+                kinds: [MAP_UPDATER_JOB_KIND], leaseMs: MAP_UPDATER_LEASE_MS,
+            });
+            if (job) {
+                const execution = this.#runMapUpdater(job);
+                this.inFlight.set(job.id, execution);
+                completed++;
+            }
+        }
         return completed;
     }
 
@@ -163,6 +175,37 @@ export class GenerationCoordinator {
         }
     }
 
+    async #runMapUpdater(job) {
+        try {
+            await executeMapUpdaterJob({
+                repository: this.repository,
+                chats: this.chats,
+                lore: this.lore,
+                job,
+                provider: this.provider,
+                directories: this.directories,
+                readSecret: this.readSecret,
+            });
+        } catch (error) {
+            try {
+                this.repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    error: {
+                        code: error.code || 'MAP_UPDATER_EXECUTION_FAILED',
+                        message: redactSecrets(error.message, {}),
+                    },
+                });
+            } catch (completeError) {
+                if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
+                    console.error('[Multihog] Failed to record Map Updater job error.', completeError);
+                }
+            }
+        } finally {
+            this.inFlight.delete(job.id);
+        }
+    }
+
     start() {
         if (this.running) return;
         this.running = true;
@@ -187,4 +230,4 @@ export class GenerationCoordinator {
     }
 }
 
-export { CONTEXT_JOB_KINDS as SUPPORTED_JOB_KINDS, NARRATOR_JOB_KIND, STATE_TRACKER_JOB_KIND };
+export { CONTEXT_JOB_KINDS as SUPPORTED_JOB_KINDS, NARRATOR_JOB_KIND, STATE_TRACKER_JOB_KIND, MAP_UPDATER_JOB_KIND };

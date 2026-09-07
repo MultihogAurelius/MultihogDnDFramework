@@ -1,6 +1,8 @@
+import { getChatStateRepository } from '../chat-state/registry.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { MultihogStateError } from './errors.js';
 import { GenerationCoordinator } from './generation-coordinator.js';
+import { createProviderDispatcher } from './provider-dispatch.js';
 import { MultihogRepository } from './repository.js';
 
 const repositories = new Map();
@@ -8,10 +10,11 @@ const coordinators = new Map();
 const failures = new Map();
 
 export async function initializeMultihog() {
+    const { readSecret } = await import('../endpoints/secrets.js');
     for (const handle of await getAllUserHandles()) {
         const directories = getUserDirectories(handle);
         try {
-            initializeMultihogRoot(directories.root);
+            initializeMultihogRoot(directories.root, { directories, readSecret });
             console.log(`[Multihog] First-party runtime ready for ${handle}.`);
         } catch (error) {
             failures.set(directories.root, error);
@@ -20,14 +23,29 @@ export async function initializeMultihog() {
     }
 }
 
-export function initializeMultihogRoot(userRoot) {
+export function initializeMultihogRoot(userRoot, options = {}) {
     if (repositories.has(userRoot)) return repositories.get(userRoot);
     const priorFailure = failures.get(userRoot);
     if (priorFailure) throw priorFailure;
     try {
         const repository = new MultihogRepository(userRoot);
         repositories.set(userRoot, repository);
-        const coordinator = new GenerationCoordinator(repository);
+        const directories = options.directories || null;
+        let chats = options.chats || null;
+        if (!chats && directories) {
+            try { chats = getChatStateRepository(directories); } catch { chats = null; }
+        }
+        const readSecret = options.readSecret;
+        const provider = options.provider ?? (directories && readSecret
+            ? createProviderDispatcher({ directories, readSecret })
+            : null);
+        const coordinator = new GenerationCoordinator(repository, {
+            chats,
+            provider,
+            directories,
+            tools: options.tools,
+            readSecret,
+        });
         coordinator.start();
         coordinators.set(userRoot, coordinator);
         failures.delete(userRoot);

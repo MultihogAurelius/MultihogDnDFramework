@@ -1,4 +1,8 @@
-const SUPPORTED_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
+import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
+import { redactSecrets } from './provider-dispatch.js';
+
+const CONTEXT_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
+const NARRATOR_JOB_KIND = 'narrator';
 
 /**
  * Executes only generation jobs for which the server has a real handler.
@@ -8,15 +12,26 @@ const SUPPORTED_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapsho
 export class GenerationCoordinator {
     constructor(repository, options = {}) {
         this.repository = repository;
+        this.chats = options.chats || null;
+        this.provider = options.provider || null;
+        this.directories = options.directories || null;
+        this.tools = options.tools || {};
+        this.readSecret = options.readSecret;
+        this.testHooks = options.testHooks || {};
         this.pollIntervalMs = Math.max(25, Number(options.pollIntervalMs) || 100);
         this.timer = null;
         this.running = false;
+        this.inFlight = new Map();
+    }
+
+    get canExecuteNarrator() {
+        return Boolean(this.provider && this.chats && this.directories);
     }
 
     runOnce({ limit = 25 } = {}) {
         let completed = 0;
         while (completed < limit) {
-            const job = this.repository.claimNextJob({ kinds: SUPPORTED_JOB_KINDS });
+            const job = this.repository.claimNextJob({ kinds: CONTEXT_JOB_KINDS });
             if (!job) break;
             try {
                 if (job.kind === 'pre-prompt-context') {
@@ -33,7 +48,55 @@ export class GenerationCoordinator {
             }
             completed++;
         }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const job = this.repository.claimNextJob({ kinds: [NARRATOR_JOB_KIND], leaseMs: NARRATOR_LEASE_MS });
+            if (job) {
+                const execution = this.#runNarrator(job);
+                this.inFlight.set(job.id, execution);
+                completed++;
+            }
+        }
         return completed;
+    }
+
+    async waitForIdle() {
+        while (true) {
+            this.runOnce();
+            if (!this.inFlight.size) break;
+            await Promise.allSettled(this.inFlight.values());
+        }
+    }
+
+    async #runNarrator(job) {
+        try {
+            await executeNarratorJob({
+                repository: this.repository,
+                chats: this.chats,
+                job,
+                provider: this.provider,
+                directories: this.directories,
+                tools: this.tools,
+                testHooks: this.testHooks,
+                readSecret: this.readSecret,
+            });
+        } catch (error) {
+            try {
+                this.repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    error: {
+                        code: error.code || 'NARRATOR_EXECUTION_FAILED',
+                        message: redactSecrets(error.message, {}),
+                    },
+                });
+            } catch (completeError) {
+                if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
+                    console.error('[Multihog] Failed to record Narrator job error.', completeError);
+                }
+            }
+        } finally {
+            this.inFlight.delete(job.id);
+        }
     }
 
     start() {
@@ -60,4 +123,4 @@ export class GenerationCoordinator {
     }
 }
 
-export { SUPPORTED_JOB_KINDS };
+export { CONTEXT_JOB_KINDS as SUPPORTED_JOB_KINDS, NARRATOR_JOB_KIND };

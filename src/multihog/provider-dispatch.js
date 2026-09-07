@@ -1,0 +1,288 @@
+import { MultihogStateError } from './errors.js';
+
+const PROVIDER_CHAT_URLS = Object.freeze({
+    openai: 'https://api.openai.com/v1/chat/completions',
+    openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+    groq: 'https://api.groq.com/openai/v1/chat/completions',
+    deepseek: 'https://api.deepseek.com/chat/completions',
+    mistralai: 'https://api.mistral.ai/v1/chat/completions',
+    togetherai: 'https://api.together.xyz/v1/chat/completions',
+    fireworks: 'https://api.fireworks.ai/inference/v1/chat/completions',
+    xai: 'https://api.x.ai/v1/chat/completions',
+    moonshot: 'https://api.moonshot.ai/v1/chat/completions',
+    aimlapi: 'https://api.aimlapi.com/v1/chat/completions',
+    electronhub: 'https://api.electronhub.ai/v1/chat/completions',
+    nanogpt: 'https://nano-gpt.com/api/v1/chat/completions',
+    chutes: 'https://llm.chutes.ai/v1/chat/completions',
+    pollinations: 'https://gen.pollinations.ai/v1/chat/completions',
+    siliconflow: 'https://api.siliconflow.com/v1/chat/completions',
+    custom: '',
+});
+
+const SENSITIVE_HEADER_NAMES = Object.freeze(['authorization', 'x-api-key', 'api-key', 'cookie']);
+
+function asObject(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function secretValues(secrets) {
+    return Object.values(asObject(secrets))
+        .map(value => String(value || ''))
+        .filter(value => value.length >= 4);
+}
+
+/** Replace resolved secret material so it cannot leak through errors or events. */
+export function redactSecrets(value, secrets) {
+    const needles = secretValues(secrets);
+    if (!needles.length) return value;
+    const replace = text => needles.reduce((result, secret) => result.split(secret).join('[redacted]'), String(text));
+    if (typeof value === 'string') return replace(value);
+    if (!value || typeof value !== 'object') return value;
+    try {
+        return JSON.parse(replace(JSON.stringify(value)));
+    } catch {
+        return value;
+    }
+}
+
+export function resolveGenerationSecrets(directories, secretRefs, { readSecret } = {}) {
+    if (typeof readSecret !== 'function') {
+        throw new MultihogStateError('A server secret reader is required.', 'PROVIDER_SECRET_READER_REQUIRED', 500);
+    }
+    const refs = asObject(secretRefs);
+    const secrets = {};
+    const missing = [];
+    for (const [name, reference] of Object.entries(refs)) {
+        const key = typeof reference === 'string' ? reference : reference?.key;
+        const id = typeof reference === 'object' && reference ? reference.id : null;
+        const value = key ? String(readSecret(directories, key, id) || '') : '';
+        if (!value) missing.push(name);
+        else secrets[name] = value;
+    }
+    if (missing.length) {
+        throw new MultihogStateError('A referenced generation secret is missing on the server.',
+            'PROVIDER_SECRET_MISSING', 409, { fields: missing });
+    }
+    return secrets;
+}
+
+export function composeNarratorMessages(promptSnapshot) {
+    const snapshot = asObject(promptSnapshot);
+    const messages = [];
+    const systemParts = [];
+    const config = asObject(asObject(snapshot.profile).config);
+    if (config.systemPrompt) systemParts.push(String(config.systemPrompt));
+    const memo = snapshot.components?.tracker?.value?.currentMemo;
+    if (memo) systemParts.push(String(memo));
+    for (const entry of snapshot.lore?.activeEntries || []) {
+        const label = String(entry.label || entry.id || '').trim();
+        const content = String(entry.content || '').trim();
+        if (label || content) systemParts.push([label, content].filter(Boolean).join('\n'));
+    }
+    if (systemParts.length) messages.push({ role: 'system', content: systemParts.join('\n\n') });
+    for (const message of snapshot.chat?.messages || []) {
+        const payload = asObject(message.payload);
+        messages.push({
+            role: payload.is_user ? 'user' : 'assistant',
+            content: String(payload.mes || ''),
+        });
+    }
+    return messages;
+}
+
+export function resolveProviderEndpoint(profile) {
+    const snapshot = asObject(profile);
+    const provider = String(snapshot.provider || '').trim().toLowerCase();
+    const config = asObject(snapshot.config);
+    const configured = String(config.endpoint || config.chatUrl || '').trim();
+    if (configured) return configured;
+    if (!provider || provider === 'unconfigured') {
+        throw new MultihogStateError('Generation has no provider configured.', 'PROVIDER_UNCONFIGURED', 409);
+    }
+    const url = PROVIDER_CHAT_URLS[provider];
+    if (url === undefined) {
+        throw new MultihogStateError(`Unsupported generation provider: ${provider}.`, 'PROVIDER_UNSUPPORTED', 400);
+    }
+    if (!url) {
+        throw new MultihogStateError('A custom provider requires an endpoint.', 'PROVIDER_ENDPOINT_REQUIRED', 400);
+    }
+    return url;
+}
+
+export function buildProviderRequest({ profile, secrets, messages, tools = [] }) {
+    const snapshot = asObject(profile);
+    const config = asObject(snapshot.config);
+    const url = resolveProviderEndpoint(snapshot);
+    const model = String(config.model || '').trim();
+    if (!model) throw new MultihogStateError('Generation profile is missing a model.', 'PROVIDER_MODEL_REQUIRED', 400);
+    const headers = {
+        Authorization: `Bearer ${secrets.apiKey || secrets.key || ''}`,
+        'Content-Type': 'application/json',
+        ...asObject(config.headers),
+    };
+    if (!String(headers.Authorization || '').replace(/^Bearer\s+/i, '').trim()) {
+        throw new MultihogStateError('Generation profile is missing an API key reference.', 'PROVIDER_SECRET_MISSING', 409);
+    }
+    const body = {
+        model,
+        messages,
+        stream: config.stream !== false,
+    };
+    if (config.temperature != null) body.temperature = Number(config.temperature);
+    if (config.max_tokens != null) body.max_tokens = Number(config.max_tokens);
+    if (config.response_format) body.response_format = config.response_format;
+    if (config.provider) body.provider = config.provider;
+    const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);
+    if (requestTools.length) body.tools = requestTools;
+    return {
+        url,
+        headers,
+        body,
+        publicRequest: {
+            url,
+            provider: snapshot.provider,
+            model,
+            stream: body.stream,
+            messageCount: messages.length,
+            toolCount: requestTools.length,
+        },
+    };
+}
+
+function collectToolCalls(existing, deltas) {
+    const calls = existing.slice();
+    for (const delta of deltas || []) {
+        const index = Number.isInteger(delta.index) ? delta.index : calls.length;
+        const current = calls[index] || { id: '', name: '', arguments: '' };
+        if (delta.id) current.id = String(delta.id);
+        if (delta.function?.name) current.name = String(delta.function.name);
+        if (delta.function?.arguments) current.arguments += String(delta.function.arguments);
+        calls[index] = current;
+    }
+    return calls;
+}
+
+function completionEvents(message, finishReason) {
+    const events = [];
+    const text = String(message?.content || '');
+    const reasoning = String(message?.reasoning_content || message?.reasoning || '');
+    if (text) events.push({ type: 'delta', text });
+    if (reasoning) events.push({ type: 'reasoning', text: reasoning });
+    for (const call of message?.tool_calls || []) {
+        events.push({
+            type: 'tool_call',
+            id: String(call.id || ''),
+            name: String(call.function?.name || call.name || ''),
+            arguments: String(call.function?.arguments || call.arguments || ''),
+        });
+    }
+    events.push({ type: 'done', finishReason: finishReason || 'stop' });
+    return events;
+}
+
+async function* readSse(response) {
+    const stream = response.body;
+    if (!stream) return;
+    let buffer = '';
+    for await (const chunk of stream) {
+        buffer += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+        for (const part of parts) {
+            const data = part.split('\n')
+                .filter(line => line.startsWith('data:'))
+                .map(line => line.slice(5).trim())
+                .join('\n');
+            if (!data) continue;
+            if (data === '[DONE]') return;
+            try { yield JSON.parse(data); } catch { /* ignore keep-alives and comments */ }
+        }
+    }
+}
+
+function publicHeaders(headers) {
+    const visible = {};
+    for (const [name, value] of Object.entries(asObject(headers))) {
+        visible[name] = SENSITIVE_HEADER_NAMES.includes(name.toLowerCase()) ? '[redacted]' : value;
+    }
+    return visible;
+}
+
+/**
+ * Normalized provider dispatcher. Secrets are resolved on the server and never
+ * copied into the public request view, events, or thrown error details.
+ */
+export function createProviderDispatcher({
+    directories,
+    fetchImpl = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null,
+    readSecret,
+} = {}) {
+    return {
+        directories,
+        async *dispatch(request) {
+            const profile = asObject(request.profile);
+            const secrets = request.secrets || resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
+            const prepared = buildProviderRequest({
+                profile,
+                secrets,
+                messages: request.messages,
+                tools: request.tools || [],
+            });
+            request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
+            let response;
+            try {
+                response = await fetchImpl(prepared.url, {
+                    method: 'POST',
+                    headers: prepared.headers,
+                    body: JSON.stringify(prepared.body),
+                    signal: request.signal,
+                });
+            } catch (error) {
+                throw new MultihogStateError(redactSecrets(error.message, secrets), 'PROVIDER_DISPATCH_FAILED', 502);
+            }
+            if (!response?.ok) {
+                const detail = redactSecrets(await response.text().catch(() => response.statusText), secrets);
+                throw new MultihogStateError(detail || `Provider returned HTTP ${response.status}.`,
+                    'PROVIDER_DISPATCH_FAILED', 502, { status: response.status });
+            }
+            if (prepared.body.stream === false) {
+                const payload = await response.json();
+                const message = payload?.choices?.[0]?.message || {};
+                for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield event;
+                return;
+            }
+            let toolCalls = [];
+            for await (const payload of readSse(response)) {
+                const delta = payload?.choices?.[0]?.delta || {};
+                if (delta.content) {
+                    yield { type: 'delta', text: delta.content };
+                }
+                const nextReasoning = delta.reasoning_content || delta.reasoning;
+                if (nextReasoning) {
+                    yield { type: 'reasoning', text: nextReasoning };
+                }
+                if (delta.tool_calls?.length) {
+                    const previous = toolCalls.length;
+                    toolCalls = collectToolCalls(toolCalls, delta.tool_calls);
+                    for (const call of toolCalls.slice(previous)) {
+                        if (call.name) yield { type: 'tool_call_delta', ...call };
+                    }
+                }
+                const finishReason = payload?.choices?.[0]?.finish_reason;
+                if (finishReason) {
+                    for (const call of toolCalls.filter(item => item.name)) {
+                        yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
+                    }
+                    yield { type: 'done', finishReason };
+                    return;
+                }
+            }
+            for (const call of toolCalls.filter(item => item.name)) {
+                yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
+            }
+            yield { type: 'done', finishReason: 'stop' };
+        },
+    };
+}
+
+export { PROVIDER_CHAT_URLS };

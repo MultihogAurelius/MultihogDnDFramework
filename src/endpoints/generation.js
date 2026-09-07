@@ -60,3 +60,16 @@ router.post('/:runId/continue-stale', (request, response) => {
         }));
     } catch (error) { sendError(response, error); }
 });
+
+router.post('/:runId/client-tool', (request, response) => {
+    try {
+        if (!request.body?.mutationId || !request.body?.jobId) {
+            throw new MultihogStateError('mutationId and jobId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        response.json(multihog(request).resumeClientTool({
+            jobId: request.body.jobId,
+            mutationId: request.body.mutationId,
+            toolResult: request.body.toolResult,
+        }));
+    } catch (error) { sendError(response, error); }
+});

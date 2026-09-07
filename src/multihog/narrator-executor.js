@@ -1,0 +1,195 @@
+import { MultihogStateError } from './errors.js';
+import {
+    composeNarratorMessages,
+    redactSecrets,
+    resolveGenerationSecrets,
+    resolveProviderEndpoint,
+} from './provider-dispatch.js';
+
+const MAX_TOOL_ROUNDS = 8;
+const NARRATOR_LEASE_MS = 5 * 60 * 1000;
+
+function asObject(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function speakerName(run) {
+    const config = asObject(run.profile?.config);
+    return String(config.characterName || config.name || 'Narrator');
+}
+
+function currentDraft(chats, run) {
+    const chat = chats.getChat(run.chatId);
+    return (chat.drafts || []).find(draft => draft.draftId === run.draftId) || null;
+}
+
+function assistantPayload(run, draftPayload) {
+    const payload = asObject(draftPayload);
+    return {
+        name: payload.name || speakerName(run),
+        is_user: false,
+        mes: String(payload.mes || ''),
+        extra: asObject(payload.extra),
+    };
+}
+
+function parseToolArguments(raw) {
+    if (!raw) return {};
+    if (typeof raw === 'object') return raw;
+    try { return JSON.parse(raw); } catch { return { raw: String(raw) }; }
+}
+
+function appendToolMessages(messages, call, result) {
+    return [
+        ...messages,
+        {
+            role: 'assistant',
+            content: '',
+            tool_calls: [{
+                id: call.id || call.name,
+                type: 'function',
+                function: { name: call.name, arguments: typeof call.arguments === 'string'
+                    ? call.arguments : JSON.stringify(call.arguments || {}) },
+            }],
+        },
+        { role: 'tool', tool_call_id: call.id || call.name, content: typeof result === 'string' ? result : JSON.stringify(result) },
+    ];
+}
+
+/**
+ * Runs a claimed Narrator job: resolve secrets, dispatch the provider, persist
+ * each stream chunk to chat_stream_drafts before it is visible, execute
+ * first-party tools server-side, and promote the draft when the reply is complete.
+ */
+export async function executeNarratorJob({
+    repository,
+    chats,
+    job,
+    provider,
+    directories,
+    tools = {},
+    testHooks = {},
+    readSecret,
+}) {
+    const run = repository.getGenerationRun(job.runId);
+    if (!run.promptSnapshot || run.promptSnapshot.status === 'pending' || !run.promptSnapshot.checksum) {
+        throw new MultihogStateError('Narrator jobs require a committed prompt snapshot.', 'PROMPT_SNAPSHOT_REQUIRED', 409);
+    }
+    if (!run.draftId) {
+        throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
+    }
+    resolveProviderEndpoint(run.profile);
+    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const invoke = (name) => testHooks[name]?.();
+
+    let messages = composeNarratorMessages(run.promptSnapshot);
+    if (job.payload?.clientToolResult && job.payload?.clientToolCall) {
+        messages = appendToolMessages(messages, job.payload.clientToolCall, job.payload.clientToolResult);
+    }
+    const registeredTools = Object.entries(asObject(tools)).map(([name, spec]) => spec.definition || ({
+        type: 'function',
+        function: { name, description: spec.description || name, parameters: spec.parameters || { type: 'object', properties: {} } },
+    }));
+
+    let draft = currentDraft(chats, run);
+    let payload = { name: speakerName(run), is_user: false, mes: '', extra: {} };
+    let streamed = false;
+    let emittedStreamingEvent = false;
+
+    const persist = (nextPayload) => {
+        invoke('beforeCheckpoint');
+        const expectedDraftRevision = Number(draft.revision);
+        const result = chats.checkpointStream({
+            draftId: run.draftId,
+            expectedDraftRevision,
+            mutationId: `narrator-checkpoint:${run.draftId}:${expectedDraftRevision}`,
+            payload: nextPayload,
+        });
+        draft = { ...draft, revision: result.draftRevision, payload: nextPayload };
+        payload = nextPayload;
+        invoke('afterCheckpoint');
+        repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: NARRATOR_LEASE_MS });
+        if (!emittedStreamingEvent) {
+            repository.recordGenerationEvent({
+                runId: run.id,
+                type: 'generation:streaming',
+                mutationId: `narrator-streaming:${run.id}:${result.draftRevision}`,
+                payload: { draftId: run.draftId, draftRevision: result.draftRevision },
+            });
+            emittedStreamingEvent = true;
+        }
+        return result;
+    };
+
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+        const latest = repository.getGenerationRun(run.id);
+        if (latest.status === 'aborted') return { status: 'aborted' };
+        invoke('beforeDispatch');
+        const request = {
+            profile: run.profile,
+            secrets,
+            messages,
+            tools: registeredTools,
+        };
+        const pendingTools = [];
+        try {
+            for await (const event of provider.dispatch(request)) {
+                if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
+                if (event.type === 'delta' && event.text) {
+                    streamed = true;
+                    persist({ ...payload, mes: `${payload.mes || ''}${event.text}` });
+                } else if (event.type === 'reasoning' && event.text) {
+                    persist({
+                        ...payload,
+                        extra: { ...asObject(payload.extra), reasoning: `${payload.extra?.reasoning || ''}${event.text}` },
+                    });
+                } else if (event.type === 'tool_call' && event.name) {
+                    pendingTools.push(event);
+                }
+            }
+        } catch (error) {
+            if (error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') throw error;
+            if (String(error.message || '').startsWith('injected')) throw error;
+            throw new MultihogStateError(
+                redactSecrets(error.message, secrets),
+                error.code || 'PROVIDER_DISPATCH_FAILED',
+                error.status || 502,
+                redactSecrets(error.details, secrets),
+            );
+        }
+
+        if (!pendingTools.length) break;
+
+        for (const call of pendingTools) {
+            const handler = tools[call.name];
+            if (!handler || typeof handler.execute !== 'function') {
+                persist(payload);
+                return repository.pauseForClientTool({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    toolCall: { id: call.id, name: call.name, arguments: parseToolArguments(call.arguments) },
+                });
+            }
+            const result = await handler.execute(parseToolArguments(call.arguments), { run, job, chats, repository });
+            messages = appendToolMessages(messages, call, result);
+        }
+    }
+
+    if (!streamed && !String(payload.mes || '').trim()) {
+        throw new MultihogStateError('The Narrator provider returned no assistant text.', 'NARRATOR_EMPTY_RESPONSE', 502);
+    }
+    if (Number(draft.revision) === 1 && !Object.keys(asObject(draft.payload)).length) {
+        persist(payload);
+    }
+    invoke('beforeFinalize');
+    const finalized = chats.finalizeGeneration({
+        runId: run.id,
+        jobId: job.id,
+        leaseToken: job.leaseToken,
+        mutationId: `narrator-finalize:${run.id}:${job.id}`,
+        payload: assistantPayload(run, payload),
+    });
+    return { status: 'finalized', ...finalized };
+}
+
+export { NARRATOR_LEASE_MS, MAX_TOOL_ROUNDS };

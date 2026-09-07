@@ -1,0 +1,301 @@
+import { Readable } from 'node:stream';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { executeNarratorJob } from '../src/multihog/narrator-executor.js';
+import {
+    composeNarratorMessages,
+    createProviderDispatcher,
+    redactSecrets,
+} from '../src/multihog/provider-dispatch.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
+
+const SECRET = 'sk-test-secret-value';
+
+function scriptedProvider(eventsOrFactory, capture = {}) {
+    let round = 0;
+    return {
+        async *dispatch(request) {
+            capture.last = request;
+            capture.requests = capture.requests || [];
+            capture.requests.push(request);
+            const events = typeof eventsOrFactory === 'function' ? eventsOrFactory(request, round++) : eventsOrFactory;
+            for (const event of events) yield event;
+        },
+    };
+}
+
+function sseResponse(payloads) {
+    const body = `${payloads.map(payload => `data: ${JSON.stringify(payload)}\n\n`).join('')}data: [DONE]\n\n`;
+    return { ok: true, status: 200, body: Readable.from([body]), text: async () => '' };
+}
+
+describe('server-owned Narrator execution', () => {
+    let directories;
+    let app;
+    let chats;
+    let lore;
+    let multihog;
+    let chat;
+
+    function open() {
+        app = new AppStateRepository(directories.root);
+        lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        multihog = new MultihogRepository(directories.root);
+    }
+
+    function close() {
+        multihog?.close(); multihog = null;
+        chats?.close(); chats = null;
+        lore?.close(); lore = null;
+        app?.close(); app = null;
+    }
+
+    function queue(overrides = {}) {
+        const profile = overrides.profile === null ? null : multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: overrides.profileRevision ?? 0,
+            mutationId: overrides.profileMutationId || 'create-profile',
+        });
+        return chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: overrides.mutationId || 'queue-narrator',
+            userMessage: { name: 'Player', is_user: true, mes: overrides.mes || 'Enter the mine.' },
+            profileId: profile?.id, ...overrides.queue,
+        });
+    }
+
+    function coordinator(provider, extras = {}) {
+        return new GenerationCoordinator(multihog, {
+            chats, provider, directories, readSecret, tools: extras.tools, testHooks: extras.testHooks,
+        });
+    }
+
+    function readSecret(_directories, key) {
+        return key === 'api_key_openrouter' ? SECRET : '';
+    }
+
+    function serializedAuthority() {
+        return JSON.stringify({
+            run: multihog.getGenerationRun(queuedRunId),
+            events: multihog.listEvents({ chatId: chat.chatId }),
+            chat: chats.getChat(chat.chatId),
+        });
+    }
+
+    let queuedRunId;
+
+    beforeEach(() => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'generation-narrator-'));
+        directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+            groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+        for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+        open();
+        chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Campaign',
+            messages: [], mutationId: 'create-chat' });
+    });
+
+    afterEach(() => {
+        close();
+        fs.rmSync(directories.root, { recursive: true, force: true });
+    });
+
+    test('composes snapshot-backed messages and redacts resolved secrets', () => {
+        const messages = composeNarratorMessages({
+            profile: { config: { systemPrompt: 'Stay in character.' } },
+            components: { tracker: { value: { currentMemo: '[TIME] Dawn [/TIME]' } } },
+            lore: { activeEntries: [{ label: 'Mine', content: 'A dark shaft.' }] },
+            chat: { messages: [{ payload: { is_user: true, mes: 'Look around.' } }] },
+        });
+        expect(messages).toEqual([
+            { role: 'system', content: 'Stay in character.\n\n[TIME] Dawn [/TIME]\n\nMine\nA dark shaft.' },
+            { role: 'user', content: 'Look around.' },
+        ]);
+        expect(redactSecrets(`Bearer ${SECRET}`, { apiKey: SECRET })).toBe('Bearer [redacted]');
+    });
+
+    test('the coordinator streams through durable drafts before events and finalizes one variant', async () => {
+        const capture = {};
+        const queued = queue();
+        queuedRunId = queued.runId;
+        const seen = [];
+        const worker = coordinator(scriptedProvider([
+            { type: 'delta', text: 'The ' },
+            { type: 'delta', text: 'gate opens.' },
+            { type: 'done', finishReason: 'stop' },
+        ], capture), {
+            testHooks: {
+                afterCheckpoint() {
+                    const run = multihog.getGenerationRun(queued.runId);
+                    seen.push({
+                        draft: run.draft?.payload?.mes,
+                        events: multihog.listEvents({ chatId: chat.chatId })
+                            .filter(event => event.type === 'generation:streaming').length,
+                    });
+                },
+            },
+        });
+        await worker.waitForIdle();
+        expect(capture.last.secrets.apiKey).toBe(SECRET);
+        expect(capture.last.messages.some(message => message.content === 'Enter the mine.')).toBe(true);
+        expect(seen[0]).toEqual({ draft: 'The ', events: 0 });
+        expect(seen[1].draft).toBe('The gate opens.');
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator').status).toBe('succeeded');
+        expect(multihog.listEvents({ chatId: chat.chatId }).some(event => event.type === 'generation:streaming')).toBe(true);
+        expect(serializedAuthority()).not.toContain(SECRET);
+    });
+
+    test('retries after an injected checkpoint fault without duplicating the assistant message', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        let faults = 0;
+        const worker = coordinator(scriptedProvider([
+            { type: 'delta', text: 'A committed reply.' },
+            { type: 'done', finishReason: 'stop' },
+        ]), {
+            testHooks: {
+                beforeFinalize() {
+                    if (!faults++) throw new Error('injected:beforeFinalize');
+                },
+            },
+        });
+        await worker.waitForIdle();
+        const narrator = multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator');
+        expect(narrator.status).toBe('waiting_retry');
+        expect(multihog.getGenerationRun(queued.runId).draft.payload.mes).toBe('A committed reply.');
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(narrator.id);
+        await worker.waitForIdle();
+        expect(chats.getChat(chat.chatId).messages.filter(message => !message.is_user)).toHaveLength(1);
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('A committed reply.');
+        expect(serializedAuthority()).not.toContain(SECRET);
+    });
+
+    test('persists a draft when emit is interrupted so a reconnect can resume from the checkpoint', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        const worker = coordinator(scriptedProvider([
+            { type: 'delta', text: 'Partial narration.' },
+            { type: 'done', finishReason: 'stop' },
+        ]), {
+            testHooks: {
+                afterCheckpoint() { throw new Error('injected:afterCheckpoint'); },
+            },
+        });
+        await worker.waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.draft.payload.mes).toBe('Partial narration.');
+        expect(multihog.listEvents({ chatId: chat.chatId })
+            .some(event => event.type === 'generation:streaming')).toBe(false);
+        expect(JSON.stringify(run)).not.toContain(SECRET);
+    });
+
+    test('executes first-party tools server-side and continues the Narrator loop', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        const capture = {};
+        const worker = coordinator(scriptedProvider((_request, round) => (
+            round === 0
+                ? [{ type: 'tool_call', id: 'map-1', name: 'CreateAreaMap', arguments: '{"name":"Hall"}' }, { type: 'done' }]
+                : [{ type: 'delta', text: 'The hall is mapped.' }, { type: 'done' }]
+        ), capture), {
+            tools: {
+                CreateAreaMap: {
+                    execute: async args => ({ created: args.name }),
+                },
+            },
+        });
+        await worker.waitForIdle();
+        expect(capture.requests[1].messages.some(message => message.role === 'tool')).toBe(true);
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The hall is mapped.');
+        expect(serializedAuthority()).not.toContain(SECRET);
+    });
+
+    test('pauses unknown tools for the browser and resumes with the client result', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        const capture = {};
+        const worker = coordinator(scriptedProvider((_request, round) => (
+            round === 0
+                ? [{ type: 'tool_call', id: 'dice-1', name: 'browser_tool', arguments: '{}' }, { type: 'done' }]
+                : [{ type: 'delta', text: 'Rolled a 17.' }, { type: 'done' }]
+        ), capture));
+        await worker.waitForIdle();
+        const paused = multihog.getGenerationRun(queued.runId);
+        expect(paused.status).toBe('awaiting_client_tool');
+        expect(paused.jobs.find(job => job.kind === 'narrator')).toMatchObject({
+            status: 'awaiting_client_tool',
+            payload: { clientToolCall: { name: 'browser_tool' } },
+        });
+        expect(JSON.stringify(paused)).not.toContain(SECRET);
+        multihog.resumeClientTool({
+            jobId: queued.narratorJobId, mutationId: 'resume-dice', toolResult: { roll: 17 },
+        });
+        await worker.waitForIdle();
+        expect(capture.requests[1].messages.some(message => message.role === 'tool')).toBe(true);
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('Rolled a 17.');
+    });
+
+    test('fails closed when the provider is unconfigured', async () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-unconfigured', userMessage: { is_user: true, mes: 'Hello.' },
+        });
+        await coordinator(scriptedProvider([{ type: 'done', finishReason: 'stop' }])).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
+            .toMatchObject({ status: 'waiting_retry', error: { code: 'PROVIDER_UNCONFIGURED' } });
+    });
+
+    test('fails closed when the provider returns no assistant text', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        await coordinator(scriptedProvider([{ type: 'done', finishReason: 'stop' }])).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
+            .toMatchObject({ status: 'waiting_retry', error: { code: 'NARRATOR_EMPTY_RESPONSE' } });
+        expect(serializedAuthority()).not.toContain(SECRET);
+    });
+
+    test('HTTP dispatch streams OpenAI-compatible chunks without exposing secrets', async () => {
+        const seen = [];
+        const dispatcher = createProviderDispatcher({
+            directories,
+            readSecret,
+            fetchImpl: async (url, init) => {
+                seen.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+                return sseResponse([
+                    { choices: [{ delta: { content: 'Hello' } }] },
+                    { choices: [{ delta: { content: ' world' }, finish_reason: 'stop' }] },
+                ]);
+            },
+        });
+        const events = [];
+        const request = {
+            profile: { provider: 'openrouter', config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' } },
+            messages: [{ role: 'user', content: 'Hi' }],
+        };
+        for await (const event of dispatcher.dispatch(request)) events.push(event);
+        expect(seen[0].headers.Authorization).toBe(`Bearer ${SECRET}`);
+        expect(seen[0].url).toContain('openrouter.ai');
+        expect(request.publicRequest.headers.Authorization).toBe('[redacted]');
+        expect(JSON.stringify(request.publicRequest)).not.toContain(SECRET);
+        expect(events.map(event => event.type)).toEqual(['delta', 'delta', 'done']);
+        expect(events[0].text + events[1].text).toBe('Hello world');
+    });
+
+    test('executeNarratorJob refuses to run before a prompt snapshot exists', async () => {
+        const queued = queue();
+        const job = { id: queued.narratorJobId, runId: queued.runId, leaseToken: 'none', payload: {} };
+        await expect(executeNarratorJob({
+            repository: multihog, chats, job, provider: scriptedProvider([]), directories, readSecret,
+        })).rejects.toMatchObject({ code: 'PROMPT_SNAPSHOT_REQUIRED' });
+    });
+});

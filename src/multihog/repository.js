@@ -498,7 +498,19 @@ export class MultihogRepository {
             promptSnapshot: parse(run.prompt_snapshot_json, {}), inputRevisions: parse(run.input_revisions_json, {}),
             draftId: run.draft_id, error: parse(run.error_json, null), createdAt: Number(run.created_at),
             updatedAt: Number(run.updated_at), finalizedAt: run.finalized_at == null ? null : Number(run.finalized_at), jobs,
+            draft: this.#generationDraft(run.draft_id),
         };
+    }
+
+    #generationDraft(draftId) {
+        if (!draftId) return null;
+        const row = this.database.prepare(`SELECT draft_id, draft_revision, payload_json FROM chat_stream_drafts
+            WHERE draft_id = ?`).get(draftId);
+        return row ? {
+            id: row.draft_id,
+            revision: Number(row.draft_revision),
+            payload: parse(row.payload_json, {}),
+        } : null;
     }
 
     getJobsStatus({ chatId = null } = {}) {
@@ -774,8 +786,104 @@ export class MultihogRepository {
                     }
                 } else {
                     this.#failJobWithinTransaction(job, error, now);
+                    const failed = this.database.prepare('SELECT status, kind FROM multihog_generation_jobs WHERE id = ?')
+                        .get(job.id);
+                    if (failed?.kind === 'narrator' && failed.status === 'failed') {
+                        this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                            event_type, chat_id, generation_id, component_revisions_json,
+                            mutation_id, payload_json, committed_at
+                        ) VALUES ('generation:failed', ?, ?, '{}', ?, ?, ?)`)
+                            .run(job.chat_id, job.run_id, `job-complete:${job.id}`, serialize(error), now);
+                    }
                 }
                 return { runId: job.run_id };
+            } });
+        return this.getGenerationRun(result.runId);
+    }
+
+    renewJobLease({ jobId, leaseToken, leaseMs = 30_000 }) {
+        const now = Date.now();
+        return commitGenerationMutation(this, {
+            mutationId: `job-lease:${crypto.randomUUID()}`,
+            request: { action: 'job.renew', jobId, leaseToken, leaseMs }, apply: () => {
+                const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
+                if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+                if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
+                    throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                }
+                const nextExpiry = now + Math.max(1_000, Number(leaseMs) || 30_000);
+                this.database.prepare(`UPDATE multihog_generation_jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ?`)
+                    .run(nextExpiry, now, job.id);
+                return { jobId: job.id, leaseExpiresAt: nextExpiry };
+            } });
+    }
+
+    recordGenerationEvent({ runId, type, mutationId, payload = {} }) {
+        if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        const eventType = String(type || '').trim();
+        if (!eventType) throw new MultihogStateError('An event type is required.', 'INVALID_GENERATION_EVENT', 400);
+        return commitGenerationMutation(this, {
+            mutationId, request: { action: 'generation.event', runId, type: eventType, payload }, apply: () => {
+                const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
+                if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+                const now = Date.now();
+                this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                    event_type, chat_id, generation_id, chat_revision, component_revisions_json,
+                    mutation_id, payload_json, committed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+                    .run(eventType, run.chat_id, run.id, Number(this.database.prepare(
+                        'SELECT revision FROM chats WHERE id = ?').get(run.chat_id)?.revision || 0),
+                    run.input_revisions_json, mutationId, serialize(payload), now);
+                return { runId: run.id, type: eventType };
+            } });
+    }
+
+    pauseForClientTool({ jobId, leaseToken, toolCall }) {
+        if (!toolCall || !toolCall.name) {
+            throw new MultihogStateError('A client tool call is required.', 'INVALID_CLIENT_TOOL', 400);
+        }
+        const now = Date.now();
+        const result = commitGenerationMutation(this, {
+            mutationId: `job-client-tool:${jobId}:${leaseToken}`,
+            request: { action: 'job.client-tool', jobId, leaseToken, toolCall }, apply: () => {
+                const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
+                if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+                if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
+                    throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                }
+                const payload = { ...parse(job.payload_json, {}), clientToolCall: toolCall };
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'awaiting_client_tool',
+                    payload_json = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
+                    .run(serialize(payload), now, job.id);
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'awaiting_client_tool', updated_at = ?
+                    WHERE id = ?`).run(now, job.run_id);
+                this.database.prepare(`INSERT INTO multihog_lifecycle_events(
+                    event_type, chat_id, generation_id, component_revisions_json,
+                    mutation_id, payload_json, committed_at
+                ) VALUES ('generation:awaiting-client-tool', ?, ?, '{}', ?, ?, ?)`)
+                    .run(job.chat_id, job.run_id, `job-client-tool:${job.id}`, serialize({ toolCall: { name: toolCall.name } }), now);
+                return { runId: job.run_id, toolCall: { name: toolCall.name } };
+            } });
+        return { ...result, run: this.getGenerationRun(result.runId) };
+    }
+
+    resumeClientTool({ jobId, mutationId, toolResult }) {
+        if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        const now = Date.now();
+        const result = commitGenerationMutation(this, {
+            mutationId, request: { action: 'job.resume-client-tool', jobId, toolResult }, apply: () => {
+                const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
+                if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+                if (job.status !== 'awaiting_client_tool') {
+                    throw new MultihogStateError('Only a paused Narrator job can resume a client tool.',
+                        'CLIENT_TOOL_NOT_PAUSED', 409);
+                }
+                const payload = { ...parse(job.payload_json, {}), clientToolResult: toolResult ?? null };
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', payload_json = ?,
+                    updated_at = ? WHERE id = ?`).run(serialize(payload), now, job.id);
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'queued', updated_at = ?
+                    WHERE id = ? AND status = 'awaiting_client_tool'`).run(now, job.run_id);
+                return { runId: job.run_id, jobId: job.id };
             } });
         return this.getGenerationRun(result.runId);
     }

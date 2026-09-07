@@ -708,8 +708,7 @@ export class MultihogRepository {
                   ${kindFilter}
                   AND EXISTS (
                     SELECT 1 FROM multihog_generation_runs r
-                    WHERE r.id = j.run_id
-                      AND r.status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')
+                    WHERE r.id = j.run_id AND r.status != 'aborted'
                   )
                   AND NOT EXISTS (
                     SELECT 1 FROM json_each(j.dependencies_json) dep

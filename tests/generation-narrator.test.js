@@ -147,7 +147,7 @@ describe('server-owned Narrator execution', () => {
         });
         await worker.waitForIdle();
         expect(capture.last.secrets.apiKey).toBe(SECRET);
-        expect(capture.last.messages.some(message => message.content === 'Enter the mine.')).toBe(true);
+        expect(capture.requests[0].messages.some(message => message.content === 'Enter the mine.')).toBe(true);
         expect(seen[0]).toEqual({ draft: 'The ', events: 0 });
         expect(seen[1].draft).toBe('The gate opens.');
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');

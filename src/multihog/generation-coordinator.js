@@ -1,13 +1,15 @@
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { DETERMINISTIC_POST_TURN_KINDS, executePostTurnJob } from './post-turn-executor.js';
 import { redactSecrets } from './provider-dispatch.js';
+import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
 
 const CONTEXT_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
 const NARRATOR_JOB_KIND = 'narrator';
+const STATE_TRACKER_JOB_KIND = 'state-tracker';
 
 /**
- * Executes only generation jobs for which the server has a real handler.
- * Modeled agent jobs stay queued and non-blocking until their executors exist.
+ * Executes generation jobs that have a real server handler. Unimplemented
+ * modeled agents stay queued and non-blocking.
  */
 export class GenerationCoordinator {
     constructor(repository, options = {}) {
@@ -77,6 +79,16 @@ export class GenerationCoordinator {
                 completed++;
             }
         }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const job = this.repository.claimNextJob({
+                kinds: [STATE_TRACKER_JOB_KIND], leaseMs: STATE_TRACKER_LEASE_MS,
+            });
+            if (job) {
+                const execution = this.#runStateTracker(job);
+                this.inFlight.set(job.id, execution);
+                completed++;
+            }
+        }
         return completed;
     }
 
@@ -120,6 +132,37 @@ export class GenerationCoordinator {
         }
     }
 
+    async #runStateTracker(job) {
+        try {
+            await executeStateTrackerJob({
+                repository: this.repository,
+                chats: this.chats,
+                lore: this.lore,
+                job,
+                provider: this.provider,
+                directories: this.directories,
+                readSecret: this.readSecret,
+            });
+        } catch (error) {
+            try {
+                this.repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    error: {
+                        code: error.code || 'STATE_TRACKER_EXECUTION_FAILED',
+                        message: redactSecrets(error.message, {}),
+                    },
+                });
+            } catch (completeError) {
+                if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
+                    console.error('[Multihog] Failed to record State Tracker job error.', completeError);
+                }
+            }
+        } finally {
+            this.inFlight.delete(job.id);
+        }
+    }
+
     start() {
         if (this.running) return;
         this.running = true;
@@ -144,4 +187,4 @@ export class GenerationCoordinator {
     }
 }
 
-export { CONTEXT_JOB_KINDS as SUPPORTED_JOB_KINDS, NARRATOR_JOB_KIND };
+export { CONTEXT_JOB_KINDS as SUPPORTED_JOB_KINDS, NARRATOR_JOB_KIND, STATE_TRACKER_JOB_KIND };

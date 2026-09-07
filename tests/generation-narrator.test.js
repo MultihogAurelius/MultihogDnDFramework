@@ -116,10 +116,11 @@ describe('server-owned Narrator execution', () => {
             lore: { activeEntries: [{ label: 'Mine', content: 'A dark shaft.' }] },
             chat: { messages: [{ payload: { is_user: true, mes: 'Look around.' } }] },
         });
-        expect(messages).toEqual([
-            { role: 'system', content: 'Stay in character.\n\n[TIME] Dawn [/TIME]\n\nMine\nA dark shaft.' },
-            { role: 'user', content: 'Look around.' },
-        ]);
+        expect(messages[0]).toEqual({ role: 'system', content: 'Stay in character.' });
+        expect(messages.at(-1).role).toBe('user');
+        expect(messages.at(-1).content).toContain('[TIME] Dawn [/TIME]');
+        expect(messages.at(-1).content).toContain('Mine\nA dark shaft.');
+        expect(messages.at(-1).content).toContain('### CURRENT USER INPUT\nLook around.');
         expect(redactSecrets(`Bearer ${SECRET}`, { apiKey: SECRET })).toBe('Bearer [redacted]');
     });
 

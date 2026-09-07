@@ -219,6 +219,11 @@ describe('first-party Multihog state', () => {
             },
         });
         expect(run.promptSnapshot.checksum).toMatch(/^[a-f0-9]{64}$/);
+        expect(run.promptSnapshot.contributions.map(item => item.kind)).toEqual(
+            expect.arrayContaining(['memo']),
+        );
+        expect(run.promptSnapshot.contributions.find(item => item.kind === 'memo').content)
+            .toContain('[TIME] Day 1, 8:00 AM [/TIME]');
         expect(run.jobs.find(job => job.kind === 'prompt-snapshot')).toMatchObject({
             status: 'succeeded', output: { checksum: run.promptSnapshot.checksum },
         });

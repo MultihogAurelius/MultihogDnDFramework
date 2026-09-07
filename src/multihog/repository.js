@@ -13,6 +13,8 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { commitGenerationMutation } from './generation-transaction.js';
+import { composePromptContributions } from '../../public/scripts/multihog/prompt-composer.js';
+import { loadPromptSources } from './prompt-sources.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 
 const GLOBAL_SCOPE = 'global';
@@ -635,8 +637,8 @@ export class MultihogRepository {
                     revision: Number(row.revision),
                     book: row.book_name,
                 })) : [];
-
-                const snapshotBody = {
+                const sources = loadPromptSources({ userRoot: this.userRoot, chat });
+                const snapshotDraft = {
                     version: 1,
                     runId: run.id,
                     capturedAt: now,
@@ -660,10 +662,17 @@ export class MultihogRepository {
                         scopeId,
                         revision: Number(scopeRow?.revision || 0),
                         activeIds,
+                        activeRouterKeys: scopeState.activeRouterKeys || [],
+                        activeWorldKeys: scopeState.activeWorldKeys || [],
+                        keywordActivatedKeys: scopeState.keywordActivatedKeys || [],
                         activeEntries: activeLore,
                     },
+                    ...sources,
                 };
-                const promptSnapshot = { ...snapshotBody, checksum: checksum(snapshotBody) };
+                const composed = composePromptContributions(snapshotDraft, { now });
+                snapshotDraft.contributions = composed.contributions;
+                snapshotDraft.rng = composed.rng;
+                const promptSnapshot = { ...snapshotDraft, checksum: checksum(snapshotDraft) };
                 this.database.prepare(`UPDATE multihog_generation_runs SET prompt_snapshot_json = ?, updated_at = ?
                 WHERE id = ?`).run(serialize(promptSnapshot), now, run.id);
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,

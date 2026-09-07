@@ -1,3 +1,4 @@
+import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-composer.js';
 import { MultihogStateError } from './errors.js';
 
 const PROVIDER_CHAT_URLS = Object.freeze({
@@ -66,29 +67,7 @@ export function resolveGenerationSecrets(directories, secretRefs, { readSecret }
     return secrets;
 }
 
-export function composeNarratorMessages(promptSnapshot) {
-    const snapshot = asObject(promptSnapshot);
-    const messages = [];
-    const systemParts = [];
-    const config = asObject(asObject(snapshot.profile).config);
-    if (config.systemPrompt) systemParts.push(String(config.systemPrompt));
-    const memo = snapshot.components?.tracker?.value?.currentMemo;
-    if (memo) systemParts.push(String(memo));
-    for (const entry of snapshot.lore?.activeEntries || []) {
-        const label = String(entry.label || entry.id || '').trim();
-        const content = String(entry.content || '').trim();
-        if (label || content) systemParts.push([label, content].filter(Boolean).join('\n'));
-    }
-    if (systemParts.length) messages.push({ role: 'system', content: systemParts.join('\n\n') });
-    for (const message of snapshot.chat?.messages || []) {
-        const payload = asObject(message.payload);
-        messages.push({
-            role: payload.is_user ? 'user' : 'assistant',
-            content: String(payload.mes || ''),
-        });
-    }
-    return messages;
-}
+export { composeNarratorMessages };
 
 export function resolveProviderEndpoint(profile) {
     const snapshot = asObject(profile);

@@ -13,6 +13,7 @@ import { executeNarratorJob } from '../src/multihog/narrator-executor.js';
 import {
     composeNarratorMessages,
     createProviderDispatcher,
+    extractCompletionText,
     redactSecrets,
 } from '../src/multihog/provider-dispatch.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
@@ -289,6 +290,39 @@ describe('server-owned Narrator execution', () => {
         expect(JSON.stringify(request.publicRequest)).not.toContain(SECRET);
         expect(events.map(event => event.type)).toEqual(['delta', 'delta', 'done']);
         expect(events[0].text + events[1].text).toBe('Hello world');
+    });
+
+    test('reads assistant text from content parts and a final message payload', async () => {
+        expect(extractCompletionText([{ type: 'text', text: 'The ' }, { type: 'text', text: 'gate.' }])).toBe('The gate.');
+        const seen = [];
+        const dispatcher = createProviderDispatcher({
+            directories,
+            readSecret,
+            fetchImpl: async () => sseResponse([
+                { choices: [{ delta: { content: [{ type: 'text', text: 'Part' }] } }] },
+                { choices: [{ message: { content: ' whole reply' }, finish_reason: 'stop' }] },
+            ]),
+        });
+        for await (const event of dispatcher.dispatch({
+            profile: { provider: 'openrouter', config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' } },
+            messages: [{ role: 'user', content: 'Hi' }],
+        })) seen.push(event);
+        expect(seen.filter(event => event.type === 'delta').map(event => event.text)).toEqual(['Part']);
+        expect(seen.at(-1)).toMatchObject({ type: 'done' });
+
+        const messageOnly = [];
+        const fallback = createProviderDispatcher({
+            directories,
+            readSecret,
+            fetchImpl: async () => sseResponse([
+                { choices: [{ message: { content: [{ type: 'text', text: 'whole reply' }] }, finish_reason: 'stop' }] },
+            ]),
+        });
+        for await (const event of fallback.dispatch({
+            profile: { provider: 'openrouter', config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' } },
+            messages: [{ role: 'user', content: 'Hi' }],
+        })) messageOnly.push(event);
+        expect(messageOnly[0]).toMatchObject({ type: 'delta', text: 'whole reply' });
     });
 
     test('executeNarratorJob refuses to run before a prompt snapshot exists', async () => {

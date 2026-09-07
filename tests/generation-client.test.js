@@ -114,6 +114,8 @@ describe('browser generation subscriber', () => {
         expect(messages.at(-1)).toMatchObject({
             message_id: 'asst-1', mes: 'The gate opens.', extra: { streaming: false },
         });
+        applyRunSnapshotToMessages(messages, { assistantMessageId: 'asst-1', status: 'failed', draft: null });
+        expect(messages.at(-1).extra.streaming).toBe(false);
         expect(fakeEventSource.last.closed).toBe(true);
     });
 

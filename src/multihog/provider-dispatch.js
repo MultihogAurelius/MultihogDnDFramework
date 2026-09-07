@@ -162,9 +162,20 @@ function collectToolCalls(existing, deltas) {
     return calls;
 }
 
+export function extractCompletionText(content) {
+    if (content == null) return '';
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) return content.map(extractCompletionText).join('');
+    if (typeof content === 'object') {
+        if (content.text != null) return String(content.text);
+        if (content.content != null) return extractCompletionText(content.content);
+    }
+    return '';
+}
+
 function completionEvents(message, finishReason) {
     const events = [];
-    const text = String(message?.content || '');
+    const text = extractCompletionText(message?.content);
     const reasoning = String(message?.reasoning_content || message?.reasoning || '');
     if (text) events.push({ type: 'delta', text });
     if (reasoning) events.push({ type: 'reasoning', text: reasoning });
@@ -252,10 +263,13 @@ export function createProviderDispatcher({
                 return;
             }
             let toolCalls = [];
+            let streamedText = false;
             for await (const payload of readSse(response)) {
                 const delta = payload?.choices?.[0]?.delta || {};
-                if (delta.content) {
-                    yield { type: 'delta', text: delta.content };
+                const deltaText = extractCompletionText(delta.content);
+                if (deltaText) {
+                    streamedText = true;
+                    yield { type: 'delta', text: deltaText };
                 }
                 const nextReasoning = delta.reasoning_content || delta.reasoning;
                 if (nextReasoning) {
@@ -270,6 +284,10 @@ export function createProviderDispatcher({
                 }
                 const finishReason = payload?.choices?.[0]?.finish_reason;
                 if (finishReason) {
+                    if (!streamedText) {
+                        const messageText = extractCompletionText(payload?.choices?.[0]?.message?.content);
+                        if (messageText) yield { type: 'delta', text: messageText };
+                    }
                     for (const call of toolCalls.filter(item => item.name)) {
                         yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
                     }

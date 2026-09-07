@@ -144,7 +144,7 @@ export function applyRunSnapshotToMessages(messages, run) {
         assistant.mes = String(run.draft.payload.mes || '');
         assistant.extra = { ...assistant.extra, ...run.draft.payload.extra, streaming: run.status === 'streaming' };
     }
-    if (assistantId && (run.status === 'finalized' || run.selectedVariantId)) {
+    if (assistantId && (run.status === 'finalized' || run.selectedVariantId || isTerminalGenerationStatus(run.status))) {
         const assistant = messages.find(message => message.message_id === assistantId);
         if (assistant) assistant.extra = { ...assistant.extra, streaming: false };
     }

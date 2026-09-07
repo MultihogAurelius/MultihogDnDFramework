@@ -306,8 +306,10 @@ import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { registerUserMessageSubmitter } from './scripts/chat-submission-service.js';
 import {
+    abortServerGeneration,
     applyRunSnapshotToMessages,
     canStartServerGeneration,
+    isTerminalGenerationStatus,
     resolvePreferredProfileId,
     runServerGenerationTurn,
 } from './scripts/generation-client.js';
@@ -638,6 +640,7 @@ let chat_file_for_del = '';
 export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
+let activeServerRunId = null;
 export const isGenerating = () => (is_send_press || is_group_generating);
 
 let this_del_mes = -1;
@@ -1921,6 +1924,36 @@ export async function sendTextareaMessage({ inputText } = {}) {
 
 const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
 
+function clearSendTextarea() {
+    const textarea = $('#send_textarea')[0];
+    if (!textarea) return;
+    $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function removeEmptyServerAssistant(assistantMessageId) {
+    const index = chat.findIndex(message => message.message_id === assistantMessageId);
+    if (index < 0) return;
+    const assistant = chat[index];
+    assistant.extra = { ...assistant.extra, streaming: false };
+    if (String(assistant.mes || '').trim()) {
+        updateMessageBlock(index, assistant);
+        return;
+    }
+    void deleteMessage(index);
+}
+
+function reportServerGenerationFailure(error, run = {}) {
+    const status = String(run.status || error?.status || '');
+    const code = error?.code || run.error?.code || run.payload?.code;
+    if (status === 'aborted' || code === 'aborted') {
+        if (run.assistantMessageId) removeEmptyServerAssistant(run.assistantMessageId);
+        return;
+    }
+    const message = error?.message || error?.error || run.error?.message || 'Generation failed.';
+    toastr.error(code ? `${message} (${code})` : message, t`Generation failed`);
+    if (run.assistantMessageId) removeEmptyServerAssistant(run.assistantMessageId);
+}
+
 async function submitThroughServerGeneration({ text, source }) {
     if (!canStartServerGeneration()) return null;
     let profileId = null;
@@ -1940,8 +1973,12 @@ async function submitThroughServerGeneration({ text, source }) {
     if (!profileId) return null;
     hideSwipeButtons();
     is_send_press = true;
+    let showedStop = false;
+    let reportedFailure = false;
     try {
         await eventSource.emit(event_types.GENERATION_STARTED, 'normal');
+        showStopButton();
+        showedStop = true;
         const started = await runServerGenerationTurn({
             text,
             source,
@@ -1950,6 +1987,8 @@ async function submitThroughServerGeneration({ text, source }) {
             headers: getRequestHeaders(),
             view: {
                 onQueued(queued) {
+                    activeServerRunId = queued.runId;
+                    if (source === 'send') clearSendTextarea();
                     const userMessage = {
                         name: name1,
                         is_user: true,
@@ -1977,13 +2016,34 @@ async function submitThroughServerGeneration({ text, source }) {
                     applyRunSnapshotToMessages(chat, run);
                     const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
                     if (index >= 0) updateMessageBlock(index, chat[index]);
+                    if (isTerminalGenerationStatus(run.status) && !String(chat[index]?.mes || '').trim()) {
+                        removeEmptyServerAssistant(run.assistantMessageId);
+                    }
+                },
+                onFailed(event) {
+                    reportedFailure = true;
+                    reportServerGenerationFailure(event, event);
                 },
             },
         });
-        await eventSource.emit(event_types.GENERATION_ENDED, 'normal');
+        const assistant = chat.find(message => message.message_id === started.assistantMessageId);
+        if (!reportedFailure && assistant && !String(assistant.mes || '').trim()) {
+            reportServerGenerationFailure({
+                message: 'The Narrator returned no text.',
+                code: 'NARRATOR_EMPTY_RESPONSE',
+            }, started);
+        }
         return started;
+    } catch (error) {
+        if (!reportedFailure) {
+            reportServerGenerationFailure(error, { assistantMessageId: chat.at(-1)?.message_id });
+        }
+        throw error;
     } finally {
+        activeServerRunId = null;
         is_send_press = false;
+        if (showedStop) hideStopButton();
+        else await eventSource.emit(event_types.GENERATION_ENDED, 'normal');
         showSwipeButtons();
     }
 }
@@ -5910,6 +5970,15 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
  */
 export function stopGeneration() {
     let stopped = false;
+    if (activeServerRunId) {
+        const runId = activeServerRunId;
+        activeServerRunId = null;
+        void abortServerGeneration(runId, { headers: getRequestHeaders() }).catch(() => {
+            // The event stream still settles the turn if abort acknowledgement is late.
+        });
+        hideStopButton();
+        stopped = true;
+    }
     if (streamingProcessor) {
         streamingProcessor.onStopStreaming();
         stopped = true;

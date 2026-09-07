@@ -69,6 +69,10 @@ describe('first-party runtime', () => {
         expect(core).toContain("from './scripts/generation-client.js'");
         expect(send).toContain('submitThroughServerGeneration');
         expect(core).toContain('chatCompletionSettings: oai_settings');
+        expect(core).toContain('clearSendTextarea()');
+        expect(core).toContain('showStopButton()');
+        expect(core).toContain('abortServerGeneration');
+        expect(core).toContain('reportServerGenerationFailure');
     });
 
     it('uses immutable lore scopes without slash-command activation', () => {

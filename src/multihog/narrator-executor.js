@@ -72,6 +72,7 @@ export async function executeNarratorJob({
     readSecret,
 }) {
     const run = repository.getGenerationRun(job.runId);
+    if (run.status === 'aborted') return { status: 'aborted' };
     if (!run.promptSnapshot || run.promptSnapshot.status === 'pending' || !run.promptSnapshot.checksum) {
         throw new MultihogStateError('Narrator jobs require a committed prompt snapshot.', 'PROMPT_SNAPSHOT_REQUIRED', 409);
     }
@@ -92,6 +93,10 @@ export async function executeNarratorJob({
     }));
 
     let draft = currentDraft(chats, run);
+    if (!draft) {
+        if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
+        throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
+    }
     let payload = { name: speakerName(run), is_user: false, mes: '', extra: {} };
     let streamed = false;
     let emittedStreamingEvent = false;

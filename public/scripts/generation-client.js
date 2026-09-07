@@ -247,14 +247,35 @@ export async function startServerGeneration({
         error.code = 'LOAD_TOKEN_REQUIRED';
         throw error;
     }
-    const queued = await postJson('/api/generation/start', {
+    const body = {
         chatId: identity.chatId,
         expectedRevision: identity.revision,
         loadToken: identity.loadToken,
         mutationId,
         profileId,
         userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
-    }, { headers, fetchImpl });
+    };
+    let queued;
+    try {
+        queued = await postJson('/api/generation/start', body, { headers, fetchImpl });
+    } catch (error) {
+        if (error.code !== 'TURN_BARRIER_FAILED') throw error;
+        const runIds = [...new Set((error.details?.jobs || []).map(job => job.runId).filter(Boolean))];
+        let recovered = false;
+        for (const runId of runIds) {
+            try {
+                await postJson(`/api/generation/${runId}/abort`, {}, { headers, fetchImpl });
+                recovered = true;
+            } catch {
+                // A committed reply still needs Retry or Continue with stale state.
+            }
+        }
+        if (!recovered) throw error;
+        queued = await postJson('/api/generation/start', {
+            ...body,
+            mutationId: crypto.randomUUID(),
+        }, { headers, fetchImpl });
+    }
     if (queued.chatId === identity.chatId) setLoadedChatIdentity({ ...identity, ...queued });
     const stream = followGenerationEvents(queued.runId, { eventSourceFactory, onEvent });
     return { ...queued, ...stream };

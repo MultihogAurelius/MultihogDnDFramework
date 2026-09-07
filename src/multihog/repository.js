@@ -706,6 +706,11 @@ export class MultihogRepository {
                 WHERE j.status IN ('queued', 'waiting_retry')
                   AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)
                   ${kindFilter}
+                  AND EXISTS (
+                    SELECT 1 FROM multihog_generation_runs r
+                    WHERE r.id = j.run_id
+                      AND r.status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')
+                  )
                   AND NOT EXISTS (
                     SELECT 1 FROM json_each(j.dependencies_json) dep
                     LEFT JOIN multihog_generation_jobs parent ON parent.id = dep.value
@@ -897,6 +902,32 @@ export class MultihogRepository {
         return this.getGenerationRun(result.runId);
     }
 
+    #restoreNarratorDraft(runId, now) {
+        const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(runId);
+        if (!run?.assistant_message_id) return null;
+        if (run.draft_id) {
+            const existing = this.database.prepare('SELECT draft_id FROM chat_stream_drafts WHERE draft_id = ?')
+                .get(run.draft_id);
+            if (existing) return existing.draft_id;
+        }
+        const byMessage = this.database.prepare(`SELECT draft_id FROM chat_stream_drafts
+            WHERE chat_id = ? AND message_id = ?`).get(run.chat_id, run.assistant_message_id);
+        if (byMessage) {
+            this.database.prepare('UPDATE multihog_generation_runs SET draft_id = ?, updated_at = ? WHERE id = ?')
+                .run(byMessage.draft_id, now, runId);
+            return byMessage.draft_id;
+        }
+        const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(run.chat_id);
+        const draftId = crypto.randomUUID();
+        this.database.prepare(`INSERT INTO chat_stream_drafts(
+            draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
+        ) VALUES (?, ?, ?, 'append', '{}', 1, ?, ?)`).run(
+            draftId, run.chat_id, run.assistant_message_id, Number(chat?.revision || 1), now);
+        this.database.prepare('UPDATE multihog_generation_runs SET draft_id = ?, updated_at = ? WHERE id = ?')
+            .run(draftId, now, runId);
+        return draftId;
+    }
+
     retryGeneration(runId) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {
@@ -904,6 +935,7 @@ export class MultihogRepository {
             request: { action: 'generation.retry', runId }, apply: () => {
                 const run = this.database.prepare('SELECT id FROM multihog_generation_runs WHERE id = ?').get(runId);
                 if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+                this.#restoreNarratorDraft(runId, now);
                 const result = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,
                 next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
                 completed_at = NULL, updated_at = ? WHERE run_id = ? AND status = 'failed'`).run(now, runId);
@@ -979,6 +1011,10 @@ export class MultihogRepository {
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
                 lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
                 AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
+                const draft = this.database.prepare('SELECT draft_id FROM multihog_generation_runs WHERE id = ?').get(runId);
+                if (draft?.draft_id) {
+                    this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
+                }
                 return { aborted: Boolean(result.changes) };
             } });
         return { ...result, run: this.getGenerationRun(runId) };

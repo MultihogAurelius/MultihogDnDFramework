@@ -73,6 +73,8 @@ describe('first-party runtime', () => {
         expect(core).toContain('showStopButton()');
         expect(core).toContain('abortServerGeneration');
         expect(core).toContain('reportServerGenerationFailure');
+        expect(core).toContain('cancelDebouncedChatSave()');
+        expect(core).toContain('serverOwned: true');
     });
 
     it('uses immutable lore scopes without slash-command activation', () => {
@@ -110,6 +112,7 @@ describe('first-party runtime', () => {
         ]) expect(sources).not.toContain(name);
         expect(sources).toContain('runtimeState.runStateModelPass');
         expect(sources).toContain('runtimeState.currentChatId');
+        expect(sources).toContain("reason: 'server_owned_turn'");
     });
 
     it('publishes no Multihog runtime service through globalThis', () => {

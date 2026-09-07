@@ -119,6 +119,14 @@ export function ensureStableMessageIds(messages) {
     return messages;
 }
 
+/** Streaming placeholders live in chat_stream_drafts, not committed chat_messages. */
+export function omitStreamingPlaceholders(messages) {
+    return (messages || []).filter(message => {
+        if (!message?.extra?.streaming) return true;
+        return Boolean(String(message.mes || '').trim());
+    });
+}
+
 export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true }) {
     const mutationId = crypto.randomUUID();
     const chatId = crypto.randomUUID();
@@ -274,7 +282,7 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
         throw error;
     }
     ensureStableMessageIds(messages);
-    const snapshotMessages = JSON.parse(JSON.stringify(messages));
+    const snapshotMessages = JSON.parse(JSON.stringify(omitStreamingPlaceholders(messages)));
     const snapshotMetadata = metadata === undefined ? undefined : JSON.parse(JSON.stringify(metadata));
     return enqueue(identity.chatId, async () => {
         const live = getChatIdentity();

@@ -119,6 +119,42 @@ describe('browser generation subscriber', () => {
         expect(fakeEventSource.last.closed).toBe(true);
     });
 
+    test('aborts a failed narrator barrier and retries queue once', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
+        const requests = [];
+        let starts = 0;
+        const fetchImpl = async (url, init) => {
+            requests.push(url);
+            if (url === '/api/generation/start') {
+                starts += 1;
+                if (starts === 1) {
+                    return jsonResponse(409, {
+                        error: 'Required post-turn work failed.',
+                        code: 'TURN_BARRIER_FAILED',
+                        details: { jobs: [{ id: 'job-1', runId: 'run-old', kind: 'narrator' }] },
+                    });
+                }
+                return jsonResponse(202, {
+                    chatId: 'chat-1', revision: 3, loadToken: 'token-3', runId: 'run-new',
+                    userMessageId: 'user-1', assistantMessageId: 'asst-1',
+                });
+            }
+            if (url === '/api/generation/run-old/abort') return jsonResponse(200, { aborted: true });
+            return jsonResponse(500, { error: `unexpected ${url}` });
+        };
+        const started = await startServerGeneration({
+            text: 'Keep walking.',
+            fetchImpl,
+            eventSourceFactory: fakeEventSource,
+        });
+        expect(requests).toEqual([
+            '/api/generation/start',
+            '/api/generation/run-old/abort',
+            '/api/generation/start',
+        ]);
+        expect(started.runId).toBe('run-new');
+    });
+
     test('runServerGenerationTurn notifies the view and surfaces stream errors', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 1, loadToken: 'token-1' });
         const fetchImpl = async () => jsonResponse(202, {

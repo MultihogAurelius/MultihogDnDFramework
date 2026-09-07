@@ -605,6 +605,13 @@ export class ChatStateRepository {
         return { loadToken: this.#loadToken(chatId, revision) };
     }
 
+    #activeGenerationDraftMessageIds(chatId) {
+        return this.database.prepare(`SELECT d.message_id AS message_id FROM chat_stream_drafts d
+            JOIN multihog_generation_runs r ON r.draft_id = d.draft_id
+            WHERE r.chat_id = ? AND r.status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`)
+            .all(chatId).map(row => row.message_id);
+    }
+
     /** Generation runs keep a FK to the user message; clear it before that row can be deleted. */
     #detachMessageReferences(chatId, messageIds) {
         const ids = [...new Set((messageIds || []).map(id => String(id || '')).filter(Boolean))];
@@ -612,8 +619,14 @@ export class ChatStateRepository {
         const placeholders = ids.map(() => '?').join(', ');
         this.database.prepare(`UPDATE multihog_generation_runs SET user_message_id = NULL, updated_at = ?
             WHERE chat_id = ? AND user_message_id IN (${placeholders})`).run(Date.now(), chatId, ...ids);
-        this.database.prepare(`DELETE FROM chat_stream_drafts WHERE chat_id = ? AND message_id IN (${placeholders})`)
-            .run(chatId, ...ids);
+        // In-flight Narrator drafts are referenced with ON DELETE SET NULL. Deleting them
+        // would strip draft_id and fail the job four times with DRAFT_NOT_FOUND.
+        this.database.prepare(`DELETE FROM chat_stream_drafts WHERE chat_id = ? AND message_id IN (${placeholders})
+            AND draft_id NOT IN (
+                SELECT draft_id FROM multihog_generation_runs
+                WHERE chat_id = ? AND draft_id IS NOT NULL
+                  AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')
+            )`).run(chatId, ...ids, chatId);
     }
 
     #insertMessage(chatId, messageId, ordinal, payload, now = Date.now()) {
@@ -763,22 +776,26 @@ export class ChatStateRepository {
         if (!messages.length && existing.size && !allowClear) {
             throw new ChatStateError('An empty snapshot requires explicit clear authorization.', 'EMPTY_SNAPSHOT_REJECTED', 400);
         }
-        const keep = new Set(ids);
+        const draftMessageIds = new Set(this.#activeGenerationDraftMessageIds(chatId));
+        const committed = messages.filter(message => !draftMessageIds.has(String(message?.message_id || '')));
+        const committedIds = committed.map(message => String(message.message_id));
+        const keep = new Set(committedIds);
         const removed = [...existing.keys()].filter(currentId => !keep.has(currentId));
         this.#detachMessageReferences(chatId, removed);
         for (const currentId of removed) {
             this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?').run(chatId, currentId);
         }
-        this.#parkMessageOrdinals(chatId, messages.length);
+        this.#parkMessageOrdinals(chatId, committed.length);
         const place = this.database.prepare('UPDATE chat_messages SET ordinal = ? WHERE chat_id = ? AND message_id = ?');
-        for (const [ordinal, message] of messages.entries()) {
+        for (const [ordinal, message] of committed.entries()) {
             const clean = { ...message };
             delete clean.message_id;
             const serialized = json(clean);
-            if (!existing.has(ids[ordinal])) this.#insertMessage(chatId, ids[ordinal], ordinal, clean, now);
+            const messageId = committedIds[ordinal];
+            if (!existing.has(messageId)) this.#insertMessage(chatId, messageId, ordinal, clean, now);
             else {
-                place.run(ordinal, chatId, ids[ordinal]);
-                if (existing.get(ids[ordinal]) !== checksum(serialized)) this.#replaceMessage(chatId, ids[ordinal], clean, now);
+                place.run(ordinal, chatId, messageId);
+                if (existing.get(messageId) !== checksum(serialized)) this.#replaceMessage(chatId, messageId, clean, now);
             }
         }
         if (metadata !== undefined) this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(metadata), chatId);
@@ -985,11 +1002,13 @@ export class ChatStateRepository {
             if (Number(chat.revision) !== expectedRevision) {
                 throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
             }
-            const failed = this.database.prepare(`SELECT j.id, j.kind, j.error_json FROM multihog_generation_jobs j
+            const failed = this.database.prepare(`SELECT j.id, j.kind, j.run_id, j.error_json FROM multihog_generation_jobs j
                 WHERE j.chat_id = ? AND j.required = 1 AND j.status = 'failed' ORDER BY j.created_at`).all(id);
             if (failed.length) {
                 throw new ChatStateError('Required post-turn work failed.', 'TURN_BARRIER_FAILED', 409, {
-                    jobs: failed.map(row => ({ id: row.id, kind: row.kind, error: parse(row.error_json, {}) })),
+                    jobs: failed.map(row => ({
+                        id: row.id, runId: row.run_id, kind: row.kind, error: parse(row.error_json, {}),
+                    })),
                 });
             }
             const pending = this.database.prepare(`SELECT j.id, j.kind, j.status FROM multihog_generation_jobs j
@@ -1145,9 +1164,14 @@ export class ChatStateRepository {
                     throw new ChatRevisionConflictError(Number(draft.base_chat_revision), Number(chat.revision));
                 }
                 const now = Date.now();
-                const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
-                    FROM chat_messages WHERE chat_id = ?`).get(chat.id).ordinal);
-                this.#insertMessage(chat.id, run.assistant_message_id, ordinal, assistantPayload, now);
+                const existingAssistant = this.database.prepare('SELECT message_id FROM chat_messages WHERE message_id = ?')
+                    .get(run.assistant_message_id);
+                if (existingAssistant) this.#replaceMessage(chat.id, run.assistant_message_id, assistantPayload, now);
+                else {
+                    const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
+                        FROM chat_messages WHERE chat_id = ?`).get(chat.id).ordinal);
+                    this.#insertMessage(chat.id, run.assistant_message_id, ordinal, assistantPayload, now);
+                }
                 const selected = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
                     .get(run.assistant_message_id);
                 this.database.prepare('UPDATE multihog_message_variants SET source_run_id = ? WHERE id = ?')

@@ -177,6 +177,76 @@ describe('SQLite chat authority', () => {
             chatId: created.chatId,
             userMessageId: null,
         });
+        expect(multihog.getGenerationRun(queued.runId).draftId).toBeTruthy();
+        expect(repository.getChat(created.chatId).drafts).toHaveLength(1);
+    });
+
+    test('keeps an in-flight Narrator draft when a snapshot omits the streaming placeholder', () => {
+        const created = create();
+        const queued = repository.queueGeneration({
+            chatId: created.chatId,
+            expectedRevision: created.revision,
+            loadToken: created.loadToken,
+            mutationId: 'queue-placeholder',
+            userMessage: { name: 'Sera', is_user: true, mes: 'Keep walking.' },
+        });
+        const before = repository.getChat(created.chatId);
+        const placeholder = {
+            message_id: queued.assistantMessageId,
+            name: 'Narrator',
+            is_user: false,
+            mes: '',
+            extra: { streaming: true },
+        };
+        const withPlaceholder = repository.commitChat({
+            chatId: created.chatId,
+            expectedRevision: queued.revision,
+            loadToken: queued.loadToken,
+            mutationId: 'save-placeholder',
+            operations: [{ type: 'snapshot.replace', messages: [...before.messages, placeholder] }],
+        });
+        expect(repository.getChat(created.chatId).messages.map(message => message.message_id))
+            .toEqual(before.messages.map(message => message.message_id));
+        expect(multihog.getGenerationRun(queued.runId).draftId).toBe(queued.draftId);
+
+        const omitted = repository.commitChat({
+            chatId: created.chatId,
+            expectedRevision: withPlaceholder.revision,
+            loadToken: withPlaceholder.loadToken,
+            mutationId: 'omit-placeholder',
+            operations: [{
+                type: 'snapshot.replace',
+                messages: repository.getChat(created.chatId).messages
+                    .filter(message => message.message_id !== queued.assistantMessageId),
+            }],
+        });
+        expect(omitted.revision).toBe(withPlaceholder.revision + 1);
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.draftId).toBe(queued.draftId);
+        expect(run.status).toBe('queued');
+        expect(repository.getChat(created.chatId).drafts[0].draftId).toBe(queued.draftId);
+    });
+
+    test('recreates a missing Narrator draft on retry after the stream row is deleted', () => {
+        const created = create();
+        const queued = repository.queueGeneration({
+            chatId: created.chatId,
+            expectedRevision: created.revision,
+            loadToken: created.loadToken,
+            mutationId: 'queue-lost-draft',
+            userMessage: { name: 'Sera', is_user: true, mes: 'Retry the ford.' },
+        });
+        repository.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(queued.draftId);
+        expect(multihog.getGenerationRun(queued.runId).draftId).toBeNull();
+        const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'narrator');
+        repository.database.prepare(`UPDATE multihog_generation_jobs SET status = 'failed', attempt_count = 4,
+            error_json = '{"code":"DRAFT_NOT_FOUND"}' WHERE id = ?`).run(job.id);
+        repository.database.prepare(`UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?`)
+            .run(queued.runId);
+        const retried = multihog.retryGeneration(queued.runId);
+        expect(retried.run.draftId).toBeTruthy();
+        expect(retried.run.status).toBe('queued');
+        expect(repository.getChat(created.chatId).drafts[0].draftId).toBe(retried.run.draftId);
     });
 
     test('soft deletes, removes its projection, and restores complete content', () => {

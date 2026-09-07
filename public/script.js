@@ -1940,6 +1940,7 @@ function removeEmptyServerAssistant(assistantMessageId) {
         return;
     }
     void deleteMessage(index);
+    cancelDebouncedChatSave();
 }
 
 function reportServerGenerationFailure(error, run = {}) {
@@ -2043,7 +2044,11 @@ async function submitThroughServerGeneration({ text, source }) {
         activeServerRunId = null;
         is_send_press = false;
         if (showedStop) hideStopButton();
-        else await eventSource.emit(event_types.GENERATION_ENDED, 'normal');
+        if (!reportedFailure) {
+            await eventSource.emit(event_types.GENERATION_ENDED, 'normal', { serverOwned: true });
+        } else if (!showedStop) {
+            await eventSource.emit(event_types.GENERATION_ENDED, 'normal');
+        }
         showSwipeButtons();
     }
 }

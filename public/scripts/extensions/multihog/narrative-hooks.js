@@ -2722,7 +2722,7 @@ export function resetRouterAutoTick(reason = 'manual') {
  * runStateModelPass is resolved via the module import below to avoid
  * a hard circular dep — it will be a direct import once memo-processor.js exists.
  */
-export async function onGenerationEnded() {
+export async function onGenerationEnded(generationType, options = {}) {
     _rpgIsGenerating = false;
     // CYOA decoration is independent of tracker state. Finalize it before this
     // handler awaits scanning or a State Tracker model pass.
@@ -2730,6 +2730,14 @@ export async function onGenerationEnded() {
         runtimeState.finalizeCyoaNarratorRender();
     } catch (error) {
         console.warn('[RPG Tracker] CYOA render finalization failed:', error);
+    }
+    if (options?.serverOwned) {
+        recordSchedulerEvent('generation_ended_aborted', {
+            reason: 'server_owned_turn',
+            generationType: generationType ?? _lastGenerationType ?? null,
+        });
+        setTimeout(() => { _lastGenerationType = null; }, 0);
+        return;
     }
     const settings = getSettings();
     const currentType = _lastGenerationType;

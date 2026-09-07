@@ -86,9 +86,33 @@ describe('tracker-only memo persistence', () => {
         });
     });
 
+    it('writes relationship values and their bounded log through only the tracker component', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().npcRelationshipValues = { 'NPC:4': { friendship: 3, affection: 0 } };
+        getRuntimeSettings().npcRelationshipLog = { 'NPC:4': [{ delta: 3 }] };
+        await saveCampaignFields(['npcRelationshipValues', 'npcRelationshipLog']);
+        expect(requests.at(-1)).toEqual({
+            url: '/api/multihog/campaign/commit',
+            body: {
+                chatId: 'chat-uuid', component: 'tracker', expectedRevision: 3,
+                mutationId: expect.any(String),
+                operations: [
+                    { type: 'set', path: 'npcRelationshipValues', value: { 'NPC:4': { friendship: 3, affection: 0 } } },
+                    { type: 'set', path: 'npcRelationshipLog', value: { 'NPC:4': [{ delta: 3 }] } },
+                ],
+            },
+        });
+    });
+
     it('rejects fields that have no campaign authority', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         expect(() => saveCampaignFields('debugMode')).toThrow('No campaign component owns debugMode.');
+    });
+
+    it('rejects a field write captured for a different campaign', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        expect(() => saveCampaignFields('routerLastRunAt', { chatId: 'other-chat' }))
+            .toThrow('The campaign changed before its component write was captured.');
     });
 
     it('deletes a stored override when a field returns to its factory default', async () => {

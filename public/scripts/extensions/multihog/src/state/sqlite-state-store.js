@@ -403,9 +403,11 @@ export function saveMemoDocument(value, delay = 600) {
  * Values are captured at call time so navigation cannot redirect a late write
  * to the newly active campaign.
  */
-export function saveCampaignFields(keys) {
-    const chatId = activeCampaignId;
+export function saveCampaignFields(keys, { chatId = activeCampaignId } = {}) {
     if (!chatId) return Promise.resolve();
+    if (chatId !== activeCampaignId) {
+        throw new Error('The campaign changed before its component write was captured. Reload before editing.');
+    }
     const grouped = new Map();
     const defaults = buildDefaultSettings();
     for (const key of [...new Set(Array.isArray(keys) ? keys : [keys])]) {

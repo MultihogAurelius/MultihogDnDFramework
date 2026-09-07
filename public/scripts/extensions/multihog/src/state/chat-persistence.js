@@ -27,6 +27,7 @@ const MAP_EVOLUTION_FIELDS = Object.freeze([
     'mapEvolutionPendingExitRoot', 'mapEvolutionSelectedRoots',
     'mapEvolutionWorldReportLookback', 'mapEvolutionWorldReportApplications',
 ]);
+const RELATIONSHIP_FIELDS = Object.freeze(['npcRelationshipValues', 'npcRelationshipLog']);
 
 /** Active chat id — prefer the id already accepted by the campaign store. */
 export function getActiveChatId() {
@@ -34,8 +35,8 @@ export function getActiveChatId() {
     return runtimeState.currentChatId || context.getCurrentChatId?.() || context.chatId || null;
 }
 
-function persistFields(fields) {
-    void saveCampaignFields(fields).catch(() => {
+function persistFields(fields, chatId = getActiveChatId()) {
+    void saveCampaignFields(fields, { chatId }).catch(() => {
         // The state store records the failure and blocks unsafe follow-up writes.
     });
 }
@@ -70,6 +71,10 @@ export function persistMapUpdaterState() {
 
 export function persistMapEvolutionState() {
     persistFields(MAP_EVOLUTION_FIELDS);
+}
+
+export function persistRelationshipState(chatId = getActiveChatId()) {
+    persistFields(RELATIONSHIP_FIELDS, chatId);
 }
 
 /**

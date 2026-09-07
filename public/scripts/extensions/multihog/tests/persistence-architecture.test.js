@@ -82,4 +82,14 @@ describe('SQLite-only persistence architecture', () => {
         expect(panel).toContain('void saveMemoDocument(settings.currentMemo, 600);');
         expect(panel).not.toContain('saveSettings(false, 600);');
     });
+
+    it('commits relationship state without the full settings save facade', () => {
+        const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
+        const start = hooks.indexOf('function persistRelationshipCommandChanges');
+        const end = hooks.indexOf('/**\n * Lightweight bar-only DOM refresh', start);
+        const persistence = hooks.slice(start, end);
+        expect(persistence).toContain('persistRelationshipState(passChatId || getActiveChatId())');
+        expect(persistence).not.toContain('saveSettings');
+        expect(persistence).not.toContain('saveChatState');
+    });
 });

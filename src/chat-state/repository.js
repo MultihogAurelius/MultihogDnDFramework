@@ -605,6 +605,17 @@ export class ChatStateRepository {
         return { loadToken: this.#loadToken(chatId, revision) };
     }
 
+    /** Generation runs keep a FK to the user message; clear it before that row can be deleted. */
+    #detachMessageReferences(chatId, messageIds) {
+        const ids = [...new Set((messageIds || []).map(id => String(id || '')).filter(Boolean))];
+        if (!ids.length) return;
+        const placeholders = ids.map(() => '?').join(', ');
+        this.database.prepare(`UPDATE multihog_generation_runs SET user_message_id = NULL, updated_at = ?
+            WHERE chat_id = ? AND user_message_id IN (${placeholders})`).run(Date.now(), chatId, ...ids);
+        this.database.prepare(`DELETE FROM chat_stream_drafts WHERE chat_id = ? AND message_id IN (${placeholders})`)
+            .run(chatId, ...ids);
+    }
+
     #insertMessage(chatId, messageId, ordinal, payload, now = Date.now()) {
         const clean = { ...payload };
         delete clean.message_id;
@@ -704,8 +715,10 @@ export class ChatStateRepository {
                         this.#replaceMessage(id, String(operation.messageId || ''), operation.payload || {}, now);
                         break;
                     case 'message.delete': {
+                        const messageId = String(operation.messageId || '');
+                        this.#detachMessageReferences(id, [messageId]);
                         const result = this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?')
-                            .run(id, String(operation.messageId || ''));
+                            .run(id, messageId);
                         if (!result.changes) throw new ChatStateError('Message not found.', 'MESSAGE_NOT_FOUND', 404);
                         const remaining = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
                             .all(id).map(item => item.message_id);
@@ -717,6 +730,8 @@ export class ChatStateRepository {
                         break;
                     case 'messages.clear':
                         if (operation.confirm !== 'CLEAR_CHAT') throw new ChatStateError('Explicit chat clear confirmation is required.', 'CLEAR_CONFIRMATION_REQUIRED', 400);
+                        this.#detachMessageReferences(id, this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ?')
+                            .all(id).map(row => row.message_id));
                         this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ?').run(id);
                         break;
                     case 'snapshot.replace':
@@ -749,8 +764,10 @@ export class ChatStateRepository {
             throw new ChatStateError('An empty snapshot requires explicit clear authorization.', 'EMPTY_SNAPSHOT_REJECTED', 400);
         }
         const keep = new Set(ids);
-        for (const currentId of existing.keys()) {
-            if (!keep.has(currentId)) this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?').run(chatId, currentId);
+        const removed = [...existing.keys()].filter(currentId => !keep.has(currentId));
+        this.#detachMessageReferences(chatId, removed);
+        for (const currentId of removed) {
+            this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?').run(chatId, currentId);
         }
         this.#parkMessageOrdinals(chatId, messages.length);
         const place = this.database.prepare('UPDATE chat_messages SET ordinal = ? WHERE chat_id = ? AND message_id = ?');

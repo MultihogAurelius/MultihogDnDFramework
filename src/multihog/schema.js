@@ -68,7 +68,7 @@ export function ensureMultihogSchema(database) {
         CREATE TABLE IF NOT EXISTS multihog_generation_runs (
             id TEXT PRIMARY KEY,
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-            user_message_id TEXT REFERENCES chat_messages(message_id),
+            user_message_id TEXT REFERENCES chat_messages(message_id) ON DELETE SET NULL,
             assistant_message_id TEXT,
             selected_variant_id TEXT,
             status TEXT NOT NULL CHECK (status IN (

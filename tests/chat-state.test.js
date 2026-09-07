@@ -151,6 +151,34 @@ describe('SQLite chat authority', () => {
             ]);
     });
 
+    test('lets a snapshot omit generation-run messages without a foreign-key failure', () => {
+        const created = create();
+        const retained = repository.getChat(created.chatId).messages;
+        const queued = repository.queueGeneration({
+            chatId: created.chatId,
+            expectedRevision: created.revision,
+            loadToken: created.loadToken,
+            mutationId: 'queue-then-omit',
+            userMessage: { name: 'Sera', is_user: true, mes: 'Look around.' },
+        });
+        expect(repository.getChat(created.chatId).messages).toHaveLength(2);
+
+        const saved = repository.commitChat({
+            chatId: created.chatId,
+            expectedRevision: queued.revision,
+            loadToken: queued.loadToken,
+            mutationId: 'save-without-turn',
+            operations: [{ type: 'snapshot.replace', messages: retained }],
+        });
+        expect(saved.revision).toBe(queued.revision + 1);
+        expect(repository.getChat(created.chatId).messages.map(message => message.message_id))
+            .toEqual(retained.map(message => message.message_id));
+        expect(multihog.getGenerationRun(queued.runId)).toMatchObject({
+            chatId: created.chatId,
+            userMessageId: null,
+        });
+    });
+
     test('soft deletes, removes its projection, and restores complete content', () => {
         const created = create();
         const projection = path.join(directories.chats, 'sera', `${created.chatId}.jsonl`);

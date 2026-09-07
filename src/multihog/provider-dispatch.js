@@ -21,6 +21,8 @@ const PROVIDER_CHAT_URLS = Object.freeze({
 });
 
 const SENSITIVE_HEADER_NAMES = Object.freeze(['authorization', 'x-api-key', 'api-key', 'cookie']);
+const MAX_COMPLETION_TOKENS = 16_384;
+const PROVIDER_TIMEOUT_MS = 180_000;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -108,7 +110,9 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [] })
         stream: config.stream !== false,
     };
     if (config.temperature != null) body.temperature = Number(config.temperature);
-    if (config.max_tokens != null) body.max_tokens = Number(config.max_tokens);
+    if (config.max_tokens != null && Number.isFinite(Number(config.max_tokens)) && Number(config.max_tokens) > 0) {
+        body.max_tokens = Math.min(Number(config.max_tokens), MAX_COMPLETION_TOKENS);
+    }
     if (config.response_format) body.response_format = config.response_format;
     if (config.provider) body.provider = config.provider;
     const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);
@@ -221,11 +225,15 @@ export function createProviderDispatcher({
             request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
             let response;
             try {
+                const timeout = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
+                const signal = request.signal
+                    ? AbortSignal.any([request.signal, timeout])
+                    : timeout;
                 response = await fetchImpl(prepared.url, {
                     method: 'POST',
                     headers: prepared.headers,
                     body: JSON.stringify(prepared.body),
-                    signal: request.signal,
+                    signal,
                 });
             } catch (error) {
                 throw new MultihogStateError(redactSecrets(error.message, secrets), 'PROVIDER_DISPATCH_FAILED', 502);

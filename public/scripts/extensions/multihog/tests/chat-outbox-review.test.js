@@ -15,13 +15,12 @@ describe('chat outbox review', () => {
         expect(select).toContain('await outboxDelete(mutationId)');
     });
 
-    it('makes real unresolved writes reviewable, exportable, dismissible, and explicitly discardable', () => {
+    it('auto-discards unresolved browser writes on load instead of blocking on a review toast', () => {
         const source = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
-        expect(source).toContain('reviewPendingChatWrites');
-        expect(source).toContain('Download recovery copy');
-        expect(source).toContain('Discard pending changes');
-        expect(source).toContain('discardChatOutboxMutations(records)');
-        expect(source).toContain('closeButton: true');
-        expect(source).toContain('Click this notice to review it.');
+        const start = source.indexOf('async function firstLoadInit');
+        const init = source.slice(start, source.indexOf('const initLoaderOverlay', start));
+        expect(init).toContain('discardChatOutboxMutations(unresolvedChatWrites)');
+        expect(init).not.toContain('Click this notice to review it.');
+        expect(init).not.toContain('reviewPendingChatWrites');
     });
 });

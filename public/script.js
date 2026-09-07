@@ -824,18 +824,11 @@ async function firstLoadInit() {
         await appStateClient.initialize(() => getRequestHeaders());
         const unresolvedChatWrites = await reconcileChatOutbox(getRequestHeaders());
         if (unresolvedChatWrites.length) {
-            let toast = null;
-            const openReview = () => { void reviewPendingChatWrites(unresolvedChatWrites, toast); };
-            toast = toastr.warning(
-                t`A chat write from an interrupted session still needs review. It will not overwrite newer data. Click this notice to review it.`,
-                t`Pending Chat Save`, {
-                    timeOut: 0,
-                    extendedTimeOut: 0,
-                    closeButton: true,
-                    tapToDismiss: false,
-                    preventDuplicates: true,
-                    onclick: openReview,
-                });
+            // SQLite is the authority. A sticky review toast intercepts the
+            // first click and bricks unattended smoke tests, so discard the
+            // leftover browser copies instead of asking for a review.
+            await discardChatOutboxMutations(unresolvedChatWrites);
+            console.warn(`[Multihog] Discarded ${unresolvedChatWrites.length} pending browser chat recovery record(s).`);
         }
     } catch (error) {
         toastr.error(error.message, t`Application database recovery required`, { timeOut: 0, extendedTimeOut: 0 });

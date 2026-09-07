@@ -1,0 +1,301 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+
+import { extractDungeonMapSection, parseDungeonMapDocument } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { LOCATION_MAPPING_SECTION_TAG } from '../public/scripts/extensions/multihog/src/state/section-enabled.js';
+import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
+
+const SECRET = 'sk-test-secret-value';
+const PREFIX = 'TestCamp';
+const SITE = 'Ashen Cistern';
+const ENTRANCE = 'Gate Landing';
+
+const TOOL_ARGS = {
+    site: SITE,
+    entrance: ENTRANCE,
+    kind: 'DUNGEON',
+    scale: 'SMALL',
+    threat: 'HIGH',
+    prompt: 'A flooded cistern under the ford with four connected chambers.',
+    brief_description: 'A flooded cistern of four linked chambers.',
+};
+
+function passage(to, detail) {
+    return { to, state: 'OPEN', detail };
+}
+
+const TOPOLOGY = {
+    version: 3,
+    site: SITE,
+    kind: 'DUNGEON',
+    threat: 'HIGH',
+    areas: [
+        {
+            id: 'gate-landing',
+            name: ENTRANCE,
+            knowledge: 'VISITED',
+            geometry: ['A damp stair landing above black water.'],
+            connections: [passage('outer-hall', 'A worn stone corridor.')],
+        },
+        {
+            id: 'outer-hall',
+            name: 'Outer Hall',
+            knowledge: 'UNREVEALED',
+            geometry: ['A long flagstone hall with a low ceiling.'],
+            connections: [
+                passage('gate-landing', 'A worn stone corridor.'),
+                passage('side-alcove', 'A low arched niche.'),
+                passage('rear-vault', 'A descending stair.'),
+            ],
+        },
+        {
+            id: 'side-alcove',
+            name: 'Side Alcove',
+            knowledge: 'UNREVEALED',
+            geometry: ['A shallow storage alcove cut into the rock.'],
+            connections: [passage('outer-hall', 'A low arched niche.')],
+        },
+        {
+            id: 'rear-vault',
+            name: 'Rear Vault',
+            knowledge: 'UNREVEALED',
+            geometry: ['A barrel-vaulted chamber at the waterline.'],
+            connections: [passage('outer-hall', 'A descending stair.')],
+        },
+    ],
+};
+
+function blob(request) {
+    return (request.messages || []).map(message => String(message.content || '')).join('\n');
+}
+
+function scriptedArchitectProvider(capture = {}) {
+    return {
+        async *dispatch(request) {
+            capture.last = request;
+            capture.requests = capture.requests || [];
+            capture.requests.push(request);
+            const text = blob(request);
+            if (text.includes('CREATE ONE PRIVATE TOPOLOGY') || text.includes('TOPOLOGY CORRECTION PASS')) {
+                yield { type: 'delta', text: JSON.stringify(TOPOLOGY) };
+                yield { type: 'done', finishReason: 'stop' };
+                return;
+            }
+            if (text.includes('POPULATE ONE LOCKED PRIVATE MAP') || text.includes('CONTENT CORRECTION PASS')) {
+                yield { type: 'delta', text: JSON.stringify({ assets: [] }) };
+                yield { type: 'done', finishReason: 'stop' };
+                return;
+            }
+            if (!capture.narratorStarted) {
+                capture.narratorStarted = true;
+                yield {
+                    type: 'tool_call',
+                    id: 'map-1',
+                    name: 'CreateAreaMap',
+                    arguments: JSON.stringify(TOOL_ARGS),
+                };
+                yield { type: 'done', finishReason: 'stop' };
+                return;
+            }
+            yield { type: 'delta', text: 'Cormac steps onto the damp landing.' };
+            yield { type: 'done', finishReason: 'stop' };
+        },
+    };
+}
+
+describe('server-owned CreateAreaMap tool', () => {
+    let directories;
+    let app;
+    let chats;
+    let lore;
+    let multihog;
+    let chat;
+
+    function open() {
+        app = new AppStateRepository(directories.root);
+        lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        multihog = new MultihogRepository(directories.root);
+    }
+
+    function close() {
+        multihog?.close(); multihog = null;
+        chats?.close(); chats = null;
+        lore?.close(); lore = null;
+        app?.close(); app = null;
+    }
+
+    function readSecret(_directories, key) {
+        return key === 'api_key_openrouter' ? SECRET : '';
+    }
+
+    function commit(component, operations, mutationId) {
+        const current = multihog.getComponent('campaign', chat.chatId, component);
+        return multihog.commitComponent({
+            scope: 'campaign',
+            scopeId: chat.chatId,
+            component,
+            expectedRevision: current.revision,
+            mutationId,
+            operations,
+        });
+    }
+
+    function seedPrefix() {
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'routerCampaignPrefix', value: PREFIX },
+        ], 'seed-prefix');
+    }
+
+    function seedExistingMap() {
+        seedPrefix();
+        lore.replaceBook(`${PREFIX}_Locations`, {
+            entries: {
+                0: {
+                    uid: 0,
+                    key: [SITE],
+                    comment: SITE,
+                    content: `[CORE]\nA mapped cistern.\n[/CORE]\n[MAP]\n${JSON.stringify({ ...TOPOLOGY, assets: [] }, null, 2)}\n[/MAP]`,
+                    extensions: { rpgCategory: 'LOC' },
+                },
+            },
+        }, { scopeId: chat.chatId });
+    }
+
+    function mapDocument() {
+        const book = lore.getBook(`${PREFIX}_Locations`);
+        if (!book?.entries) return null;
+        const entry = Object.values(book.entries).find(item => extractDungeonMapSection(item.content));
+        return entry ? parseDungeonMapDocument(extractDungeonMapSection(entry.content), SITE).document : null;
+    }
+
+    beforeEach(() => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'generation-map-architect-'));
+        directories = {
+            root,
+            chats: path.join(root, 'chats'),
+            groupChats: path.join(root, 'group chats'),
+            groups: path.join(root, 'groups'),
+            worlds: path.join(root, 'worlds'),
+        };
+        for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+        open();
+        chat = chats.createChat({
+            kind: 'character', ownerKey: 'sera', name: 'Campaign',
+            messages: [], mutationId: 'create-chat',
+        });
+        fs.writeFileSync(path.join(directories.root, 'secrets.json'), JSON.stringify({ api_key_openrouter: SECRET }));
+    });
+
+    afterEach(() => {
+        close();
+        fs.rmSync(directories.root, { recursive: true, force: true });
+    });
+
+    function queue() {
+        const profile = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'create-profile',
+        });
+        return chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-map-architect-turn',
+            userMessage: { name: 'Player', is_user: true, mes: 'Enter the cistern.' },
+            profileId: profile.id,
+        });
+    }
+
+    function worker(capture = {}) {
+        return new GenerationCoordinator(multihog, {
+            chats, lore, directories, readSecret,
+            provider: scriptedArchitectProvider(capture),
+        });
+    }
+
+    test('returns a private error and writes no lore when location mapping is off', async () => {
+        seedPrefix();
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [{
+            type: 'set', path: 'syspromptModules', value: { [LOCATION_MAPPING_SECTION_TAG]: false },
+        }], 'mapping-off');
+        const capture = {};
+        const queued = queue();
+        await worker(capture).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({ status: 'succeeded' });
+        expect(lore.getBook(`${PREFIX}_Locations`)).toBeNull();
+        expect(capture.requests.some(request => blob(request).includes('CREATE ONE PRIVATE TOPOLOGY'))).toBe(false);
+        const tool = capture.requests.find(request => request.messages?.some(message => message.role === 'tool'));
+        expect(String(tool.messages.at(-1).content)).toContain('MAP_ARCHITECT_ERROR');
+        expect(String(tool.messages.at(-1).content)).toContain('Persistent Maps is disabled');
+    });
+
+    test('occupancy dispatch uses the Narrator profile and creates a Locations map', async () => {
+        seedPrefix();
+        const capture = {};
+        const queued = queue();
+        await worker(capture).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({ status: 'succeeded' });
+        const topology = capture.requests.find(request => blob(request).includes('CREATE ONE PRIVATE TOPOLOGY'));
+        const assets = capture.requests.find(request => blob(request).includes('POPULATE ONE LOCKED PRIVATE MAP'));
+        expect(topology.profile.config.model).toBe('test/model');
+        expect(topology.profile.config.stream).toBe(false);
+        expect(assets.profile.config.stream).toBe(false);
+        expect(JSON.stringify(topology.messages)).not.toContain(SECRET);
+        const document = mapDocument();
+        expect(document.site).toBe(SITE);
+        expect(document.areas).toHaveLength(4);
+        expect(document.areas[0].name).toBe(ENTRANCE);
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('Cormac steps onto the damp landing.');
+        const tool = capture.requests.find(request => request.messages?.some(message => message.role === 'tool'));
+        expect(String(tool.messages.at(-1).content)).toContain('MAP_ARCHITECT_RESULT');
+        expect(capture.requests[0].tools.some(item => item.function?.name === 'CreateAreaMap')).toBe(true);
+    });
+
+    test('reuses an existing mapped site without overwriting it', async () => {
+        seedExistingMap();
+        const capture = {};
+        const queued = queue();
+        await worker(capture).waitForIdle();
+        expect(capture.requests.some(request => blob(request).includes('CREATE ONE PRIVATE TOPOLOGY'))).toBe(false);
+        const document = mapDocument();
+        expect(document.areas[0].geometry[0]).toBe('A damp stair landing above black water.');
+        const tool = capture.requests.find(request => request.messages?.some(message => message.role === 'tool'));
+        expect(String(tool.messages.at(-1).content)).toContain('already attached');
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
+            .toMatchObject({ status: 'succeeded' });
+    });
+
+    test('still pauses unknown tools for the browser', async () => {
+        const capture = {};
+        const queued = queue();
+        const workerWithUnknown = new GenerationCoordinator(multihog, {
+            chats, lore, directories, readSecret,
+            provider: {
+                async *dispatch(request) {
+                    capture.requests = capture.requests || [];
+                    capture.requests.push(request);
+                    if (capture.requests.length === 1) {
+                        yield { type: 'tool_call', id: 'dice-1', name: 'browser_tool', arguments: '{}' };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
+                    yield { type: 'delta', text: 'Rolled a 17.' };
+                    yield { type: 'done', finishReason: 'stop' };
+                },
+            },
+        });
+        await workerWithUnknown.waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('awaiting_client_tool');
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
+            .toMatchObject({ payload: { clientToolCall: { name: 'browser_tool' } } });
+    });
+});

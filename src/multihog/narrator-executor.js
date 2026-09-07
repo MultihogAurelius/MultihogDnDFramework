@@ -64,6 +64,7 @@ function appendToolMessages(messages, call, result) {
 export async function executeNarratorJob({
     repository,
     chats,
+    lore,
     job,
     provider,
     directories,
@@ -175,7 +176,9 @@ export async function executeNarratorJob({
                     toolCall: { id: call.id, name: call.name, arguments: parseToolArguments(call.arguments) },
                 });
             }
-            const result = await handler.execute(parseToolArguments(call.arguments), { run, job, chats, repository });
+            const result = await handler.execute(parseToolArguments(call.arguments), {
+                run, job, chats, repository, lore, provider, directories, readSecret,
+            });
             messages = appendToolMessages(messages, call, result);
         }
     }

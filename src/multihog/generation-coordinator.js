@@ -1,3 +1,4 @@
+import { createCreateAreaMapTool } from './map-architect-executor.js';
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { DETERMINISTIC_POST_TURN_KINDS, executePostTurnJob } from './post-turn-executor.js';
 import { executeMapUpdaterJob, MAP_UPDATER_LEASE_MS } from './map-updater-executor.js';
@@ -20,7 +21,7 @@ export class GenerationCoordinator {
         this.lore = options.lore || null;
         this.provider = options.provider || null;
         this.directories = options.directories || null;
-        this.tools = options.tools || {};
+        this.tools = { CreateAreaMap: createCreateAreaMapTool(), ...options.tools };
         this.readSecret = options.readSecret;
         this.testHooks = options.testHooks || {};
         this.pollIntervalMs = Math.max(25, Number(options.pollIntervalMs) || 100);
@@ -117,6 +118,7 @@ export class GenerationCoordinator {
             await executeNarratorJob({
                 repository: this.repository,
                 chats: this.chats,
+                lore: this.lore,
                 job,
                 provider: this.provider,
                 directories: this.directories,

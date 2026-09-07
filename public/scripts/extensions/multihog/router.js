@@ -61,7 +61,7 @@ import {
     DUNGEON_MAP_OPERATION_IDS_KEY,
 } from './dungeon-reality.js';
 import { recordLiveDungeonMapSnapshot } from './src/state/dungeon-map-history.js';
-import { buildHostedPeerSitePath, ensureHostCoreMirror, MAX_HOSTED_MAP_DEPTH, reparentHostedLocationEntries, stampHostedPeerDocument } from './map-hosting.js';
+import { buildHostedPeerSitePath, ensureHostCoreMirror, MAX_HOSTED_MAP_DEPTH, promoteHostedPeerAsset, reparentHostedLocationEntries, stampHostedPeerDocument } from './map-hosting.js';
 import { clearEvolutionHistoryForSite, setSiteEvolutionIntervalOverride } from './map-evolution-lib.js';
 import {
     buildWorldProgressionLocationDossiers,
@@ -619,46 +619,6 @@ function entryUidFromCompositeId(entryId) {
     const value = String(entryId || '');
     const separator = value.lastIndexOf('::');
     return separator >= 0 ? value.slice(separator + 2) : value;
-}
-
-function allocateHostedAssetId(document, name) {
-    const used = new Set((document.assets || []).map(asset => asset.id));
-    const base = `subsite-${mapTransactionSignature(String(name || '')).slice(0, 8)}`;
-    if (!used.has(base)) return base;
-    let suffix = 2;
-    while (used.has(`${base}-${suffix}`)) suffix++;
-    return `${base}-${suffix}`;
-}
-
-function promoteHostedPeerAsset(hostDocument, site, expectedKind, areaId, briefDescription, { hidden = false } = {}) {
-    if (!['SETTLEMENT', 'DUNGEON', 'INTERIOR'].includes(normalizeMapSiteKind(hostDocument.kind))) {
-        throw new Error(`Host "${hostDocument.site}" is not a supported mapped site.`);
-    }
-    const area = (hostDocument.areas || []).find(item => item.id === areaId);
-    if (!area) throw new Error(`Could not resolve the host map cell for "${site}".`);
-    const matches = (hostDocument.assets || []).filter(asset => dungeonLabelIdentitiesMatch(asset.name, site) && asset.state !== 'REMOVED' && asset.state !== 'LEFT');
-    if (matches.length > 1) throw new Error(`Host map contains more than one active asset named "${site}".`);
-    let asset = matches[0] || null;
-    if (asset) {
-        if (![expectedKind, 'BUILDING', 'OBJECT'].includes(asset.kind)) {
-            throw new Error(`Host-map asset "${site}" is ${asset.kind}; expected ${expectedKind}.`);
-        }
-        asset.kind = expectedKind;
-        asset.location = area.id;
-    } else {
-        asset = {
-            id: allocateHostedAssetId(hostDocument, site),
-            kind: expectedKind,
-            name: site,
-            location: area.id,
-            state: 'ACTIVE',
-            knowledge: hidden ? 'UNREVEALED' : 'KNOWN',
-            detail: String(briefDescription || '').trim(),
-            origin: 'NARRATOR_ESTABLISHED',
-        };
-        hostDocument.assets.push(asset);
-    }
-    return asset;
 }
 
 function findArchitectMapEntry(entries, canonicalSite, requestedSite, hostContext) {

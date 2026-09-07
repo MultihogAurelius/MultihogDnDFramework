@@ -1160,15 +1160,15 @@ export class ChatStateRepository {
                     lease_token = NULL, lease_expires_at = NULL, error_json = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId: selected.variant_id }), now, now, job.id);
                 const pipeline = [
-                    ['map-and-relationships', [job.id]],
-                    ['keyword-activation', []],
-                    ['state-tracker', []],
-                    ['combat-rng', []],
-                    ['map-updater', []],
-                    ['world-progression', []],
-                    ['map-evolution', []],
-                    ['lorebook-agent', []],
-                    ['world-progression-recheck', []],
+                    ['map-and-relationships', [job.id], 1],
+                    ['keyword-activation', [], 1],
+                    ['state-tracker', [], 0],
+                    ['combat-rng', [], 1],
+                    ['map-updater', [], 0],
+                    ['world-progression', [], 0],
+                    ['map-evolution', [], 0],
+                    ['lorebook-agent', [], 0],
+                    ['world-progression-recheck', [], 0],
                 ];
                 const jobIds = {};
                 for (const [kind] of pipeline) jobIds[kind] = crypto.randomUUID();
@@ -1176,7 +1176,7 @@ export class ChatStateRepository {
                     'map-and-relationships': [job.id],
                     'keyword-activation': [jobIds['map-and-relationships']],
                     'state-tracker': [jobIds['keyword-activation']],
-                    'combat-rng': [jobIds['state-tracker']],
+                    'combat-rng': [jobIds['keyword-activation']],
                     'map-updater': [jobIds['combat-rng']],
                     'world-progression': [jobIds['combat-rng']],
                     'map-evolution': [jobIds['combat-rng']],
@@ -1186,8 +1186,8 @@ export class ChatStateRepository {
                 const insertJob = this.database.prepare(`INSERT INTO multihog_generation_jobs(
                     id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
                     payload_json, attempt_count, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, 1, 'queued', ?, ?, '{}', 0, ?, ?)`);
-                for (const [kind] of pipeline) insertJob.run(jobIds[kind], runId, chat.id, kind,
+                ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, '{}', 0, ?, ?)`);
+                for (const [kind, , required] of pipeline) insertJob.run(jobIds[kind], runId, chat.id, kind, required,
                     json(dependencies[kind]), run.input_revisions_json, now, now);
                 this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming',
                     selected_variant_id = ?, draft_id = NULL, updated_at = ? WHERE id = ?`)

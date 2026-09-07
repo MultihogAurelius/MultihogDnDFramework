@@ -1,4 +1,5 @@
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
+import { DETERMINISTIC_POST_TURN_KINDS, executePostTurnJob } from './post-turn-executor.js';
 import { redactSecrets } from './provider-dispatch.js';
 
 const CONTEXT_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
@@ -6,13 +7,13 @@ const NARRATOR_JOB_KIND = 'narrator';
 
 /**
  * Executes only generation jobs for which the server has a real handler.
- * Unsupported jobs remain queued; they are never acknowledged as successful
- * by a placeholder implementation.
+ * Modeled agent jobs stay queued and non-blocking until their executors exist.
  */
 export class GenerationCoordinator {
     constructor(repository, options = {}) {
         this.repository = repository;
         this.chats = options.chats || null;
+        this.lore = options.lore || null;
         this.provider = options.provider || null;
         this.directories = options.directories || null;
         this.tools = options.tools || {};
@@ -44,6 +45,26 @@ export class GenerationCoordinator {
                     jobId: job.id,
                     leaseToken: job.leaseToken,
                     error: { code: error.code || 'GENERATION_CONTEXT_FAILED', message: error.message },
+                });
+            }
+            completed++;
+        }
+        while (completed < limit) {
+            const job = this.repository.claimNextJob({ kinds: DETERMINISTIC_POST_TURN_KINDS });
+            if (!job) break;
+            try {
+                const output = executePostTurnJob({
+                    repository: this.repository,
+                    chats: this.chats,
+                    lore: this.lore,
+                    job,
+                });
+                this.repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output });
+            } catch (error) {
+                this.repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    error: { code: error.code || 'POST_TURN_FAILED', message: error.message },
                 });
             }
             completed++;

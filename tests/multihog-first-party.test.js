@@ -342,11 +342,44 @@ describe('first-party Multihog state', () => {
             'map-and-relationships', 'keyword-activation', 'state-tracker', 'combat-rng',
             'map-updater', 'world-progression', 'map-evolution', 'lorebook-agent', 'world-progression-recheck',
         ]));
+        expect(multihog.getGenerationRun(queued.runId).jobs.filter(job => [
+            'map-and-relationships', 'keyword-activation', 'combat-rng',
+        ].includes(job.kind)).every(job => job.required)).toBe(true);
+        expect(multihog.getGenerationRun(queued.runId).jobs.filter(job => [
+            'state-tracker', 'map-updater', 'world-progression', 'map-evolution',
+            'lorebook-agent', 'world-progression-recheck',
+        ].includes(job.kind)).every(job => !job.required)).toBe(true);
         let claimed;
         while ((claimed = multihog.claimNextJob())) {
             multihog.completeJob({ jobId: claimed.id, leaseToken: claimed.leaseToken, output: { ok: true } });
         }
         expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
+    });
+
+    test('executes deterministic post-turn jobs and leaves unimplemented agents queued', () => {
+        const book = lorebooks.replaceBook('NPCs', {
+            entries: { 0: { uid: 0, key: ['Mira'], comment: 'Mira', content: 'Ferry keeper.', extensions: { rpgCategory: 'NPC' } } },
+        }, { scopeId: chat.chatId });
+        const miraId = book.data.entries[0].extensions.multihogStableId;
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-post-turn', userMessage: { name: 'Player', is_user: true, mes: 'Call to Mira.' },
+        });
+        const prePrompt = multihog.claimNextJob();
+        multihog.completeJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken, output: { promptReady: true } });
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({
+            runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'finalize-post-turn', payload: { name: 'Narrator', is_user: false, mes: 'Mira waves from the ford.' },
+        });
+        const worker = new GenerationCoordinator(multihog, { chats, lore: lorebooks });
+        expect(worker.runOnce()).toBe(3);
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+        expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([miraId]);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'lorebook-agent'))
+            .toMatchObject({ required: false, status: 'queued' });
     });
 });

@@ -1,4 +1,5 @@
 import { getChatStateRepository } from '../chat-state/registry.js';
+import { getLorebookRepository } from '../lorebooks/registry.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { MultihogStateError } from './errors.js';
 import { GenerationCoordinator } from './generation-coordinator.js';
@@ -35,12 +36,17 @@ export function initializeMultihogRoot(userRoot, options = {}) {
         if (!chats && directories) {
             try { chats = getChatStateRepository(directories); } catch { chats = null; }
         }
+        let lore = options.lore || null;
+        if (!lore && directories) {
+            try { lore = getLorebookRepository(directories.root, directories.worlds); } catch { lore = null; }
+        }
         const readSecret = options.readSecret;
         const provider = options.provider ?? (directories && readSecret
             ? createProviderDispatcher({ directories, readSecret })
             : null);
         const coordinator = new GenerationCoordinator(repository, {
             chats,
+            lore,
             provider,
             directories,
             tools: options.tools,

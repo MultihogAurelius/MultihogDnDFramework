@@ -305,6 +305,12 @@ import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { registerUserMessageSubmitter } from './scripts/chat-submission-service.js';
+import {
+    applyRunSnapshotToMessages,
+    canStartServerGeneration,
+    resolvePreferredProfileId,
+    runServerGenerationTurn,
+} from './scripts/generation-client.js';
 import { notifyMessageRendered } from './scripts/message-render-service.js';
 import { AudioPlayer } from './scripts/audio-player.js';
 import { MacroEnvBuilder } from './scripts/macros/engine/MacroEnvBuilder.js';
@@ -1896,7 +1902,79 @@ export async function sendTextareaMessage({ inputText } = {}) {
 }
 
 const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
-registerUserMessageSubmitter(({ text }) => userInputGenerateMutex.update({ inputText: text }));
+
+async function submitThroughServerGeneration({ text, source }) {
+    if (!canStartServerGeneration()) return null;
+    let profileId = null;
+    try {
+        profileId = await resolvePreferredProfileId({ headers: getRequestHeaders() });
+    } catch (error) {
+        console.warn('[Multihog] Server generation profiles are unavailable; using the browser generate path.', error);
+        return null;
+    }
+    if (!profileId) return null;
+    hideSwipeButtons();
+    is_send_press = true;
+    try {
+        await eventSource.emit(event_types.GENERATION_STARTED, 'normal');
+        const started = await runServerGenerationTurn({
+            text,
+            source,
+            name: name1,
+            profileId,
+            headers: getRequestHeaders(),
+            view: {
+                onQueued(queued) {
+                    const userMessage = {
+                        name: name1,
+                        is_user: true,
+                        is_system: false,
+                        mes: String(text ?? ''),
+                        send_date: Date.now(),
+                        extra: { source },
+                        message_id: queued.userMessageId,
+                    };
+                    chat.push(userMessage);
+                    addOneMessage(userMessage);
+                    const assistantMessage = {
+                        name: name2,
+                        is_user: false,
+                        is_system: false,
+                        mes: '',
+                        send_date: Date.now(),
+                        extra: { streaming: true },
+                        message_id: queued.assistantMessageId,
+                    };
+                    chat.push(assistantMessage);
+                    addOneMessage(assistantMessage);
+                },
+                onSnapshot(run) {
+                    applyRunSnapshotToMessages(chat, run);
+                    const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
+                    if (index >= 0) updateMessageBlock(index, chat[index]);
+                },
+            },
+        });
+        await eventSource.emit(event_types.GENERATION_ENDED, 'normal');
+        return started;
+    } finally {
+        is_send_press = false;
+        showSwipeButtons();
+    }
+}
+
+registerUserMessageSubmitter(async ({ text, source }) => {
+    try {
+        const started = await submitThroughServerGeneration({ text, source });
+        if (started) return started;
+    } catch (error) {
+        if (error?.code === 'LOAD_TOKEN_REQUIRED' || error?.code === 'NO_GENERATION_PROFILE') {
+            return userInputGenerateMutex.update({ inputText: text });
+        }
+        throw error;
+    }
+    return userInputGenerateMutex.update({ inputText: text });
+});
 
 /**
  * Formats raw message text into an HTML string ready for DOM insertion.

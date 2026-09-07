@@ -61,6 +61,8 @@ describe('first-party runtime', () => {
         const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
         expect(core).toContain('registerUserMessageSubmitter');
         expect(core).toContain('userInputGenerateMutex');
+        expect(core).toContain('runServerGenerationTurn');
+        expect(core).toContain("from './scripts/generation-client.js'");
     });
 
     it('uses immutable lore scopes without slash-command activation', () => {

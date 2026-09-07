@@ -59,3 +59,8 @@ public/scripts/extensions/third-party
 yarn.lock
 *.code-workspace
 test-results/
+
+# Local agent and planning notes. Do not push these.
+AGENTS.md.md
+AI_AGENTS_INSTRUCTIONS.md
+Stage 1D refactor_redesign.md

@@ -1,6 +1,5 @@
-import { getSettings, saveChatState } from '../../../state-manager.js';
+import { getSettings, persistDungeonRevealState, persistMapUpdaterDirectSettings } from '../../../state-manager.js';
 import { runtimeState } from '../../app/runtime-state.js';
-import { saveSettings } from '../../app/runtime-bridge.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { canResizePanels, makeDraggable, makeResizableBR, resolveViewportClampedGeometry } from '../../../ui-geometry.js';
 import { buildDungeonMapGraph, renderDungeonMapGraphSvg, renderDungeonMapReadableHtml } from '../../../dungeon-map-graph.js';
@@ -51,9 +50,7 @@ export function isDungeonMapRevealAll(settings = getSettings()) {
 function persistDungeonMapRevealAll(enabled) {
     const settings = getSettings();
     settings.dungeonMapRevealAll = !!enabled;
-    const chatId = runtimeState.currentChatId;
-    if (settings.chatLinkEnabled && chatId) saveChatState(chatId);
-    else void saveSettings();
+    persistDungeonRevealState();
 }
 
 function refreshDungeonMapViews() {
@@ -878,7 +875,7 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
         panel.hidden = !open;
         if (!siteRoot) {
             settings.mapUpdaterDirectPromptOpen = open;
-            void saveSettings();
+            persistMapUpdaterDirectSettings();
         }
         if (toggle) {
             toggle.classList.toggle('active', open);
@@ -939,7 +936,7 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
                 input.value = '';
                 if (!siteRoot) {
                     s.mapUpdaterDirectPrompt = '';
-                    void saveSettings();
+                    persistMapUpdaterDirectSettings();
                 }
             }
         } catch (error) {
@@ -964,7 +961,7 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
             if (siteRoot) return;
             const s = getSettings();
             s.mapUpdaterDirectPrompt = String(input.value || '');
-            void saveSettings();
+            persistMapUpdaterDirectSettings();
         });
         input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
@@ -979,7 +976,7 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
             const s = getSettings();
             s.mapUpdaterDirectLookback = Math.max(0, Math.min(100, parseInt(String(lookbackInput.value), 10) || 0));
             lookbackInput.value = String(s.mapUpdaterDirectLookback);
-            void saveSettings();
+            persistMapUpdaterDirectSettings();
         });
     }
 

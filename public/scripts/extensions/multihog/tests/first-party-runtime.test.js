@@ -59,10 +59,16 @@ describe('first-party runtime', () => {
             expect(source).not.toContain("getElementById('send_but')");
         }
         const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
+        const send = core.slice(
+            core.indexOf('export async function sendTextareaMessage'),
+            core.indexOf('const userInputGenerateMutex'),
+        );
         expect(core).toContain('registerUserMessageSubmitter');
         expect(core).toContain('userInputGenerateMutex');
         expect(core).toContain('runServerGenerationTurn');
         expect(core).toContain("from './scripts/generation-client.js'");
+        expect(send).toContain('submitThroughServerGeneration');
+        expect(core).toContain('chatCompletionSettings: oai_settings');
     });
 
     it('uses immutable lore scopes without slash-command activation', () => {
@@ -122,5 +128,6 @@ describe('first-party runtime', () => {
         expect(cyoa).not.toContain('new MutationObserver');
         expect(cyoa).not.toContain('scheduleCyoaBind');
         expect(cyoa).not.toContain('STREAM_TOKEN_RECEIVED');
+        expect(index).not.toContain('new MutationObserver');
     });
 });

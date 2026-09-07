@@ -1896,6 +1896,24 @@ export async function sendTextareaMessage({ inputText } = {}) {
         await newAssistantChat({ temporary: false });
     }
 
+    if (generateType === 'normal' && textareaText) {
+        try {
+            const started = await submitThroughServerGeneration({
+                text: textareaText,
+                source: hasProgrammaticInput ? 'send:programmatic' : 'send',
+            });
+            if (started) {
+                showSwipeButtons();
+                return started;
+            }
+        } catch (error) {
+            if (error?.code !== 'LOAD_TOKEN_REQUIRED' && error?.code !== 'NO_GENERATION_PROFILE') {
+                showSwipeButtons();
+                throw error;
+            }
+        }
+    }
+
     let generation = await Generate(generateType, hasProgrammaticInput ? { userInput: inputText } : {});
     showSwipeButtons();
     return generation;
@@ -1907,7 +1925,14 @@ async function submitThroughServerGeneration({ text, source }) {
     if (!canStartServerGeneration()) return null;
     let profileId = null;
     try {
-        profileId = await resolvePreferredProfileId({ headers: getRequestHeaders() });
+        profileId = await resolvePreferredProfileId({
+            headers: getRequestHeaders(),
+            connection: {
+                mainApi: main_api,
+                chatCompletionSettings: oai_settings,
+                model: main_api === 'openai' ? getChatCompletionModel() : '',
+            },
+        });
     } catch (error) {
         console.warn('[Multihog] Server generation profiles are unavailable; using the browser generate path.', error);
         return null;

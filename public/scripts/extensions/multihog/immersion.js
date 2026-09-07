@@ -1,4 +1,4 @@
-import { getSettings, getEffectiveRouterCampaignPrefix, saveChatState } from './state-manager.js';
+import { getSettings, getEffectiveRouterCampaignPrefix, persistVisualState } from './state-manager.js';
 import { escapeHtml } from './memo-processor.js';
 import { normalizeLocationPath, resolveLocationImageWithMeta, triggerBackgroundLocationGeneration, hasLocationImage, getLinkedPlayerCharacter, isLocationImageGenerating, resolvePortraitSrcForPlayerCharacter } from './portraits.js';
 import { resolvePortraitDisplaySrc, lookupCustomPortraitSrc } from './portrait-storage.js';
@@ -423,7 +423,7 @@ function persistImmersionSceneArtPath(chatId, path) {
         if (path) sessionStorage.setItem(_lastLocSessionKey(chatId), path);
         else sessionStorage.removeItem(_lastLocSessionKey(chatId));
     } catch { /* ignore */ }
-    if (s.chatLinkEnabled) saveChatState(chatId);
+    persistVisualState(chatId);
 }
 
 function persistImmersionSceneArtChatLen(chatId, chatLen) {
@@ -441,7 +441,7 @@ function persistImmersionSceneArtChatLen(chatId, chatLen) {
             sessionStorage.removeItem(_lastChatLenSessionKey(chatId));
         }
     } catch { /* ignore */ }
-    if (s.chatLinkEnabled) saveChatState(chatId);
+    persistVisualState(chatId);
 }
 
 function getLastImmersionSceneArtPath() {

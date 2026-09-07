@@ -4,7 +4,7 @@
  * Morphs the State Tracker body into a multi-turn chat with its own LLM connection.
  */
 import { sendAgentTurn } from './llm-client.js';
-import { getSettings } from './state-manager.js';
+import { getSettings, persistCompanionState } from './state-manager.js';
 import { cleanToolCallMessage, memoForGmContext } from './memo-processor.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { isRouterRunning, runRouterPass, sendDirectPrompt } from './src/app/runtime-bridge.js';
@@ -307,6 +307,7 @@ function persistCompanionSnapshot(companion) {
     const snap = snapshotCompanion(companion);
     const s = getSettings();
     s.adventureCompanion = snap;
+    persistCompanionState(chatId);
 }
 
 /**
@@ -351,6 +352,7 @@ export function flushAdventureCompanionForChat(chatId) {
     const snap = snapshotCompanion(_prefs.companion);
     const s = getSettings();
     s.adventureCompanion = snap;
+    persistCompanionState(chatId);
 }
 
 /**

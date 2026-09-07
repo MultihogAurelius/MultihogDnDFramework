@@ -11,6 +11,24 @@ const EVENT_TYPES = Object.freeze([
     'generation:awaiting-client-tool',
     'turn:barrier-satisfied',
 ]);
+const ST_CONNECTION_PROFILE_ID = 'st-connection';
+const CONNECTION_PROVIDERS = Object.freeze({
+    openai: { provider: 'openai', secretKey: 'api_key_openai' },
+    openrouter: { provider: 'openrouter', secretKey: 'api_key_openrouter' },
+    groq: { provider: 'groq', secretKey: 'api_key_groq' },
+    deepseek: { provider: 'deepseek', secretKey: 'api_key_deepseek' },
+    mistralai: { provider: 'mistralai', secretKey: 'api_key_mistralai' },
+    fireworks: { provider: 'fireworks', secretKey: 'api_key_fireworks' },
+    xai: { provider: 'xai', secretKey: 'api_key_xai' },
+    moonshot: { provider: 'moonshot', secretKey: 'api_key_moonshot' },
+    aimlapi: { provider: 'aimlapi', secretKey: 'api_key_aimlapi' },
+    electronhub: { provider: 'electronhub', secretKey: 'api_key_electronhub' },
+    nanogpt: { provider: 'nanogpt', secretKey: 'api_key_nanogpt' },
+    chutes: { provider: 'chutes', secretKey: 'api_key_chutes' },
+    pollinations: { provider: 'pollinations', secretKey: 'api_key_pollinations' },
+    siliconflow: { provider: 'siliconflow', secretKey: 'api_key_siliconflow' },
+    custom: { provider: 'custom', secretKey: 'api_key_custom' },
+});
 
 export function isTerminalGenerationStatus(status) {
     return TERMINAL_STATUSES.has(String(status || ''));
@@ -45,12 +63,66 @@ async function postJson(url, body, { headers = {}, fetchImpl = globalThis.fetch 
     return result;
 }
 
-export async function resolvePreferredProfileId({ headers = {}, fetchImpl = globalThis.fetch } = {}) {
+function asObject(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+/** Snapshot an OpenAI-compatible SillyTavern connection as a secret-ref profile. */
+export function buildGenerationProfileDraft(connection = {}) {
+    const mainApi = connection.mainApi ?? connection.main_api;
+    if (mainApi && mainApi !== 'openai') return null;
+    const settings = asObject(connection.chatCompletionSettings || connection.oai_settings);
+    const source = String(connection.chatCompletionSource || settings.chat_completion_source || '').trim().toLowerCase();
+    const mapping = CONNECTION_PROVIDERS[source];
+    if (!mapping) return null;
+    const model = String(connection.model || settings.openai_model || settings.custom_model || '').trim();
+    if (!model) return null;
+    const endpoint = String(connection.endpoint || settings.custom_url || '').trim();
+    if (mapping.provider === 'custom' && !endpoint) return null;
+    const config = { model, stream: true };
+    if (mapping.provider === 'custom') config.endpoint = endpoint;
+    const temperature = connection.temperature ?? settings.temp_openai;
+    const maxTokens = connection.max_tokens ?? settings.openai_max_tokens;
+    if (temperature != null && Number.isFinite(Number(temperature))) config.temperature = Number(temperature);
+    if (maxTokens != null && Number.isFinite(Number(maxTokens))) config.max_tokens = Number(maxTokens);
+    return {
+        id: ST_CONNECTION_PROFILE_ID,
+        name: 'SillyTavern connection',
+        provider: mapping.provider,
+        config,
+        secretRefs: { apiKey: connection.secretKey || mapping.secretKey },
+    };
+}
+
+function profileMatchesDraft(profile, draft) {
+    return Boolean(profile) && profile.provider === draft.provider
+        && asObject(profile.secretRefs).apiKey === draft.secretRefs.apiKey
+        && asObject(profile.config).model === draft.config.model
+        && String(asObject(profile.config).endpoint || '') === String(draft.config.endpoint || '');
+}
+
+export async function resolvePreferredProfileId({
+    headers = {},
+    fetchImpl = globalThis.fetch,
+    connection,
+    mutationId,
+} = {}) {
     const response = await fetchImpl('/api/multihog/profiles', { headers });
     const result = await readJson(response);
     if (!response.ok) throw requestError(result, response.status, 'Generation profiles could not be loaded.');
     const profiles = Array.isArray(result.profiles) ? result.profiles : [];
-    return profiles[0]?.id || null;
+    const draft = connection ? buildGenerationProfileDraft(connection) : null;
+    const snapshot = profiles.find(profile => profile.id === ST_CONNECTION_PROFILE_ID);
+    const preferred = snapshot || profiles[0] || null;
+    if (draft && (!preferred || preferred.id === ST_CONNECTION_PROFILE_ID) && !profileMatchesDraft(preferred, draft)) {
+        const saved = await postJson('/api/multihog/profiles/save', {
+            ...draft,
+            expectedRevision: Number(snapshot?.revision || 0),
+            mutationId: mutationId || crypto.randomUUID(),
+        }, { headers, fetchImpl });
+        return saved.id || null;
+    }
+    return preferred?.id || null;
 }
 
 export function applyRunSnapshotToMessages(messages, run) {

@@ -101,4 +101,36 @@ describe('SQLite-only persistence architecture', () => {
         expect(persistence).toContain("persistFields('quests', chatId)");
         expect(persistence).toContain('saveMemoDocument(settings.currentMemo, 0)');
     });
+
+    it('commits visual portrait and scene-art fields without the full settings save facade', () => {
+        const persistence = readFileSync(new URL('../src/state/chat-persistence.js', import.meta.url), 'utf8');
+        const portraits = readFileSync(new URL('../portraits.js', import.meta.url), 'utf8');
+        const immersion = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
+        const applyPortrait = portraits.slice(
+            portraits.indexOf('export async function applyPortraitData'),
+            portraits.indexOf('function migratePortraitMapKey'),
+        );
+        expect(persistence).toContain('export function persistVisualState');
+        expect(applyPortrait).toContain('await persistVisualState()');
+        expect(applyPortrait).not.toContain('saveSettings');
+        expect(immersion).toContain('persistVisualState(chatId)');
+        expect(immersion).not.toContain('saveChatState');
+    });
+
+    it('commits companion history through the companion component', () => {
+        const companion = readFileSync(new URL('../adventure-companion.js', import.meta.url), 'utf8');
+        const start = companion.indexOf('function persistCompanionSnapshot');
+        const persistence = companion.slice(start, companion.indexOf('function loadCompanionForChat'));
+        expect(persistence).toContain('persistCompanionState(chatId)');
+        expect(persistence).not.toContain('saveSettings');
+        expect(companion).toContain('persistCompanionState(chatId)');
+    });
+
+    it('commits dungeon reveal and map-updater direct fields without a full settings save', () => {
+        const panel = readFileSync(new URL('../src/ui/panel/dungeon-map-panel.js', import.meta.url), 'utf8');
+        expect(panel).toContain('persistDungeonRevealState()');
+        expect(panel).toContain('persistMapUpdaterDirectSettings()');
+        expect(panel).not.toContain('saveSettings');
+        expect(panel).not.toContain('saveChatState');
+    });
 });

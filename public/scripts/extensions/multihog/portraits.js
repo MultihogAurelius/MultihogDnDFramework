@@ -1,4 +1,4 @@
-import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix } from './state-manager.js';
+import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, persistVisualState } from './state-manager.js';
 import { saveSettings } from './src/app/runtime-bridge.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { sendStateRequest } from './llm-client.js';
@@ -82,9 +82,7 @@ export async function applyPortraitData(entityName, src) {
             await deletePortraitFile(previous);
         }
     }
-    // Portrait sets are infrequent, deliberate actions (not rapid keystrokes like the memo
-    // textarea) — force an immediate flush instead of risking the 2s debounce window.
-    await saveSettings(true);
+    await persistVisualState();
 }
 
 /**
@@ -131,7 +129,7 @@ export async function renamePortraitEntity(oldName, newName) {
         await deletePortraitFile(result.displaced);
     }
 
-    await saveSettings(true);
+    await persistVisualState();
     return true;
 }
 
@@ -343,7 +341,7 @@ export function reconcileMemoPortraitRenames() {
                 void deletePortraitFile(path);
             }
         }
-        void saveSettings(true);
+        void persistVisualState();
     }
     return moved;
 }
@@ -1259,7 +1257,7 @@ export async function autoGenerateEnemyPortraits(refresh) {
 export async function removeAllPortraits(refresh) {
     const s = getSettings();
     await purgeAllPortraitData(s);
-    await saveSettings(true, 0, 'purge-portraits');
+    await persistVisualState();
     toastr['success']('All custom portraits removed (including saved chat copies).', 'RPG Tracker');
     if (typeof refresh === 'function') refresh();
 }
@@ -1714,7 +1712,7 @@ export async function applyLocationImageData(locationPath, src) {
             await deletePortraitFile(previous);
         }
     }
-    await saveSettings(true);
+    await persistVisualState();
 }
 
 /**

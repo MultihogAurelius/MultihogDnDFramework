@@ -28,6 +28,12 @@ const MAP_EVOLUTION_FIELDS = Object.freeze([
     'mapEvolutionWorldReportLookback', 'mapEvolutionWorldReportApplications',
 ]);
 const RELATIONSHIP_FIELDS = Object.freeze(['npcRelationshipValues', 'npcRelationshipLog']);
+const VISUAL_FIELDS = Object.freeze([
+    'customPortraits', 'customLocationImages', 'lastImmersionSceneArtPath', 'lastImmersionSceneArtChatLen',
+]);
+const MAP_UPDATER_DIRECT_FIELDS = Object.freeze([
+    'mapUpdaterDirectPrompt', 'mapUpdaterDirectLookback', 'mapUpdaterDirectPromptOpen',
+]);
 
 /** Active chat id — prefer the id already accepted by the campaign store. */
 export function getActiveChatId() {
@@ -36,7 +42,7 @@ export function getActiveChatId() {
 }
 
 function persistFields(fields, chatId = getActiveChatId()) {
-    void saveCampaignFields(fields, { chatId }).catch(() => {
+    return saveCampaignFields(fields, { chatId }).catch(() => {
         // The state store records the failure and blocks unsafe follow-up writes.
     });
 }
@@ -83,6 +89,22 @@ export function persistQuestState(chatId = getActiveChatId()) {
     void saveMemoDocument(settings.currentMemo, 0).catch(() => {
         // The memo queue records the failure and preserves the pending value.
     });
+}
+
+export function persistVisualState(chatId = getActiveChatId()) {
+    return persistFields(VISUAL_FIELDS, chatId);
+}
+
+export function persistCompanionState(chatId = getActiveChatId()) {
+    return persistFields('adventureCompanion', chatId);
+}
+
+export function persistDungeonRevealState(chatId = getActiveChatId()) {
+    return persistFields('dungeonMapRevealAll', chatId);
+}
+
+export function persistMapUpdaterDirectSettings(chatId = getActiveChatId()) {
+    return persistFields(MAP_UPDATER_DIRECT_FIELDS, chatId);
 }
 
 /**

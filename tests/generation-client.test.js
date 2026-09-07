@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from '@jest/globals';
 
 import {
     applyRunSnapshotToMessages,
+    buildGenerationProfileDraft,
     canStartServerGeneration,
     followGenerationEvents,
     isTerminalGenerationStatus,
@@ -151,6 +152,96 @@ describe('browser generation subscriber', () => {
         await expect(resolvePreferredProfileId({ fetchImpl })).resolves.toBe('p1');
         expect(isTerminalGenerationStatus('barrier_failed')).toBe(true);
         expect(isTerminalGenerationStatus('streaming')).toBe(false);
+    });
+
+    test('snapshots an OpenAI-compatible connection as secret refs only', () => {
+        expect(buildGenerationProfileDraft({
+            mainApi: 'openai',
+            chatCompletionSettings: {
+                chat_completion_source: 'openrouter',
+                openai_model: 'ignored',
+                temp_openai: 0.7,
+                openai_max_tokens: 800,
+            },
+            model: 'test/model',
+        })).toEqual({
+            id: 'st-connection',
+            name: 'SillyTavern connection',
+            provider: 'openrouter',
+            config: { model: 'test/model', stream: true, temperature: 0.7, max_tokens: 800 },
+            secretRefs: { apiKey: 'api_key_openrouter' },
+        });
+        expect(buildGenerationProfileDraft({
+            mainApi: 'openai',
+            chatCompletionSettings: { chat_completion_source: 'claude', claude_model: 'claude-sonnet' },
+            model: 'claude-sonnet',
+        })).toBeNull();
+        expect(buildGenerationProfileDraft({ mainApi: 'textgenerationwebui', model: 'local' })).toBeNull();
+    });
+
+    test('creates a connection snapshot when no generation profile exists', async () => {
+        const requests = [];
+        const fetchImpl = async (url, init) => {
+            requests.push({ url, method: init?.method || 'GET', body: init?.body ? JSON.parse(init.body) : null });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            return jsonResponse(200, { id: 'st-connection', revision: 1 });
+        };
+        await expect(resolvePreferredProfileId({
+            fetchImpl,
+            mutationId: 'mut-profile',
+            connection: {
+                mainApi: 'openai',
+                chatCompletionSource: 'openai',
+                model: 'gpt-4.1',
+            },
+        })).resolves.toBe('st-connection');
+        expect(requests[1]).toMatchObject({
+            url: '/api/multihog/profiles/save',
+            body: {
+                id: 'st-connection',
+                provider: 'openai',
+                secretRefs: { apiKey: 'api_key_openai' },
+                expectedRevision: 0,
+                mutationId: 'mut-profile',
+            },
+        });
+        expect(requests[1].body.config).not.toHaveProperty('apiKey');
+        expect(requests[1].body.secretRefs.apiKey).toBe('api_key_openai');
+    });
+
+    test('refreshes the connection snapshot and leaves a manual profile alone', async () => {
+        const requests = [];
+        const fetchImpl = async (url, init) => {
+            requests.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+            if (url === '/api/multihog/profiles') {
+                return jsonResponse(200, {
+                    profiles: [{
+                        id: 'st-connection', name: 'SillyTavern connection', provider: 'openai', revision: 2,
+                        config: { model: 'old-model' }, secretRefs: { apiKey: 'api_key_openai' },
+                    }],
+                });
+            }
+            return jsonResponse(200, { id: 'st-connection', revision: 3 });
+        };
+        await expect(resolvePreferredProfileId({
+            fetchImpl,
+            mutationId: 'mut-refresh',
+            connection: { mainApi: 'openai', chatCompletionSource: 'openai', model: 'new-model' },
+        })).resolves.toBe('st-connection');
+        expect(requests[1].body).toMatchObject({
+            id: 'st-connection', config: { model: 'new-model' }, expectedRevision: 2,
+        });
+
+        requests.length = 0;
+        const manualFetch = async (url) => {
+            requests.push({ url });
+            return jsonResponse(200, { profiles: [{ id: 'manual', name: 'Narrator', provider: 'openrouter' }] });
+        };
+        await expect(resolvePreferredProfileId({
+            fetchImpl: manualFetch,
+            connection: { mainApi: 'openai', chatCompletionSource: 'openai', model: 'gpt-4.1' },
+        })).resolves.toBe('manual');
+        expect(requests).toEqual([{ url: '/api/multihog/profiles' }]);
     });
 
     test('followGenerationEvents closes when the subscriber stops reading', async () => {

@@ -3157,6 +3157,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
 
     let capturedUrl = currentSrc.startsWith('http') ? currentSrc : '';
     let capturedRawUrl = '';
+    let cleanupPortraitZoom = () => {};
 
     const popupPasteHandler = async (ev) => {
         const file = ev.clipboardData?.files?.[0];
@@ -3435,28 +3436,18 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
                 wrap.addEventListener('touchend', () => { lastPinchDist = null; }, { passive: true });
 
                 // ── Cleanup when popup is dismissed ──
-                const origPopupCleanup = () => {
+                cleanupPortraitZoom = () => {
                     document.removeEventListener('mousemove', onMouseMove);
                     document.removeEventListener('mouseup',   onMouseUp);
                     clearTimeout(badgeTimer);
                 };
-                setTimeout(() => {
-                    const popup = wrap.closest('.popup, .dialogue_popup, [class*="popup"]');
-                    if (popup) {
-                        const closeBtn = popup.querySelector('.popup-close, .menu_button[data-result="0"], button[data-result]');
-                        if (closeBtn) closeBtn.addEventListener('click', origPopupCleanup, { once: true });
-                    }
-                    const observer = new MutationObserver(() => {
-                        if (!document.contains(wrap)) { origPopupCleanup(); observer.disconnect(); }
-                    });
-                    observer.observe(document.body, { childList: true, subtree: true });
-                }, 50);
             }
         }
         // ─────────────────────────────────────────────────────────────────────
     }, 0);
 
     const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
+    cleanupPortraitZoom();
 
     document.removeEventListener('paste', popupPasteHandler);
 

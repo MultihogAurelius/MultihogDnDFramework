@@ -13,7 +13,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { commitGenerationMutation } from './generation-transaction.js';
-import { composePromptContributions } from '../../public/scripts/multihog/prompt-composer.js';
+import { composePromptContributions } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { loadPromptSources } from './prompt-sources.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 

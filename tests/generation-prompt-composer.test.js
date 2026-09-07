@@ -8,7 +8,7 @@ import {
     composeNarratorMessages,
     composePromptContributions,
     makeRngQueue,
-} from '../public/scripts/multihog/prompt-composer.js';
+} from '../public/scripts/multihog/prompt-snapshot.js';
 import { write as writeCharacterCard } from '../src/character-card-parser.js';
 import { loadPromptSources } from '../src/multihog/prompt-sources.js';
 

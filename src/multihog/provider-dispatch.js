@@ -1,4 +1,4 @@
-import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-composer.js';
+import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { MultihogStateError } from './errors.js';
 
 const PROVIDER_CHAT_URLS = Object.freeze({

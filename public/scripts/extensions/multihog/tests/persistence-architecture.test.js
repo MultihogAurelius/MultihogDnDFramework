@@ -92,4 +92,13 @@ describe('SQLite-only persistence architecture', () => {
         expect(persistence).not.toContain('saveSettings');
         expect(persistence).not.toContain('saveChatState');
     });
+
+    it('commits quest deadline changes through explicit tracker fields', () => {
+        const quests = readFileSync(new URL('../quests.js', import.meta.url), 'utf8');
+        expect(quests).toContain('persistQuestState();');
+        expect(quests).not.toContain('saveSettings');
+        const persistence = readFileSync(new URL('../src/state/chat-persistence.js', import.meta.url), 'utf8');
+        expect(persistence).toContain("persistFields('quests', chatId)");
+        expect(persistence).toContain('saveMemoDocument(settings.currentMemo, 0)');
+    });
 });

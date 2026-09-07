@@ -9,7 +9,7 @@
 import { getSettings } from './settings.js';
 import { saveSettings as requestSettingsSave } from '../app/runtime-bridge.js';
 import { runtimeState } from '../app/runtime-state.js';
-import { saveCampaignFields } from './sqlite-state-store.js';
+import { saveCampaignFields, saveMemoDocument } from './sqlite-state-store.js';
 
 const WORLD_TIMER_FIELDS = Object.freeze([
     'worldProgressionLocationLastAdvanced',
@@ -75,6 +75,14 @@ export function persistMapEvolutionState() {
 
 export function persistRelationshipState(chatId = getActiveChatId()) {
     persistFields(RELATIONSHIP_FIELDS, chatId);
+}
+
+export function persistQuestState(chatId = getActiveChatId()) {
+    const settings = getSettings();
+    persistFields('quests', chatId);
+    void saveMemoDocument(settings.currentMemo, 0).catch(() => {
+        // The memo queue records the failure and preserves the pending value.
+    });
 }
 
 /**

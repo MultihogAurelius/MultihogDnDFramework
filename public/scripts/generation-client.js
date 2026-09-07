@@ -63,6 +63,46 @@ async function postJson(url, body, { headers = {}, fetchImpl = globalThis.fetch 
     return result;
 }
 
+const PENDING_RETRY_DELAYS_MS = Object.freeze([150, 300, 500, 800, 1200]);
+
+function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function recoverQueuedGeneration(error, body, { headers, fetchImpl }) {
+    if (error.code === 'TURN_BARRIER_PENDING') {
+        for (const delay of PENDING_RETRY_DELAYS_MS) {
+            await wait(delay);
+            try {
+                return await postJson('/api/generation/start', {
+                    ...body,
+                    mutationId: crypto.randomUUID(),
+                }, { headers, fetchImpl });
+            } catch (retryError) {
+                if (retryError.code !== 'TURN_BARRIER_PENDING') throw retryError;
+                error = retryError;
+            }
+        }
+        throw error;
+    }
+    if (error.code !== 'TURN_BARRIER_FAILED') throw error;
+    const runIds = [...new Set((error.details?.jobs || []).map(job => job.runId).filter(Boolean))];
+    let recovered = false;
+    for (const runId of runIds) {
+        try {
+            await postJson(`/api/generation/${runId}/abort`, {}, { headers, fetchImpl });
+            recovered = true;
+        } catch {
+            // A committed reply still needs Retry or Continue with stale state.
+        }
+    }
+    if (!recovered) throw error;
+    return postJson('/api/generation/start', {
+        ...body,
+        mutationId: crypto.randomUUID(),
+    }, { headers, fetchImpl });
+}
+
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
@@ -259,22 +299,7 @@ export async function startServerGeneration({
     try {
         queued = await postJson('/api/generation/start', body, { headers, fetchImpl });
     } catch (error) {
-        if (error.code !== 'TURN_BARRIER_FAILED') throw error;
-        const runIds = [...new Set((error.details?.jobs || []).map(job => job.runId).filter(Boolean))];
-        let recovered = false;
-        for (const runId of runIds) {
-            try {
-                await postJson(`/api/generation/${runId}/abort`, {}, { headers, fetchImpl });
-                recovered = true;
-            } catch {
-                // A committed reply still needs Retry or Continue with stale state.
-            }
-        }
-        if (!recovered) throw error;
-        queued = await postJson('/api/generation/start', {
-            ...body,
-            mutationId: crypto.randomUUID(),
-        }, { headers, fetchImpl });
+        queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl });
     }
     if (queued.chatId === identity.chatId) setLoadedChatIdentity({ ...identity, ...queued });
     const stream = followGenerationEvents(queued.runId, { eventSourceFactory, onEvent });

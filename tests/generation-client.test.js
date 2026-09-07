@@ -155,6 +155,41 @@ describe('browser generation subscriber', () => {
         expect(started.runId).toBe('run-new');
     });
 
+    test('retries a pending turn barrier until required post-turn work finishes', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
+        const requests = [];
+        let starts = 0;
+        const fetchImpl = async (url) => {
+            requests.push(url);
+            if (url === '/api/generation/start') {
+                starts += 1;
+                if (starts < 3) {
+                    return jsonResponse(409, {
+                        error: 'Required post-turn work is still running.',
+                        code: 'TURN_BARRIER_PENDING',
+                        details: { jobs: [{ id: 'job-1', kind: 'keyword-activation', status: 'running' }] },
+                    });
+                }
+                return jsonResponse(202, {
+                    chatId: 'chat-1', revision: 3, loadToken: 'token-3', runId: 'run-new',
+                    userMessageId: 'user-1', assistantMessageId: 'asst-1',
+                });
+            }
+            return jsonResponse(500, { error: `unexpected ${url}` });
+        };
+        const started = await startServerGeneration({
+            text: 'Keep walking.',
+            fetchImpl,
+            eventSourceFactory: fakeEventSource,
+        });
+        expect(requests).toEqual([
+            '/api/generation/start',
+            '/api/generation/start',
+            '/api/generation/start',
+        ]);
+        expect(started.runId).toBe('run-new');
+    });
+
     test('runServerGenerationTurn notifies the view and surfaces stream errors', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 1, loadToken: 'token-1' });
         const fetchImpl = async () => jsonResponse(202, {

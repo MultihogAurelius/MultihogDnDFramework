@@ -286,12 +286,60 @@ describe('first-party Multihog state', () => {
             }
         }
         expect(multihog.getGenerationRun(queued.runId).status).toBe('barrier_failed');
-        expect(() => chats.queueGeneration({
-            chatId: chat.chatId, expectedRevision: 2, loadToken: queued.loadToken,
-            mutationId: 'blocked-next-turn', userMessage: { mes: 'Must not commit.' },
-        })).toThrow(expect.objectContaining({ code: 'TURN_BARRIER_FAILED' }));
         expect(multihog.retryGeneration(queued.runId).retried).toBe(1);
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
+    });
+
+    test('queues the next turn after an uncommitted Narrator barrier fails', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-uncommitted-fail', userMessage: { name: 'Player', is_user: true, mes: 'Fail safely.' },
+        });
+        for (let attempt = 1; attempt <= 4; attempt++) {
+            const job = multihog.claimNextJob();
+            multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: 'INJECTED', attempt } });
+            if (attempt < 4) {
+                multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+            }
+        }
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('barrier_failed');
+        const next = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 2, loadToken: queued.loadToken,
+            mutationId: 'next-turn-after-failed-draft', userMessage: { mes: 'Try again.' },
+        });
+        expect(next).toMatchObject({ status: 'queued', revision: 3 });
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('aborted');
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.required && job.status === 'failed')).toBeUndefined();
+    });
+
+    test('keeps the turn barrier after a committed reply with failed required post-turn', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-committed-fail', userMessage: { name: 'Player', is_user: true, mes: 'Proceed.' },
+        });
+        const prePrompt = multihog.claimNextJob();
+        multihog.completeJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken, output: { promptReady: true } });
+        expect(new GenerationCoordinator(multihog).runOnce()).toBe(1);
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        const finalized = chats.finalizeGeneration({
+            runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'finalize-committed-fail', payload: { name: 'Narrator', is_user: false, mes: 'The gate opens.' },
+        });
+        for (let attempt = 1; attempt <= 4; attempt++) {
+            const job = multihog.claimNextJob({ kinds: ['map-and-relationships'] });
+            expect(job.kind).toBe('map-and-relationships');
+            const run = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: 'INJECTED', attempt } });
+            if (attempt < 4) {
+                expect(run.jobs.find(item => item.id === job.id).status).toBe('waiting_retry');
+                multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+            }
+        }
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('barrier_failed');
+        expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
+        expect(() => chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: finalized.revision, loadToken: finalized.loadToken,
+            mutationId: 'blocked-after-commit', userMessage: { mes: 'Must not commit.' },
+        })).toThrow(expect.objectContaining({ code: 'TURN_BARRIER_FAILED' }));
     });
 
     test('selects immutable message variants and queues downstream rebuilds for old messages', () => {

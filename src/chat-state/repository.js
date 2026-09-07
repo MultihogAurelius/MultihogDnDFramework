@@ -986,6 +986,37 @@ export class ChatStateRepository {
         return revisions;
     }
 
+    /**
+     * A failed Narrator with no committed reply must not brick the next send.
+     * Required jobs after a selected variant still close the turn barrier.
+     */
+    #abortUncommittedFailedRuns(chatId, now) {
+        const failed = this.database.prepare(`SELECT j.id, j.kind, j.run_id, j.error_json, r.selected_variant_id
+            FROM multihog_generation_jobs j
+            JOIN multihog_generation_runs r ON r.id = j.run_id
+            WHERE j.chat_id = ? AND j.required = 1 AND j.status = 'failed' ORDER BY j.created_at`).all(chatId);
+        const uncommittedRunIds = [...new Set(failed
+            .filter(row => !row.selected_variant_id)
+            .map(row => row.run_id))];
+        for (const runId of uncommittedRunIds) {
+            this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
+                WHERE id = ? AND selected_variant_id IS NULL
+                AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
+                lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
+                AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
+            const draft = this.database.prepare('SELECT draft_id FROM multihog_generation_runs WHERE id = ?').get(runId);
+            if (draft?.draft_id) {
+                this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
+            }
+        }
+        return failed
+            .filter(row => row.selected_variant_id)
+            .map(row => ({
+                id: row.id, runId: row.run_id, kind: row.kind, error: parse(row.error_json, {}),
+            }));
+    }
+
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, profileId = null }) {
         const id = String(chatId || '');
@@ -1002,13 +1033,11 @@ export class ChatStateRepository {
             if (Number(chat.revision) !== expectedRevision) {
                 throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
             }
-            const failed = this.database.prepare(`SELECT j.id, j.kind, j.run_id, j.error_json FROM multihog_generation_jobs j
-                WHERE j.chat_id = ? AND j.required = 1 AND j.status = 'failed' ORDER BY j.created_at`).all(id);
+            const now = Date.now();
+            const failed = this.#abortUncommittedFailedRuns(id, now);
             if (failed.length) {
                 throw new ChatStateError('Required post-turn work failed.', 'TURN_BARRIER_FAILED', 409, {
-                    jobs: failed.map(row => ({
-                        id: row.id, runId: row.run_id, kind: row.kind, error: parse(row.error_json, {}),
-                    })),
+                    jobs: failed,
                 });
             }
             const pending = this.database.prepare(`SELECT j.id, j.kind, j.status FROM multihog_generation_jobs j
@@ -1031,7 +1060,6 @@ export class ChatStateRepository {
                 id: profile.id, name: profile.name, provider: profile.provider, revision: Number(profile.revision),
                 config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}),
             } : { id: null, name: 'Unconfigured', provider: 'unconfigured', revision: 0, config: {}, secretRefs: {} };
-            const now = Date.now();
             const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                 FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
             this.#insertMessage(id, userMessageId, ordinal, userMessage, now);

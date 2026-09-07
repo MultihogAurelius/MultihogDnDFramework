@@ -2029,6 +2029,7 @@ async function submitThroughServerGeneration({ text, source }) {
         });
         const assistant = chat.find(message => message.message_id === started.assistantMessageId);
         if (!reportedFailure && assistant && !String(assistant.mes || '').trim()) {
+            reportedFailure = true;
             reportServerGenerationFailure({
                 message: 'The Narrator returned no text.',
                 code: 'NARRATOR_EMPTY_RESPONSE',
@@ -2041,8 +2042,16 @@ async function submitThroughServerGeneration({ text, source }) {
         }
         throw error;
     } finally {
+        const runId = activeServerRunId;
         activeServerRunId = null;
         is_send_press = false;
+        if (reportedFailure && runId) {
+            try {
+                await abortServerGeneration(runId, { headers: getRequestHeaders() });
+            } catch {
+                // The next send still clears an uncommitted failed Narrator.
+            }
+        }
         if (showedStop) hideStopButton();
         if (!reportedFailure) {
             await eventSource.emit(event_types.GENERATION_ENDED, 'normal', { serverOwned: true });

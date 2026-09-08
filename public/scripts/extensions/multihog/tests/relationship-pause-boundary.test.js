@@ -5,7 +5,7 @@ const source = readFileSync(new URL('../narrative-hooks.js', import.meta.url), '
 
 describe('relationship update pause boundary', () => {
     it('processes chat-regex awards before the tracker pause return', () => {
-        const handlerStart = source.indexOf('export async function onGenerationEnded()');
+        const handlerStart = source.indexOf('export async function onGenerationEnded(');
         const handlerEnd = source.indexOf('World Progression deterministic trigger', handlerStart);
         const handler = source.slice(handlerStart, handlerEnd);
         const regexCall = handler.indexOf('if (shouldProcessRegexRelationshipUpdates(settings))');

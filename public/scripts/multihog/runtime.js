@@ -24,3 +24,10 @@ export function initFirstPartyMultihog() {
     })();
     return initialization;
 }
+
+/** Transitional typed read used while the settings UI is being split out of the legacy entry module. */
+export async function getFirstPartyMultihogSettings() {
+    await initFirstPartyMultihog();
+    const state = await import('../extensions/multihog/state-manager.js');
+    return state.getSettings();
+}

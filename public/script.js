@@ -104,6 +104,8 @@ import {
     sendOpenAIRequest,
     loadOpenAISettings,
     oai_settings,
+    openai_setting_names,
+    openai_settings,
     openai_messages_count,
     chat_completion_sources,
     getChatCompletionModel,
@@ -211,7 +213,7 @@ import {
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
-import { initFirstPartyMultihog } from './scripts/multihog/runtime.js';
+import { getFirstPartyMultihogSettings, initFirstPartyMultihog } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -313,6 +315,7 @@ import {
     isTerminalGenerationStatus,
     resolvePreferredProfileId,
     runServerGenerationTurn,
+    syncAgentGenerationProfiles,
 } from './scripts/generation-client.js';
 import { notifyMessageRendered } from './scripts/message-render-service.js';
 import { AudioPlayer } from './scripts/audio-player.js';
@@ -1966,6 +1969,17 @@ async function submitThroughServerGeneration({ text, source }) {
         return null;
     }
     if (!profileId) return null;
+    const multihogSettings = await getFirstPartyMultihogSettings();
+    const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
+        .map(([name, index]) => [name, openai_settings?.[index]])
+        .filter(([, preset]) => preset && typeof preset === 'object'));
+    const agentProfileIds = await syncAgentGenerationProfiles({
+        settings: multihogSettings,
+        connectionProfiles: extension_settings.connectionManager?.profiles || [],
+        apiMap: CONNECT_API_MAP,
+        presetsByName,
+        headers: getRequestHeaders(),
+    });
     hideSwipeButtons();
     is_send_press = true;
     let showedStop = false;
@@ -1979,6 +1993,7 @@ async function submitThroughServerGeneration({ text, source }) {
             source,
             name: name1,
             profileId,
+            agentProfileIds,
             headers: getRequestHeaders(),
             view: {
                 onQueued(queued) {

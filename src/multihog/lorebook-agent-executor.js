@@ -5,6 +5,7 @@ import { buildKeyringText, isConcatenatedNameDump } from '../../public/scripts/e
 import { formatAgentChatLogFromIndex } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -232,8 +233,9 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             output: { skipped: 'not_due', turns: cadence.userTurns } });
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
-    resolveProviderEndpoint(run.profile);
-    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const generationProfile = generationProfileFor(run, LOREBOOK_AGENT_JOB_KIND);
+    resolveProviderEndpoint(generationProfile);
+    const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     let catalog = lore.catalog({ scopeId });
     const scope = lore.getScopeState(scopeId);
@@ -252,7 +254,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     ].join('\n\n');
     const conversation = [{ role: 'system', content: system }, { role: 'user', content: user }];
     const tools = toolDefinitions(categories);
-    const profile = { ...asObject(run.profile), config: { ...asObject(run.profile?.config), stream: false } };
+    const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             let content = '';

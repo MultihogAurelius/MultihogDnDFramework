@@ -26,6 +26,7 @@ import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/ex
 import { commitDungeonMapTransaction } from './dungeon-map-context.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 
 export const MAP_EVOLUTION_JOB_KIND = 'map-evolution';
 export const MAP_EVOLUTION_LEASE_MS = 3 * 60 * 1000;
@@ -166,9 +167,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         return complete(repository, job, { changed: false, skipped: selection.baseline.length ? 'baseline' : 'not_due',
             baselinedSites: selection.baseline.map(site => site.siteRoot) });
     }
-    resolveProviderEndpoint(run.profile);
-    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
-    const profile = { ...asObject(run.profile), config: { ...asObject(run.profile?.config), stream: false } };
+    const generationProfile = generationProfileFor(run, MAP_EVOLUTION_JOB_KIND);
+    resolveProviderEndpoint(generationProfile);
+    const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
+    const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
     const results = [];
     try {
         for (const site of selection.due) {

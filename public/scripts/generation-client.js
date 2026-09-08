@@ -29,6 +29,14 @@ const CONNECTION_PROVIDERS = Object.freeze({
     siliconflow: { provider: 'siliconflow', secretKey: 'api_key_siliconflow' },
     custom: { provider: 'custom', secretKey: 'api_key_custom' },
 });
+const AGENT_CONNECTION_BINDINGS = Object.freeze({
+    'state-tracker': ['connectionSource', 'connectionProfileId', 'completionPresetId'],
+    'lorebook-agent': ['routerConnectionSource', 'routerConnectionProfileId', 'routerCompletionPresetId'],
+    'map-architect': ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId', 'mapArchitectCompletionPresetId'],
+    'map-updater': ['mapRuntimeConnectionSource', 'mapRuntimeConnectionProfileId', 'mapRuntimeCompletionPresetId'],
+    'map-evolution': ['mapEvolutionConnectionSource', 'mapEvolutionConnectionProfileId', 'mapEvolutionCompletionPresetId'],
+    'world-progression': ['worldConnectionSource', 'worldConnectionProfileId', 'worldCompletionPresetId'],
+});
 
 export function isTerminalGenerationStatus(status) {
     return TERMINAL_STATUSES.has(String(status || ''));
@@ -150,10 +158,9 @@ export function buildGenerationProfileDraft(connection = {}) {
 }
 
 function profileMatchesDraft(profile, draft) {
-    return Boolean(profile) && profile.provider === draft.provider
-        && asObject(profile.secretRefs).apiKey === draft.secretRefs.apiKey
-        && asObject(profile.config).model === draft.config.model
-        && String(asObject(profile.config).endpoint || '') === String(draft.config.endpoint || '');
+    return Boolean(profile) && profile.provider === draft.provider && profile.name === draft.name
+        && JSON.stringify(asObject(profile.config)) === JSON.stringify(draft.config)
+        && JSON.stringify(asObject(profile.secretRefs)) === JSON.stringify(draft.secretRefs);
 }
 
 export async function resolvePreferredProfileId({
@@ -243,6 +250,86 @@ export function applyRunSnapshotToMessages(messages, run) {
         if (assistant) assistant.extra = { ...assistant.extra, streaming: false };
     }
     return messages;
+}
+
+function numericSetting(source, key) {
+    const value = source?.[key];
+    return value != null && Number.isFinite(Number(value)) ? Number(value) : undefined;
+}
+
+/** Convert one Connection Manager profile into a secret-reference-only server profile. */
+export function buildConnectionManagerProfileDraft(profile, apiMap = {}, preset = {}) {
+    const selected = asObject(apiMap)[String(profile?.api || '')];
+    if (selected?.selected !== 'openai') return null;
+    const mapping = CONNECTION_PROVIDERS[String(selected.source || '').toLowerCase()];
+    const model = String(profile?.model || '').trim();
+    if (!mapping || !model) return null;
+    const config = { model, stream: false };
+    const endpoint = String(profile?.['api-url'] || '').trim();
+    if (endpoint) config.endpoint = endpoint;
+    const samplerFields = {
+        temperature: 'temp_openai',
+        max_tokens: 'openai_max_tokens',
+        presence_penalty: 'pres_pen_openai',
+        frequency_penalty: 'freq_pen_openai',
+        top_p: 'top_p_openai',
+        top_k: 'top_k_openai',
+        min_p: 'min_p_openai',
+        top_a: 'top_a_openai',
+        repetition_penalty: 'repetition_penalty_openai',
+    };
+    for (const [target, source] of Object.entries(samplerFields)) {
+        const value = numericSetting(preset, source);
+        if (value !== undefined) config[target] = value;
+    }
+    const effort = String(preset?.reasoning_effort || '').trim();
+    if (effort) config.reasoning = { effort, exclude: preset?.show_thoughts !== true };
+    const secretId = String(profile?.['secret-id'] || '').trim();
+    return {
+        name: String(profile?.name || 'Connection profile'),
+        provider: mapping.provider,
+        config,
+        secretRefs: { apiKey: secretId ? { key: mapping.secretKey, id: secretId } : mapping.secretKey },
+    };
+}
+
+/** Snapshot every explicitly assigned first-party agent profile before a run is queued. */
+export async function syncAgentGenerationProfiles({
+    settings = {},
+    connectionProfiles = [],
+    apiMap = {},
+    presetsByName = {},
+    headers = {},
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    const response = await fetchImpl('/api/multihog/profiles', { headers });
+    const result = await readJson(response);
+    if (!response.ok) throw requestError(result, response.status, 'Generation profiles could not be loaded.');
+    const saved = new Map((result.profiles || []).map(profile => [profile.id, profile]));
+    const sourceProfiles = new Map((connectionProfiles || []).map(profile => [String(profile?.id || ''), profile]));
+    const bindings = {};
+    for (const [kind, [sourceKey, profileKey, presetKey]] of Object.entries(AGENT_CONNECTION_BINDINGS)) {
+        const source = String(settings[sourceKey] || 'default');
+        if (source === 'default') continue;
+        if (source !== 'profile') {
+            throw new Error(`The configured ${kind} ${source} connection is not available to server-owned generation. Select Default or a Connection Profile.`);
+        }
+        const sourceProfile = sourceProfiles.get(String(settings[profileKey] || ''));
+        if (!sourceProfile) throw new Error(`The assigned ${kind} connection profile no longer exists.`);
+        const presetName = String(settings[presetKey] || sourceProfile.preset || '');
+        const draft = buildConnectionManagerProfileDraft(sourceProfile, apiMap, asObject(presetsByName)[presetName]);
+        if (!draft) throw new Error(`The assigned ${kind} connection profile is not supported by server generation.`);
+        const id = `st-agent-${kind}`;
+        const existing = saved.get(id);
+        if (!profileMatchesDraft(existing, draft)) {
+            const next = await postJson('/api/multihog/profiles/save', {
+                id, ...draft, expectedRevision: Number(existing?.revision || 0), mutationId: crypto.randomUUID(),
+            }, { headers, fetchImpl });
+            saved.set(id, next);
+        }
+        bindings[kind] = id;
+    }
+    return bindings;
 }
 
 /** Adopt revisions committed by this browser's server-owned generation run. */
@@ -380,6 +467,7 @@ export async function startServerGeneration({
     source = 'first-party',
     name = 'Player',
     profileId = null,
+    agentProfileIds = {},
     mutationId = crypto.randomUUID(),
     headers = {},
     fetchImpl = globalThis.fetch,
@@ -399,6 +487,7 @@ export async function startServerGeneration({
         loadToken: identity.loadToken,
         mutationId,
         profileId,
+        ...(Object.keys(asObject(agentProfileIds)).length ? { agentProfileIds } : {}),
         userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
     };
     let queued;

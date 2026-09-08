@@ -49,13 +49,14 @@ describe('complete server-owned modeled-agent pipeline', () => {
             expectedRevision: current.revision, mutationId, operations });
     }
 
-    function finalizedTurn() {
+    function finalizedTurn(agentProfileIds = {}) {
         const profile = multihog.saveGenerationProfile({
             name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'profile',
         });
         const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'queue', profileId: profile.id,
+            agentProfileIds,
             userMessage: { name: 'Player', is_user: true, mes: 'Ask after Captain Venn.' } });
         const pre = multihog.claimNextJob();
         multihog.completeJob({ jobId: pre.id, leaseToken: pre.leaseToken });
@@ -78,6 +79,14 @@ describe('complete server-owned modeled-agent pipeline', () => {
         ], 'campaign');
         commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
             value: '[TIME]\nCurrent Time: 06:00 AM, Day 1\n[/TIME]' }], 'memo');
+        const trackerProfile = multihog.saveGenerationProfile({
+            name: 'Tracker', provider: 'openrouter', config: { model: 'tracker/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'tracker-profile',
+        });
+        const loreProfile = multihog.saveGenerationProfile({
+            name: 'Lore', provider: 'openrouter', config: { model: 'lore/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'lore-profile',
+        });
         const requests = [];
         const provider = { async *dispatch(request) {
             requests.push(request);
@@ -88,7 +97,10 @@ describe('complete server-owned modeled-agent pipeline', () => {
                 yield { type: 'done', finishReason: 'stop' };
             }
         } };
-        const queued = finalizedTurn();
+        const queued = finalizedTurn({
+            'state-tracker': trackerProfile.id,
+            'lorebook-agent': loreProfile.id,
+        });
         const worker = new GenerationCoordinator(multihog, { chats, lore, directories, provider,
             readSecret: (_directories, key) => key === 'api_key_openrouter' ? SECRET : '' });
         await worker.waitForIdle();
@@ -102,6 +114,10 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(id);
         const loreRequest = requests.find(request => request.tools?.some(tool => tool.function?.name === 'commit'));
         expect(loreRequest.messages.map(message => message.content).join('\n')).toContain(`${id} | Sera Venn | Sera; Captain Venn`);
+        expect(loreRequest.profile.config.model).toBe('lore/model');
+        const trackerRequest = requests.find(request => request.messages.some(message =>
+            String(message.content).includes('OUTPUT ONLY CHANGED SECTIONS')));
+        expect(trackerRequest.profile.config.model).toBe('tracker/model');
     });
 
     test('persists a due World report and a due off-screen map evolution', async () => {

@@ -17,6 +17,7 @@ import { userStateDatabasePath } from '../user-state/paths.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { ensureMultihogSchema } from '../multihog/schema.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1033,13 +1034,17 @@ export class ChatStateRepository {
     }
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
-        userMessageId: requestedUserMessageId, profileId = null }) {
+        userMessageId: requestedUserMessageId, profileId = null, agentProfileIds = {} }) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !userMessage || typeof userMessage !== 'object') {
             throw new ChatStateError('A chat revision and user message are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
+        if (!agentProfileIds || typeof agentProfileIds !== 'object' || Array.isArray(agentProfileIds)
+            || Object.keys(agentProfileIds).some(kind => !isGenerationAgentKind(kind))) {
+            throw new ChatStateError('Agent profile bindings contain an unsupported job kind.', 'INVALID_AGENT_PROFILES', 400);
+        }
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, userMessage,
-            userMessageId: requestedUserMessageId ?? null, profileId };
+            userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
             // Receipts are checked before this transaction: a retry must not be
             // rejected by its own jobs or allocate a second set of identities.
@@ -1071,10 +1076,23 @@ export class ChatStateRepository {
             const draftId = crypto.randomUUID();
             const profile = profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
             if (profileId && !profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
+            const snapshotProfile = row => ({
+                id: row.id, name: row.name, provider: row.provider, revision: Number(row.revision),
+                config: parse(row.config_json, {}), secretRefs: parse(row.secret_refs_json, {}),
+            });
             const profileSnapshot = profile ? {
                 id: profile.id, name: profile.name, provider: profile.provider, revision: Number(profile.revision),
                 config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}),
             } : { id: null, name: 'Unconfigured', provider: 'unconfigured', revision: 0, config: {}, secretRefs: {} };
+            profileSnapshot.agentProfiles = {};
+            for (const [kind, requestedProfileId] of Object.entries(agentProfileIds)) {
+                const boundId = String(requestedProfileId || '').trim();
+                if (!boundId) continue;
+                const row = this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(boundId);
+                if (!row) throw new ChatStateError(`Generation profile not found for ${kind}.`,
+                    'GENERATION_PROFILE_NOT_FOUND', 404, { kind, profileId: boundId });
+                profileSnapshot.agentProfiles[kind] = snapshotProfile(row);
+            }
             const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                 FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
             this.#insertMessage(id, userMessageId, ordinal, userMessage, now);

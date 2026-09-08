@@ -406,7 +406,10 @@ export function saveMemoDocument(value, delay = 600) {
 export function saveCampaignFields(keys, { chatId = activeCampaignId } = {}) {
     if (!chatId) return Promise.resolve();
     if (chatId !== activeCampaignId) {
-        throw new Error('The campaign changed before its component write was captured. Reload before editing.');
+        const error = new Error('The campaign changed before its component write was captured. Reload before editing.');
+        failed = error;
+        statusListener({ unsafe: true, error: error.message });
+        return Promise.reject(error);
     }
     const grouped = new Map();
     const defaults = buildDefaultSettings();

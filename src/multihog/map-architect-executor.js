@@ -29,6 +29,7 @@ import { extractCurrentTimeStr } from '../../public/scripts/extensions/multihog/
 import { loadArchitectSites, persistArchitectMap } from './map-architect-persist.js';
 import { NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 
 export const CREATE_AREA_MAP_TOOL_NAME = 'CreateAreaMap';
 const MAX_CORRECTION_ATTEMPTS = 1;
@@ -396,11 +397,12 @@ async function runCreateAreaMap(rawArgs, context) {
         return existingResult(existing);
     }
 
-    resolveProviderEndpoint(run.profile);
-    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const generationProfile = generationProfileFor(run, 'map-architect');
+    resolveProviderEndpoint(generationProfile);
+    const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const profile = {
-        ...asObject(run.profile),
-        config: { ...asObject(run.profile?.config), stream: false },
+        ...generationProfile,
+        config: { ...asObject(generationProfile.config), stream: false },
     };
     const story = recentStory(messages, lookbackTurns(settings), { sites: loaded.sites });
     const currentTime = currentTimeFrom(settings);

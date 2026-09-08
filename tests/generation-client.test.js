@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from '@jest/globals';
 import {
     applyRunSnapshotToMessages,
     applyRunSnapshotToChatIdentity,
+    buildConnectionManagerProfileDraft,
     buildGenerationProfileDraft,
     canStartServerGeneration,
     followGenerationEvents,
@@ -10,6 +11,7 @@ import {
     resolvePreferredProfileId,
     runServerGenerationTurn,
     startServerGeneration,
+    syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
 import { clearChatIdentity, getChatIdentity, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
 
@@ -68,6 +70,7 @@ describe('browser generation subscriber', () => {
             source: 'multihog:test',
             name: 'Sera',
             profileId: 'profile-1',
+            agentProfileIds: { 'state-tracker': 'tracker-profile' },
             mutationId: 'mut-1',
             fetchImpl,
             eventSourceFactory: fakeEventSource,
@@ -78,6 +81,7 @@ describe('browser generation subscriber', () => {
             body: {
                 chatId: 'chat-1', expectedRevision: 2, loadToken: 'token-2', mutationId: 'mut-1',
                 profileId: 'profile-1',
+                agentProfileIds: { 'state-tracker': 'tracker-profile' },
                 userMessage: { name: 'Sera', is_user: true, mes: 'Enter the mine.', extra: { source: 'multihog:test' } },
             },
         });
@@ -312,6 +316,51 @@ describe('browser generation subscriber', () => {
         });
         expect(requests[1].body.config).not.toHaveProperty('apiKey');
         expect(requests[1].body.secretRefs.apiKey).toBe('api_key_openai');
+    });
+
+    test('snapshots assigned agent connection profiles with their presets and no secret values', async () => {
+        const draft = buildConnectionManagerProfileDraft({
+            id: 'cm-router', name: 'Router', api: 'openrouter', model: 'small/model',
+            preset: 'Agent preset', 'secret-id': 'named-key',
+        }, { openrouter: { selected: 'openai', source: 'openrouter' } }, {
+            temp_openai: 0.2, openai_max_tokens: 1200, top_p_openai: 0.8, reasoning_effort: 'low',
+        });
+        expect(draft).toEqual({
+            name: 'Router', provider: 'openrouter',
+            config: { model: 'small/model', stream: false, temperature: 0.2, max_tokens: 1200,
+                top_p: 0.8, reasoning: { effort: 'low', exclude: true } },
+            secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
+        });
+
+        const requests = [];
+        const fetchImpl = async (url, init) => {
+            requests.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
+        };
+        const bindings = await syncAgentGenerationProfiles({
+            settings: { routerConnectionSource: 'profile', routerConnectionProfileId: 'cm-router',
+                routerCompletionPresetId: 'Agent preset' },
+            connectionProfiles: [{ id: 'cm-router', name: 'Router', api: 'openrouter', model: 'small/model',
+                'secret-id': 'named-key' }],
+            apiMap: { openrouter: { selected: 'openai', source: 'openrouter' } },
+            presetsByName: { 'Agent preset': { temp_openai: 0.2 } },
+            fetchImpl,
+        });
+        expect(bindings).toEqual({ 'lorebook-agent': 'st-agent-lorebook-agent' });
+        expect(requests[1].body).toMatchObject({
+            id: 'st-agent-lorebook-agent', provider: 'openrouter', expectedRevision: 0,
+            secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
+        });
+        expect(JSON.stringify(requests[1].body)).not.toContain('sk-');
+    });
+
+    test('fails closed instead of silently using Narrator for unsupported legacy agent sources', async () => {
+        const fetchImpl = async () => jsonResponse(200, { profiles: [] });
+        await expect(syncAgentGenerationProfiles({
+            settings: { mapRuntimeConnectionSource: 'ollama' },
+            fetchImpl,
+        })).rejects.toThrow('map-updater ollama connection is not available');
     });
 
     test('refreshes the connection snapshot and leaves a manual profile alone', async () => {

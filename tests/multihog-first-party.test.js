@@ -167,6 +167,30 @@ describe('first-party Multihog state', () => {
         expect(run.draft.payload).toMatchObject({ mes: '', extra: { streaming: true } });
     });
 
+    test('freezes independently assigned agent profiles into the generation run', () => {
+        const narrator = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'large/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'narrator-profile',
+        });
+        const tracker = multihog.saveGenerationProfile({
+            name: 'Tracker', provider: 'openai', config: { model: 'small/model', temperature: 0.1 },
+            secretRefs: { apiKey: 'api_key_openai' }, expectedRevision: 0, mutationId: 'tracker-profile',
+        });
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-agent-profiles', userMessage: { name: 'Player', is_user: true, mes: 'Proceed.' },
+            profileId: narrator.id, agentProfileIds: { 'state-tracker': tracker.id },
+        });
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.profile).toMatchObject({ provider: 'openrouter', config: { model: 'large/model' },
+            agentProfiles: { 'state-tracker': { provider: 'openai', config: { model: 'small/model', temperature: 0.1 } } } });
+        multihog.saveGenerationProfile({
+            id: tracker.id, name: 'Tracker changed', provider: 'openai', config: { model: 'different/model' },
+            secretRefs: { apiKey: 'api_key_openai' }, expectedRevision: 1, mutationId: 'tracker-profile-change',
+        });
+        expect(multihog.getGenerationRun(queued.runId).profile.agentProfiles['state-tracker'].config.model).toBe('small/model');
+    });
+
     test('retries a queued turn without duplicating its generated IDs or hitting its own barrier', () => {
         const request = {
             chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,

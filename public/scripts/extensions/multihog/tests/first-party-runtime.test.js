@@ -26,7 +26,7 @@ describe('first-party runtime', () => {
         const manifest = new URL('../manifest.json', import.meta.url);
         const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
         expect(existsSync(manifest)).toBe(false);
-        expect(core).toContain("import { initFirstPartyMultihog } from './scripts/multihog/runtime.js';");
+        expect(core).toMatch(/import\s*\{[^}]*\binitFirstPartyMultihog\b[^}]*}\s*from '\.\/scripts\/multihog\/runtime\.js';/s);
         expect(core).toContain('await initFirstPartyMultihog();');
     });
 

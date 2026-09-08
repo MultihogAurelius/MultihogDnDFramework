@@ -111,8 +111,8 @@ describe('tracker-only memo persistence', () => {
 
     it('rejects a field write captured for a different campaign', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
-        expect(() => saveCampaignFields('routerLastRunAt', { chatId: 'other-chat' }))
-            .toThrow('The campaign changed before its component write was captured.');
+        await expect(saveCampaignFields('routerLastRunAt', { chatId: 'other-chat' }))
+            .rejects.toThrow('The campaign changed before its component write was captured.');
     });
 
     it('deletes a stored override when a field returns to its factory default', async () => {

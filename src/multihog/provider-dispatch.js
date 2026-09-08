@@ -119,6 +119,9 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [] })
     }
     if (config.response_format) body.response_format = config.response_format;
     if (config.provider) body.provider = config.provider;
+    for (const key of ['presence_penalty', 'frequency_penalty', 'top_p', 'top_k', 'min_p', 'top_a', 'repetition_penalty', 'seed']) {
+        if (config[key] != null && Number.isFinite(Number(config[key]))) body[key] = Number(config[key]);
+    }
     if (String(snapshot.provider || '').toLowerCase() === 'openrouter') {
         body.reasoning = asObject(config.reasoning).exclude != null || asObject(config.reasoning).effort
             ? config.reasoning

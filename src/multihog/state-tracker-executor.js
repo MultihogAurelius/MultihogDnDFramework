@@ -7,6 +7,7 @@ import {
 } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 
 export const STATE_TRACKER_JOB_KIND = 'state-tracker';
 export const STATE_TRACKER_LEASE_MS = 3 * 60 * 1000;
@@ -103,12 +104,13 @@ export async function executeStateTrackerJob({
 }) {
     const run = repository.getGenerationRun(job.runId);
     if (run.status === 'aborted') return { status: 'aborted' };
-    resolveProviderEndpoint(run.profile);
-    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const generationProfile = generationProfileFor(run, STATE_TRACKER_JOB_KIND);
+    resolveProviderEndpoint(generationProfile);
+    const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const composed = composeStateTrackerMessages(repository, chats, run);
     const profile = {
-        ...asObject(run.profile),
-        config: { ...asObject(run.profile?.config), stream: false },
+        ...generationProfile,
+        config: { ...asObject(generationProfile.config), stream: false },
     };
     let text = '';
     try {

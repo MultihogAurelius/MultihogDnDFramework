@@ -29,6 +29,7 @@ import {
 import { commitDungeonMapTransaction, loadDungeonMapContext } from './dungeon-map-context.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 
 export const MAP_UPDATER_JOB_KIND = 'map-updater';
 export const MAP_UPDATER_LEASE_MS = 3 * 60 * 1000;
@@ -354,8 +355,10 @@ export async function executeMapUpdaterJob({
     const settings = mapUpdaterSettings(repository, run.chatId);
     if (settings.mapUpdaterEnabled === false) return completeSkip(repository, job, 'disabled');
     if (!isLocationMappingEnabled(settings)) return completeSkip(repository, job, 'location_mapping_off');
-    resolveProviderEndpoint(run.profile);
-    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const generationProfile = generationProfileFor(run, MAP_UPDATER_JOB_KIND);
+    const agentRun = { ...run, profile: generationProfile };
+    resolveProviderEndpoint(generationProfile);
+    const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const chatLength = messages.length;
     const currentRoot = (() => {
@@ -383,7 +386,7 @@ export async function executeMapUpdaterJob({
         let exitResult = null;
         if (pendingExitRoot) {
             exitResult = await runOccupancyPass({
-                repository, chats, lore, job, run, provider, secrets, settings, messages, chatLength,
+                repository, chats, lore, job, run: agentRun, provider, secrets, settings, messages, chatLength,
                 siteRoot: pendingExitRoot, trigger: 'site_exit', deferWatermark: occupancyDue,
             });
             mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: '' });
@@ -395,7 +398,7 @@ export async function executeMapUpdaterJob({
         let occupancy = null;
         if (occupancyDue) {
             occupancy = await runOccupancyPass({
-                repository, chats, lore, job, run, provider, secrets, settings, messages, chatLength,
+                repository, chats, lore, job, run: agentRun, provider, secrets, settings, messages, chatLength,
             });
             if (occupancy.siteRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: occupancy.siteRoot });
         }

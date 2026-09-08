@@ -6,6 +6,7 @@ import { stripDungeonMapSection } from '../../public/scripts/extensions/multihog
 import { selectWorldProgressionLocations, stampLocationAdvancement } from '../../public/scripts/extensions/multihog/world-progression-lib.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 
 export const WORLD_PROGRESSION_JOB_KINDS = Object.freeze(['world-progression', 'world-progression-recheck']);
 export const WORLD_PROGRESSION_LEASE_MS = 3 * 60 * 1000;
@@ -91,8 +92,9 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         return complete(repository, job, { changed: false, skipped: 'not_due' });
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
-    resolveProviderEndpoint(run.profile);
-    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const generationProfile = generationProfileFor(run, 'world-progression');
+    resolveProviderEndpoint(generationProfile);
+    const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     const catalog = lore.catalog({ scopeId });
     const selected = selectWorldProgressionLocations(locationDossiers(lore, catalog), {
@@ -111,7 +113,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const user = `## DESIGNATED LOCATIONS\n${locations.map(name => `- ${name}`).join('\n') || '(none; write Wider Currents only)'}\n\n## LOCATION DOSSIERS\n${selected.map(row => `# ${row.name}\n${row.text}`).join('\n\n') || '(none)'}\n\n## HISTORICAL WORLD REPORTS\n${historical || 'None.'}\n\n## RECENT NARRATIVE\n${recentNarrative(chats, run, settings.worldProgressionLookback) || 'None.'}\n\nWrite the report for ${periodLabel}.`;
     let report = '';
     try {
-        const profile = { ...asObject(run.profile), config: { ...asObject(run.profile?.config), stream: false } };
+        const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
         for await (const event of provider.dispatch({ profile, secrets, messages: [
             { role: 'system', content: system }, { role: 'user', content: user },
         ] })) if (event.type === 'delta' && event.text) report += event.text;

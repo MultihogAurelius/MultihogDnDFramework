@@ -156,6 +156,33 @@ describe('server-owned Narrator execution', () => {
         expect(serializedAuthority()).not.toContain(SECRET);
     });
 
+    test('a client can delete the generated message with the published post-finalization identity', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        await coordinator(scriptedProvider([
+            { type: 'delta', text: 'A removable reply.' },
+            { type: 'done', finishReason: 'stop' },
+        ])).waitForIdle();
+
+        const identity = chats.getLoadIdentity(chat.chatId);
+        const current = chats.getChat(chat.chatId);
+        expect(identity.revision).toBe(queued.revision + 1);
+        const result = chats.commitChat({
+            chatId: identity.chatId,
+            expectedRevision: identity.revision,
+            loadToken: identity.loadToken,
+            mutationId: 'delete-generated-message',
+            operations: [{
+                type: 'snapshot.replace',
+                metadata: current.metadata,
+                messages: current.messages.filter(message => message.message_id !== queued.assistantMessageId),
+            }],
+        });
+        expect(result.revision).toBe(identity.revision + 1);
+        expect(chats.getChat(chat.chatId).messages.map(message => message.message_id))
+            .toEqual([queued.userMessageId]);
+    });
+
     test('retries after an injected checkpoint fault without duplicating the assistant message', async () => {
         const queued = queue();
         queuedRunId = queued.runId;

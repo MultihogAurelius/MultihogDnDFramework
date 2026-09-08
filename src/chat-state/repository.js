@@ -354,7 +354,11 @@ export class ChatStateRepository {
     }
 
     #loadToken(chatId, revision) {
-        const payload = Buffer.from(json({ chatId, revision, nonce: crypto.randomUUID() })).toString('base64url');
+        // A token is scoped by the per-user secret, immutable chat ID, and exact
+        // revision. Keeping it deterministic lets long-lived generation streams
+        // publish the authoritative post-finalization identity without producing
+        // a different snapshot on every poll.
+        const payload = Buffer.from(json({ chatId, revision })).toString('base64url');
         const signature = crypto.createHmac('sha256', this.tokenSecret).update(payload).digest('base64url');
         return `${payload}.${signature}`;
     }
@@ -603,6 +607,17 @@ export class ChatStateRepository {
 
     #loadResponseIdentity(chatId, revision) {
         return { loadToken: this.#loadToken(chatId, revision) };
+    }
+
+    getLoadIdentity(chatId) {
+        const row = this.#chatRow(String(chatId || ''));
+        const revision = Number(row.revision);
+        return {
+            chatId: row.id,
+            name: row.display_name,
+            revision,
+            loadToken: this.#loadToken(row.id, revision),
+        };
     }
 
     #activeGenerationDraftMessageIds(chatId) {

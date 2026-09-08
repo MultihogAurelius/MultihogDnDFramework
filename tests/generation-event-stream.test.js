@@ -58,9 +58,11 @@ describe('durable generation event streams', () => {
                 secretRefs: { apiKey: 'api_key_openrouter' },
             },
             draft: { payload: { mes: '' } },
-        })).toEqual({
+        }, { revision: 4, loadToken: 'token-4' })).toEqual({
             id: 'run-1',
             chatId: 'chat-1',
+            chatRevision: 4,
+            loadToken: 'token-4',
             status: 'streaming',
             userMessageId: undefined,
             assistantMessageId: 'asst-1',

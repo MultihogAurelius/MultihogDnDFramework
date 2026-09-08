@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from '@jest/globals';
 
 import {
     applyRunSnapshotToMessages,
+    applyRunSnapshotToChatIdentity,
     buildGenerationProfileDraft,
     canStartServerGeneration,
     followGenerationEvents,
@@ -10,7 +11,7 @@ import {
     runServerGenerationTurn,
     startServerGeneration,
 } from '../public/scripts/generation-client.js';
-import { clearChatIdentity, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
+import { clearChatIdentity, getChatIdentity, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
 
 function fakeEventSource() {
     const listeners = new Map();
@@ -135,6 +136,16 @@ describe('browser generation subscriber', () => {
         });
         expect(messages[0].swipes).toEqual(['']);
         expect(messages[0].swipes.every(item => typeof item === 'string')).toBe(true);
+    });
+
+    test('adopts the authoritative chat revision committed by Narrator finalization', () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
+        applyRunSnapshotToChatIdentity({
+            chatId: 'chat-1', chatRevision: 3, loadToken: 'token-3', status: 'streaming',
+        });
+        expect(getChatIdentity()).toMatchObject({
+            chatId: 'chat-1', revision: 3, loadToken: 'token-3', state: 'loaded',
+        });
     });
 
     test('aborts a failed narrator barrier and retries queue once', async () => {

@@ -245,6 +245,15 @@ export function applyRunSnapshotToMessages(messages, run) {
     return messages;
 }
 
+/** Adopt revisions committed by this browser's server-owned generation run. */
+export function applyRunSnapshotToChatIdentity(run) {
+    const identity = getChatIdentity();
+    const revision = Number(run?.chatRevision || 0);
+    if (identity.state !== 'loaded' || run?.chatId !== identity.chatId
+        || revision < identity.revision || !run?.loadToken) return identity;
+    return setLoadedChatIdentity({ ...identity, revision, loadToken: run.loadToken });
+}
+
 function defaultEventSourceFactory(url) {
     if (typeof EventSource !== 'function') {
         throw new Error('EventSource is required to subscribe to generation events.');
@@ -409,6 +418,7 @@ export async function runServerGenerationTurn(options = {}) {
     const started = await startServerGeneration(options);
     options.view?.onQueued?.(started);
     for await (const event of started.events()) {
+        applyRunSnapshotToChatIdentity(event.data);
         options.view?.onEvent?.(event);
         if (event.type === 'generation:snapshot') {
             options.view?.onSnapshot?.(event.data);

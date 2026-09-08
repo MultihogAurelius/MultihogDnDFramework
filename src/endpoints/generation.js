@@ -11,6 +11,10 @@ function multihog(request) {
     return getMultihogRepository(request.user.directories.root);
 }
 
+function chatIdentity(request, chatId) {
+    return getChatStateRepository(request.user.directories).getLoadIdentity(chatId);
+}
+
 function sendError(response, error) {
     const status = Number(error?.status || 500);
     if (status >= 500) console.error('[Generation]', error);
@@ -31,7 +35,9 @@ router.get('/:runId/events', (request, response) => {
         const repository = multihog(request);
         const runId = String(request.params.runId || '');
         repository.getGenerationRun(runId);
-        streamGenerationEvents(request, response, repository, runId);
+        streamGenerationEvents(request, response, repository, runId, {
+            getChatIdentity: chatId => chatIdentity(request, chatId),
+        });
     } catch (error) {
         sendError(response, error);
     }
@@ -44,7 +50,8 @@ router.get('/:runId', (request, response) => {
         // spin forever seeing "no change" even when the run has actually finished or failed.
         response.set('Cache-Control', 'no-store');
         response.set('ETag', false);
-        response.json(publicGenerationRun(multihog(request).getGenerationRun(String(request.params.runId || ''))));
+        const run = multihog(request).getGenerationRun(String(request.params.runId || ''));
+        response.json(publicGenerationRun(run, chatIdentity(request, run.chatId)));
     } catch (error) {
         sendError(response, error);
     }

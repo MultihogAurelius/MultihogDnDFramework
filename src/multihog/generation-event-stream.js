@@ -5,12 +5,14 @@ export function isTerminalGenerationStatus(status) {
 }
 
 /** Public run view for SSE snapshots and HTTP poll. Omits secret-bearing profile fields. */
-export function publicGenerationRun(run) {
+export function publicGenerationRun(run, chatIdentity = null) {
     const snapshot = run && typeof run === 'object' ? run : {};
     const profile = snapshot.profile && typeof snapshot.profile === 'object' ? snapshot.profile : {};
     return {
         id: snapshot.id,
         chatId: snapshot.chatId,
+        chatRevision: chatIdentity?.revision == null ? undefined : Number(chatIdentity.revision),
+        loadToken: chatIdentity?.loadToken || undefined,
         status: snapshot.status,
         userMessageId: snapshot.userMessageId,
         assistantMessageId: snapshot.assistantMessageId,
@@ -83,11 +85,18 @@ export function streamGenerationEvents(request, response, repository, runId, opt
         polling = true;
         try {
             const batch = collectGenerationEventBatch(repository, runId, cursor);
-            for (const event of batch.events) writeEvent(response, event.type, event, event.sequence);
+            const chatIdentity = options.getChatIdentity?.(batch.run.chatId) || null;
+            for (const event of batch.events) {
+                const data = event.type === 'generation:finalized' && chatIdentity
+                    ? { ...event, chatRevision: Number(chatIdentity.revision), loadToken: chatIdentity.loadToken }
+                    : event;
+                writeEvent(response, event.type, data, event.sequence);
+            }
             cursor = batch.cursor;
-            const snapshot = JSON.stringify(publicGenerationRun(batch.run));
+            const publicRun = publicGenerationRun(batch.run, chatIdentity);
+            const snapshot = JSON.stringify(publicRun);
             if (snapshot !== lastSnapshot) {
-                writeEvent(response, 'generation:snapshot', publicGenerationRun(batch.run));
+                writeEvent(response, 'generation:snapshot', publicRun);
                 lastSnapshot = snapshot;
             }
             if (batch.terminal) {

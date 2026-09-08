@@ -2,17 +2,26 @@ import { createCreateAreaMapTool } from './map-architect-executor.js';
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { DETERMINISTIC_POST_TURN_KINDS, executePostTurnJob } from './post-turn-executor.js';
 import { executeMapUpdaterJob, MAP_UPDATER_LEASE_MS } from './map-updater-executor.js';
+import { executeMapEvolutionJob, MAP_EVOLUTION_LEASE_MS } from './map-evolution-executor.js';
+import { executeLorebookAgentJob, LOREBOOK_AGENT_LEASE_MS } from './lorebook-agent-executor.js';
 import { redactSecrets } from './provider-dispatch.js';
 import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
+import {
+    executeWorldProgressionJob,
+    WORLD_PROGRESSION_JOB_KINDS,
+    WORLD_PROGRESSION_LEASE_MS,
+} from './world-progression-executor.js';
 
 const CONTEXT_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
 const NARRATOR_JOB_KIND = 'narrator';
 const STATE_TRACKER_JOB_KIND = 'state-tracker';
 const MAP_UPDATER_JOB_KIND = 'map-updater';
+const MAP_EVOLUTION_JOB_KIND = 'map-evolution';
+const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 
 /**
- * Executes generation jobs that have a real server handler. Unimplemented
- * modeled agents stay queued and non-blocking.
+ * Executes the complete first-party generation graph. Each modeled pass either
+ * commits its result or records an explicit cadence/feature no-op.
  */
 export class GenerationCoordinator {
     constructor(repository, options = {}) {
@@ -98,6 +107,36 @@ export class GenerationCoordinator {
             });
             if (job) {
                 const execution = this.#runMapUpdater(job);
+                this.inFlight.set(job.id, execution);
+                completed++;
+            }
+        }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const job = this.repository.claimNextJob({
+                kinds: WORLD_PROGRESSION_JOB_KINDS, leaseMs: WORLD_PROGRESSION_LEASE_MS,
+            });
+            if (job) {
+                const execution = this.#runWorldProgression(job);
+                this.inFlight.set(job.id, execution);
+                completed++;
+            }
+        }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const job = this.repository.claimNextJob({
+                kinds: [MAP_EVOLUTION_JOB_KIND], leaseMs: MAP_EVOLUTION_LEASE_MS,
+            });
+            if (job) {
+                const execution = this.#runMapEvolution(job);
+                this.inFlight.set(job.id, execution);
+                completed++;
+            }
+        }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const job = this.repository.claimNextJob({
+                kinds: [LOREBOOK_AGENT_JOB_KIND], leaseMs: LOREBOOK_AGENT_LEASE_MS,
+            });
+            if (job) {
+                const execution = this.#runLorebookAgent(job);
                 this.inFlight.set(job.id, execution);
                 completed++;
             }
@@ -208,6 +247,49 @@ export class GenerationCoordinator {
         }
     }
 
+    async #runWorldProgression(job) {
+        await this.#runModeledAgent(job, executeWorldProgressionJob,
+            'World Progression', 'WORLD_PROGRESSION_EXECUTION_FAILED');
+    }
+
+    async #runMapEvolution(job) {
+        await this.#runModeledAgent(job, executeMapEvolutionJob,
+            'Map Evolution', 'MAP_EVOLUTION_EXECUTION_FAILED');
+    }
+
+    async #runLorebookAgent(job) {
+        await this.#runModeledAgent(job, executeLorebookAgentJob,
+            'Lorebook Agent', 'LOREBOOK_AGENT_EXECUTION_FAILED');
+    }
+
+    async #runModeledAgent(job, execute, label, fallbackCode) {
+        try {
+            await execute({
+                repository: this.repository,
+                chats: this.chats,
+                lore: this.lore,
+                job,
+                provider: this.provider,
+                directories: this.directories,
+                readSecret: this.readSecret,
+            });
+        } catch (error) {
+            try {
+                this.repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    error: { code: error.code || fallbackCode, message: redactSecrets(error.message, {}) },
+                });
+            } catch (completeError) {
+                if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
+                    console.error(`[Multihog] Failed to record ${label} job error.`, completeError);
+                }
+            }
+        } finally {
+            this.inFlight.delete(job.id);
+        }
+    }
+
     start() {
         if (this.running) return;
         this.running = true;
@@ -232,4 +314,11 @@ export class GenerationCoordinator {
     }
 }
 
-export { CONTEXT_JOB_KINDS as SUPPORTED_JOB_KINDS, NARRATOR_JOB_KIND, STATE_TRACKER_JOB_KIND, MAP_UPDATER_JOB_KIND };
+export {
+    CONTEXT_JOB_KINDS as SUPPORTED_JOB_KINDS,
+    NARRATOR_JOB_KIND,
+    STATE_TRACKER_JOB_KIND,
+    MAP_UPDATER_JOB_KIND,
+    MAP_EVOLUTION_JOB_KIND,
+    LOREBOOK_AGENT_JOB_KIND,
+};

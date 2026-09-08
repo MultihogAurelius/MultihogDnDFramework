@@ -1229,13 +1229,13 @@ export class ChatStateRepository {
                 const pipeline = [
                     ['map-and-relationships', [job.id], 1],
                     ['keyword-activation', [], 1],
-                    ['state-tracker', [], 0],
+                    ['state-tracker', [], 1],
                     ['combat-rng', [], 1],
-                    ['map-updater', [], 0],
-                    ['world-progression', [], 0],
-                    ['map-evolution', [], 0],
-                    ['lorebook-agent', [], 0],
-                    ['world-progression-recheck', [], 0],
+                    ['map-updater', [], 1],
+                    ['world-progression', [], 1],
+                    ['map-evolution', [], 1],
+                    ['lorebook-agent', [], 1],
+                    ['world-progression-recheck', [], 1],
                 ];
                 const jobIds = {};
                 for (const [kind] of pipeline) jobIds[kind] = crypto.randomUUID();

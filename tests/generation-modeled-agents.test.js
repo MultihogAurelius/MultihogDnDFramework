@@ -1,0 +1,162 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+
+import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
+import { extractDungeonMapSection, parseDungeonMapDocument } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
+
+const SECRET = 'sk-modeled-agent-test';
+
+describe('complete server-owned modeled-agent pipeline', () => {
+    let directories;
+    let app;
+    let chats;
+    let lore;
+    let multihog;
+    let chat;
+
+    beforeEach(() => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'generation-modeled-agents-'));
+        directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+            groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+        for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+        app = new AppStateRepository(root);
+        lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        multihog = new MultihogRepository(root);
+        chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Campaign', messages: [], mutationId: 'create' });
+        fs.writeFileSync(path.join(root, 'secrets.json'), JSON.stringify({ api_key_openrouter: SECRET }));
+    });
+
+    afterEach(() => {
+        multihog?.close();
+        chats?.close();
+        lore?.close();
+        app?.close();
+        fs.rmSync(directories.root, { recursive: true, force: true });
+    });
+
+    function commit(component, operations, mutationId) {
+        const current = multihog.getComponent('campaign', chat.chatId, component);
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component,
+            expectedRevision: current.revision, mutationId, operations });
+    }
+
+    function finalizedTurn() {
+        const profile = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'profile',
+        });
+        const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'queue', profileId: profile.id,
+            userMessage: { name: 'Player', is_user: true, mes: 'Ask after Captain Venn.' } });
+        const pre = multihog.claimNextJob();
+        multihog.completeJob({ jobId: pre.id, leaseToken: pre.leaseToken });
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'finalize', payload: { name: 'Narrator', is_user: false, mes: 'Sera looks up.' } });
+        return queued;
+    }
+
+    test('runs every scheduled pass and gives Lorebook Agent the complete inactive catalog', async () => {
+        const book = lore.replaceBook('Campaign_NPCs', { entries: { 0: {
+            uid: 0, key: ['Sera', 'Captain Venn'], comment: 'Sera Venn', content: 'Captain of the watch.',
+            extensions: { rpgCategory: 'NPC' },
+        } } }, { scopeId: chat.chatId });
+        const id = book.data.entries[0].extensions.multihogStableId;
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+            { type: 'set', path: 'routerCampaignPrefix', value: 'Campaign' },
+        ], 'campaign');
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
+            value: '[TIME]\nCurrent Time: 06:00 AM, Day 1\n[/TIME]' }], 'memo');
+        const requests = [];
+        const provider = { async *dispatch(request) {
+            requests.push(request);
+            if (request.tools?.some(tool => tool.function?.name === 'commit')) {
+                yield { type: 'tool_call', id: 'commit-1', name: 'commit', arguments: JSON.stringify({ activate: [id] }) };
+            } else {
+                yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                yield { type: 'done', finishReason: 'stop' };
+            }
+        } };
+        const queued = finalizedTurn();
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, provider,
+            readSecret: (_directories, key) => key === 'api_key_openrouter' ? SECRET : '' });
+        await worker.waitForIdle();
+
+        const run = multihog.getGenerationRun(queued.runId);
+        for (const kind of ['state-tracker', 'map-updater', 'world-progression', 'map-evolution',
+            'lorebook-agent', 'world-progression-recheck']) {
+            expect(run.jobs.find(job => job.kind === kind)).toMatchObject({ required: true, status: 'succeeded' });
+        }
+        expect(run.status).toBe('finalized');
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(id);
+        const loreRequest = requests.find(request => request.tools?.some(tool => tool.function?.name === 'commit'));
+        expect(loreRequest.messages.map(message => message.content).join('\n')).toContain(`${id} | Sera Venn | Sera; Captain Venn`);
+    });
+
+    test('persists a due World report and a due off-screen map evolution', async () => {
+        lore.replaceBook('Campaign_Locations', { entries: { 0: {
+            uid: 0, key: ['Old Ward'], comment: 'Old Ward', extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]\nThe old northern ward is watched by a tired militia.\n[/CORE]\n[MAP]\n${JSON.stringify({
+                version: 3, site: 'Old Ward', kind: 'SETTLEMENT',
+                areas: [{ id: 'square', name: 'Old Square', knowledge: 'KNOWN',
+                    geometry: ['An empty rain barrel.'], connections: [] }],
+                assets: [],
+            }, null, 2)}\n[/MAP]`,
+        } } }, { scopeId: chat.chatId });
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'routerCampaignPrefix', value: 'Campaign' },
+            { type: 'set', path: 'routerRunEvery', value: 99 },
+            { type: 'set', path: 'worldProgressionEnabled', value: true },
+            { type: 'set', path: 'worldProgressionIntervalHours', value: 12 },
+        ], 'campaign-due');
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
+            value: '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]' }], 'memo-due');
+        commit(MULTIHOG_COMPONENTS.SCHEDULER, [{ type: 'set', path: 'worldProgressionLastFiredPeriodLabel',
+            value: '06:00 AM, Day 1' }], 'wp-due');
+        commit(MULTIHOG_COMPONENTS.MAP, [{ type: 'set', path: 'mapEvolutionLastFiredBySite',
+            value: { 'old ward': '06:00 AM, Day 1' } }], 'evolution-due');
+        const requests = [];
+        const provider = { async *dispatch(request) {
+            requests.push(request);
+            const prompt = request.messages.map(message => message.content).join('\n');
+            if (prompt.includes('## DESIGNATED LOCATIONS')) {
+                yield { type: 'delta', text: 'The ward militia has begun rationing lamp oil as patrols lengthen.' };
+            } else if (prompt.includes('EVOLVE THIS MAP')) {
+                yield { type: 'delta', text: JSON.stringify({ operation_id: 'evo-old-ward-day2', operations: [{
+                    op: 'SET_AREA', area_id: 'square', geometry_append: ['A militia ration notice hangs by the well.'],
+                    evidence: 'EVOLVED', cause: 'The militia began rationing lamp oil.',
+                }] }) };
+            } else {
+                yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+            }
+            yield { type: 'done', finishReason: 'stop' };
+        } };
+        const queued = finalizedTurn();
+        await new GenerationCoordinator(multihog, { chats, lore, directories, provider,
+            readSecret: (_directories, key) => key === 'api_key_openrouter' ? SECRET : '' }).waitForIdle();
+
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'world-progression')).toMatchObject({
+            status: 'succeeded', output: expect.objectContaining({ changed: true }),
+        });
+        expect(run.jobs.find(job => job.kind === 'map-evolution')).toMatchObject({
+            status: 'succeeded', output: expect.objectContaining({ changed: true }),
+        });
+        expect(lore.catalog({ scopeId: chat.chatId }).some(row => row.category === 'WORLD')).toBe(true);
+        const location = Object.values(lore.getBook('Campaign_Locations').entries)[0];
+        const map = parseDungeonMapDocument(extractDungeonMapSection(location.content), 'Old Ward').document;
+        expect(map.areas[0].geometry).toContain('A militia ration notice hangs by the well.');
+        expect(requests.some(request => request.messages.some(message => String(message.content).includes('EVOLVE THIS MAP')))).toBe(true);
+    });
+});

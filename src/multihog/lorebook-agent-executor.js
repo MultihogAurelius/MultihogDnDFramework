@@ -1,0 +1,307 @@
+import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
+import { MODULE_BOOK_CATEGORY } from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
+import { buildKeyringText, isConcatenatedNameDump } from '../../public/scripts/extensions/multihog/src/state/lorebook-keyring.js';
+import { formatAgentChatLogFromIndex } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { MultihogStateError } from './errors.js';
+import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+
+export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
+export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
+const MAX_TOOL_ROUNDS = 5;
+
+function asObject(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function runtimeSettings(repository, chatId) {
+    const defaults = buildDefaultSettings();
+    const global = asObject(repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
+    const campaign = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value);
+    const tracker = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.TRACKER).value);
+    const scheduler = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER).value);
+    return { ...defaults, ...global, ...campaign, ...tracker, ...scheduler };
+}
+
+function enabledCategories(settings) {
+    const modules = asObject(settings.routerModules);
+    const stock = Object.values(modules)
+        .filter(module => module?.enabled !== false && module?.tag)
+        .map(module => String(module.tag).trim().toUpperCase());
+    const custom = (settings.routerCustomTags || [])
+        .filter(module => module?.enabled !== false && module?.tag)
+        .map(module => String(module.tag).trim().toUpperCase());
+    return [...new Set([...stock, ...custom])];
+}
+
+function categoryBook(category, settings, catalog, scopeBooks) {
+    const tag = String(category || 'WI').trim().toUpperCase() || 'WI';
+    const existing = catalog.find(row => String(row.category).toUpperCase() === tag)?.book;
+    if (existing) return existing;
+    const moduleKey = Object.entries(asObject(settings.routerModules))
+        .find(([, module]) => String(module?.tag || '').toUpperCase() === tag)?.[0];
+    const suffix = MODULE_BOOK_CATEGORY[moduleKey] || (tag === 'WI' ? 'Lore' : tag);
+    const matching = (scopeBooks || []).find(name => String(name).toLowerCase().endsWith(`_${String(suffix).toLowerCase()}`));
+    if (matching) return matching;
+    const prefix = String(settings.routerCampaignPrefix || '').trim();
+    return prefix ? `${prefix}_${suffix}` : suffix;
+}
+
+function toolDefinitions(categories) {
+    return [{
+        type: 'function',
+        function: {
+            name: 'grep_lore',
+            description: 'Search scoped entry bodies for one fact or short phrase. Never use search to establish whether an entity exists; the archive index is complete.',
+            parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+        },
+    }, {
+        type: 'function',
+        function: {
+            name: 'read_entry',
+            description: 'Read one archived entry body by immutable compact ID.',
+            parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+        },
+    }, {
+        type: 'function',
+        function: {
+            name: 'commit',
+            description: 'Atomically commit all lore and activation changes, then finish.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    record: { type: 'array', items: { type: 'object', properties: {
+                        label: { type: 'string' }, keys: { type: 'array', items: { type: 'string' } },
+                        content: { type: 'string' }, category: { type: 'string', enum: categories },
+                    }, required: ['label', 'content', 'category'] } },
+                    update: { type: 'array', items: { type: 'object', properties: {
+                        id: { type: 'string' }, content: { type: 'string' },
+                    }, required: ['id', 'content'] } },
+                    rewrite: { type: 'array', items: { type: 'object', properties: {
+                        id: { type: 'string' }, content: { type: 'string' },
+                    }, required: ['id', 'content'] } },
+                    consolidate: { type: 'array', items: { type: 'object', properties: {
+                        targets: { type: 'array', items: { type: 'string' } },
+                        survivor: { type: 'string' }, content: { type: 'string' },
+                    }, required: ['targets', 'survivor', 'content'] } },
+                    rename: { type: 'array', items: { type: 'object', properties: {
+                        id: { type: 'string' }, label: { type: 'string' }, keys: { type: 'array', items: { type: 'string' } },
+                    }, required: ['id'] } },
+                    activate: { type: 'array', items: { type: 'string' } },
+                    deactivate: { type: 'array', items: { type: 'string' } },
+                    delete_ids: { type: 'array', items: { type: 'string' } },
+                },
+            },
+        },
+    }];
+}
+
+function parseTextAction(value) {
+    const match = String(value || '').match(/Action\s*:\s*(grep_lore|read_entry|commit)\s*\(([\s\S]*)\)\s*$/i);
+    if (!match) return null;
+    try {
+        return { name: match[1].toLowerCase(), arguments: match[2].trim() || '{}' };
+    } catch {
+        return null;
+    }
+}
+
+function parseArguments(call) {
+    try {
+        const parsed = JSON.parse(String(call?.arguments || '{}').replace(/,\s*([}\]])/g, '$1'));
+        return asObject(parsed);
+    } catch {
+        throw new MultihogStateError('Lorebook Agent returned malformed tool arguments.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+    }
+}
+
+function activeMemory(lore, ids) {
+    return lore.readEntries(ids).map(row => `### [ACTIVE] ${row.entry.comment || row.label || row.id}\nID: ${row.id}\nContent: ${row.entry.content || ''}`)
+        .join('\n\n');
+}
+
+function storyWindow(messages, watermark, settings) {
+    const start = watermark > 0 && watermark < messages.length
+        ? watermark
+        : Math.max(0, messages.length - Math.max(2, Number(settings.routerLookback || 4) * 2));
+    return formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), watermark > 0);
+}
+
+function dueForPass(messages, settings) {
+    let watermark = Math.max(0, Number(settings.routerLastRunChatLength) || 0);
+    if (watermark > messages.length) watermark = 0;
+    const userTurns = messages.slice(watermark).filter(message => message?.is_user).length;
+    return { due: userTurns >= Math.max(1, Number(settings.routerRunEvery) || 1), watermark, userTurns };
+}
+
+function applyCommit(lore, run, job, args, settings, catalog) {
+    const scopeId = String(settings.lorebookScopeId || run.chatId);
+    const scope = lore.getScopeState(scopeId);
+    const scopeBooks = lore.listScopeBooks(scopeId);
+    const known = new Set(catalog.map(row => row.id));
+    const operations = [];
+    const createdRefs = [];
+    for (const record of args.record || []) {
+        const category = String(record?.category || '').toUpperCase();
+        if (!enabledCategories(settings).includes(category)) {
+            throw new MultihogStateError(`Lore category ${category || '(empty)'} is not enabled.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+        }
+        const operationIndex = operations.length;
+        operations.push({
+            op: 'create', book: categoryBook(category, settings, catalog, scopeBooks), category,
+            label: String(record.label || '').trim(), keys: (record.keys || []).map(String).slice(0, 6),
+            content: String(record.content || '').trim(),
+        });
+        createdRefs.push(`$created:${operationIndex}`);
+    }
+    const assertKnown = id => {
+        const value = String(id || '');
+        if (!known.has(value)) throw new MultihogStateError(`Unknown lore entry ID: ${value}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+        return value;
+    };
+    for (const update of args.update || []) operations.push({ op: 'append', id: assertKnown(update.id), content: update.content });
+    for (const rewrite of args.rewrite || []) operations.push({
+        op: 'replace', id: assertKnown(rewrite.id), content: rewrite.content,
+    });
+    for (const rename of args.rename || []) operations.push({
+        op: 'patch', id: assertKnown(rename.id),
+        ...(rename.label === undefined ? {} : { label: rename.label }),
+        ...(rename.keys === undefined ? {} : { keys: rename.keys }),
+    });
+    for (const id of args.delete_ids || []) operations.push({ op: 'delete', id: assertKnown(id) });
+
+    const consolidated = new Set();
+    for (const item of args.consolidate || []) {
+        const survivorId = assertKnown(item.survivor);
+        const targetIds = (item.targets || []).map(assertKnown).filter(id => id !== survivorId);
+        for (const id of targetIds) consolidated.add(id);
+        operations.push({ op: 'consolidate', survivorId, targetIds, content: item.content });
+    }
+
+    const pinned = new Set(scope.value.pinnedRouterKeys || []);
+    const deleted = new Set([...(args.delete_ids || []), ...consolidated]);
+    const deactivated = new Set((args.deactivate || []).filter(id => !pinned.has(id)));
+    const nextActive = [...new Set([
+        ...(scope.value.activeRouterKeys || []).filter(id => !deleted.has(id) && !deactivated.has(id)),
+        ...(args.activate || []).map(assertKnown),
+        ...createdRefs,
+    ])];
+    const nextState = {
+        ...scope.value,
+        activeRouterKeys: nextActive,
+        keywordActivatedKeys: (scope.value.keywordActivatedKeys || []).filter(id => !deleted.has(id)),
+        pinnedRouterKeys: (scope.value.pinnedRouterKeys || []).filter(id => !deleted.has(id)),
+        campaignBooks: [...new Set([...scopeBooks, ...operations.filter(op => op.op === 'create').map(op => op.book)])],
+        routerLog: [...(scope.value.routerLog || []), {
+            time: Date.now(), activate: args.activate || [], deactivate: args.deactivate || [],
+            record: createdRefs, delete: args.delete_ids || [], reason: 'Server-owned Lorebook Agent pass.',
+        }].slice(-100),
+    };
+    return lore.commitEntries({
+        scopeId, mutationId: `lorebook-agent:${job.id}`, operations,
+        scopeState: nextState, expectedScopeRevision: scope.revision,
+    });
+}
+
+function stampWatermark(repository, run, job, messages) {
+    const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+    repository.commitComponent({
+        scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.SCHEDULER,
+        expectedRevision: scheduler.revision, mutationId: `lorebook-agent-watermark:${job.id}`,
+        operations: [
+            { type: 'set', path: 'routerLastRunChatLength', value: messages.length },
+            { type: 'set', path: 'routerLastRunAt', value: Date.now() },
+        ],
+    });
+}
+
+/** Run one scheduled, server-owned Lorebook Agent pass with the complete inactive keyring. */
+export async function executeLorebookAgentJob({ repository, chats, lore, job, provider, directories, readSecret }) {
+    const run = repository.getGenerationRun(job.runId);
+    const settings = runtimeSettings(repository, run.chatId);
+    const messages = chats.getChat(run.chatId).messages || [];
+    if (settings.routerEnabled === false) {
+        return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'disabled' } });
+    }
+    if (settings.routerPaused) {
+        return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'paused' } });
+    }
+    const cadence = dueForPass(messages, settings);
+    if (!cadence.due) {
+        return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+            output: { skipped: 'not_due', turns: cadence.userTurns } });
+    }
+    if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
+    resolveProviderEndpoint(run.profile);
+    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const scopeId = String(settings.lorebookScopeId || run.chatId);
+    let catalog = lore.catalog({ scopeId });
+    const scope = lore.getScopeState(scopeId);
+    const activeIds = (scope.value.activeRouterKeys || []).filter(id => catalog.some(row => row.id === id));
+    const categories = enabledCategories(settings);
+    const keyring = buildKeyringText(catalog, activeIds);
+    const base = String(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.')
+        .replace(/\{\{campaignRoot\}\}/g, settings.routerCampaignPrefix || 'Campaign')
+        .replace(/\{\{(?!user\}\})[^}]+\}\}/g, '');
+    const system = `${base}\n\nYou are running as the first-party server-owned Lorebook Agent. ACTIVE MEMORY and ARCHIVE INDEX are the complete entity catalog. Never search to determine whether an entity exists. Use read_entry only for a compact ID already listed. Call commit exactly once when finished. Valid record categories: ${categories.join(', ') || 'none'}.`;
+    const user = [
+        `## ACTIVE MEMORY\n${activeMemory(lore, activeIds) || 'None.'}`,
+        `## ARCHIVE INDEX (COMPLETE INACTIVE CATALOG)\n${keyring || 'None.'}`,
+        `## TRACKER MEMO\n${settings.currentMemo || '(empty)'}`,
+        `## NARRATIVE SINCE LAST PASS\n${storyWindow(messages, cadence.watermark, settings) || '(none)'}`,
+    ].join('\n\n');
+    const conversation = [{ role: 'system', content: system }, { role: 'user', content: user }];
+    const tools = toolDefinitions(categories);
+    const profile = { ...asObject(run.profile), config: { ...asObject(run.profile?.config), stream: false } };
+    try {
+        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+            let content = '';
+            const calls = [];
+            for await (const event of provider.dispatch({ profile, secrets, messages: conversation, tools })) {
+                if (event.type === 'delta' && event.text) content += event.text;
+                if (event.type === 'tool_call') calls.push(event);
+            }
+            if (!calls.length) {
+                const fallback = parseTextAction(content);
+                if (fallback) calls.push(fallback);
+            }
+            if (!calls.length) throw new MultihogStateError('Lorebook Agent returned no action.', 'LOREBOOK_AGENT_NO_ACTION', 502);
+            const call = calls[0];
+            const args = parseArguments(call);
+            if (call.name === 'commit') {
+                const result = applyCommit(lore, run, job, args, settings, catalog);
+                stampWatermark(repository, run, job, messages);
+                return repository.completeJob({
+                    jobId: job.id, leaseToken: job.leaseToken,
+                    output: { changed: result.affectedIds.length > 0, affectedIds: result.affectedIds,
+                        undoAvailable: result.undoAvailable, projection: result.projection },
+                });
+            }
+            let observation;
+            if (call.name === 'read_entry') {
+                const row = lore.readEntries([String(args.id || '')])[0];
+                observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${row.entry.content || ''}` : 'Entry not found.';
+            } else if (call.name === 'grep_lore') {
+                if (isConcatenatedNameDump(args.query)) {
+                    observation = 'Do not search to establish existence. The archive index is the complete catalog.';
+                } else {
+                    const hits = lore.searchEntries(args.query, { scopeId, limit: 20 });
+                    observation = hits.length ? hits.map(row => `[${row.id}] ${row.label}: ${row.excerpt}`).join('\n') : 'No body matches.';
+                }
+            } else {
+                throw new MultihogStateError(`Unsupported Lorebook Agent tool: ${call.name}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+            }
+            conversation.push({ role: 'assistant', content: content || null, tool_calls: [{
+                id: call.id || `call-${round}`, type: 'function',
+                function: { name: call.name, arguments: call.arguments || '{}' },
+            }] });
+            conversation.push({ role: 'tool', tool_call_id: call.id || `call-${round}`, content: observation });
+            catalog = lore.catalog({ scopeId });
+        }
+    } catch (error) {
+        if (error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') throw error;
+        throw new MultihogStateError(redactSecrets(error.message, secrets), error.code || 'LOREBOOK_AGENT_FAILED',
+            error.status || 502, redactSecrets(error.details, secrets));
+    }
+    throw new MultihogStateError('Lorebook Agent exceeded its tool-turn limit.', 'LOREBOOK_AGENT_TURN_LIMIT', 502);
+}

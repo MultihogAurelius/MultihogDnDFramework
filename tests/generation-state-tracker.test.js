@@ -122,7 +122,9 @@ describe('server-owned State Tracker execution', () => {
         await worker.waitForIdle();
         const run = multihog.getGenerationRun(queued.runId);
         expect(run.jobs.find(job => job.kind === 'state-tracker')).toMatchObject({ status: 'succeeded' });
-        expect(run.jobs.find(job => job.kind === 'lorebook-agent')).toMatchObject({ status: 'queued' });
+        expect(run.jobs.find(job => job.kind === 'lorebook-agent')).toMatchObject({
+            required: true, status: 'succeeded', output: expect.objectContaining({ skipped: 'not_due' }),
+        });
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
             .toContain('Day 1, 08:15');
         expect(JSON.stringify(capture.last.messages)).not.toContain(SECRET);

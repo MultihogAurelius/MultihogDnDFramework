@@ -193,7 +193,7 @@ describe('server-owned Map Updater execution', () => {
             { type: 'done', finishReason: 'stop' },
         ], capture).waitForIdle();
         const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater');
-        expect(job.required).toBeFalsy();
+        expect(job.required).toBe(true);
         expect(job).toMatchObject({
             status: 'succeeded',
             output: expect.objectContaining({ skipped: 'location_mapping_off', changed: false }),
@@ -214,7 +214,7 @@ describe('server-owned Map Updater execution', () => {
             { type: 'done', finishReason: 'stop' },
         ], capture).waitForIdle();
         const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater');
-        expect(job.required).toBeFalsy();
+        expect(job.required).toBe(true);
         expect(job).toMatchObject({
             status: 'succeeded',
             output: expect.objectContaining({ skipped: 'not_due', changed: false }),
@@ -233,7 +233,7 @@ describe('server-owned Map Updater execution', () => {
         ], capture).waitForIdle();
         const run = multihog.getGenerationRun(queued.runId);
         const updater = run.jobs.find(job => job.kind === 'map-updater');
-        expect(updater.required).toBeFalsy();
+        expect(updater.required).toBe(true);
         expect(updater).toMatchObject({
             status: 'succeeded',
             output: expect.objectContaining({ changed: true, ok: true }),
@@ -260,7 +260,7 @@ describe('server-owned Map Updater execution', () => {
             { type: 'done', finishReason: 'stop' },
         ]).waitForIdle();
         const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater');
-        expect(job.required).toBeFalsy();
+        expect(job.required).toBe(true);
         expect(job).toMatchObject({
             status: 'succeeded',
             output: expect.objectContaining({ changed: false, noop: true }),
@@ -275,7 +275,7 @@ describe('server-owned Map Updater execution', () => {
         const queued = finalizeTurn();
         await worker([{ type: 'done', finishReason: 'stop' }]).waitForIdle();
         const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater');
-        expect(job.required).toBeFalsy();
+        expect(job.required).toBe(true);
         expect(job).toMatchObject({
             status: 'succeeded',
             output: expect.objectContaining({ changed: false, skipped: 'empty-response' }),

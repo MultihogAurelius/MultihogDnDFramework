@@ -397,7 +397,7 @@ describe('first-party Multihog state', () => {
         expect(multihog.getGenerationRun(queued.runId).jobs.filter(job => [
             'state-tracker', 'map-updater', 'world-progression', 'map-evolution',
             'lorebook-agent', 'world-progression-recheck',
-        ].includes(job.kind)).every(job => !job.required)).toBe(true);
+        ].includes(job.kind)).every(job => job.required)).toBe(true);
         let claimed;
         while ((claimed = multihog.claimNextJob())) {
             multihog.completeJob({ jobId: claimed.id, leaseToken: claimed.leaseToken, output: { ok: true } });
@@ -406,7 +406,7 @@ describe('first-party Multihog state', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
     });
 
-    test('executes deterministic post-turn jobs and leaves unimplemented agents queued', () => {
+    test('executes deterministic post-turn jobs before modeled agents', () => {
         const book = lorebooks.replaceBook('NPCs', {
             entries: { 0: { uid: 0, key: ['Mira'], comment: 'Mira', content: 'Ferry keeper.', extensions: { rpgCategory: 'NPC' } } },
         }, { scopeId: chat.chatId });
@@ -425,10 +425,10 @@ describe('first-party Multihog state', () => {
         });
         const worker = new GenerationCoordinator(multihog, { chats, lore: lorebooks });
         expect(worker.runOnce()).toBe(3);
-        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('streaming');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
         expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([miraId]);
         expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'lorebook-agent'))
-            .toMatchObject({ required: false, status: 'queued' });
+            .toMatchObject({ required: true, status: 'queued' });
     });
 });

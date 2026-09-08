@@ -1,4 +1,5 @@
 import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { OPENROUTER_HEADERS } from '../constants.js';
 import { MultihogStateError } from './errors.js';
 
 const PROVIDER_CHAT_URLS = Object.freeze({
@@ -101,6 +102,9 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [] })
         'Content-Type': 'application/json',
         ...asObject(config.headers),
     };
+    if (String(snapshot.provider || '').toLowerCase() === 'openrouter') {
+        Object.assign(headers, OPENROUTER_HEADERS);
+    }
     if (!String(headers.Authorization || '').replace(/^Bearer\s+/i, '').trim()) {
         throw new MultihogStateError('Generation profile is missing an API key reference.', 'PROVIDER_SECRET_MISSING', 409);
     }
@@ -115,6 +119,11 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [] })
     }
     if (config.response_format) body.response_format = config.response_format;
     if (config.provider) body.provider = config.provider;
+    if (String(snapshot.provider || '').toLowerCase() === 'openrouter') {
+        body.reasoning = asObject(config.reasoning).exclude != null || asObject(config.reasoning).effort
+            ? config.reasoning
+            : { exclude: config.includeReasoning !== true };
+    }
     const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);
     if (requestTools.length) body.tools = requestTools;
     return {
@@ -177,10 +186,13 @@ function completionEvents(message, finishReason) {
 async function* readSse(response) {
     const stream = response.body;
     if (!stream) return;
+    // Native fetch yields Uint8Array, not Buffer. Keep decoder state across
+    // chunks so a network boundary cannot corrupt a multibyte character.
+    const decoder = new TextDecoder();
     let buffer = '';
     for await (const chunk of stream) {
-        buffer += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
-        const parts = buffer.split('\n\n');
+        buffer += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
         buffer = parts.pop() ?? '';
         for (const part of parts) {
             const data = part.split('\n')

@@ -1068,8 +1068,8 @@ export class ChatStateRepository {
                 .run(nextRevision, now, id);
             this.database.prepare(`INSERT INTO chat_stream_drafts(
                 draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
-            ) VALUES (?, ?, ?, 'append', '{}', 1, ?, ?)`)
-                .run(draftId, id, assistantMessageId, nextRevision, now);
+            ) VALUES (?, ?, ?, 'append', ?, 1, ?, ?)`)
+                .run(draftId, id, assistantMessageId, json({ name: 'Narrator', mes: '', extra: { streaming: true } }), nextRevision, now);
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision, inputRevisions };
             this.database.prepare(`INSERT INTO multihog_generation_runs(

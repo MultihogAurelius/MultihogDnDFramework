@@ -4,6 +4,29 @@ export function isTerminalGenerationStatus(status) {
     return TERMINAL_RUN_STATUSES.has(String(status || ''));
 }
 
+/** Public run view for SSE snapshots and HTTP poll. Omits secret-bearing profile fields. */
+export function publicGenerationRun(run) {
+    const snapshot = run && typeof run === 'object' ? run : {};
+    const profile = snapshot.profile && typeof snapshot.profile === 'object' ? snapshot.profile : {};
+    return {
+        id: snapshot.id,
+        chatId: snapshot.chatId,
+        status: snapshot.status,
+        userMessageId: snapshot.userMessageId,
+        assistantMessageId: snapshot.assistantMessageId,
+        selectedVariantId: snapshot.selectedVariantId,
+        draftId: snapshot.draftId,
+        draft: snapshot.draft || null,
+        error: snapshot.error || null,
+        jobs: snapshot.jobs || [],
+        profile: {
+            id: profile.id || null,
+            provider: profile.provider || '',
+            config: { model: profile.config?.model || '' },
+        },
+    };
+}
+
 export function collectGenerationEventBatch(repository, runId, after = 0) {
     const run = repository.getGenerationRun(String(runId || ''));
     const cursor = Math.max(0, Number(after) || 0);
@@ -21,6 +44,7 @@ function writeEvent(response, event, data, id = null) {
     if (id != null) response.write(`id: ${id}\n`);
     response.write(`event: ${event}\n`);
     response.write(`data: ${JSON.stringify(data)}\n\n`);
+    response.flush?.();
 }
 
 /**
@@ -61,9 +85,9 @@ export function streamGenerationEvents(request, response, repository, runId, opt
             const batch = collectGenerationEventBatch(repository, runId, cursor);
             for (const event of batch.events) writeEvent(response, event.type, event, event.sequence);
             cursor = batch.cursor;
-            const snapshot = JSON.stringify(batch.run);
+            const snapshot = JSON.stringify(publicGenerationRun(batch.run));
             if (snapshot !== lastSnapshot) {
-                writeEvent(response, 'generation:snapshot', batch.run);
+                writeEvent(response, 'generation:snapshot', publicGenerationRun(batch.run));
                 lastSnapshot = snapshot;
             }
             if (batch.terminal) {
@@ -83,7 +107,10 @@ export function streamGenerationEvents(request, response, repository, runId, opt
     if (!closed) {
         pollTimer = setInterval(poll, pollIntervalMs);
         heartbeatTimer = setInterval(() => {
-            if (!closed) response.write(`: heartbeat ${Date.now()}\n\n`);
+            if (!closed) {
+                response.write(`: heartbeat ${Date.now()}\n\n`);
+                response.flush?.();
+            }
         }, heartbeatMs);
         pollTimer.unref?.();
         heartbeatTimer.unref?.();

@@ -920,8 +920,9 @@ export class MultihogRepository {
         const draftId = crypto.randomUUID();
         this.database.prepare(`INSERT INTO chat_stream_drafts(
             draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
-        ) VALUES (?, ?, ?, 'append', '{}', 1, ?, ?)`).run(
-            draftId, run.chat_id, run.assistant_message_id, Number(chat?.revision || 1), now);
+        ) VALUES (?, ?, ?, 'append', ?, 1, ?, ?)`).run(
+            draftId, run.chat_id, run.assistant_message_id,
+            serialize({ name: 'Narrator', mes: '', extra: { streaming: true } }), Number(chat?.revision || 1), now);
         this.database.prepare('UPDATE multihog_generation_runs SET draft_id = ?, updated_at = ? WHERE id = ?')
             .run(draftId, now, runId);
         return draftId;

@@ -70,6 +70,7 @@ describe('browser generation subscriber', () => {
             mutationId: 'mut-1',
             fetchImpl,
             eventSourceFactory: fakeEventSource,
+            pollIntervalMs: 0,
         });
         expect(requests[0]).toEqual({
             url: '/api/generation/start',
@@ -119,6 +120,23 @@ describe('browser generation subscriber', () => {
         expect(fakeEventSource.last.closed).toBe(true);
     });
 
+    test('coerces non-string narrator drafts into string swipes', () => {
+        const messages = [];
+        applyRunSnapshotToMessages(messages, {
+            assistantMessageId: 'asst-1',
+            status: 'streaming',
+            draft: { payload: { name: 'Narrator', mes: { text: 'nope' }, extra: { streaming: true } } },
+        });
+        expect(messages[0]).toMatchObject({
+            message_id: 'asst-1',
+            mes: '',
+            swipe_id: 0,
+            extra: { streaming: true },
+        });
+        expect(messages[0].swipes).toEqual(['']);
+        expect(messages[0].swipes.every(item => typeof item === 'string')).toBe(true);
+    });
+
     test('aborts a failed narrator barrier and retries queue once', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
         const requests = [];
@@ -146,6 +164,7 @@ describe('browser generation subscriber', () => {
             text: 'Keep walking.',
             fetchImpl,
             eventSourceFactory: fakeEventSource,
+            pollIntervalMs: 0,
         });
         expect(requests).toEqual([
             '/api/generation/start',
@@ -181,6 +200,7 @@ describe('browser generation subscriber', () => {
             text: 'Keep walking.',
             fetchImpl,
             eventSourceFactory: fakeEventSource,
+            pollIntervalMs: 0,
         });
         expect(requests).toEqual([
             '/api/generation/start',
@@ -201,6 +221,7 @@ describe('browser generation subscriber', () => {
             text: 'Look.',
             fetchImpl,
             eventSourceFactory: fakeEventSource,
+            pollIntervalMs: 0,
             view: {
                 onQueued: queued => seen.push(['queued', queued.runId]),
                 onDraft: draft => seen.push(['draft', draft.payload.mes]),
@@ -317,8 +338,41 @@ describe('browser generation subscriber', () => {
         expect(requests).toEqual([{ url: '/api/multihog/profiles' }]);
     });
 
+    test('completes a turn from HTTP snapshots if EventSource stays silent', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 1, loadToken: 'token-1' });
+        const fetchImpl = async (url) => {
+            if (url === '/api/generation/start') {
+                return jsonResponse(202, {
+                    chatId: 'chat-1', revision: 2, loadToken: 'token-2', runId: 'run-poll',
+                    userMessageId: 'user-1', assistantMessageId: 'asst-1', status: 'queued',
+                });
+            }
+            if (url === '/api/generation/run-poll') {
+                return jsonResponse(200, {
+                    id: 'run-poll', status: 'finalized', assistantMessageId: 'asst-1',
+                    draft: { payload: { name: 'Narrator', mes: 'From poll.' } },
+                });
+            }
+            return jsonResponse(500, { error: `unexpected ${url}` });
+        };
+        const seen = [];
+        await runServerGenerationTurn({
+            text: 'Look.',
+            fetchImpl,
+            eventSourceFactory: fakeEventSource,
+            pollIntervalMs: 20,
+            view: {
+                onSnapshot: run => seen.push(run.status),
+                onTerminal: run => seen.push(['terminal', run.draft.payload.mes]),
+            },
+        });
+        expect(seen).toContain('finalized');
+        expect(seen).toContainEqual(['terminal', 'From poll.']);
+        expect(fakeEventSource.last.closed).toBe(true);
+    });
+
     test('followGenerationEvents closes when the subscriber stops reading', async () => {
-        const stream = followGenerationEvents('run-9', { eventSourceFactory: fakeEventSource });
+        const stream = followGenerationEvents('run-9', { eventSourceFactory: fakeEventSource, pollIntervalMs: 0 });
         const iterator = stream.events();
         const first = iterator.next();
         fakeEventSource.last.emit('generation:snapshot', { status: 'streaming' });

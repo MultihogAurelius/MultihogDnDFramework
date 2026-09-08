@@ -63,6 +63,21 @@ async function postJson(url, body, { headers = {}, fetchImpl = globalThis.fetch 
     return result;
 }
 
+async function getJson(url, { headers = {}, fetchImpl = globalThis.fetch } = {}) {
+    const response = await fetchImpl(url, {
+        method: 'GET',
+        cache: 'no-store',
+        headers,
+    });
+    // A 304 has no body: a caching proxy or an ETag-aware server can send one even though the
+    // caller asked not to cache. Treat it as "nothing new" instead of an error so polling loops
+    // do not spin forever mistaking every revalidation for a failed request.
+    if (response.status === 304) return null;
+    const result = await readJson(response);
+    if (!response.ok) throw requestError(result, response.status, `Request failed with HTTP ${response.status}.`);
+    return result;
+}
+
 const PENDING_RETRY_DELAYS_MS = Object.freeze([150, 300, 500, 800, 1200]);
 
 function wait(ms) {
@@ -165,6 +180,44 @@ export async function resolvePreferredProfileId({
     return preferred?.id || null;
 }
 
+function asChatMessageText(value) {
+    return typeof value === 'string' ? value : '';
+}
+
+function snapshotKey(data) {
+    try {
+        return JSON.stringify({
+            status: data?.status || '',
+            revision: data?.draft?.revision || 0,
+            mes: asChatMessageText(data?.draft?.payload?.mes),
+            error: data?.error || null,
+            selectedVariantId: data?.selectedVariantId || null,
+        });
+    } catch {
+        return '';
+    }
+}
+
+/** Keep ST swipe fields as strings so regex/prompt dry-runs do not see object mes values. */
+export function ensureAssistantMessageShape(message, mes = message?.mes) {
+    if (!message || typeof message !== 'object') return message;
+    message.mes = asChatMessageText(mes);
+    message.swipes = Array.isArray(message.swipes) && message.swipes.length
+        ? message.swipes.map(item => asChatMessageText(item))
+        : [message.mes];
+    if (typeof message.swipe_id !== 'number' || message.swipe_id < 0 || message.swipe_id >= message.swipes.length) {
+        message.swipe_id = 0;
+    }
+    message.swipes[message.swipe_id] = message.mes;
+    if (!Array.isArray(message.swipe_info) || message.swipe_info.length < message.swipes.length) {
+        message.swipe_info = message.swipes.map(() => ({
+            send_date: message.send_date,
+            extra: {},
+        }));
+    }
+    return message;
+}
+
 export function applyRunSnapshotToMessages(messages, run) {
     if (!run || !Array.isArray(messages)) return messages;
     const assistantId = run.assistantMessageId;
@@ -181,7 +234,8 @@ export function applyRunSnapshotToMessages(messages, run) {
             };
             messages.push(assistant);
         }
-        assistant.mes = String(run.draft.payload.mes || '');
+        if (run.draft.payload.name) assistant.name = run.draft.payload.name;
+        ensureAssistantMessageShape(assistant, run.draft.payload.mes);
         assistant.extra = { ...assistant.extra, ...run.draft.payload.extra, streaming: run.status === 'streaming' };
     }
     if (assistantId && (run.status === 'finalized' || run.selectedVariantId || isTerminalGenerationStatus(run.status))) {
@@ -202,12 +256,17 @@ export function followGenerationEvents(runId, {
     eventSourceFactory = defaultEventSourceFactory,
     lastEventId = 0,
     onEvent,
+    fetchImpl = globalThis.fetch,
+    headers = {},
+    pollIntervalMs = 250,
 } = {}) {
     const url = Number(lastEventId) > 0
         ? `/api/generation/${runId}/events?after=${Number(lastEventId)}`
         : `/api/generation/${runId}/events`;
     const source = eventSourceFactory(url);
     let closed = false;
+    let pollTimer = null;
+    let lastPollKey = '';
     const waiters = [];
     const queued = [];
 
@@ -223,6 +282,7 @@ export function followGenerationEvents(runId, {
         if (typeof data === 'string') {
             try { data = JSON.parse(data); } catch { /* keep raw */ }
         }
+        if (type === 'generation:snapshot') lastPollKey = snapshotKey(data);
         push({
             type,
             data,
@@ -230,15 +290,50 @@ export function followGenerationEvents(runId, {
         });
     };
 
+    const MAX_CONSECUTIVE_POLL_FAILURES = 20;
+    let pollFailures = 0;
+    const pollSnapshot = async () => {
+        if (closed || pollIntervalMs <= 0) return;
+        try {
+            const data = await getJson(`/api/generation/${runId}`, { headers, fetchImpl });
+            pollFailures = 0;
+            if (closed || !data) return;
+            const key = snapshotKey(data);
+            if (!key || key === lastPollKey) return;
+            lastPollKey = key;
+            push({ type: 'generation:snapshot', data, id: null });
+        } catch (error) {
+            // EventSource remains the primary path; polling recovers when SSE is buffered or dropped.
+            // But if polling itself is broken (e.g. the run vanished), do not loop forever in silence.
+            pollFailures += 1;
+            if (pollFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+                if (pollTimer) clearInterval(pollTimer);
+                pollTimer = null;
+                handle('generation:error', {
+                    data: JSON.stringify({
+                        error: error?.message || 'Generation status polling failed repeatedly.',
+                        code: error?.code || 'GENERATION_POLL_FAILED',
+                    }),
+                });
+            }
+        }
+    };
+
     for (const type of EVENT_TYPES) {
         source.addEventListener?.(type, message => handle(type, message));
     }
     if (typeof source.onerror !== 'undefined') {
         source.onerror = () => {
-            if (Number(source.readyState) === 2) {
+            // A closed EventSource is not fatal when HTTP polling can still observe the run.
+            if (Number(source.readyState) === 2 && pollIntervalMs <= 0) {
                 handle('generation:error', { data: '{"error":"Generation event stream failed.","code":"GENERATION_STREAM_CLOSED"}' });
             }
         };
+    }
+    if (pollIntervalMs > 0) {
+        void pollSnapshot();
+        pollTimer = setInterval(() => { void pollSnapshot(); }, pollIntervalMs);
+        pollTimer.unref?.();
     }
 
     return {
@@ -246,6 +341,7 @@ export function followGenerationEvents(runId, {
         close() {
             if (closed) return;
             closed = true;
+            if (pollTimer) clearInterval(pollTimer);
             source.close?.();
             while (waiters.length) waiters.shift()(null);
         },
@@ -280,6 +376,7 @@ export async function startServerGeneration({
     fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory,
     onEvent,
+    pollIntervalMs = 250,
 } = {}) {
     const identity = getChatIdentity();
     if (!canStartServerGeneration(identity)) {
@@ -302,7 +399,9 @@ export async function startServerGeneration({
         queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl });
     }
     if (queued.chatId === identity.chatId) setLoadedChatIdentity({ ...identity, ...queued });
-    const stream = followGenerationEvents(queued.runId, { eventSourceFactory, onEvent });
+    const stream = followGenerationEvents(queued.runId, {
+        eventSourceFactory, onEvent, fetchImpl, headers, pollIntervalMs,
+    });
     return { ...queued, ...stream };
 }
 

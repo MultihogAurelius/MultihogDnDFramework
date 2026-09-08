@@ -108,7 +108,14 @@ const app = express();
 app.use(helmet({
     contentSecurityPolicy: false,
 }));
-app.use(compression());
+app.use(compression({
+    filter(req, res) {
+        const accept = String(req.headers.accept || '');
+        const type = String(res.getHeader('Content-Type') || '');
+        if (accept.includes('text/event-stream') || type.includes('text/event-stream')) return false;
+        return compression.filter(req, res);
+    },
+}));
 app.use(responseTime());
 
 app.use(bodyParser.json({ limit: '500mb' }));

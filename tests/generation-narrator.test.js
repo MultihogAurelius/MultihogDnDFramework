@@ -286,6 +286,9 @@ describe('server-owned Narrator execution', () => {
         };
         for await (const event of dispatcher.dispatch(request)) events.push(event);
         expect(seen[0].headers.Authorization).toBe(`Bearer ${SECRET}`);
+        expect(seen[0].headers['HTTP-Referer']).toBe('https://sillytavern.app');
+        expect(seen[0].headers['X-Title']).toBe('SillyTavern');
+        expect(seen[0].body.reasoning).toEqual({ exclude: true });
         expect(seen[0].url).toContain('openrouter.ai');
         expect(request.publicRequest.headers.Authorization).toBe('[redacted]');
         expect(JSON.stringify(request.publicRequest)).not.toContain(SECRET);

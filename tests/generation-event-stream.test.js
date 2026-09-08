@@ -4,6 +4,7 @@ import { jest } from '@jest/globals';
 import {
     collectGenerationEventBatch,
     isTerminalGenerationStatus,
+    publicGenerationRun,
     streamGenerationEvents,
 } from '../src/multihog/generation-event-stream.js';
 
@@ -21,10 +22,11 @@ function repository(statuses = ['queued']) {
 
 function responseRecorder() {
     return {
-        headers: {}, body: '', ended: false,
+        headers: {}, body: '', ended: false, flushed: 0,
         status() { return this; },
         setHeader(name, value) { this.headers[name] = value; },
         flushHeaders() {},
+        flush() { this.flushed += 1; },
         write(value) { this.body += value; },
         end() { this.ended = true; },
     };
@@ -42,6 +44,35 @@ describe('durable generation event streams', () => {
         expect(isTerminalGenerationStatus(status)).toBe(true);
     });
 
+    test('omits secret-bearing profile fields from public run snapshots', () => {
+        expect(publicGenerationRun({
+            id: 'run-1',
+            chatId: 'chat-1',
+            status: 'streaming',
+            assistantMessageId: 'asst-1',
+            promptSnapshot: { messages: [{ role: 'system', content: 'secret prompt' }] },
+            profile: {
+                id: 'p1',
+                provider: 'openrouter',
+                config: { model: 'test/model', apiKey: 'sk-live' },
+                secretRefs: { apiKey: 'api_key_openrouter' },
+            },
+            draft: { payload: { mes: '' } },
+        })).toEqual({
+            id: 'run-1',
+            chatId: 'chat-1',
+            status: 'streaming',
+            userMessageId: undefined,
+            assistantMessageId: 'asst-1',
+            selectedVariantId: undefined,
+            draftId: undefined,
+            draft: { payload: { mes: '' } },
+            error: null,
+            jobs: [],
+            profile: { id: 'p1', provider: 'openrouter', config: { model: 'test/model' } },
+        });
+    });
+
     test('replays from Last-Event-ID and closes only after a terminal snapshot', () => {
         jest.useFakeTimers();
         const request = new EventEmitter();
@@ -52,6 +83,7 @@ describe('durable generation event streams', () => {
             pollIntervalMs: 50, heartbeatMs: 1_000,
         });
         expect(response.body).toContain('id: 4');
+        expect(response.flushed).toBeGreaterThan(0);
         expect(response.ended).toBe(false);
         jest.advanceTimersByTime(50);
         expect(response.body).toContain('"status":"finalized"');

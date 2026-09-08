@@ -164,6 +164,7 @@ describe('first-party Multihog state', () => {
             expect.objectContaining({ kind: 'narrator', required: true, status: 'queued', dependencies: [queued.promptSnapshotJobId] }),
         ]));
         expect(stored.drafts).toEqual([expect.objectContaining({ draftId: queued.draftId })]);
+        expect(run.draft.payload).toMatchObject({ mes: '', extra: { streaming: true } });
     });
 
     test('retries a queued turn without duplicating its generated IDs or hitting its own barrier', () => {

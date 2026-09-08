@@ -309,6 +309,7 @@ import {
     abortServerGeneration,
     applyRunSnapshotToMessages,
     canStartServerGeneration,
+    ensureAssistantMessageShape,
     isTerminalGenerationStatus,
     resolvePreferredProfileId,
     runServerGenerationTurn,
@@ -1994,7 +1995,7 @@ async function submitThroughServerGeneration({ text, source }) {
                     };
                     chat.push(userMessage);
                     addOneMessage(userMessage);
-                    const assistantMessage = {
+                    const assistantMessage = ensureAssistantMessageShape({
                         name: name2,
                         is_user: false,
                         is_system: false,
@@ -2002,7 +2003,7 @@ async function submitThroughServerGeneration({ text, source }) {
                         send_date: Date.now(),
                         extra: { streaming: true },
                         message_id: queued.assistantMessageId,
-                    };
+                    }, '');
                     chat.push(assistantMessage);
                     addOneMessage(assistantMessage);
                 },
@@ -2880,6 +2881,7 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
     if (type === 'swipe') {
         // Forbidden black magic
         // This allows to use "continue" on user messages
+        if (typeof mes.mes !== 'string') mes.mes = '';
         mes.swipe_id ??= 0;
         mes.swipes ??= [mes.mes];
         //This keeps listeners intact.
@@ -7227,8 +7229,13 @@ export function ensureSwipes(message) {
         return updated;
     }
 
+    if (typeof message.mes !== 'string') {
+        message.mes = '';
+        updated = true;
+    }
+
     if (!Array.isArray(message.swipes)) {
-        message.swipes = [message.mes ?? ''];
+        message.swipes = [message.mes];
         updated = true;
     }
 

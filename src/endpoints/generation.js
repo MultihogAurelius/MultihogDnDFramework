@@ -1,7 +1,7 @@
 import express from 'express';
 
 import { getChatStateRepository } from '../chat-state/registry.js';
-import { streamGenerationEvents } from '../multihog/generation-event-stream.js';
+import { publicGenerationRun, streamGenerationEvents } from '../multihog/generation-event-stream.js';
 import { MultihogStateError } from '../multihog/errors.js';
 import { getMultihogRepository } from '../multihog/registry.js';
 
@@ -32,6 +32,19 @@ router.get('/:runId/events', (request, response) => {
         const runId = String(request.params.runId || '');
         repository.getGenerationRun(runId);
         streamGenerationEvents(request, response, repository, runId);
+    } catch (error) {
+        sendError(response, error);
+    }
+});
+
+router.get('/:runId', (request, response) => {
+    try {
+        // Disable conditional caching: express auto-computes an ETag for JSON bodies, which makes
+        // the browser send If-None-Match on every poll. A 304 has no body, so a naive client can
+        // spin forever seeing "no change" even when the run has actually finished or failed.
+        response.set('Cache-Control', 'no-store');
+        response.set('ETag', false);
+        response.json(publicGenerationRun(multihog(request).getGenerationRun(String(request.params.runId || ''))));
     } catch (error) {
         sendError(response, error);
     }

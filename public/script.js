@@ -1902,15 +1902,11 @@ export async function sendTextareaMessage({ inputText } = {}) {
                 text: textareaText,
                 source: hasProgrammaticInput ? 'send:programmatic' : 'send',
             });
-            if (started) {
-                showSwipeButtons();
-                return started;
-            }
+            showSwipeButtons();
+            return started;
         } catch (error) {
-            if (error?.code !== 'LOAD_TOKEN_REQUIRED' && error?.code !== 'NO_GENERATION_PROFILE') {
-                showSwipeButtons();
-                throw error;
-            }
+            showSwipeButtons();
+            throw error;
         }
     }
 
@@ -1953,8 +1949,14 @@ function reportServerGenerationFailure(error, run = {}) {
 }
 
 async function submitThroughServerGeneration({ text, source }) {
-    if (!canStartServerGeneration()) return null;
-    let profileId = null;
+    if (!canStartServerGeneration()) {
+        const error = new Error('The chat does not have a valid SQLite load token. Reload it before generating.');
+        error.code = 'LOAD_TOKEN_REQUIRED';
+        reportServerGenerationFailure(error);
+        throw error;
+    }
+    let profileId;
+    let agentProfileIds;
     try {
         profileId = await resolvePreferredProfileId({
             headers: getRequestHeaders(),
@@ -1964,22 +1966,26 @@ async function submitThroughServerGeneration({ text, source }) {
                 model: main_api === 'openai' ? getChatCompletionModel() : '',
             },
         });
+        if (!profileId) {
+            const error = new Error('No server-owned generation profile is available for the active connection.');
+            error.code = 'NO_GENERATION_PROFILE';
+            throw error;
+        }
+        const multihogSettings = await getFirstPartyMultihogSettings();
+        const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
+            .map(([name, index]) => [name, openai_settings?.[index]])
+            .filter(([, preset]) => preset && typeof preset === 'object'));
+        agentProfileIds = await syncAgentGenerationProfiles({
+            settings: multihogSettings,
+            connectionProfiles: extension_settings.connectionManager?.profiles || [],
+            apiMap: CONNECT_API_MAP,
+            presetsByName,
+            headers: getRequestHeaders(),
+        });
     } catch (error) {
-        console.warn('[Multihog] Server generation profiles are unavailable; using the browser generate path.', error);
-        return null;
+        reportServerGenerationFailure(error);
+        throw error;
     }
-    if (!profileId) return null;
-    const multihogSettings = await getFirstPartyMultihogSettings();
-    const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
-        .map(([name, index]) => [name, openai_settings?.[index]])
-        .filter(([, preset]) => preset && typeof preset === 'object'));
-    const agentProfileIds = await syncAgentGenerationProfiles({
-        settings: multihogSettings,
-        connectionProfiles: extension_settings.connectionManager?.profiles || [],
-        apiMap: CONNECT_API_MAP,
-        presetsByName,
-        headers: getRequestHeaders(),
-    });
     hideSwipeButtons();
     is_send_press = true;
     let showedStop = false;
@@ -2072,16 +2078,7 @@ async function submitThroughServerGeneration({ text, source }) {
 }
 
 registerUserMessageSubmitter(async ({ text, source }) => {
-    try {
-        const started = await submitThroughServerGeneration({ text, source });
-        if (started) return started;
-    } catch (error) {
-        if (error?.code === 'LOAD_TOKEN_REQUIRED' || error?.code === 'NO_GENERATION_PROFILE') {
-            return userInputGenerateMutex.update({ inputText: text });
-        }
-        throw error;
-    }
-    return userInputGenerateMutex.update({ inputText: text });
+    return submitThroughServerGeneration({ text, source });
 });
 
 /**

@@ -75,6 +75,17 @@ describe('first-party runtime', () => {
         expect(core).toContain('reportServerGenerationFailure');
         expect(core).toContain('cancelDebouncedChatSave()');
         expect(core).toContain('serverOwned: true');
+        expect(core).not.toContain('using the browser generate path');
+        const serverSubmission = core.slice(
+            core.indexOf('async function submitThroughServerGeneration'),
+            core.indexOf('registerUserMessageSubmitter(async'),
+        );
+        expect(serverSubmission).not.toContain('return null');
+        const submitter = core.slice(
+            core.indexOf('registerUserMessageSubmitter(async'),
+            core.indexOf('export function messageFormatting', core.indexOf('registerUserMessageSubmitter(async')),
+        );
+        expect(submitter).not.toContain('userInputGenerateMutex.update');
     });
 
     it('uses immutable lore scopes without slash-command activation', () => {

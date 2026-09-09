@@ -10,7 +10,6 @@ import { addLocaleData, getCurrentLocale, t } from './i18n.js';
 import { debounce_timeout } from './constants.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { SimpleMutex } from './util/SimpleMutex.js';
-import { composeFirstPartyPrompt } from './multihog/prompt-composer.js';
 
 export {
     getContext,
@@ -2030,14 +2029,6 @@ export async function runGenerationInterceptors(chat, contextSize, type) {
         aborted = true;
         exitImmediately = immediately;
     };
-
-    try {
-        await composeFirstPartyPrompt(chat, contextSize, abort, type);
-    } catch (error) {
-        console.error('Failed running first-party prompt composer', error);
-    }
-
-    if (exitImmediately) return aborted;
 
     for (const manifest of Object.values(manifests).filter(x => x.generate_interceptor).sort((a, b) => sortManifestsByOrder(a, b))) {
         const interceptorKey = manifest.generate_interceptor;

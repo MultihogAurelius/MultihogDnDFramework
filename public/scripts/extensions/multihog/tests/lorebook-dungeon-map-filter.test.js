@@ -34,10 +34,10 @@ The altar is visibly scorched.`,
         expect(routerSource).toContain('formatMappedSiteAgentNote');
         expect(routerSource).toContain('Map occupancy (areas, assets, routes, interiors) is maintained by the Map Updater');
         expect(routerSource).toContain('LOCATION_FOOTER_LAG_NOTE');
-        expect(hookSource).toContain('syncDungeonLoreAgentActivation');
-        expect(hookSource).toContain('buildMappedSitesInjection');
-        expect(hookSource).toContain('stripDungeonRealityBlocksFromPrompt');
-        expect(hookSource).toContain('runMapUpdaterPass');
+        expect(hookSource).not.toContain('syncDungeonLoreAgentActivation');
+        expect(hookSource).not.toContain('buildMappedSitesInjection');
+        expect(hookSource).not.toContain('stripDungeonRealityBlocksFromPrompt');
+        expect(hookSource).not.toContain('runMapUpdaterPass');
         expect(routerSource).toContain('const dungeonRealityEnabled = isLocationMappingEnabled');
         expect(immersionSource).toContain('isLocationMappingEnabled(s)');
         expect(defaultsSource).toContain('private \\`[MAP]...[/MAP]\\`');

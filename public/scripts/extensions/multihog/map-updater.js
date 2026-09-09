@@ -625,17 +625,3 @@ export async function runMapUpdaterPass({ isManual = false, lookback = null, bui
     }
 }
 
-/**
- * MESSAGE_SENT hook. SillyTavern awaits this event before assembling the main
- * narrator prompt, so a matched BUILDING receives hidden contents first.
- */
-export async function onMapUpdaterUserMessage(messageId) {
-    const ctx = SillyTavern.getContext();
-    const index = Number(messageId);
-    if (!Number.isInteger(index) || index !== (ctx.chat?.length || 0) - 1) return { skipped: 'not_latest_user_message' };
-    const message = ctx.chat?.[index];
-    if (!message?.is_user || message?.is_system) return { skipped: 'not_user_message' };
-    const buildingIntent = String(message.mes || '').trim();
-    if (!buildingIntent) return { skipped: 'empty_user_message' };
-    return runMapUpdaterPass({ buildingIntent });
-}

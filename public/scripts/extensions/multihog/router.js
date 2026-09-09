@@ -4045,8 +4045,7 @@ function computePeriodLabel(startMinutes, endMinutes, intervalHours) {
 
 /**
  * Standalone deterministic World Progression pass.
- * Called by maybeRunWorldProgression() in narrative-hooks.js when the in-world interval
- * has elapsed. Never invoked by the Lorebook Agent itself.
+ * Fired from the World Progression manual controls. Never invoked by the Lorebook Agent itself.
  *
  * @param {string} timeStr        - Raw time string from [TIME] block (e.g. "11:52 AM, Day 3")
  * @param {number} currentMinutes - Current in-world total minutes (from parseInWorldMinutes)

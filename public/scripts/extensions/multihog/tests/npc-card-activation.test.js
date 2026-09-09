@@ -6,26 +6,16 @@ const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
 
 describe('NPC card / lore activation after a newly created entry', () => {
-    it('injects agent-owned lore even when native keyword activation is on', () => {
-        const nativeGate = hooks.indexOf('if (isLorebookAgentRuntimeActive(settings) && !skipInjection)');
-        const agentOwned = hooks.indexOf('## ACTIVE LORE (AGENT)');
-        expect(nativeGate).toBeGreaterThanOrEqual(0);
-        expect(agentOwned).toBeGreaterThan(nativeGate);
-        const agentSlice = hooks.slice(nativeGate, agentOwned);
-        expect(agentSlice).toContain('Agent-owned entries');
-        expect(agentSlice).toContain('settings.routerNativeKeywordActivation');
-        expect(agentSlice).toContain('alreadyInjected = settings.routerNativeKeywordActivation');
-        expect(hooks).toContain('loreInjections += `\\n## ACTIVE LORE (AGENT)\\n${agentBlock.trim()}\\n`');
+    it('no longer injects agent-owned lore from the removed browser interceptor', () => {
+        expect(hooks).not.toContain('if (isLorebookAgentRuntimeActive(settings) && !skipInjection)');
+        expect(hooks).not.toContain('## ACTIVE LORE (AGENT)');
+        expect(hooks).not.toContain('alreadyInjected = settings.routerNativeKeywordActivation');
+        expect(hooks).not.toContain('loreInjections += `\\n## ACTIVE LORE (AGENT)\\n${agentBlock.trim()}\\n`');
     });
 
-    it('does not nest agent-owned injection inside the user-message content gate', () => {
-        const start = hooks.indexOf('composition must be read-only');
-        const agent = hooks.indexOf('const agentOwned = (settings.activeRouterKeys || [])');
-        expect(start).toBeGreaterThanOrEqual(0);
-        expect(agent).toBeGreaterThan(start);
-        const between = hooks.slice(start, agent);
-        expect(between).not.toMatch(/if \(content\) \{[\s\S]*const agentOwned/);
-        expect(between).toContain('if (isLorebookAgentRuntimeActive(settings) && !skipInjection)');
+    it('does not keep a user-message content gate for agent-owned injection', () => {
+        expect(hooks).not.toContain('composition must be read-only');
+        expect(hooks).not.toContain('const agentOwned = (settings.activeRouterKeys || [])');
     });
 
     it('records the NPCs book on campaignBooks and persists settings after Add NPC', () => {

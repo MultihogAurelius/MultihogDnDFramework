@@ -113,12 +113,11 @@ describe('effective system-prompt section state', () => {
         })).toBe(false);
     });
 
-    it('gates interceptor CYOA on the master power toggle', () => {
+    it('no longer injects CYOA from the removed browser interceptor', () => {
         const hooksSource = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
-        expect(hooksSource).toContain('isCyoaEnabled');
         expect(hooksSource).toContain('isLocationMappingEnabled');
-        expect(hooksSource).toContain('const cyoaActive = isCyoaEnabled(settings)');
-        expect(hooksSource).toContain('stripLeftoverCyoaAndPacingFromPrompt(chat)');
+        expect(hooksSource).not.toContain('const cyoaActive = isCyoaEnabled(settings)');
+        expect(hooksSource).not.toContain('stripLeftoverCyoaAndPacingFromPrompt(chat)');
         expect(hooksSource).not.toContain('CYOA / pacing tags can inject even when the State Tracker master toggle is off');
     });
     it('keeps the Components Persistent Maps checkbox as a live kill switch', () => {

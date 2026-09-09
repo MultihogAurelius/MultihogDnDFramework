@@ -1,5 +1,3 @@
-import { registerPromptContribution } from './prompt-composer.js';
-
 let initialization;
 
 function installStylesheet() {
@@ -16,9 +14,6 @@ export function initFirstPartyMultihog() {
     if (initialization) return initialization;
     initialization = (async () => {
         installStylesheet();
-        const hooks = await import('../extensions/multihog/narrative-hooks.js');
-        hooks.installInterceptor();
-        registerPromptContribution({ id: 'multihog', order: 100, compose: hooks.runMultihogPromptContribution });
         const module = await import('../extensions/multihog/index.js');
         await module.multihogReady;
     })();

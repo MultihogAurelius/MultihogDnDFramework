@@ -4,16 +4,13 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
 
 describe('relationship update pause boundary', () => {
-    it('processes chat-regex awards before the tracker pause return', () => {
-        const handlerStart = source.indexOf('export async function onGenerationEnded(');
-        const handlerEnd = source.indexOf('World Progression deterministic trigger', handlerStart);
+    it('keeps chat-regex awards on the swipe handler after the generation-ended scheduler is removed', () => {
+        expect(source).not.toContain('export async function onGenerationEnded(');
+        const handlerStart = source.indexOf('export async function handleRelationshipSwipeChange(');
+        const handlerEnd = source.indexOf('async function applyNarrativeRelationshipRegex(');
         const handler = source.slice(handlerStart, handlerEnd);
-        const regexCall = handler.indexOf('if (shouldProcessRegexRelationshipUpdates(settings))');
-        const pauseGate = handler.indexOf('if (settings.paused)');
-
         expect(handlerStart).toBeGreaterThanOrEqual(0);
-        expect(regexCall).toBeGreaterThanOrEqual(0);
-        expect(pauseGate).toBeGreaterThan(regexCall);
-        expect(handler.match(/await handleRelationshipSwipeChange\(\);/g)).toHaveLength(1);
+        expect(handler).toContain('RELATIONSHIP_UPDATE_MODES.REGEX');
+        expect(handler).toContain('await applyNarrativeRelationshipRegex(lastAiMsg, settings, ctx)');
     });
 });

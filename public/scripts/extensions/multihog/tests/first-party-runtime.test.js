@@ -49,7 +49,34 @@ describe('first-party runtime', () => {
     it('does not publish the Multihog prompt interceptor on globalThis', () => {
         const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
         expect(hooks).not.toContain('globalThis.rpgTrackerInterceptor');
-        expect(hooks).toContain('runMultihogPromptContribution');
+        expect(hooks).not.toContain('runMultihogPromptContribution');
+        expect(hooks).not.toContain('export function installInterceptor');
+    });
+
+    it('drops the obsolete browser-owned generation path', () => {
+        const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
+        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const runtime = readFileSync(new URL('../../../multihog/runtime.js', import.meta.url), 'utf8');
+        const extensions = readFileSync(new URL('../../../extensions.js', import.meta.url), 'utf8');
+        const updater = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
+        expect(runtime).not.toContain('installInterceptor');
+        expect(runtime).not.toContain('registerPromptContribution');
+        expect(runtime).not.toContain('runMultihogPromptContribution');
+        expect(extensions).not.toContain('composeFirstPartyPrompt');
+        expect(extensions).toContain('manifest.generate_interceptor');
+        expect(hooks).not.toContain('export function onGenerationStarted');
+        expect(hooks).not.toContain('export async function onGenerationEnded');
+        expect(hooks).not.toContain('export async function onMapArchitectAssistantMessage');
+        expect(hooks).not.toContain('maybeRunMapArchitectTextOpener');
+        expect(hooks).not.toContain('maybeRunWorldProgression');
+        expect(updater).not.toContain('export async function onMapUpdaterUserMessage');
+        expect(index).not.toContain('onGenerationStarted');
+        expect(index).not.toContain('onGenerationEnded');
+        expect(index).not.toContain('onMapArchitectAssistantMessage');
+        expect(index).not.toContain('onMapUpdaterUserMessage');
+        expect(index).not.toContain('installInterceptor');
+        expect(index).not.toContain('installRouterInterceptor');
+        expect(index).not.toContain('catchUpMapArchitectFence');
     });
 
     it('submits first-party player actions without synthetic chat DOM input', () => {
@@ -123,7 +150,7 @@ describe('first-party runtime', () => {
         ]) expect(sources).not.toContain(name);
         expect(sources).toContain('runtimeState.runStateModelPass');
         expect(sources).toContain('runtimeState.currentChatId');
-        expect(sources).toContain("reason: 'server_owned_turn'");
+        expect(sources).not.toContain('export async function onGenerationEnded');
     });
 
     it('publishes no Multihog runtime service through globalThis', () => {

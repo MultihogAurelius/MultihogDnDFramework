@@ -39,13 +39,9 @@ describe('stripCoreMarkersForNarrator', () => {
 });
 
 describe('buildInjectedEntryText (GM/narrator injection) strips CORE markers, router.js agent context does not', () => {
-    it('narrative-hooks.js imports stripCoreMarkersForNarrator and applies it before injecting entry content to the narrator', () => {
-        expect(source).toContain('stripCoreMarkersForNarrator');
-        expect(source).toContain('let content = stripCoreMarkersForNarrator(substituteLoreMacros(entry.content || \'\'));');
-    });
-
-    it('the underlying entry.content passed in is never mutated — only a local display copy is stripped', () => {
-        // buildInjectedEntryText must read from entry.content but never assign back to it.
+    it('no longer injects lore from the removed browser interceptor', () => {
+        expect(source).not.toContain('stripCoreMarkersForNarrator');
+        expect(source).not.toContain('function buildInjectedEntryText');
         expect(source).not.toMatch(/entry\.content\s*=\s*stripCoreMarkersForNarrator/);
     });
 });

@@ -1038,9 +1038,9 @@ describe('Map Evolution', () => {
         expect(updater).not.toContain('EVOLVED');
         expect(updater).not.toContain('groundMapsAfterWorldProgression');
 
-        expect(hooks).toContain('mapResult = await runMapUpdaterPass');
-        expect(hooks.indexOf('mapResult = await runMapUpdaterPass')).toBeLessThan(hooks.indexOf('await maybeRunWorldProgression()'));
-        expect(hooks.indexOf('await maybeRunWorldProgression()')).toBeLessThan(hooks.indexOf('await maybeRunMapEvolution()'));
+        expect(hooks).not.toContain('mapResult = await runMapUpdaterPass');
+        expect(hooks).not.toContain('await maybeRunWorldProgression()');
+        expect(hooks).not.toContain('await maybeRunMapEvolution()');
         expect(hooks).not.toContain('groundMapsAfterWorldProgression');
         expect(hooks).toContain('maybeRollbackMapEvolutionForSwipe');
         expect(hooks).toContain('stopMapEvolutionPass()');
@@ -1098,7 +1098,7 @@ describe('Map Evolution', () => {
         expect(defaultsSource).toContain('mapEvolutionNarratorCommitTokens: 2000');
         expect(indexSource).toContain('rpg_map_evolution_lookback');
         expect(indexSource).toContain('rpg_map_evolution_narrator_commit_tokens');
-        expect(hooks).toContain('mapEvolutionNarratorCommitTokens');
+        expect(hooks).not.toContain('mapEvolutionNarratorCommitTokens');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_compress_prompt"');
         expect(evolution).toContain('Number(settings.mapEvolutionMaxTokens) || 25000');
         expect(evolution).toContain('formatMapEvolutionRecentStory');

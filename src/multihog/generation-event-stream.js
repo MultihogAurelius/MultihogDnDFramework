@@ -21,6 +21,7 @@ export function publicGenerationRun(run, chatIdentity = null) {
         draft: snapshot.draft || null,
         error: snapshot.error || null,
         jobs: snapshot.jobs || [],
+        inputRevisions: snapshot.inputRevisions || {},
         profile: {
             id: profile.id || null,
             provider: profile.provider || '',

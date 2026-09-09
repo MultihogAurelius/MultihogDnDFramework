@@ -311,9 +311,12 @@ import {
     abortServerGeneration,
     applyRunSnapshotToMessages,
     canStartServerGeneration,
+    continueServerGenerationStale,
     ensureAssistantMessageShape,
+    getServerGeneration,
     isTerminalGenerationStatus,
     resolvePreferredProfileId,
+    retryServerGeneration,
     runServerGenerationTurn,
     syncAgentGenerationProfiles,
 } from './scripts/generation-client.js';
@@ -1948,6 +1951,56 @@ function reportServerGenerationFailure(error, run = {}) {
     if (run.assistantMessageId) removeEmptyServerAssistant(run.assistantMessageId);
 }
 
+let turnBarrierReviewPromise = null;
+
+async function reviewFailedTurnBarrier(error) {
+    const runId = String(error?.runId || error?.details?.runId
+        || error?.details?.jobs?.find(job => job.runId)?.runId || '');
+    if (!runId) return false;
+    if (turnBarrierReviewPromise) return turnBarrierReviewPromise;
+    turnBarrierReviewPromise = (async () => {
+        const run = await getServerGeneration(runId, { headers: getRequestHeaders() });
+        const failedJobs = (run.jobs || []).filter(job => job.required && job.status === 'failed');
+        if (!failedJobs.length) return false;
+        const items = failedJobs.map(job => {
+            const kind = escapeHtml(String(job.kind || 'Agent'));
+            const failure = escapeHtml(String(job.error?.message || job.error?.code || 'Failed'));
+            return `<li><strong>${kind}</strong>: ${failure}</li>`;
+        }).join('');
+        const result = await Popup.show.confirm(
+            t`Required turn processing failed`,
+            `<p>${t`The reply is safely committed, but required post-turn agents did not finish. New generation remains blocked until these jobs are retried or explicitly waived.`}</p><ul>${items}</ul>`,
+            {
+                okButton: t`Retry failed agents`,
+                cancelButton: t`Keep generation blocked`,
+                defaultResult: POPUP_RESULT.AFFIRMATIVE,
+                customButtons: [{
+                    text: t`Continue with stale state`,
+                    result: POPUP_RESULT.CUSTOM1,
+                }],
+            },
+        );
+        if (result === POPUP_RESULT.AFFIRMATIVE) {
+            await retryServerGeneration(runId, { headers: getRequestHeaders() });
+            toastr.info(t`Failed agents were queued for retry.`, t`Turn processing`);
+            return true;
+        }
+        if (result === POPUP_RESULT.CUSTOM1) {
+            await continueServerGenerationStale(runId, {
+                jobIds: failedJobs.map(job => job.id),
+                inputRevisions: run.inputRevisions || {},
+                headers: getRequestHeaders(),
+            });
+            toastr.warning(t`Generation was unblocked with stale derived state.`, t`Turn processing`);
+            return true;
+        }
+        return false;
+    })().finally(() => {
+        turnBarrierReviewPromise = null;
+    });
+    return turnBarrierReviewPromise;
+}
+
 async function submitThroughServerGeneration({ text, source }) {
     if (!canStartServerGeneration()) {
         const error = new Error('The chat does not have a valid SQLite load token. Reload it before generating.');
@@ -1990,6 +2043,7 @@ async function submitThroughServerGeneration({ text, source }) {
     is_send_press = true;
     let showedStop = false;
     let reportedFailure = false;
+    let terminalFailure = null;
     try {
         await eventSource.emit(event_types.GENERATION_STARTED, 'normal');
         showStopButton();
@@ -2038,10 +2092,29 @@ async function submitThroughServerGeneration({ text, source }) {
                 },
                 onFailed(event) {
                     reportedFailure = true;
+                    terminalFailure = event;
                     reportServerGenerationFailure(event, event);
+                },
+                onTerminal(run) {
+                    if (!['failed', 'barrier_failed'].includes(run.status) || reportedFailure) return;
+                    reportedFailure = true;
+                    terminalFailure = {
+                        message: run.error?.message || 'Required post-turn work failed.',
+                        code: run.error?.code || 'TURN_BARRIER_FAILED',
+                        runId: run.id,
+                        details: { runId: run.id, jobs: run.jobs || [] },
+                    };
+                    reportServerGenerationFailure(terminalFailure, run);
                 },
             },
         });
+        if (terminalFailure) {
+            const error = new Error(terminalFailure.message || terminalFailure.error
+                || terminalFailure.payload?.message || 'Required post-turn work failed.');
+            error.code = terminalFailure.code || terminalFailure.payload?.code || 'TURN_BARRIER_FAILED';
+            error.details = terminalFailure.details || terminalFailure.payload?.details;
+            throw error;
+        }
         const assistant = chat.find(message => message.message_id === started.assistantMessageId);
         if (!reportedFailure && assistant && !String(assistant.mes || '').trim()) {
             reportedFailure = true;
@@ -2055,18 +2128,17 @@ async function submitThroughServerGeneration({ text, source }) {
         if (!reportedFailure) {
             reportServerGenerationFailure(error, { assistantMessageId: chat.at(-1)?.message_id });
         }
-        throw error;
-    } finally {
-        const runId = activeServerRunId;
-        activeServerRunId = null;
-        is_send_press = false;
-        if (reportedFailure && runId) {
+        if (error?.code === 'TURN_BARRIER_FAILED') {
             try {
-                await abortServerGeneration(runId, { headers: getRequestHeaders() });
-            } catch {
-                // The next send still clears an uncommitted failed Narrator.
+                await reviewFailedTurnBarrier(error);
+            } catch (recoveryError) {
+                toastr.error(recoveryError?.message || t`Turn recovery failed.`, t`Turn processing`);
             }
         }
+        throw error;
+    } finally {
+        activeServerRunId = null;
+        is_send_press = false;
         if (showedStop) hideStopButton();
         if (!reportedFailure) {
             await eventSource.emit(event_types.GENERATION_ENDED, 'normal', { serverOwned: true });

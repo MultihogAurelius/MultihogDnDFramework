@@ -15,6 +15,19 @@ test('provider requests preserve snapshotted sampler policy', () => {
     });
 });
 
+test('provider requests repair legacy SillyTavern reasoning values', () => {
+    const automatic = buildProviderRequest({
+        profile: { provider: 'openrouter', config: { model: 'test/model', reasoning: { effort: 'auto', exclude: false } } },
+        secrets: { apiKey: 'secret' }, messages: [],
+    });
+    expect(automatic.body.reasoning).toEqual({ exclude: false });
+    const minimum = buildProviderRequest({
+        profile: { provider: 'openrouter', config: { model: 'test/model', reasoning: { effort: 'min', exclude: true } } },
+        secrets: { apiKey: 'secret' }, messages: [],
+    });
+    expect(minimum.body.reasoning).toEqual({ effort: 'minimal', exclude: true });
+});
+
 test('provider console traces contain the exact body but redact secrets and authenticated URLs', () => {
     const trace = providerRequestTrace({ purpose: 'state-tracker', runId: 'run-1', jobId: 'job-1' }, {
         url: 'https://user:password@example.test/v1/chat?api_key=secret-value&region=eu',

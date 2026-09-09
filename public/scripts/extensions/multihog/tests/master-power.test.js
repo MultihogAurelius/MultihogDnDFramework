@@ -71,7 +71,7 @@ describe('master framework power button', () => {
 
     it('gates interceptor lore injection and generation-ended LA on the master helper', () => {
         expect(hooksSource).toContain('const routerActive = isLorebookAgentRuntimeActive(settings)');
-        expect(hooksSource).toContain('if (isLorebookAgentRuntimeActive(settings) && !settings.routerNativeKeywordActivation && content)');
+        expect(hooksSource).toContain('composition must be read-only');
         expect(hooksSource).toContain('if (isLorebookAgentRuntimeActive(settings) && !skipInjection)');
         expect(hooksSource).toContain('if (isLorebookAgentRuntimeActive(settings) && !settings.routerNativeKeywordActivation)');
         expect(hooksSource).toContain('if (!settings.worldProgressionEnabled || !isLorebookAgentRuntimeActive(settings)) return');

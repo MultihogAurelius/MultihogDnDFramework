@@ -8,6 +8,7 @@ import {
     canStartServerGeneration,
     followGenerationEvents,
     isTerminalGenerationStatus,
+    normalizeServerReasoningEffort,
     resolvePreferredProfileId,
     runServerGenerationTurn,
     startServerGeneration,
@@ -152,41 +153,27 @@ describe('browser generation subscriber', () => {
         });
     });
 
-    test('aborts a failed narrator barrier and retries queue once', async () => {
+    test('leaves a committed failed turn barrier for explicit recovery', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
         const requests = [];
-        let starts = 0;
-        const fetchImpl = async (url, init) => {
+        const fetchImpl = async (url) => {
             requests.push(url);
             if (url === '/api/generation/start') {
-                starts += 1;
-                if (starts === 1) {
-                    return jsonResponse(409, {
-                        error: 'Required post-turn work failed.',
-                        code: 'TURN_BARRIER_FAILED',
-                        details: { jobs: [{ id: 'job-1', runId: 'run-old', kind: 'narrator' }] },
-                    });
-                }
-                return jsonResponse(202, {
-                    chatId: 'chat-1', revision: 3, loadToken: 'token-3', runId: 'run-new',
-                    userMessageId: 'user-1', assistantMessageId: 'asst-1',
+                return jsonResponse(409, {
+                    error: 'Required post-turn work failed.',
+                    code: 'TURN_BARRIER_FAILED',
+                    details: { jobs: [{ id: 'job-1', runId: 'run-old', kind: 'state-tracker' }] },
                 });
             }
-            if (url === '/api/generation/run-old/abort') return jsonResponse(200, { aborted: true });
             return jsonResponse(500, { error: `unexpected ${url}` });
         };
-        const started = await startServerGeneration({
+        await expect(startServerGeneration({
             text: 'Keep walking.',
             fetchImpl,
             eventSourceFactory: fakeEventSource,
             pollIntervalMs: 0,
-        });
-        expect(requests).toEqual([
-            '/api/generation/start',
-            '/api/generation/run-old/abort',
-            '/api/generation/start',
-        ]);
-        expect(started.runId).toBe('run-new');
+        })).rejects.toMatchObject({ code: 'TURN_BARRIER_FAILED' });
+        expect(requests).toEqual(['/api/generation/start']);
     });
 
     test('retries a pending turn barrier until required post-turn work finishes', async () => {
@@ -353,6 +340,19 @@ describe('browser generation subscriber', () => {
             secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
         });
         expect(JSON.stringify(requests[1].body)).not.toContain('sk-');
+    });
+
+    test('normalizes SillyTavern reasoning values for server-owned agent profiles', () => {
+        expect(normalizeServerReasoningEffort('auto')).toBe('');
+        expect(normalizeServerReasoningEffort('min')).toBe('minimal');
+        expect(normalizeServerReasoningEffort('xhigh')).toBe('xhigh');
+        expect(normalizeServerReasoningEffort('unexpected')).toBe('');
+        const draft = buildConnectionManagerProfileDraft({
+            name: 'Router', api: 'openrouter', model: 'small/model',
+        }, { openrouter: { selected: 'openai', source: 'openrouter' } }, {
+            reasoning_effort: 'auto', show_thoughts: true,
+        });
+        expect(draft.config).not.toHaveProperty('reasoning');
     });
 
     test('fails closed instead of silently using Narrator for unsupported legacy agent sources', async () => {

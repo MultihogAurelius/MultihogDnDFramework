@@ -7,7 +7,7 @@ const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.me
 
 describe('NPC card / lore activation after a newly created entry', () => {
     it('injects agent-owned lore even when native keyword activation is on', () => {
-        const nativeGate = hooks.indexOf('if (isLorebookAgentRuntimeActive(settings) && !settings.routerNativeKeywordActivation && content)');
+        const nativeGate = hooks.indexOf('if (isLorebookAgentRuntimeActive(settings) && !skipInjection)');
         const agentOwned = hooks.indexOf('## ACTIVE LORE (AGENT)');
         expect(nativeGate).toBeGreaterThanOrEqual(0);
         expect(agentOwned).toBeGreaterThan(nativeGate);
@@ -19,7 +19,7 @@ describe('NPC card / lore activation after a newly created entry', () => {
     });
 
     it('does not nest agent-owned injection inside the user-message content gate', () => {
-        const start = hooks.indexOf('let triggered = [];');
+        const start = hooks.indexOf('composition must be read-only');
         const agent = hooks.indexOf('const agentOwned = (settings.activeRouterKeys || [])');
         expect(start).toBeGreaterThanOrEqual(0);
         expect(agent).toBeGreaterThan(start);

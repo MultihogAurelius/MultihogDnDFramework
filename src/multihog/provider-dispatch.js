@@ -32,6 +32,19 @@ function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
+const PROVIDER_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+/** Normalize stored profiles defensively, including snapshots created by older clients. */
+export function normalizeProviderReasoning(value) {
+    const source = asObject(value);
+    const reasoning = {};
+    const effort = String(source.effort || '').trim().toLowerCase();
+    if (effort === 'min') reasoning.effort = 'minimal';
+    else if (PROVIDER_REASONING_EFFORTS.has(effort)) reasoning.effort = effort;
+    if (source.exclude != null) reasoning.exclude = Boolean(source.exclude);
+    return reasoning;
+}
+
 function secretValues(secrets) {
     return Object.values(asObject(secrets))
         .map(value => String(value || ''))
@@ -126,8 +139,9 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [] })
         if (config[key] != null && Number.isFinite(Number(config[key]))) body[key] = Number(config[key]);
     }
     if (String(snapshot.provider || '').toLowerCase() === 'openrouter') {
-        body.reasoning = asObject(config.reasoning).exclude != null || asObject(config.reasoning).effort
-            ? config.reasoning
+        const reasoning = normalizeProviderReasoning(config.reasoning);
+        body.reasoning = Object.keys(reasoning).length
+            ? reasoning
             : { exclude: config.includeReasoning !== true };
     }
     const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);

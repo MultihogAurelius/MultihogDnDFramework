@@ -108,22 +108,7 @@ async function recoverQueuedGeneration(error, body, { headers, fetchImpl }) {
         }
         throw error;
     }
-    if (error.code !== 'TURN_BARRIER_FAILED') throw error;
-    const runIds = [...new Set((error.details?.jobs || []).map(job => job.runId).filter(Boolean))];
-    let recovered = false;
-    for (const runId of runIds) {
-        try {
-            await postJson(`/api/generation/${runId}/abort`, {}, { headers, fetchImpl });
-            recovered = true;
-        } catch {
-            // A committed reply still needs Retry or Continue with stale state.
-        }
-    }
-    if (!recovered) throw error;
-    return postJson('/api/generation/start', {
-        ...body,
-        mutationId: crypto.randomUUID(),
-    }, { headers, fetchImpl });
+    throw error;
 }
 
 function asObject(value) {
@@ -257,6 +242,16 @@ function numericSetting(source, key) {
     return value != null && Number.isFinite(Number(value)) ? Number(value) : undefined;
 }
 
+const SERVER_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+/** Translate SillyTavern's reasoning selector into the provider-normalized server contract. */
+export function normalizeServerReasoningEffort(value) {
+    const effort = String(value || '').trim().toLowerCase();
+    if (!effort || effort === 'auto') return '';
+    if (effort === 'min') return 'minimal';
+    return SERVER_REASONING_EFFORTS.has(effort) ? effort : '';
+}
+
 /** Convert one Connection Manager profile into a secret-reference-only server profile. */
 export function buildConnectionManagerProfileDraft(profile, apiMap = {}, preset = {}) {
     const selected = asObject(apiMap)[String(profile?.api || '')];
@@ -282,7 +277,7 @@ export function buildConnectionManagerProfileDraft(profile, apiMap = {}, preset 
         const value = numericSetting(preset, source);
         if (value !== undefined) config[target] = value;
     }
-    const effort = String(preset?.reasoning_effort || '').trim();
+    const effort = normalizeServerReasoningEffort(preset?.reasoning_effort);
     if (effort) config.reasoning = { effort, exclude: preset?.show_thoughts !== true };
     const secretId = String(profile?.['secret-id'] || '').trim();
     return {
@@ -532,6 +527,17 @@ export function abortServerGeneration(runId, options = {}) {
 
 export function retryServerGeneration(runId, options = {}) {
     return postJson(`/api/generation/${runId}/retry`, {}, options);
+}
+
+export function getServerGeneration(runId, options = {}) {
+    return getJson(`/api/generation/${runId}`, options);
+}
+
+export function continueServerGenerationStale(runId, { jobIds, inputRevisions, mutationId = crypto.randomUUID(),
+    headers, fetchImpl } = {}) {
+    return postJson(`/api/generation/${runId}/continue-stale`, {
+        jobIds, inputRevisions, mutationId,
+    }, { headers, fetchImpl });
 }
 
 export function resumeServerClientTool(runId, { jobId, mutationId, toolResult, headers, fetchImpl } = {}) {

@@ -1364,48 +1364,12 @@ export function installInterceptor() {
 
 
 
-        // Keyword scan is extension-managed only. Native Keyword Activation leaves
-        // matching to SillyTavern. Agent-owned cards still inject below either way —
-        // otherwise [NPC_RELATIONS] can list an NPC whose card never appears (ST
-        // native WI only injects when the book is selected and keys match).
-        let triggered = [];
-        if (isLorebookAgentRuntimeActive(settings) && !settings.routerNativeKeywordActivation && content) {
-            const t0 = performance.now().toFixed(1);
-            console.group(`[RPG|INTERCEPT] rpgTrackerInterceptor keyword pre-scan @ ${t0}ms`);
-            console.log('skipInjection (Path 1 active):', skipInjection);
-            console.log('activeRouterKeys BEFORE scan:', JSON.stringify(settings.activeRouterKeys || []));
-            triggered = await scanAssistantOutputForKeywords(content, { sweepEnabled: false }).catch(() => []);
-            console.log('activeRouterKeys AFTER scan:', JSON.stringify(settings.activeRouterKeys || []));
-            console.log('newly triggered this scan:', triggered);
-            console.log(`scan finished @ ${performance.now().toFixed(1) }ms`);
-
-            if (triggered.length > 0 && typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
-            console.groupEnd();
-        }
-
+        // Keyword activation is committed by the server-owned post-turn job. Prompt
+        // composition must be read-only: browser-side scans race the authoritative
+        // lore scope and can make the required job fail with a revision conflict.
         if (isLorebookAgentRuntimeActive(settings) && !skipInjection) {
             if (!settings.routerNativeKeywordActivation) {
-                if (triggered.length > 0) {
-                    try {
-                        let loreBlock = '';
-                        const rows = await readLorebookEntryMap(triggered);
-                        for (const id of triggered) {
-                            const entry = rows.get(id)?.entry;
-                            if (entry?.content) {
-                                loreBlock += buildInjectedEntryText(id, entry, settings);
-                            }
-                        }
-                        if (loreBlock) {
-                            loreInjections += `\n<font color="#d4a028">## NEWLY ACTIVATED LORE (KEYWORD MATCH)</font>\n${loreBlock.trim()}\n`;
-                            console.log(`[RPG|INTERCEPT] Same-turn lore injected for ${triggered.length} entries.`);
-                        }
-                    } catch (e) {
-                        console.warn('[RPG Tracker] Same-turn lore injection failed:', e);
-                    }
-                }
-
-                const triggeredSet = new Set(triggered);
-                const persistent = (settings.keywordActivatedKeys || []).filter(id => !triggeredSet.has(id));
+                const persistent = settings.keywordActivatedKeys || [];
                 if (persistent.length > 0) {
                     try {
                         let persistBlock = '';
@@ -1429,7 +1393,7 @@ export function installInterceptor() {
             // router is on — including native keyword mode and empty user messages.
             const alreadyInjected = settings.routerNativeKeywordActivation
                 ? new Set()
-                : new Set([...triggered, ...(settings.keywordActivatedKeys || [])]);
+                : new Set(settings.keywordActivatedKeys || []);
             const agentOwned = (settings.activeRouterKeys || [])
                 .filter(id => !alreadyInjected.has(id))
                 .filter(id => !id.startsWith('WORLD:'));

@@ -132,6 +132,9 @@ export async function executeNarratorJob({
         if (latest.status === 'aborted') return { status: 'aborted' };
         invoke('beforeDispatch');
         const request = {
+            purpose: 'narrator',
+            runId: run.id,
+            jobId: job.id,
             profile: run.profile,
             secrets,
             messages,

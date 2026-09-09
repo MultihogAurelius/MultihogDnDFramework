@@ -1,5 +1,6 @@
 import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
+import { getConfigValue } from '../util.js';
 import { MultihogStateError } from './errors.js';
 
 const PROVIDER_CHAT_URLS = Object.freeze({
@@ -24,6 +25,8 @@ const PROVIDER_CHAT_URLS = Object.freeze({
 const SENSITIVE_HEADER_NAMES = Object.freeze(['authorization', 'x-api-key', 'api-key', 'cookie']);
 const MAX_COMPLETION_TOKENS = 16_384;
 const PROVIDER_TIMEOUT_MS = 180_000;
+const LOG_PROVIDER_REQUESTS = process.env.NODE_ENV !== 'test'
+    && getConfigValue('logging.multihogProviderRequests', true, 'boolean') !== false;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -217,6 +220,39 @@ function publicHeaders(headers) {
     return visible;
 }
 
+function redactedEndpoint(value) {
+    try {
+        const url = new URL(String(value || ''));
+        if (url.username) url.username = '[redacted]';
+        if (url.password) url.password = '[redacted]';
+        for (const name of [...url.searchParams.keys()]) {
+            if (/(?:key|secret|token|password|auth|signature)/i.test(name)) url.searchParams.set(name, '[redacted]');
+        }
+        return url.toString();
+    } catch {
+        return '[invalid endpoint]';
+    }
+}
+
+/** Build the exact provider body shown in the server console without credentials. */
+export function providerRequestTrace(request, prepared, secrets = {}) {
+    return redactSecrets({
+        purpose: String(request?.purpose || 'generation'),
+        runId: request?.runId || null,
+        jobId: request?.jobId || null,
+        url: redactedEndpoint(prepared?.url),
+        provider: prepared?.publicRequest?.provider || null,
+        model: prepared?.publicRequest?.model || null,
+        body: prepared?.body || {},
+    }, secrets);
+}
+
+function logProviderRequest(request, prepared, secrets) {
+    if (!LOG_PROVIDER_REQUESTS) return;
+    const trace = providerRequestTrace(request, prepared, secrets);
+    console.info(`[Multihog Generation] ${trace.purpose} provider request\n${JSON.stringify(trace, null, 2)}`);
+}
+
 /**
  * Normalized provider dispatcher. Secrets are resolved on the server and never
  * copied into the public request view, events, or thrown error details.
@@ -238,6 +274,7 @@ export function createProviderDispatcher({
                 tools: request.tools || [],
             });
             request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
+            logProviderRequest(request, prepared, secrets);
             let response;
             try {
                 const timeout = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);

@@ -259,7 +259,10 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             let content = '';
             const calls = [];
-            for await (const event of provider.dispatch({ profile, secrets, messages: conversation, tools })) {
+            for await (const event of provider.dispatch({
+                purpose: LOREBOOK_AGENT_JOB_KIND, runId: run.id, jobId: job.id,
+                profile, secrets, messages: conversation, tools,
+            })) {
                 if (event.type === 'delta' && event.text) content += event.text;
                 if (event.type === 'tool_call') calls.push(event);
             }

@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { buildProviderRequest, createProviderDispatcher } from '../src/multihog/provider-dispatch.js';
+import { buildProviderRequest, createProviderDispatcher, providerRequestTrace } from '../src/multihog/provider-dispatch.js';
 
 test('provider requests preserve snapshotted sampler policy', () => {
     const request = buildProviderRequest({
@@ -13,6 +13,23 @@ test('provider requests preserve snapshotted sampler policy', () => {
         min_p: 0.03, repetition_penalty: 1.1, presence_penalty: 0.1, frequency_penalty: 0.2,
         reasoning: { effort: 'medium', exclude: false },
     });
+});
+
+test('provider console traces contain the exact body but redact secrets and authenticated URLs', () => {
+    const trace = providerRequestTrace({ purpose: 'state-tracker', runId: 'run-1', jobId: 'job-1' }, {
+        url: 'https://user:password@example.test/v1/chat?api_key=secret-value&region=eu',
+        publicRequest: { provider: 'custom', model: 'test/model' },
+        body: { model: 'test/model', messages: [{ role: 'user', content: 'Never print secret-value.' }] },
+    }, { apiKey: 'secret-value' });
+    expect(trace).toMatchObject({
+        purpose: 'state-tracker', runId: 'run-1', jobId: 'job-1', provider: 'custom', model: 'test/model',
+        body: { messages: [{ role: 'user', content: 'Never print [redacted].' }] },
+    });
+    const encoded = JSON.stringify(trace);
+    expect(encoded).not.toContain('secret-value');
+    expect(encoded).not.toContain('user:password');
+    expect(trace.url).toContain('region=eu');
+    expect(trace.url).toContain('api_key=%5Bredacted%5D');
 });
 
 test.each(['\n', '\r\n'])('native fetch streams decode fragmented UTF-8 and %j frames', async newline => {

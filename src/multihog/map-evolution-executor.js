@@ -176,10 +176,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         for (const site of selection.due) {
             const key = normalizeDungeonLabel(site.siteRoot);
             const lastLabel = fired[key] || '';
-            const raw = await collectText(provider, { profile, secrets, messages: [
-                { role: 'system', content: settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT },
-                { role: 'user', content: promptFor(site, settings, messages, currentLocation, currentTime, lastLabel) },
-            ] });
+            const raw = await collectText(provider, {
+                purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets,
+                messages: [
+                    { role: 'system', content: settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT },
+                    { role: 'user', content: promptFor(site, settings, messages, currentLocation, currentTime, lastLabel) },
+                ],
+            });
             const parsed = parseMapArchitectResponse(raw);
             if (!parsed.value) throw new MultihogStateError(parsed.error || 'Map Evolution returned invalid JSON.',
                 'MAP_EVOLUTION_INVALID_RESPONSE', 502);

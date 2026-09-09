@@ -279,6 +279,7 @@ async function runOccupancyPass({
     let lastOutput = '';
     for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
         lastOutput = await collectText(provider, {
+            purpose: MAP_UPDATER_JOB_KIND, runId: run.id, jobId: job.id,
             profile, secrets, messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: prompt },

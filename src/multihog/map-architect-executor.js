@@ -342,7 +342,7 @@ export async function executeCreateAreaMapTool(rawArgs, context = {}) {
 }
 
 async function runCreateAreaMap(rawArgs, context) {
-    const { repository, chats, lore, provider, directories, readSecret, run } = context;
+    const { repository, chats, lore, provider, directories, readSecret, run, job } = context;
     if (!run) throw mapArchitectFailure('CreateAreaMap requires an active Narrator run.');
     const settings = architectSettings(repository, run.chatId);
     if (!isLocationMappingEnabled(settings)) {
@@ -423,6 +423,7 @@ async function runCreateAreaMap(rawArgs, context) {
         let output = '';
         try {
             output = await collectText(provider, {
+                purpose: 'map-architect:topology', runId: run.id, jobId: job.id,
                 profile, secrets, messages: [
                     { role: 'system', content: DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT },
                     { role: 'user', content: topologyPrompt },
@@ -471,6 +472,7 @@ async function runCreateAreaMap(rawArgs, context) {
         let output = '';
         try {
             output = await collectText(provider, {
+                purpose: 'map-architect:placement', runId: run.id, jobId: job.id,
                 profile, secrets, messages: [
                     { role: 'system', content: placementSystem },
                     { role: 'user', content: placementPrompt },

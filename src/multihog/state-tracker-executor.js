@@ -114,7 +114,10 @@ export async function executeStateTrackerJob({
     };
     let text = '';
     try {
-        for await (const event of provider.dispatch({ profile, secrets, messages: composed.messages })) {
+        for await (const event of provider.dispatch({
+            purpose: STATE_TRACKER_JOB_KIND, runId: run.id, jobId: job.id,
+            profile, secrets, messages: composed.messages,
+        })) {
             if (event.type === 'delta' && event.text) text += event.text;
         }
     } catch (error) {

@@ -114,9 +114,12 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     let report = '';
     try {
         const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
-        for await (const event of provider.dispatch({ profile, secrets, messages: [
-            { role: 'system', content: system }, { role: 'user', content: user },
-        ] })) if (event.type === 'delta' && event.text) report += event.text;
+        for await (const event of provider.dispatch({
+            purpose: job.kind, runId: run.id, jobId: job.id, profile, secrets,
+            messages: [
+                { role: 'system', content: system }, { role: 'user', content: user },
+            ],
+        })) if (event.type === 'delta' && event.text) report += event.text;
     } catch (error) {
         throw new MultihogStateError(redactSecrets(error.message, secrets), error.code || 'WORLD_PROGRESSION_FAILED',
             error.status || 502, redactSecrets(error.details, secrets));

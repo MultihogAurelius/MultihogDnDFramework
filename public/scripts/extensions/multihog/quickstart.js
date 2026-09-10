@@ -6,7 +6,8 @@ import {
     addPlayerCardToLorebookAgent,
     activateSillyTavernPersona,
 } from './character-creator.js';
-import { saveSettings, autoApplySysprompt } from './src/app/runtime-bridge.js';
+import { autoApplySysprompt } from './src/app/runtime-bridge.js';
+import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
 import { runtimeState } from './src/app/runtime-state.js';
@@ -78,7 +79,6 @@ function setQuickStartBusy(rootEl, disabled) {
  * Apply the player's current Narrator Configuration before Instant Action begins.
  */
 async function applyQuickStartConfiguration() {
-    saveSettings();
     await autoApplySysprompt(true);
 
     runtimeState.renderAgentModules();
@@ -119,7 +119,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
 
         const s = getSettings();
         s.onboardingGenre = validGenre;
-        saveSettings();
+        await saveGlobalFields(['onboardingGenre']);
 
         const archetypes = getArchetypesForGenre(validGenre);
         const className = pickRandomArchetype(archetypes);
@@ -216,14 +216,19 @@ export function bindQuickStartEvents(rootEl) {
     let selectedGenre = '';
     let selectedName = '';
 
-    const persistQuickStartOptions = () => {
+    const persistQuickStartOptions = async () => {
         const s = getSettings();
         if (wordCountSelect) s.onboardingPersonaWords = wordCountSelect.value || '150';
         if (wordCountCustom) s.onboardingPersonaWordsCustom = wordCountCustom.value;
         if (wordCountCustom) wordCountCustom.style.display = wordCountSelect?.value === 'other' ? 'block' : 'none';
         if (sendStarterCheckbox) s.onboardingSendStarterMessage = !!sendStarterCheckbox.checked;
         if (randomLevelCheckbox) s.onboardingInstantActionRandomLevel = !!randomLevelCheckbox.checked;
-        saveSettings();
+        await saveGlobalFields([
+            'onboardingPersonaWords',
+            'onboardingPersonaWordsCustom',
+            'onboardingSendStarterMessage',
+            'onboardingInstantActionRandomLevel',
+        ]);
     };
 
     genreButtons.forEach((btn) => {
@@ -261,16 +266,16 @@ export function bindQuickStartEvents(rootEl) {
         }
     });
 
-    wordCountSelect?.addEventListener('change', persistQuickStartOptions);
-    wordCountCustom?.addEventListener('input', persistQuickStartOptions);
-    sendStarterCheckbox?.addEventListener('change', persistQuickStartOptions);
-    randomLevelCheckbox?.addEventListener('change', persistQuickStartOptions);
+    wordCountSelect?.addEventListener('change', () => void persistQuickStartOptions());
+    wordCountCustom?.addEventListener('input', () => void persistQuickStartOptions());
+    sendStarterCheckbox?.addEventListener('change', () => void persistQuickStartOptions());
+    randomLevelCheckbox?.addEventListener('change', () => void persistQuickStartOptions());
 
-    startButton?.addEventListener('click', (e) => {
+    startButton?.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (!selectedGenre) return;
-        persistQuickStartOptions();
+        await persistQuickStartOptions();
         void runQuickStart(selectedGenre, rootEl, selectedName, instructionsInput?.value || '');
     });
 }

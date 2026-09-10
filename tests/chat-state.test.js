@@ -151,7 +151,7 @@ describe('SQLite chat authority', () => {
             ]);
     });
 
-    test('lets a snapshot omit generation-run messages without a foreign-key failure', () => {
+    test('rejects a snapshot that could erase an unresolved generation', () => {
         const created = create();
         const retained = repository.getChat(created.chatId).messages;
         const queued = repository.queueGeneration({
@@ -163,25 +163,23 @@ describe('SQLite chat authority', () => {
         });
         expect(repository.getChat(created.chatId).messages).toHaveLength(2);
 
-        const saved = repository.commitChat({
+        expect(() => repository.commitChat({
             chatId: created.chatId,
             expectedRevision: queued.revision,
             loadToken: queued.loadToken,
             mutationId: 'save-without-turn',
             operations: [{ type: 'snapshot.replace', messages: retained }],
-        });
-        expect(saved.revision).toBe(queued.revision + 1);
-        expect(repository.getChat(created.chatId).messages.map(message => message.message_id))
-            .toEqual(retained.map(message => message.message_id));
+        })).toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
+        expect(repository.getChat(created.chatId).messages).toHaveLength(2);
         expect(multihog.getGenerationRun(queued.runId)).toMatchObject({
             chatId: created.chatId,
-            userMessageId: null,
+            userMessageId: queued.userMessageId,
         });
         expect(multihog.getGenerationRun(queued.runId).draftId).toBeTruthy();
         expect(repository.getChat(created.chatId).drafts).toHaveLength(1);
     });
 
-    test('keeps an in-flight Narrator draft when a snapshot omits the streaming placeholder', () => {
+    test('rejects all legacy snapshot saves while the Narrator draft is in flight', () => {
         const created = create();
         const queued = repository.queueGeneration({
             chatId: created.chatId,
@@ -198,29 +196,16 @@ describe('SQLite chat authority', () => {
             mes: '',
             extra: { streaming: true },
         };
-        const withPlaceholder = repository.commitChat({
+        expect(() => repository.commitChat({
             chatId: created.chatId,
             expectedRevision: queued.revision,
             loadToken: queued.loadToken,
             mutationId: 'save-placeholder',
             operations: [{ type: 'snapshot.replace', messages: [...before.messages, placeholder] }],
-        });
+        })).toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
         expect(repository.getChat(created.chatId).messages.map(message => message.message_id))
             .toEqual(before.messages.map(message => message.message_id));
         expect(multihog.getGenerationRun(queued.runId).draftId).toBe(queued.draftId);
-
-        const omitted = repository.commitChat({
-            chatId: created.chatId,
-            expectedRevision: withPlaceholder.revision,
-            loadToken: withPlaceholder.loadToken,
-            mutationId: 'omit-placeholder',
-            operations: [{
-                type: 'snapshot.replace',
-                messages: repository.getChat(created.chatId).messages
-                    .filter(message => message.message_id !== queued.assistantMessageId),
-            }],
-        });
-        expect(omitted.revision).toBe(withPlaceholder.revision + 1);
         const run = multihog.getGenerationRun(queued.runId);
         expect(run.draftId).toBe(queued.draftId);
         expect(run.status).toBe('queued');

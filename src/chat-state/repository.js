@@ -385,6 +385,20 @@ export class ChatStateRepository {
         return row;
     }
 
+    #assertNoUnresolvedGeneration(chatId) {
+        const run = this.database.prepare(`SELECT id, status FROM multihog_generation_runs
+            WHERE chat_id = ? AND status NOT IN ('finalized', 'failed', 'aborted')
+            ORDER BY created_at DESC LIMIT 1`).get(chatId);
+        if (run) {
+            throw new ChatStateError(
+                'The chat cannot be changed while its server-owned generation is unresolved.',
+                'GENERATION_IN_PROGRESS',
+                409,
+                { runId: run.id, status: run.status },
+            );
+        }
+    }
+
     #resultForRow(row, includeMessages = true) {
         const messages = includeMessages ? this.database.prepare(`SELECT message_id, ordinal, payload_json
             FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(row.id).map(publicMessage) : undefined;
@@ -717,6 +731,7 @@ export class ChatStateRepository {
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
             const row = this.#chatRow(id);
             if (Number(row.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
+            this.#assertNoUnresolvedGeneration(id);
             const now = Date.now();
             const createdMessageIds = {};
             for (const operation of operations) {
@@ -827,6 +842,7 @@ export class ChatStateRepository {
             payload: { action: 'chat.rename', chatId: id, name: nextName, expectedRevision }, apply: () => {
                 const row = this.#chatRow(id);
                 if (Number(row.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
+                this.#assertNoUnresolvedGeneration(id);
                 try {
                     this.database.prepare(`UPDATE chats SET display_name = ?, normalized_name = ?, revision = revision + 1,
                         projection_dirty = 1, updated_at = ? WHERE id = ?`)
@@ -850,6 +866,7 @@ export class ChatStateRepository {
             payload: { action: 'chat.delete', chatId: id, expectedRevision }, apply: () => {
                 const row = this.#chatRow(id);
                 if (Number(row.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
+                this.#assertNoUnresolvedGeneration(id);
                 const now = Date.now();
                 this.database.prepare(`UPDATE chats SET deleted_at = ?, revision = revision + 1,
                     projection_dirty = 1, updated_at = ? WHERE id = ?`).run(now, now, id);
@@ -933,6 +950,7 @@ export class ChatStateRepository {
                 if (Number(liveSource.revision) !== expectedRevision) {
                     throw new ChatRevisionConflictError(expectedRevision, Number(liveSource.revision));
                 }
+                this.#assertNoUnresolvedGeneration(source.id);
                 const owner = this.database.prepare('SELECT * FROM chat_owners WHERE id = ?').get(source.owner_id);
                 const sourceMessages = this.database.prepare(`SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(source.id);
                 const boundary = throughMessageId ? sourceMessages.findIndex(row => row.message_id === throughMessageId) : sourceMessages.length - 1;
@@ -1149,6 +1167,7 @@ export class ChatStateRepository {
             if (Number(chat.revision) !== expectedRevision) {
                 throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
             }
+            this.#assertNoUnresolvedGeneration(id);
             const variant = this.database.prepare(`SELECT v.*, m.ordinal FROM multihog_message_variants v
                 JOIN chat_messages m ON m.message_id = v.message_id
                 WHERE v.id = ? AND v.message_id = ? AND v.chat_id = ?`).get(String(variantId || ''), String(messageId || ''), id);

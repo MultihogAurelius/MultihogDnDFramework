@@ -6021,7 +6021,6 @@ export function stopGeneration() {
     let stopped = false;
     if (activeServerRunId) {
         const runId = activeServerRunId;
-        activeServerRunId = null;
         void abortServerGeneration(runId, { headers: getRequestHeaders() }).catch(() => {
             // The event stream still settles the turn if abort acknowledgement is late.
         });
@@ -9896,6 +9895,10 @@ export async function saveMetadata() {
 }
 
 export async function saveChatConditional({ throwOnError = false, metadataOnly = false } = {}) {
+    if (activeServerRunId) {
+        console.debug('Chat save skipped while server-owned generation is unresolved.', activeServerRunId);
+        return;
+    }
     const metadataSave = metadataOnly
         ? { identity: getChatIdentity(), metadata: structuredClone(chat_metadata), headers: getRequestHeaders() }
         : null;

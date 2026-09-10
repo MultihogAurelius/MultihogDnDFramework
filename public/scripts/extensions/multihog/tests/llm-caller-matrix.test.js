@@ -18,7 +18,7 @@ const REQUIRED_FIELDS = [
     'scope',
 ];
 
-const ALLOWED_CALLEES = new Set(['sendStateRequest', 'generateRaw', '/profile', '/preset']);
+const ALLOWED_CALLEES = new Set(['sendStateRequest', 'sendAgentTurn', '/profile', '/preset']);
 const ALLOWED_STREAMING = new Set(['required', 'off', 'n/a']);
 const ALLOWED_STRUCTURED = new Set(['none', 'prompt-json', 'json-schema', 'n/a']);
 const ALLOWED_SCOPES = new Set(['campaign', 'global']);
@@ -34,11 +34,7 @@ const SKIP_DIRS = new Set(['node_modules', 'tests']);
 
 const CALL_SPECS = [
     { callee: 'sendStateRequest', re: /\bsendStateRequest\s*\(/g },
-    { callee: 'generateRaw', re: /\bgenerateRaw\s*\(/g },
-    { callee: 'generateRaw', re: /\{\s*generateRaw\s*\}/g },
-    { callee: 'generateRaw', re: /!ctx\.generateRaw\b/g },
-    { callee: 'generateRaw', re: /!context\.generateRaw\b/g },
-    { callee: 'generateRaw', re: /!generateRaw\b/g },
+    { callee: 'sendAgentTurn', re: /\bsendAgentTurn\s*\(/g },
     { callee: '/profile', re: /executeSlashCommandsWithOptions\(\s*(['"`])\/profile(?:\s|["'`])/g },
     { callee: '/preset', re: /executeSlashCommandsWithOptions\(\s*(['"`])\/preset(?:\s|["'`])/g },
 ];
@@ -142,7 +138,7 @@ export function discoverLlmCallerSites() {
                     const key = `${spec.callee}:${index}`;
                     if (seen.has(key)) continue;
                     seen.add(key);
-                    const snippet = spec.callee === 'sendStateRequest' || (spec.callee === 'generateRaw' && match[0].includes('('))
+                    const snippet = spec.callee === 'sendStateRequest' || spec.callee === 'sendAgentTurn'
                         ? extractCall(source, index)
                         : match[0].replace(/\s+/g, ' ').trim();
                     sites.push({
@@ -166,7 +162,7 @@ function siteKey(site) {
 describe('LLM caller matrix', () => {
     const inventory = JSON.parse(readFileSync(new URL('./llm-caller-matrix.json', import.meta.url), 'utf8'));
 
-    it('classifies every production sendStateRequest, generateRaw, /profile, and /preset use', () => {
+    it('classifies every production sendStateRequest, sendAgentTurn, /profile, and /preset use', () => {
         expect(Array.isArray(inventory.callers)).toBe(true);
         expect(new Set(inventory.callers.map(caller => caller.id)).size).toBe(inventory.callers.length);
 
@@ -225,5 +221,24 @@ describe('LLM caller matrix', () => {
         expect(unclassified, `unclassified callers:\n${JSON.stringify(unclassified, null, 2)}`).toEqual([]);
         expect(stale, `stale inventory entries:\n${JSON.stringify(stale, null, 2)}`).toEqual([]);
         expect(sites.length).toBe(inventory.callers.length);
+
+        for (const caller of inventory.callers) {
+            if (caller.callee !== 'sendStateRequest' && caller.callee !== 'sendAgentTurn') continue;
+            expect(caller.sourceMatch, `${caller.id} callerId`).toContain(`callerId: '${caller.id}'`);
+            expect(caller.sourceMatch, `${caller.id} scope`).toContain(`scope: '${caller.scope}'`);
+        }
+    });
+
+    it('has no Multihog production path that references generateRaw or generateRawData', () => {
+        const forbidden = [];
+        for (const root of SCAN_ROOTS) {
+            for (const file of productionFiles(root)) {
+                const source = stripComments(readFileSync(file, 'utf8'));
+                if (/\bgenerateRaw(?:Data)?\b/.test(source)) {
+                    forbidden.push(relative(REPO_ROOT, file).replaceAll('\\', '/'));
+                }
+            }
+        }
+        expect(forbidden).toEqual([]);
     });
 });

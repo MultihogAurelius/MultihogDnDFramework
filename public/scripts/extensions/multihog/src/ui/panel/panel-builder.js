@@ -1986,7 +1986,7 @@ export function createPanel(dependencies) {
                             const sysPrompt = `You are a persona editor for a roleplay system. The user wants to make specific changes to an existing character persona. Output the ENTIRE revised persona with the requested changes applied — keep everything else identical. Do not add preambles or commentary. Output only the revised persona text.`;
                             const userMsg = `CURRENT PERSONA:\n${pc.bio || ''}\n\nREQUESTED CHANGES:\n${instructions}\n\nOutput the full revised persona now.`;
                             try {
-                                const result = await sendStateRequest(aiSettings, sysPrompt, userMsg);
+                                const result = await sendStateRequest(aiSettings, sysPrompt, userMsg, null, { callerId: 'panel-pc-ai-edit', scope: 'campaign' });
                                 const trimmed = (result || '').trim();
                                 if (trimmed) {
                                     aiPreviewText.value = trimmed;
@@ -2803,7 +2803,7 @@ export function createPanel(dependencies) {
                                         const sysPrompt = `You are a character editor for a roleplay lorebook system. The user wants to make specific changes to an existing NPC entry. Output the ENTIRE revised entry with the requested changes applied — keep the same format and everything else identical. Do not add preambles or commentary. Output only the revised entry text.`;
                                         const userMsg = `CURRENT NPC ENTRY:\n${item.content || ''}\n\nREQUESTED CHANGES:\n${instructions}\n\nOutput the full revised entry now.`;
                                         try {
-                                            const result = await sendStateRequest(aiSettings, sysPrompt, userMsg);
+                                            const result = await sendStateRequest(aiSettings, sysPrompt, userMsg, null, { callerId: 'panel-npc-ai-edit', scope: 'campaign' });
                                             const trimmed = (result || '').trim();
                                             if (trimmed) {
                                                 aiPreviewText.value = trimmed;
@@ -4166,7 +4166,7 @@ RULES:
                 debugMode: s.debugMode,
             };
             try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, userPrompt);
+                const result = await sendStateRequest(aiSettings, systemPrompt, userPrompt, null, { callerId: 'panel-npc-minimal-review', scope: 'campaign' });
                 return (result || '').trim() || null;
             } catch (err) {
                 toastr['error'](`AI review failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Import');
@@ -4267,7 +4267,7 @@ Rules:
             };
 
             try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, userPrompt);
+                const result = await sendStateRequest(aiSettings, systemPrompt, userPrompt, null, { callerId: 'panel-npc-adapt', scope: 'campaign' });
                 return (result || '').trim() || null;
             } catch (err) {
                 toastr['error'](`AI adaptation failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Import');
@@ -4376,7 +4376,7 @@ ${namingRule}`;
                 debugMode: s.debugMode,
             };
             try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, contextParts.join('\n\n---\n\n'));
+                const result = await sendStateRequest(aiSettings, systemPrompt, contextParts.join('\n\n---\n\n'), null, { callerId: 'panel-npc-freeform', scope: 'campaign' });
                 return (result || '').trim() || null;
             } catch (err) {
                 toastr['error'](`NPC generation failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Creator');
@@ -4446,7 +4446,7 @@ ${namingRule}`;
                 debugMode: s.debugMode,
             };
             try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, contextParts.join('\n\n---\n\n'));
+                const result = await sendStateRequest(aiSettings, systemPrompt, contextParts.join('\n\n---\n\n'), null, { callerId: 'panel-npc-archetype', scope: 'campaign' });
                 return (result || '').trim() || null;
             } catch (err) {
                 toastr['error'](`NPC generation failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Creator');

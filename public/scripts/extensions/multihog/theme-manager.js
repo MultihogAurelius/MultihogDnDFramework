@@ -87,7 +87,7 @@ Rules:
 
     let raw = '';
     try {
-        raw = await sendStateRequest(settings, systemPrompt, iterationContext);
+        raw = await sendStateRequest(settings, systemPrompt, iterationContext, null, { callerId: 'theme-wizard', scope: 'global' });
     } catch (err) {
         setStatus(`❌ Request failed: ${err.message}`, true);
         if (generateBtn) generateBtn.disabled = false;

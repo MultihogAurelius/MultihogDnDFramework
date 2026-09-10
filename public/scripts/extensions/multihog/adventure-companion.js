@@ -1175,7 +1175,7 @@ export async function runCompanionAgentLoop(messages, signal) {
     for (let turn = 0; turn < MAX_COMPANION_AGENT_TURNS; turn++) {
         let result;
         try {
-            result = await sendAgentTurn(settings, messages, COMPANION_ACTION_TOOLS, signal);
+            result = await sendAgentTurn(settings, messages, COMPANION_ACTION_TOOLS, signal, { callerId: 'companion-agent-turn', scope: 'campaign' });
         } catch (err) {
             // A command may already have succeeded before the follow-up summary
             // request fails. Never discard that authoritative local result or

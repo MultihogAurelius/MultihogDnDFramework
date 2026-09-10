@@ -2293,7 +2293,7 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
                     suffix;
             }
 
-            const result = await sendStateRequest(settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker' });
+            const result = await sendStateRequest(settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker', callerId: 'state-tracker-pass', scope: 'campaign' });
 
             if (signal.aborted) break;
             if (!canCommitPassForChat(passChatId, runtimeState.currentChatId)) {
@@ -2582,7 +2582,7 @@ export async function sendDirectPrompt(message, options = {}) {
             `## OUTPUT ONLY CHANGED OR NEW SECTIONS:`;
 
         broadcastStateTrackerStep('thought', 'Requesting memo update from State Tracker...');
-        const result = await sendStateRequest(options.connectionSettings || settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker' });
+        const result = await sendStateRequest(options.connectionSettings || settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker', callerId: 'direct-prompt', scope: 'campaign' });
 
         if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
             broadcastStateTrackerStep('error', signal.aborted ? 'Stopped by user.' : 'Stopped because the active chat changed.');
@@ -7214,7 +7214,7 @@ RULES:
 
             toastr['info']('Generating custom field with AI...', 'AI Field Creator', { timeOut: 3000 });
             try {
-                const result = await sendStateRequest(settings, 'You are a JSON configuration generator. Return ONLY valid JSON.', aiPrompt);
+                const result = await sendStateRequest(settings, 'You are a JSON configuration generator. Return ONLY valid JSON.', aiPrompt, null, { callerId: 'custom-field-ai', scope: 'global' });
                 if (!result) throw new Error('No response from AI');
 
                 // Extract JSON from the response (handle markdown fences)

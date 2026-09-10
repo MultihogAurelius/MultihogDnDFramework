@@ -229,8 +229,8 @@ describe('Map Architect component', () => {
         expect(router).toContain('detachDungeonMapFromLocationEntry');
         expect(architect).toContain('mapArchitectConnectionSource');
         expect(architect).not.toContain('mapRuntimeConnectionSource');
-        expect(architect).toContain("{ jsonSchema: MAP_ARCHITECT_TOPOLOGY_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Topology' }");
-        expect(architect).toContain("{ jsonSchema: MAP_ARCHITECT_ASSETS_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Assets' }");
+        expect(architect).toContain("{ jsonSchema: MAP_ARCHITECT_TOPOLOGY_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Topology', callerId: 'map-architect-topology', scope: 'campaign' }");
+        expect(architect).toContain("{ jsonSchema: MAP_ARCHITECT_ASSETS_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Assets', callerId: 'map-architect-assets', scope: 'campaign' }");
         expect(architect).toContain('Topology locked with ${topology.areas.length} areas');
         expect(architect).toContain('persistArchitectDungeonMap(args.site, completedMap');
         expect(architect).toContain('locationCore: rawArgs?.locationCore || args.briefDescription');

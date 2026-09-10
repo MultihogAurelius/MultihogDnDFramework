@@ -1747,7 +1747,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
             if (settings.routerBasicMode) {
                 const cleanupUserPrompt = cleanupContext;
                 broadcastStep('thought', 'Thinking...');
-                const basicResp = await sendStateRequest(routerSettings, cleanupSystemPrompt, cleanupUserPrompt, _routerSignal);
+                const basicResp = await sendStateRequest(routerSettings, cleanupSystemPrompt, cleanupUserPrompt, _routerSignal, { callerId: 'lorebook-cleanup-basic', scope: 'campaign' });
                 const thoughtMatchC = basicResp.match(/(?:Thought|Reasoning):\s*([\s\S]*?)(?=\[\[|$)/i);
                 if (thoughtMatchC) broadcastStep('thought', thoughtMatchC[1].trim().substring(0, 300));
                 broadcastStep('thought', 'Parsing cleanup tags...');
@@ -1863,7 +1863,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
             while (cleanupTurns < maxTurns) {
                 cleanupTurns++;
                 broadcastStep('thought', `Cleanup thinking (Turn ${cleanupTurns}/${maxTurns})...`);
-                const result = await sendAgentTurn(routerSettings, cleanupMessages, usesNativeTools ? cleanupAgentTools : null, _routerSignal);
+                const result = await sendAgentTurn(routerSettings, cleanupMessages, usesNativeTools ? cleanupAgentTools : null, _routerSignal, { callerId: 'lorebook-cleanup-agent', scope: 'campaign' });
 
                 if (result.content) {
                     const thoughtLine = result.content.match(/(?:Thought|Reasoning):\s*(.*)/i)?.[1]?.trim()
@@ -2055,7 +2055,7 @@ Action: commit({"rewrite": [{"id": "Eldoria_Events::3", "content": "Compressed v
             const basicUserPrompt = `## BUDGET STATUS\n${budgetLine}${curationInstruction}${overflowInstruction}\n\n## NEWLY ACTIVATED THIS TURN\n${newlyTriggeredFull.join('\n\n') || 'None.'}\n\n## ACTIVE MEMORY (Lore)\n${activeEntriesFull.join('\n\n') || 'None.'}\n\n${formatArchiveIndexSection(keyringText)}\n\n${formatCurrentLocationSection(currentHierarchy)}${formatMappedSiteAgentNote(activeDungeonContext)}\n\n## ACTIVE QUESTS\n${questBlockB}\n\n${pcCharacterSeedSection}${activeCombatSection}${partyMechanicalSection}## NARRATIVE\n${recentChatString}\n\n${manualPrompt ? `## INSTRUCTION\n${manualPrompt}\n\n` : ''}`;
 
             broadcastStep('thought', 'Thinking...');
-            const basicResp = await sendStateRequest(routerSettings, finalBasicSystemPrompt, basicUserPrompt, _routerSignal);
+            const basicResp = await sendStateRequest(routerSettings, finalBasicSystemPrompt, basicUserPrompt, _routerSignal, { callerId: 'lorebook-basic-mode', scope: 'campaign' });
 
             const thoughtMatchB = basicResp.match(/Thought:\s*([\s\S]*?)(?=\[\[|$)/i);
             if (thoughtMatchB) broadcastStep('thought', thoughtMatchB[1].trim());
@@ -2386,7 +2386,7 @@ ${recordCategoryGuidance}`;
 
                 // Only pass tool schemas to connections that support native tool calling.
                 // Profile/default connections ignore or mishandle the tools parameter.
-                const result = await sendAgentTurn(routerSettings, messages, usesNativeTools ? agentTools : null, _routerSignal);
+                const result = await sendAgentTurn(routerSettings, messages, usesNativeTools ? agentTools : null, _routerSignal, { callerId: 'lorebook-agent-turn', scope: 'campaign' });
 
                 // Show any inline thought the model included alongside the tool call
                 if (result.content) {
@@ -3312,7 +3312,7 @@ Output a JSON object:
             maxTokens: (settings.routerMaxTokens !== undefined && settings.routerMaxTokens !== null && settings.routerMaxTokens !== '') ? Number(settings.routerMaxTokens) : 1000,
         };
 
-        const result = await sendStateRequest(routerSettings, systemPrompt, userPrompt);
+        const result = await sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { callerId: 'scene-archive', scope: 'campaign' });
         const match = result.match(/\{[\s\S]*\}/);
         if (match) {
             const data = JSON.parse(match[0]);
@@ -4180,7 +4180,7 @@ ${rawDump}`;
 
                 let consolidatedContent = null;
                 try {
-                    consolidatedContent = await sendStateRequest(routerSettings, consolidationSystemPrompt, consolidationUserPrompt, null, { stream: true, debugSource: 'World Progression' });
+                    consolidatedContent = await sendStateRequest(routerSettings, consolidationSystemPrompt, consolidationUserPrompt, null, { stream: true, debugSource: 'World Progression', callerId: 'world-progression-consolidate-inline', scope: 'campaign' });
                 } catch (e) {
                     broadcastStep('error', `World Progression consolidation failed: ${e.message} — continuing without consolidation.`);
                 }
@@ -4346,7 +4346,7 @@ ${historicalDump}`;
     broadcastStep('thought', `\uD83C\uDF0D World Progression: Generating report for "${periodLabel}" (${selectedLocations.length} locations, ${historicalReportLines.length} prior reports)...`);
     let reportContent;
     try {
-        reportContent = await sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { stream: true, debugSource: 'World Progression' });
+        reportContent = await sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { stream: true, debugSource: 'World Progression', callerId: 'world-progression-report', scope: 'campaign' });
     } catch (e) {
         broadcastStep('error', `World Progression generation failed: ${e.message}`);
         return { ok: false, error: e.message };
@@ -4660,7 +4660,7 @@ Only output factions, locations, and conflicts explicitly mentioned in the suppl
 
     let rawOutput;
     try {
-        rawOutput = await sendStateRequest(routerSettings, systemPrompt, userPrompt);
+        rawOutput = await sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { callerId: 'world-skeleton', scope: 'campaign' });
     } catch (e) {
         broadcastStep('error', `World Skeleton generation failed: ${e.message}`);
         throw e;
@@ -4810,7 +4810,7 @@ ${rawDump}`;
 
     broadcastStep('thought', `\uD83C\uDF0D World Progression: Manually consolidating ${toConsolidate.length} reports into "${consolidatedLabel}"...`);
 
-    const consolidatedContent = await sendStateRequest(routerSettings, consolidationSystemPrompt, consolidationUserPrompt, null, { stream: true, debugSource: 'World Progression' });
+    const consolidatedContent = await sendStateRequest(routerSettings, consolidationSystemPrompt, consolidationUserPrompt, null, { stream: true, debugSource: 'World Progression', callerId: 'world-progression-consolidate-manual', scope: 'campaign' });
     if (!consolidatedContent || !consolidatedContent.trim()) {
         throw new Error("LLM returned an empty response during consolidation.");
     }
@@ -4940,7 +4940,7 @@ Generate the Skeleton Source:`;
         routerSettings.openaiModel = settings.openaiModel;
     }
 
-    const rawOutput = await sendStateRequest(routerSettings, systemPrompt, userPrompt);
+    const rawOutput = await sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { callerId: 'world-skeleton-source', scope: 'campaign' });
     if (!rawOutput?.trim()) throw new Error('LLM returned an empty response.');
 
     // Clean up surrounding quotes/newlines

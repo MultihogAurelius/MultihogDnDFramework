@@ -220,7 +220,7 @@ async function sendWizardStateRequest(settings, systemPrompt, userPrompt, signal
         systemPrompt,
         userPrompt,
         signal,
-        { preserveUserMacro: true, userMacroNames: names },
+        { preserveUserMacro: true, userMacroNames: names, callerId: 'game-systems-wizard', scope: 'global' },
     );
     return { raw, names };
 }

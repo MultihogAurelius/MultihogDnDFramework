@@ -381,7 +381,7 @@ ${field.template}
 USER REQUESTED CHANGES:
 ${description}`;
 
-    const raw = await sendStateRequest(settings, systemPrompt, context);
+    const raw = await sendStateRequest(settings, systemPrompt, context, null, { callerId: 'ui-custom-module-ai', scope: 'global' });
     const parsed = parseAiJsonResponse(raw);
     return await showAiCustomModulePreviewPopup(parsed, settings);
 }
@@ -404,7 +404,7 @@ ${currentPrompt}
 USER REQUESTED REVISIONS:
 ${description}`;
 
-    const raw = await sendStateRequest(settings, systemPrompt, context);
+    const raw = await sendStateRequest(settings, systemPrompt, context, null, { callerId: 'ui-stock-module-ai', scope: 'global' });
     const parsedText = (raw || '').replace(/```[\s\S]*?```/g, '').trim();
     if (!parsedText) return null;
     return await showAiStockPromptPreviewPopup(displayTag, parsedText);

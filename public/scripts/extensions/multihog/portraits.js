@@ -517,7 +517,7 @@ export async function generatePortraitPrompt(entityName) {
 
     const userPrompt = contextParts.join('\n\n---\n\n');
 
-    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt);
+    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-character', scope: 'campaign' });
     return (result || '').trim();
 }
 
@@ -569,7 +569,7 @@ export async function generateNpcPortraitPrompt(entityName, npcContent) {
 
     const userPrompt = contextParts.join('\n\n---\n\n');
 
-    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt);
+    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-npc', scope: 'campaign' });
     return (result || '').trim();
 }
 
@@ -1932,7 +1932,7 @@ export async function generateLocationImagePrompt(locationPath, locContent) {
 
     const userPrompt = contextParts.join('\n\n---\n\n');
 
-    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt);
+    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-location', scope: 'campaign' });
     return (result || '').trim();
 }
 

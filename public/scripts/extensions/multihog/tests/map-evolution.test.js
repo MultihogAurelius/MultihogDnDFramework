@@ -1019,7 +1019,8 @@ describe('Map Evolution', () => {
         expect(evolution).not.toContain('normalizeDungeonLabel(currentLocation).includes(normalizeDungeonLabel(site.siteRoot))');
         expect(evolution).toContain("scope === 'active'");
         expect(evolution).toContain('for (const site of [...baselineOnly, ...toEvolve])');
-        expect(evolution).toContain("{ stream: true, debugSource: 'Map Evolution' }");
+        expect(evolution).toContain("{ stream: true, debugSource: 'Map Evolution', callerId: 'map-evolution-compress', scope: 'campaign' }");
+        expect(evolution).toContain("{ stream: true, debugSource: 'Map Evolution', callerId: 'map-evolution-pass', scope: 'campaign' }");
         expect(evolution).toContain('OPEN CAUSAL THREADS (THIS SITE)');
         expect(evolution).toContain('settings.mapEvolutionThreadsBySite');
         expect(evolution).toContain('Field reminder: Every operation needs cause');

@@ -428,7 +428,7 @@ async function runMapArchitectOnce(rawArgs) {
             DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT,
             topologyPrompt,
             null,
-            { jsonSchema: MAP_ARCHITECT_TOPOLOGY_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Topology' },
+            { jsonSchema: MAP_ARCHITECT_TOPOLOGY_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Topology', callerId: 'map-architect-topology', scope: 'campaign' },
         );
         const parsed = parseMapArchitectResponse(output);
         if (parsed.value?.areas) canonicalizeReciprocalConnectionDetails(parsed.value.areas);
@@ -478,7 +478,7 @@ async function runMapArchitectOnce(rawArgs) {
             placementSystemPrompt,
             placementPrompt,
             null,
-            { jsonSchema: MAP_ARCHITECT_ASSETS_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Assets' },
+            { jsonSchema: MAP_ARCHITECT_ASSETS_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Assets', callerId: 'map-architect-assets', scope: 'campaign' },
         );
         const parsed = parseMapArchitectResponse(output);
         const envelope = envelopeErrors(parsed.value, ['assets'], 'assets', 'Content placement');
@@ -573,7 +573,7 @@ Output only the JSON object.`;
         DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT,
         userPrompt,
         null,
-        { jsonSchema: MAP_ARCHITECT_BRIEF_JSON_SCHEMA, stream: true, debugSource: 'Map Architect' },
+            { jsonSchema: MAP_ARCHITECT_BRIEF_JSON_SCHEMA, stream: true, debugSource: 'Map Architect', callerId: 'map-architect-brief', scope: 'campaign' },
     );
     const parsed = parseMapArchitectResponse(output);
     if (!parsed.value) {

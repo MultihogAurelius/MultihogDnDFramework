@@ -5,7 +5,7 @@
  */
 
 import { getSettings } from '../state/settings-ref.js';
-import { saveSettings } from '../app/runtime-bridge.js';
+import { saveGlobalFields } from '../state/sqlite-state-store.js';
 import { GAME_MASTER_CARD_NAME, resolveNarratorCardName } from './game-master-card-lib.js';
 
 export const CHAT_COMPLETION_API = 'openai';
@@ -125,7 +125,7 @@ function markGateSeen() {
     try {
         const settings = getSettings();
         settings.apiSetupGateSeen = true;
-        saveSettings();
+        void saveGlobalFields('apiSetupGateSeen').catch(() => {});
     } catch (_) { /* init race */ }
 }
 

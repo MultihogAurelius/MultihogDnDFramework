@@ -1,11 +1,12 @@
 import { BLOCK_ICONS, BLOCK_ORDER } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { getSettings } from './state-manager.js';
-import { refreshRenderedView, saveSettings } from './src/app/runtime-bridge.js';
+import { refreshRenderedView } from './src/app/runtime-bridge.js';
 import {
     DISPLAY_GROUP_EXCLUDED_TAGS,
     normalizeDisplayGroups,
 } from './src/features/display-groups.js';
+import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 
 function newDisplayGroupId() {
     return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -29,7 +30,9 @@ function knownDisplayGroupModules(settings) {
 
 function persistDisplayGroups(settings) {
     settings.displayGroups = normalizeDisplayGroups(settings.displayGroups);
-    saveSettings(true);
+    void saveGlobalFields('displayGroups').catch(error => {
+        console.error('[Multihog] Display Group save failed:', error);
+    });
     refreshRenderedView();
 }
 
@@ -73,7 +76,9 @@ export async function openDisplayGroupsManager() {
 
         root.querySelector('#rt-display-groups-enabled')?.addEventListener('change', (event) => {
             settings.displayGroupsEnabled = !!event.currentTarget.checked;
-            saveSettings(true);
+            void saveGlobalFields('displayGroupsEnabled').catch(error => {
+                console.error('[Multihog] Display Group setting save failed:', error);
+            });
             refreshRenderedView();
             toastr['info'](
                 settings.displayGroupsEnabled
@@ -84,7 +89,9 @@ export async function openDisplayGroupsManager() {
         });
         root.querySelector('#rt-display-groups-show-gaps')?.addEventListener('change', (event) => {
             settings.displayGroupsShowGaps = !!event.currentTarget.checked;
-            saveSettings(true);
+            void saveGlobalFields('displayGroupsShowGaps').catch(error => {
+                console.error('[Multihog] Display Group setting save failed:', error);
+            });
             refreshRenderedView();
         });
 

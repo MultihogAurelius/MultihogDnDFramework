@@ -409,30 +409,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:display-groups-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/display-groups.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Display groups: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:display-groups-js:persistdisplaygroups:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/display-groups.js",
-      "enclosingName": "persistDisplayGroups",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Display groups: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings(true)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:display-groups-js:persistdisplaygroups:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/display-groups.js",
@@ -442,18 +418,6 @@
       "feature": "Display groups: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:display-groups-js:opendisplaygroupsmanager:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/display-groups.js",
-      "enclosingName": "openDisplayGroupsManager",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Display groups: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings(true)",
       "occurrenceIndex": 0
     },
     {
@@ -467,18 +431,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:display-groups-js:opendisplaygroupsmanager:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/display-groups.js",
-      "enclosingName": "openDisplayGroupsManager",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Display groups: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings(true)",
-      "occurrenceIndex": 1
     },
     {
       "id": "bridge-call:display-groups-js:opendisplaygroupsmanager:refreshRenderedView:reader:1",
@@ -1491,30 +1443,6 @@
       "symbol": "saveSettings",
       "role": "reader",
       "feature": "Main prompt ownership: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:src-ui-api-setup-gate-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/api-setup-gate.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "API setup gate: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-api-setup-gate-js:markgateseen:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/api-setup-gate.js",
-      "enclosingName": "markGateSeen",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "API setup gate: Persist settings through the entry-owned save path",
       "owningController": "settings-persistence",
       "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0

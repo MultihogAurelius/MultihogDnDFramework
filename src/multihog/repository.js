@@ -747,6 +747,10 @@ export class MultihogRepository {
     getGenerationRun(runId) {
         const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
         if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+        const assistant = run.assistant_message_id
+            ? this.database.prepare(`SELECT message_id, revision, payload_json FROM chat_messages
+                WHERE chat_id = ? AND message_id = ?`).get(run.chat_id, run.assistant_message_id)
+            : null;
         const jobs = this.database.prepare(`SELECT * FROM multihog_generation_jobs
             WHERE run_id = ? ORDER BY created_at, id`).all(run.id).map(row => ({
             id: row.id, runId: row.run_id, chatId: row.chat_id, kind: row.kind,
@@ -763,6 +767,11 @@ export class MultihogRepository {
             promptSnapshot: parse(run.prompt_snapshot_json, {}), inputRevisions: parse(run.input_revisions_json, {}),
             draftId: run.draft_id, error: parse(run.error_json, null), createdAt: Number(run.created_at),
             updatedAt: Number(run.updated_at), finalizedAt: run.finalized_at == null ? null : Number(run.finalized_at), jobs,
+            assistantMessage: assistant ? {
+                messageId: assistant.message_id,
+                revision: Number(assistant.revision),
+                payload: parse(assistant.payload_json, {}),
+            } : null,
             draft: this.#generationDraft(run.draft_id),
         };
     }

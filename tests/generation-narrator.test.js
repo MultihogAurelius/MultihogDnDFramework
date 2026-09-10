@@ -148,8 +148,7 @@ describe('server-owned Narrator execution', () => {
         await worker.waitForIdle();
         expect(capture.last.secrets.apiKey).toBe(SECRET);
         expect(capture.requests[0].messages.some(message => message.content === 'Enter the mine.')).toBe(true);
-        expect(seen[0]).toEqual({ draft: 'The ', events: 0 });
-        expect(seen[1].draft).toBe('The gate opens.');
+        expect(seen).toEqual([{ draft: 'The gate opens.', events: 0 }]);
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
         expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator').status).toBe('succeeded');
         expect(multihog.listEvents({ chatId: chat.chatId }).some(event => event.type === 'generation:streaming')).toBe(true);

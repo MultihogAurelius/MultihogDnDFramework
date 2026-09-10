@@ -19,6 +19,7 @@ export function publicGenerationRun(run, chatIdentity = null) {
         selectedVariantId: snapshot.selectedVariantId,
         draftId: snapshot.draftId,
         draft: snapshot.draft || null,
+        assistantMessage: snapshot.assistantMessage || null,
         error: snapshot.error || null,
         jobs: snapshot.jobs || [],
         inputRevisions: snapshot.inputRevisions || {},

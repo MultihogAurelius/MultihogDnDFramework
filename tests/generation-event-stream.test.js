@@ -69,6 +69,7 @@ describe('durable generation event streams', () => {
             selectedVariantId: undefined,
             draftId: undefined,
             draft: { payload: { mes: '' } },
+            assistantMessage: null,
             error: null,
             jobs: [],
             inputRevisions: {},

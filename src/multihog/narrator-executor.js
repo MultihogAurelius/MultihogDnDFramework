@@ -8,6 +8,8 @@ import {
 
 const MAX_TOOL_ROUNDS = 8;
 const NARRATOR_LEASE_MS = 5 * 60 * 1000;
+const STREAM_CHECKPOINT_INTERVAL_MS = 500;
+const STREAM_CHECKPOINT_MAX_PENDING_BYTES = 2 * 1024;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -101,8 +103,10 @@ export async function executeNarratorJob({
     let payload = { name: speakerName(run), is_user: false, mes: '', extra: {} };
     let streamed = false;
     let emittedStreamingEvent = false;
+    let pendingBytes = 0;
+    let lastCheckpointAt = Date.now();
 
-    const persist = (nextPayload) => {
+    const persist = async (nextPayload) => {
         invoke('beforeCheckpoint');
         const expectedDraftRevision = Number(draft.revision);
         const result = chats.checkpointStream({
@@ -124,7 +128,19 @@ export async function executeNarratorJob({
             });
             emittedStreamingEvent = true;
         }
+        pendingBytes = 0;
+        lastCheckpointAt = Date.now();
+        // SQLite writes and a provider body can both complete on the same microtask
+        // turn. Yield after each durable batch so SSE/polling timers can publish it.
+        await new Promise(resolve => setImmediate(resolve));
         return result;
+    };
+
+    const flushPending = async (force = false) => {
+        if (!pendingBytes) return null;
+        if (!force && pendingBytes < STREAM_CHECKPOINT_MAX_PENDING_BYTES
+            && Date.now() - lastCheckpointAt < STREAM_CHECKPOINT_INTERVAL_MS) return null;
+        return persist(payload);
     };
 
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -146,12 +162,16 @@ export async function executeNarratorJob({
                 if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
                 if (event.type === 'delta' && event.text) {
                     streamed = true;
-                    persist({ ...payload, mes: `${payload.mes || ''}${event.text}` });
+                    payload = { ...payload, mes: `${payload.mes || ''}${event.text}` };
+                    pendingBytes += Buffer.byteLength(String(event.text));
+                    await flushPending();
                 } else if (event.type === 'reasoning' && event.text) {
-                    persist({
+                    payload = {
                         ...payload,
                         extra: { ...asObject(payload.extra), reasoning: `${payload.extra?.reasoning || ''}${event.text}` },
-                    });
+                    };
+                    pendingBytes += Buffer.byteLength(String(event.text));
+                    await flushPending();
                 } else if (event.type === 'tool_call' && event.name) {
                     pendingTools.push(event);
                 }
@@ -166,13 +186,13 @@ export async function executeNarratorJob({
                 redactSecrets(error.details, secrets),
             );
         }
+        await flushPending(true);
 
         if (!pendingTools.length) break;
 
         for (const call of pendingTools) {
             const handler = tools[call.name];
             if (!handler || typeof handler.execute !== 'function') {
-                persist(payload);
                 return repository.pauseForClientTool({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
@@ -190,7 +210,7 @@ export async function executeNarratorJob({
         throw new MultihogStateError('The Narrator provider returned no assistant text.', 'NARRATOR_EMPTY_RESPONSE', 502);
     }
     if (Number(draft.revision) === 1 && !Object.keys(asObject(draft.payload)).length) {
-        persist(payload);
+        await persist(payload);
     }
     invoke('beforeFinalize');
     const finalized = chats.finalizeGeneration({
@@ -203,4 +223,9 @@ export async function executeNarratorJob({
     return { status: 'finalized', ...finalized };
 }
 
-export { NARRATOR_LEASE_MS, MAX_TOOL_ROUNDS };
+export {
+    MAX_TOOL_ROUNDS,
+    NARRATOR_LEASE_MS,
+    STREAM_CHECKPOINT_INTERVAL_MS,
+    STREAM_CHECKPOINT_MAX_PENDING_BYTES,
+};

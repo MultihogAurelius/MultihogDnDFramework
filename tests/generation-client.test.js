@@ -109,6 +109,7 @@ describe('browser generation subscriber', () => {
         fakeEventSource.last.emit('generation:snapshot', {
             id: 'run-1', status: 'finalized', assistantMessageId: 'asst-1', selectedVariantId: 'var-1',
             draft: null,
+            assistantMessage: { payload: { name: 'Narrator', mes: 'The gate opens completely.' } },
         }, '7');
         applyRunSnapshotToMessages(messages, {
             assistantMessageId: 'asst-1', status: 'streaming',
@@ -116,13 +117,14 @@ describe('browser generation subscriber', () => {
         });
         applyRunSnapshotToMessages(messages, {
             assistantMessageId: 'asst-1', status: 'finalized', selectedVariantId: 'var-1', draft: null,
+            assistantMessage: { payload: { name: 'Narrator', mes: 'The gate opens completely.' } },
         });
         await consume;
         expect(events.map(event => event.type)).toEqual([
             'generation:snapshot', 'generation:snapshot', 'generation:finalized', 'generation:snapshot',
         ]);
         expect(messages.at(-1)).toMatchObject({
-            message_id: 'asst-1', mes: 'The gate opens.', extra: { streaming: false },
+            message_id: 'asst-1', mes: 'The gate opens completely.', extra: { streaming: false },
         });
         applyRunSnapshotToMessages(messages, { assistantMessageId: 'asst-1', status: 'failed', draft: null });
         expect(messages.at(-1).extra.streaming).toBe(false);

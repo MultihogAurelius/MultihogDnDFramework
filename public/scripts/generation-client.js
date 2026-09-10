@@ -271,12 +271,14 @@ export function ensureAssistantMessageShape(message, mes = message?.mes) {
 export function applyRunSnapshotToMessages(messages, run) {
     if (!run || !Array.isArray(messages)) return messages;
     const assistantId = run.assistantMessageId;
-    if (assistantId && run.draft?.payload) {
+    const canonicalPayload = run.assistantMessage?.payload;
+    const visiblePayload = canonicalPayload || run.draft?.payload;
+    if (assistantId && visiblePayload) {
         let assistant = messages.find(message => message.message_id === assistantId);
         if (!assistant) {
             assistant = {
                 message_id: assistantId,
-                name: run.draft.payload.name || 'Narrator',
+                name: visiblePayload.name || 'Narrator',
                 is_user: false,
                 is_system: false,
                 mes: '',
@@ -284,9 +286,13 @@ export function applyRunSnapshotToMessages(messages, run) {
             };
             messages.push(assistant);
         }
-        if (run.draft.payload.name) assistant.name = run.draft.payload.name;
-        ensureAssistantMessageShape(assistant, run.draft.payload.mes);
-        assistant.extra = { ...assistant.extra, ...run.draft.payload.extra, streaming: run.status === 'streaming' };
+        if (visiblePayload.name) assistant.name = visiblePayload.name;
+        ensureAssistantMessageShape(assistant, visiblePayload.mes);
+        assistant.extra = {
+            ...assistant.extra,
+            ...visiblePayload.extra,
+            streaming: Boolean(run.draft && !run.selectedVariantId && run.status === 'streaming'),
+        };
     }
     if (assistantId && (run.status === 'finalized' || run.selectedVariantId || isTerminalGenerationStatus(run.status))) {
         const assistant = messages.find(message => message.message_id === assistantId);

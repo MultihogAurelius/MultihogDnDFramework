@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { startServerGeneration } from '../../../generation-client.js';
+import { applyRunSnapshotToMessages, startServerGeneration } from '../../../generation-client.js';
 import { clearChatIdentity, setLoadedChatIdentity } from '../../../chat-state-client.js';
 
 function jsonResponse(status, body) {
@@ -68,5 +68,29 @@ describe('turn-barrier generation wait', () => {
         ]);
         expect(requests.filter(request => request.url === '/api/generation/start')
             .map(request => request.body.mutationId)).toEqual(['same-mutation', 'same-mutation']);
+    });
+
+    it('replaces the last partial draft with the canonical finalized message', () => {
+        const messages = [{
+            message_id: 'assistant-1', name: 'Narrator', is_user: false,
+            mes: 'The laborer says, "When that one', extra: { streaming: true },
+        }];
+        applyRunSnapshotToMessages(messages, {
+            assistantMessageId: 'assistant-1',
+            selectedVariantId: 'variant-1',
+            status: 'streaming',
+            draft: null,
+            assistantMessage: {
+                payload: {
+                    name: 'Narrator',
+                    is_user: false,
+                    mes: 'The laborer finishes his warning, and the complete reply survives finalization.',
+                    extra: {},
+                },
+            },
+        });
+
+        expect(messages[0].mes).toBe('The laborer finishes his warning, and the complete reply survives finalization.');
+        expect(messages[0].extra.streaming).toBe(false);
     });
 });

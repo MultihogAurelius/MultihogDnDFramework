@@ -2,6 +2,7 @@ import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
 import {
+    BROWSER_UI_STATE_KEYS as FIRST_PARTY_BROWSER_UI_STATE_KEYS,
     CAMPAIGN_STATE_KEYS as FIRST_PARTY_CAMPAIGN_STATE_KEYS,
     campaignComponentForKey,
     LORE_SCOPE_STATE_KEYS as FIRST_PARTY_LORE_SCOPE_STATE_KEYS,
@@ -15,6 +16,9 @@ export const CAMPAIGN_STATE_KEYS = FIRST_PARTY_CAMPAIGN_STATE_KEYS;
 
 /** Fields whose sole persistent authority is lorebooks.sqlite3 scope_state. */
 export const LORE_SCOPE_STATE_KEYS = FIRST_PARTY_LORE_SCOPE_STATE_KEYS;
+
+/** Fields which are deliberately browser-local and must never enter SQLite. */
+export const BROWSER_UI_STATE_KEYS = FIRST_PARTY_BROWSER_UI_STATE_KEYS;
 
 const RETIRED_LOCAL_KEYS = Object.freeze([
     'rpg_tracker_memo_recovery_v1', 'rpg_tracker_recovery_browser_id_v1',
@@ -96,6 +100,7 @@ export function splitRuntimeState(settings) {
         delete global[key];
     }
     for (const key of LORE_SCOPE_STATE_KEYS) delete global[key];
+    for (const key of BROWSER_UI_STATE_KEYS) delete global[key];
     const defaults = buildDefaultSettings();
     const sparseGlobal = sparseDiff(global, defaults) || {};
     sparseGlobal.factoryVersion = FACTORY_SETTINGS_VERSION;
@@ -216,6 +221,24 @@ function enqueueGlobal(value) {
         const result = await postOperations('/api/multihog/global/commit', operations, globalRevision);
         globalRevision = Number(result.revision);
         globalValue = clone(result.value || value);
+    });
+    return globalQueue;
+}
+
+function enqueueGlobalFieldOperations(snapshot) {
+    globalQueue = globalQueue.then(async () => {
+        const operations = [];
+        for (const [key, field] of Object.entries(snapshot)) {
+            if (!field.present) {
+                if (Object.hasOwn(globalValue, key)) operations.push({ type: 'delete', path: key });
+            } else if (JSON.stringify(globalValue[key]) !== JSON.stringify(field.value)) {
+                operations.push({ type: 'set', path: key, value: clone(field.value) });
+            }
+        }
+        if (!operations.length) return;
+        const result = await postOperations('/api/multihog/global/commit', operations, globalRevision);
+        globalRevision = Number(result.revision);
+        globalValue = clone(result.value || globalValue);
     });
     return globalQueue;
 }
@@ -433,6 +456,53 @@ export function saveCampaignFields(keys, { chatId = activeCampaignId } = {}) {
             if (!pendingSnapshot && !pendingMemo) dirty = false;
             statusListener({ unsafe: false });
         });
+}
+
+/**
+ * Persist selected global fields without cloning or diffing campaign state.
+ * Factory-equal values are deleted from the sparse global document. The two
+ * derived schema markers travel with the same atomic commit.
+ */
+export async function saveGlobalFields(keys) {
+    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])]
+        .map(key => String(key || '').trim())
+        .filter(Boolean);
+    const defaults = buildDefaultSettings();
+    for (const key of requested) {
+        if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
+        if (CAMPAIGN_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to campaign state.`);
+        if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
+        if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
+    }
+    if (!requested.length) return;
+    if (requested.some(key => key === 'mapTheme' || key === 'savedMapThemePresets')) {
+        await externalizeMapThemeImages(runtimeSettings);
+        if (!requested.includes('mapTheme')) requested.push('mapTheme');
+        if (!requested.includes('savedMapThemePresets')) requested.push('savedMapThemePresets');
+    }
+    const sparse = splitRuntimeState(runtimeSettings).global;
+    const snapshot = {};
+    for (const key of [...requested, 'factoryVersion', 'customizedPaths']) {
+        snapshot[key] = Object.hasOwn(sparse, key)
+            ? { present: true, value: clone(sparse[key]) }
+            : { present: false };
+    }
+    dirty = true;
+    await enqueueGlobalFieldOperations(snapshot);
+    failed = null;
+    if (!pendingSnapshot && !pendingMemo) dirty = false;
+    statusListener({ unsafe: false });
+}
+
+/** Route an explicit field list to its one persistent authority. */
+export function saveSettingsFields(keys, options = {}) {
+    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])];
+    const campaign = requested.filter(key => campaignComponentForKey(key));
+    const global = requested.filter(key => !campaignComponentForKey(key));
+    return Promise.all([
+        campaign.length ? saveCampaignFields(campaign, options) : undefined,
+        global.length ? saveGlobalFields(global) : undefined,
+    ]).then(() => undefined);
 }
 export function getRuntimeSettings() { return runtimeSettings; }
 export function getStateStoreStatus() {

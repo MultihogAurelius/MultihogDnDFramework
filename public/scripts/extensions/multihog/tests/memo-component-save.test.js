@@ -4,7 +4,9 @@ import {
     getRuntimeSettings,
     initializeSqliteStateStore,
     saveCampaignFields,
+    saveGlobalFields,
     saveMemoDocument,
+    saveSettingsFields,
 } from '../src/state/sqlite-state-store.js';
 
 describe('tracker-only memo persistence', () => {
@@ -41,6 +43,15 @@ describe('tracker-only memo persistence', () => {
                 return new Response(JSON.stringify({
                     revision: 4, value: { currentMemo: 'After' },
                 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            if (url === '/api/multihog/global/commit') {
+                const value = {};
+                for (const operation of body.operations) {
+                    if (operation.type === 'set') value[operation.path] = operation.value;
+                }
+                return new Response(JSON.stringify({ revision: 1, value }), {
+                    status: 200, headers: { 'Content-Type': 'application/json' },
+                });
             }
             if (url === '/api/worldinfo/history/list') {
                 return new Response(JSON.stringify({ scopeState: { revision: 0, value: {} } }), {
@@ -123,5 +134,44 @@ describe('tracker-only memo persistence', () => {
             chatId: 'chat-uuid', component: 'scheduler', expectedRevision: 7,
             operations: [{ type: 'delete', path: 'routerLastRunAt' }],
         });
+    });
+
+    it('writes one global field plus its derived sparse-document metadata', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().enabled = false;
+        await saveGlobalFields('enabled');
+        expect(requests.at(-1)).toEqual({
+            url: '/api/multihog/global/commit',
+            body: {
+                expectedRevision: 0,
+                mutationId: expect.any(String),
+                operations: [
+                    { type: 'set', path: 'enabled', value: false },
+                    { type: 'set', path: 'factoryVersion', value: expect.any(String) },
+                    { type: 'set', path: 'customizedPaths', value: ['enabled'] },
+                ],
+            },
+        });
+    });
+
+    it('routes an explicit mixed field list without writing unrelated state', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().enabled = false;
+        getRuntimeSettings().routerLastRunAt = 20;
+        await saveSettingsFields(['enabled', 'routerLastRunAt']);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(2);
+        expect(commits.find(request => request.url.includes('/global/')).body.operations
+            .some(operation => operation.path === 'routerLastRunAt')).toBe(false);
+        expect(commits.find(request => request.url.includes('/campaign/')).body).toMatchObject({
+            component: 'scheduler',
+            operations: [{ type: 'set', path: 'routerLastRunAt', value: 20 }],
+        });
+    });
+
+    it('refuses to persist UI and lore fields through global configuration', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        await expect(saveGlobalFields('trackerCollapsed')).rejects.toThrow('browser-local UI state');
+        await expect(saveGlobalFields('activeRouterKeys')).rejects.toThrow('lore scope state');
     });
 });

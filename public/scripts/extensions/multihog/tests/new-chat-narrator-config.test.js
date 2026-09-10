@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDefaultSettings } from '../src/state/defaults.js';
 import {
+    BROWSER_UI_STATE_KEYS,
     CAMPAIGN_STATE_KEYS,
     LORE_SCOPE_STATE_KEYS,
     applyCampaignState,
@@ -37,6 +38,23 @@ describe('explicit global and campaign documents', () => {
         expect(campaign).toEqual({});
         expect(JSON.stringify(campaign).length).toBeLessThan(1024);
         for (const key of CAMPAIGN_STATE_KEYS) expect(global).not.toHaveProperty(key);
+        for (const key of BROWSER_UI_STATE_KEYS) expect(global).not.toHaveProperty(key);
+    });
+
+    it('never serializes browser-local panel state into either SQLite document', () => {
+        const runtime = buildDefaultSettings();
+        runtime.trackerCollapsed = true;
+        runtime.agentTerminalTab = 'map_evolution';
+        runtime.renderedViewActive = false;
+
+        const { global, campaign } = splitRuntimeState(runtime);
+
+        for (const key of BROWSER_UI_STATE_KEYS) {
+            expect(global).not.toHaveProperty(key);
+            expect(campaign).not.toHaveProperty(key);
+        }
+        expect(global.customizedPaths).not.toContain('trackerCollapsed');
+        expect(global.customizedPaths).not.toContain('agentTerminalTab');
     });
 
     it('does not report prompt release metadata as a user customization', () => {

@@ -86,7 +86,8 @@ export function splitRuntimeState(settings) {
         delete global[key];
     }
     for (const key of ['profiles', 'activeProfile', 'routerHistory', 'lastSeenPromptDefaultsSnapshot',
-        'mainSyspromptBackupEnabled', 'stashedMainSysprompt', 'syspromptStashArmed', 'mainSyspromptBackupTs']) {
+        'mainSyspromptBackupEnabled', 'stashedMainSysprompt', 'syspromptStashArmed', 'mainSyspromptBackupTs',
+        'pollinationsApiKey']) {
         delete global[key];
     }
     global.gameCartridges = sparseCartridges(global.gameCartridges);

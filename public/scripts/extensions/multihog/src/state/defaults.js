@@ -254,7 +254,6 @@ export function buildDefaultSettings() {
 
         portraitLocationIncludePresentNpcs: false,
 
-        pollinationsApiKey: "",
 
         pollinationsModel: "zimage",
 

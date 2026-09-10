@@ -3,12 +3,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import {
-    composeFirstPartyPrompt,
-    listPromptContributions,
-    registerPromptContribution,
-} from '../../../multihog/prompt-composer.js';
-
 describe('first-party runtime', () => {
     const runtimeRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -30,22 +24,6 @@ describe('first-party runtime', () => {
         expect(core).toContain('await initFirstPartyMultihog();');
     });
 
-    it('applies prompt contributions deterministically without global hooks', async () => {
-        const calls = [];
-        const removeLate = registerPromptContribution({ id: 'test-late', order: 20, compose: () => calls.push('late') });
-        const removeEarly = registerPromptContribution({ id: 'test-early', order: 10, compose: () => calls.push('early') });
-        try {
-            await composeFirstPartyPrompt([], 0, () => {}, 'normal');
-            expect(calls.slice(-2)).toEqual(['early', 'late']);
-            expect(listPromptContributions()).toEqual(expect.arrayContaining([
-                { id: 'test-early', order: 10 }, { id: 'test-late', order: 20 },
-            ]));
-        } finally {
-            removeEarly();
-            removeLate();
-        }
-    });
-
     it('does not publish the Multihog prompt interceptor on globalThis', () => {
         const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
         expect(hooks).not.toContain('globalThis.rpgTrackerInterceptor');
@@ -62,6 +40,7 @@ describe('first-party runtime', () => {
         expect(runtime).not.toContain('installInterceptor');
         expect(runtime).not.toContain('registerPromptContribution');
         expect(runtime).not.toContain('runMultihogPromptContribution');
+        expect(existsSync(new URL('../../../multihog/prompt-composer.js', import.meta.url))).toBe(false);
         expect(extensions).not.toContain('composeFirstPartyPrompt');
         expect(extensions).toContain('manifest.generate_interceptor');
         expect(hooks).not.toContain('export function onGenerationStarted');

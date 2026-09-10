@@ -19,6 +19,7 @@ import {
     notePortraitMapsMutated,
 } from './portrait-storage.js';
 import { buildPortraitStoryContext, portraitStoryLookbackCount } from './src/state/portrait-story-lookback.js';
+import { SECRET_KEYS, secret_state, writeSecret } from '../../secrets.js';
 
 /**
  * Portrait/location AI generation toast — info/success can be hidden via settings.
@@ -698,95 +699,31 @@ export async function generatePortraitDirect(prompt, entityName, opts = {}) {
             throw new Error('No image URL returned from the ST Image Generation extension');
         }
         return imageUrl;
-    } else {
-        const apiKey = await ensurePollinationsKey();
-        if (!apiKey) throw new Error('Pollinations API key is required');
-
-        const currentModel = s.pollinationsModel || 'flux';
- 
-        const doRequest = async (modelName) => {
-            // Do not pass width/height — keep the model's native output resolution.
-            const url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}?key=${apiKey}&model=${modelName}`;
-            
-            const controller = new AbortController();
-            const abortRequest = () => controller.abort();
-            if (externalSignal?.aborted) abortRequest();
-            else externalSignal?.addEventListener('abort', abortRequest, { once: true });
-            const timeoutId = setTimeout(() => controller.abort(), 20000); // 20-second timeout
-            
-            let resp;
-            try {
-                resp = await fetch(url, { signal: controller.signal });
-                clearTimeout(timeoutId);
-            } catch (err) {
-                clearTimeout(timeoutId);
-                if (err.name === 'AbortError') {
-                    throw new Error('Pollinations request timed out after 20 seconds');
-                }
-                throw err;
-            } finally {
-                externalSignal?.removeEventListener('abort', abortRequest);
-            }
-
-            if (!resp.ok) {
-                const errText = await resp.text().catch(() => 'Unknown error');
-                throw new Error(`Pollinations ${resp.status}: ${errText.substring(0, 300)}`);
-            }
-            
-            const blob = await resp.blob();
-            if (!blob || blob.size === 0) {
-                throw new Error('Received empty image blob from Pollinations API');
-            }
-            
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    if (typeof reader.result === 'string') {
-                        resolve(reader.result);
-                    } else {
-                        reject(new Error('Failed to read image as Base64 string'));
-                    }
-                };
-                reader.onerror = () => reject(new Error('FileReader error while converting image blob'));
-                reader.readAsDataURL(blob);
-            });
-        };
-
-        if (!allowFallback) {
-            return await doRequest(currentModel);
-        }
-
-        try {
-            return await doRequest(currentModel);
-        } catch (err) {
-            console.warn(`[RPG Tracker] Generation failed for model "${currentModel}": ${err.message}. Trying fallback models...`);
-            
-            // If the custom model failed and it wasn't 'flux', try 'flux'
-            if (currentModel !== 'flux') {
-                try {
-                    return await doRequest('flux');
-                } catch (fallbackErr) {
-                    console.warn(`[RPG Tracker] Fallback to "flux" failed: ${fallbackErr.message}. Trying "turbo"...`);
-                }
-            }
-            
-            // Try 'turbo' (highly available SDXL model on Pollinations.ai)
-            try {
-                return await doRequest('turbo');
-            } catch (turboErr) {
-                throw new Error(`All model options failed. Original error: ${err.message}`);
-            }
-        }
     }
+
+    if (!await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
+    const response = await fetch('/api/multihog/images/pollinations', {
+        method: 'POST',
+        headers: SillyTavern.getContext().getRequestHeaders(),
+        body: JSON.stringify({
+            prompt,
+            model: s.pollinationsModel || 'flux',
+            allowFallback,
+        }),
+        signal: externalSignal,
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Image generation failed with HTTP ${response.status}.`);
+    if (!String(result.image || '').startsWith('data:image/')) throw new Error('Image service returned no usable image.');
+    return result.image;
 }
 
 /**
  * Ensures the user has a Pollinations API key set. If not, shows an entry popup.
- * @returns {Promise<string|null>} The API key, or null if the user cancels
+ * @returns {Promise<boolean>} Whether the server secret authority has a key
  */
 export async function ensurePollinationsKey() {
-    const s = getSettings();
-    if (s.pollinationsApiKey) return s.pollinationsApiKey;
+    if (secret_state[SECRET_KEYS.POLLINATIONS]) return true;
 
     const ctx = SillyTavern.getContext();
     if (!ctx.callGenericPopup) return null;
@@ -821,13 +758,22 @@ export async function ensurePollinationsKey() {
     });
 
     if (result && keyValue) {
-        s.pollinationsApiKey = keyValue;
-        // Also update the settings panel input if visible
-        $('#rpg_tracker_pollinations_key').val(keyValue);
-        saveSettings();
-        return keyValue;
+        const saved = await savePollinationsKey(keyValue);
+        if (saved) $('#rpg_tracker_pollinations_key').val('').attr('placeholder', 'Stored securely');
+        return saved;
     }
-    return null;
+    return false;
+}
+
+/** Store the image credential in SillyTavern's server-side secret authority. */
+export async function savePollinationsKey(value) {
+    const key = String(value || '').trim();
+    if (!key) return Boolean(secret_state[SECRET_KEYS.POLLINATIONS]);
+    return Boolean(await writeSecret(SECRET_KEYS.POLLINATIONS, key, 'Multihog Pollinations'));
+}
+
+export function hasPollinationsKey() {
+    return Boolean(secret_state[SECRET_KEYS.POLLINATIONS]);
 }
 
 /**

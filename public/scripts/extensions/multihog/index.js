@@ -20,7 +20,7 @@ import { submitUserMessage } from '../../chat-submission-service.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
-import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration } from './portraits.js';
+import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
 import { migrateAllEmbeddedPortraits, countEmbeddedPortraitDataUrls, purgeAllPortraitData, resolvePortraitDisplaySrc, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, isPortraitMigrationLocked, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
@@ -5966,9 +5966,12 @@ export const multihogReady = (async function init() {
 
         syncLocationImageDependentUi(settings);
 
-        $('#rpg_tracker_pollinations_key').val(settings.pollinationsApiKey || '').on('change', function () {
-            settings.pollinationsApiKey = String($(this).val()).trim();
-            saveSettings();
+        $('#rpg_tracker_pollinations_key').val('').attr('placeholder', hasPollinationsKey() ? 'Stored securely' : 'sk_… or pk_…').on('change', async function () {
+            const input = $(this);
+            const saved = await savePollinationsKey(String(input.val() || ''));
+            input.val('').attr('placeholder', saved ? 'Stored securely' : 'sk_… or pk_…');
+            if (saved) toastr['success']('Pollinations key stored securely.', 'RPG Tracker');
+            else toastr['error']('Could not store the Pollinations key.', 'RPG Tracker');
         });
 
         $('#rpg_tracker_inventory_worth_mode').val(settings.inventoryWorthMode || 'hover').on('change', function () {
@@ -10433,7 +10436,7 @@ RULES:
             $('#rpg_tracker_location_images').prop('checked', !!s.locationImages);
             syncLocationImageDependentUi(s);
             syncNpcPortraitDependentUi(s);
-            $('#rpg_tracker_pollinations_key').val(s.pollinationsApiKey || '');
+            $('#rpg_tracker_pollinations_key').val('').attr('placeholder', hasPollinationsKey() ? 'Stored securely' : 'sk_… or pk_…');
 
             $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');
             $('#rpg_portrait_connection_profile').val(s.portraitConnectionProfileId || '');

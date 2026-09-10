@@ -5,7 +5,9 @@ import path from 'node:path';
 import express from 'express';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { readSecret } from './secrets.js';
 import { MultihogStateError } from '../multihog/errors.js';
+import { generatePollinationsImage } from '../multihog/image-service.js';
 import { abortUtilityGeneration, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
 export const router = express.Router();
@@ -15,7 +17,7 @@ function repositoryFor(request) {
 }
 
 function sendError(response, error) {
-    const status = error instanceof MultihogStateError ? error.status : 500;
+    const status = error instanceof MultihogStateError ? error.status : Number(error?.status || 500);
     if (status >= 500) console.error('[Multihog]', error);
     response.status(status).json({
         error: error.message,
@@ -152,4 +154,29 @@ router.post('/media/store', (request, response) => {
         if (!fs.existsSync(destination)) fs.writeFileSync(destination, content, { flag: 'wx' });
         return response.json({ checksum: hash, reference: `/user/files/${filename}`, bytes: content.length });
     } catch (error) { return sendError(response, error); }
+});
+
+router.post('/images/pollinations', async (request, response) => {
+    const controller = new AbortController();
+    const abort = () => { if (!response.writableEnded) controller.abort(); };
+    response.once('close', abort);
+    try {
+        const image = await generatePollinationsImage({
+            directories: request.user.directories,
+            prompt: request.body?.prompt,
+            model: request.body?.model,
+            allowFallback: request.body?.allowFallback !== false,
+            readSecret,
+            signal: controller.signal,
+        });
+        return response.json({
+            image: `data:${image.contentType};base64,${image.content.toString('base64')}`,
+            model: image.model,
+            bytes: image.content.length,
+        });
+    } catch (error) {
+        return sendError(response, error);
+    } finally {
+        response.off('close', abort);
+    }
 });

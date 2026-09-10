@@ -6,10 +6,9 @@
 import {
     getSettings,
     persistMapEvolutionState,
-    saveChatState,
 } from './state-manager.js';
 import { runtimeState } from './src/app/runtime-state.js';
-import { saveSettings } from './src/app/runtime-bridge.js';
+import { saveMemoDocument } from './src/state/sqlite-state-store.js';
 import {
     extractCurrentTimeStr,
     formatInWorldTime,
@@ -112,9 +111,7 @@ export function currentCampaignTimeMinutes(memo = getSettings().currentMemo) {
 function persistMemo(nextMemo) {
     const settings = getSettings();
     settings.currentMemo = nextMemo;
-    const chatId = runtimeState.currentChatId;
-    if (settings.chatLinkEnabled && chatId) saveChatState(chatId);
-    else void saveSettings();
+    void saveMemoDocument(nextMemo, 0);
     if (typeof runtimeState.refreshTrackerViewRef === 'function') {
         runtimeState.refreshTrackerViewRef();
     }

@@ -5,7 +5,7 @@
  */
 
 import { getSettings } from './state-manager.js';
-import { saveSettings } from './src/app/runtime-bridge.js';
+import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 import {
     persistPortraitSrc,
     deletePortraitFile,
@@ -127,7 +127,7 @@ export async function saveNpcToLibrary(settings, { name, content, keys, portrait
     if (previousPath && previousPath !== stored.portraitPath) {
         await deleteLibraryPortraitIfOrphan(s, previousPath);
     }
-    saveSettings();
+    await saveGlobalFields(['npcLibrary']);
     return stored;
 }
 
@@ -136,7 +136,7 @@ export async function deleteNpcFromLibrary(settings, id) {
     const removed = removeLibraryNpcRecord(s, id);
     if (!removed) return false;
     if (removed.portraitPath) await deleteLibraryPortraitIfOrphan(s, removed.portraitPath);
-    saveSettings();
+    await saveGlobalFields(['npcLibrary']);
     return true;
 }
 

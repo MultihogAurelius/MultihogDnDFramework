@@ -1,5 +1,5 @@
 import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, persistVisualState } from './state-manager.js';
-import { saveSettings } from './src/app/runtime-bridge.js';
+import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { sendStateRequest } from './llm-client.js';
 import { parseMemoBlocks } from './renderer.js';
@@ -642,7 +642,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
         if (skipChecked) {
             s.portraitSkipPromptDialog = true;
             $('#rpg_tracker_portrait_skip_prompt').prop('checked', true);
-            saveSettings();
+            await saveGlobalFields(['portraitSkipPromptDialog']);
         }
         if (isNative) {
             await generateWithNativeExtension(finalPrompt, entityName, localApply, refresh);
@@ -841,7 +841,11 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
 
         setTimeout(() => {
             const sel = /** @type {HTMLSelectElement|null} */ (document.getElementById(selectId));
-            if (sel) sel.addEventListener('change', () => { currentModel = sel.value; s.pollinationsModel = currentModel; saveSettings(); });
+            if (sel) sel.addEventListener('change', () => {
+                currentModel = sel.value;
+                s.pollinationsModel = currentModel;
+                void saveGlobalFields(['pollinationsModel']);
+            });
         }, 0);
 
         const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
@@ -1910,7 +1914,7 @@ async function disableRealtimeLocationGenerationAfterFailure(err) {
     const detail = String(err?.message || err || 'Unknown image generation failure').substring(0, 140);
     imageGenToast('error', `Real-Time Visualization was disabled after one failed image request: ${detail}`, 'RPG Tracker');
     try {
-        await saveSettings(true);
+        await saveGlobalFields(['portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations']);
     } catch (saveErr) {
         console.error('[RPG Tracker] Failed to persist disabled Real-Time Visualization state:', saveErr);
     }

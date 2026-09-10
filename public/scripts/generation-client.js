@@ -86,29 +86,49 @@ async function getJson(url, { headers = {}, fetchImpl = globalThis.fetch } = {})
     return result;
 }
 
-const PENDING_RETRY_DELAYS_MS = Object.freeze([150, 300, 500, 800, 1200]);
-
 function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function recoverQueuedGeneration(error, body, { headers, fetchImpl }) {
-    if (error.code === 'TURN_BARRIER_PENDING') {
-        for (const delay of PENDING_RETRY_DELAYS_MS) {
-            await wait(delay);
-            try {
-                return await postJson('/api/generation/start', {
-                    ...body,
-                    mutationId: crypto.randomUUID(),
-                }, { headers, fetchImpl });
-            } catch (retryError) {
-                if (retryError.code !== 'TURN_BARRIER_PENDING') throw retryError;
-                error = retryError;
-            }
-        }
+function barrierFailure(status) {
+    const error = new Error('Required post-turn work failed.');
+    error.code = 'TURN_BARRIER_FAILED';
+    error.status = 409;
+    error.details = { jobs: status?.failed || [] };
+    return error;
+}
+
+function assertBarrierTarget(body) {
+    const identity = getChatIdentity();
+    if (identity.state !== 'loaded' || identity.chatId !== body.chatId
+        || identity.revision !== body.expectedRevision || identity.loadToken !== body.loadToken) {
+        const error = new Error('The chat changed while waiting for required post-turn work.');
+        error.code = 'CHAT_CHANGED';
         throw error;
     }
-    throw error;
+}
+
+async function recoverQueuedGeneration(error, body, {
+    headers,
+    fetchImpl,
+    barrierPollIntervalMs = 500,
+}) {
+    if (error.code !== 'TURN_BARRIER_PENDING') throw error;
+    const statusUrl = `/api/multihog/jobs/status?chatId=${encodeURIComponent(body.chatId)}`;
+    while (true) {
+        await wait(Math.max(0, Number(barrierPollIntervalMs) || 0));
+        assertBarrierTarget(body);
+        const status = await getJson(statusUrl, { headers, fetchImpl });
+        if (status?.failed?.length) throw barrierFailure(status);
+        if (!status?.generationReady) continue;
+        try {
+            // Reuse the original mutation ID. The rejected transaction never
+            // wrote a receipt, and an uncertain retry must remain idempotent.
+            return await postJson('/api/generation/start', body, { headers, fetchImpl });
+        } catch (retryError) {
+            if (retryError.code !== 'TURN_BARRIER_PENDING') throw retryError;
+        }
+    }
 }
 
 function asObject(value) {
@@ -591,6 +611,7 @@ export async function startServerGeneration({
     eventSourceFactory = defaultEventSourceFactory,
     onEvent,
     pollIntervalMs = 250,
+    barrierPollIntervalMs = 500,
 } = {}) {
     const identity = getChatIdentity();
     if (!canStartServerGeneration(identity)) {
@@ -611,7 +632,7 @@ export async function startServerGeneration({
     try {
         queued = await postJson('/api/generation/start', body, { headers, fetchImpl });
     } catch (error) {
-        queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl });
+        queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl, barrierPollIntervalMs });
     }
     if (queued.chatId === identity.chatId) setLoadedChatIdentity({ ...identity, ...queued });
     const stream = followGenerationEvents(queued.runId, {

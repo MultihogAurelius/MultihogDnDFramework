@@ -177,7 +177,7 @@ describe('browser generation subscriber', () => {
         expect(requests).toEqual(['/api/generation/start']);
     });
 
-    test('retries a pending turn barrier until required post-turn work finishes', async () => {
+    test('waits on job status instead of spamming generation starts while the turn barrier is pending', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
         const requests = [];
         let starts = 0;
@@ -185,7 +185,7 @@ describe('browser generation subscriber', () => {
             requests.push(url);
             if (url === '/api/generation/start') {
                 starts += 1;
-                if (starts < 3) {
+                if (starts === 1) {
                     return jsonResponse(409, {
                         error: 'Required post-turn work is still running.',
                         code: 'TURN_BARRIER_PENDING',
@@ -197,6 +197,11 @@ describe('browser generation subscriber', () => {
                     userMessageId: 'user-1', assistantMessageId: 'asst-1',
                 });
             }
+            if (url === '/api/multihog/jobs/status?chatId=chat-1') {
+                return jsonResponse(200, requests.filter(item => item.includes('/jobs/status')).length < 2
+                    ? { generationReady: false, requiredPending: 1, failed: [] }
+                    : { generationReady: true, requiredPending: 0, failed: [] });
+            }
             return jsonResponse(500, { error: `unexpected ${url}` });
         };
         const started = await startServerGeneration({
@@ -204,13 +209,35 @@ describe('browser generation subscriber', () => {
             fetchImpl,
             eventSourceFactory: fakeEventSource,
             pollIntervalMs: 0,
+            barrierPollIntervalMs: 0,
         });
         expect(requests).toEqual([
             '/api/generation/start',
-            '/api/generation/start',
+            '/api/multihog/jobs/status?chatId=chat-1',
+            '/api/multihog/jobs/status?chatId=chat-1',
             '/api/generation/start',
         ]);
         expect(started.runId).toBe('run-new');
+    });
+
+    test('fails closed if navigation changes the immutable chat identity while waiting', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
+        const fetchImpl = async url => {
+            if (url === '/api/generation/start') {
+                setLoadedChatIdentity({ chatId: 'chat-2', name: 'Other', revision: 1, loadToken: 'token-other' });
+                return jsonResponse(409, {
+                    error: 'Required post-turn work is still running.',
+                    code: 'TURN_BARRIER_PENDING',
+                });
+            }
+            throw new Error(`unexpected ${url}`);
+        };
+        await expect(startServerGeneration({
+            text: 'Keep walking.',
+            fetchImpl,
+            eventSourceFactory: fakeEventSource,
+            barrierPollIntervalMs: 0,
+        })).rejects.toMatchObject({ code: 'CHAT_CHANGED' });
     });
 
     test('runServerGenerationTurn notifies the view and surfaces stream errors', async () => {

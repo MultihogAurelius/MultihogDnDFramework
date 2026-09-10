@@ -12,6 +12,7 @@ const EVENT_TYPES = Object.freeze([
     'turn:barrier-satisfied',
 ]);
 const ST_CONNECTION_PROFILE_ID = 'st-connection';
+const AUXILIARY_PROFILE_PREFIXES = Object.freeze(['st-agent-', 'st-utility-', 'st-combat-']);
 const CONNECTION_PROVIDERS = Object.freeze({
     openai: { provider: 'openai', secretKey: 'api_key_openai' },
     openrouter: { provider: 'openrouter', secretKey: 'api_key_openrouter' },
@@ -192,6 +193,11 @@ function profileMatchesDraft(profile, draft) {
         && JSON.stringify(asObject(profile.secretRefs)) === JSON.stringify(draft.secretRefs);
 }
 
+function isAuxiliaryProfile(profile) {
+    const id = String(profile?.id || '');
+    return AUXILIARY_PROFILE_PREFIXES.some(prefix => id.startsWith(prefix));
+}
+
 export async function resolvePreferredProfileId({
     headers = {},
     fetchImpl = globalThis.fetch,
@@ -204,7 +210,7 @@ export async function resolvePreferredProfileId({
     const profiles = Array.isArray(result.profiles) ? result.profiles : [];
     const draft = connection ? buildGenerationProfileDraft(connection) : null;
     const snapshot = profiles.find(profile => profile.id === ST_CONNECTION_PROFILE_ID);
-    const preferred = snapshot || profiles[0] || null;
+    const preferred = snapshot || profiles.find(profile => !isAuxiliaryProfile(profile)) || null;
     if (draft && (!preferred || preferred.id === ST_CONNECTION_PROFILE_ID) && !profileMatchesDraft(preferred, draft)) {
         const saved = await postJson('/api/multihog/profiles/save', {
             ...draft,
@@ -214,6 +220,14 @@ export async function resolvePreferredProfileId({
         return saved.id || null;
     }
     return preferred?.id || null;
+}
+
+/** True when the committed tracker memo declares an active combat block. */
+export function isCombatMemoActive(memo) {
+    const match = String(memo || '').match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i);
+    if (!match) return false;
+    const body = match[1].trim();
+    return body.length > 0 && !/^END_COMBAT$/i.test(body);
 }
 
 function asChatMessageText(value) {
@@ -428,6 +442,59 @@ export function buildConnectionManagerProfileDraft(profile, apiMap = {}, preset 
         config,
         secretRefs: { apiKey: secretId ? { key: mapping.secretKey, id: secretId } : mapping.secretKey },
     };
+}
+
+/**
+ * Resolve the immutable Narrator profile for one turn. Combat configuration
+ * selects a server-owned snapshot; it never mutates SillyTavern's live profile
+ * or completion preset.
+ */
+export async function resolveNarratorGenerationProfile({
+    settings = {},
+    connection,
+    connectionProfiles = [],
+    apiMap = {},
+    presetsByName = {},
+    headers = {},
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    const combatRequested = settings.enabled === true && settings.paused !== true
+        && settings.combatProfileAutoSwitch === true
+        && isCombatMemoActive(settings.currentMemo)
+        && String(settings.combatConnectionProfileId || '').trim();
+    if (!combatRequested) {
+        return resolvePreferredProfileId({ headers, fetchImpl, connection });
+    }
+
+    const selectedId = String(settings.combatConnectionProfileId).trim();
+    const sourceProfile = (connectionProfiles || []).find(profile =>
+        String(profile?.id || '') === selectedId || String(profile?.name || '') === selectedId);
+    if (!sourceProfile) {
+        const error = new Error('The selected combat Connection Manager profile no longer exists.');
+        error.code = 'COMBAT_PROFILE_NOT_FOUND';
+        throw error;
+    }
+    const presetName = String(settings.combatCompletionPresetId || sourceProfile.preset || '').trim();
+    const draft = buildConnectionManagerProfileDraft(
+        sourceProfile,
+        apiMap,
+        asObject(presetsByName)[presetName],
+    );
+    if (!draft) {
+        const error = new Error('The selected combat profile is not supported by server-owned generation.');
+        error.code = 'COMBAT_PROFILE_UNSUPPORTED';
+        throw error;
+    }
+    draft.id = 'st-combat-narrator';
+    draft.name = `Combat Narrator: ${sourceProfile.name || selectedId}`;
+    draft.config.stream = true;
+
+    const response = await fetchImpl('/api/multihog/profiles', { headers });
+    const result = await readJson(response);
+    if (!response.ok) throw requestError(result, response.status, 'Generation profiles could not be loaded.');
+    const existing = (result.profiles || []).find(profile => profile.id === draft.id) || null;
+    const saved = await saveProfileDraft(draft, existing, { headers, fetchImpl });
+    return saved.id || draft.id;
 }
 
 /** Snapshot every explicitly assigned first-party agent profile before a run is queued. */

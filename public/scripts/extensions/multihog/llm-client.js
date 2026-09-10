@@ -1,13 +1,12 @@
 /**
  * llm-client.js — Multihog D&D Framework
  * Routes first-party utility LLM calls through durable server-owned jobs.
- * Keeps combat profile switching and connection discovery/test helpers local.
+ * Keeps pure combat detection and connection discovery/test helpers local.
  */
 
-import { getSettings } from './state-manager.js';
 import { logTransaction } from './debug-viewer.js';
 import { parseJsonWithColorRepair } from './memo-processor.js';
-import { resolveUtilityGenerationProfile } from '../../generation-client.js';
+import { isCombatMemoActive, resolveUtilityGenerationProfile } from '../../generation-client.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runUtilityGeneration } from '../../multihog/utility-generation-client.js';
 
@@ -55,201 +54,8 @@ export async function getConnectionProfiles() {
     return SillyTavern.getContext().extensionSettings.connectionManager.profiles.map(profile => profile.name);
 }
 
-export async function getCurrentCompletionPreset() {
-    try {
-        const { executeSlashCommandsWithOptions } = SillyTavern.getContext();
-        if (typeof executeSlashCommandsWithOptions !== 'function') return null;
-        const result = await executeSlashCommandsWithOptions('/preset');
-        return result?.pipe?.trim() || null;
-    } catch {
-        return null;
-    }
-}
-
-export async function setCompletionPreset(name) {
-    if (!name) return;
-    const { executeSlashCommandsWithOptions } = SillyTavern.getContext();
-    await executeSlashCommandsWithOptions(`/preset "${name}"`);
-}
-
-// ── Combat Main-Profile Auto-Switch ────────────────────────────────────────────
-
-const MAIN_PROFILE_NONE = '<None>';
-
-/** @type {string|null} Profile name to restore when combat ends. */
-let _combatBaselineProfileName = null;
-/** @type {string|null} Preset name to restore when combat ends. */
-let _combatBaselinePresetName = null;
-/** @type {boolean} Whether the extension currently owns a combat profile override. */
-let _combatProfileOverrideActive = false;
-/** @type {Promise<void>|null} Serializes concurrent profile switches. */
-let _combatProfileSwitchChain = null;
-
 /** Returns true when the memo contains an active (non-empty, non-END_COMBAT) [COMBAT] block. */
-export function isCombatActive(memo) {
-    if (!memo) return false;
-    const match = memo.match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i);
-    if (!match) return false;
-    const body = match[1].trim();
-    return body.length > 0 && !/^END_COMBAT$/i.test(body);
-}
-
-function escapeSlashArg(value) {
-    return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
-
-function getProfileNameById(profileId) {
-    if (!profileId) return null;
-    try {
-        const ctx = SillyTavern.getContext();
-        const service = ctx.ConnectionManagerRequestService;
-        if (service?.getProfile) {
-            return service.getProfile(profileId)?.name ?? null;
-        }
-        const profiles = ctx.extensionSettings?.connectionManager?.profiles || [];
-        return profiles.find(p => p.id === profileId)?.name ?? null;
-    } catch {
-        return null;
-    }
-}
-
-/** Returns the name of the currently active main ST connection profile, or null for None. */
-export async function getCurrentMainProfileName() {
-    if (!(await checkConnectionProfilesActive())) return null;
-    const { executeSlashCommandsWithOptions } = SillyTavern.getContext();
-    const result = await executeSlashCommandsWithOptions('/profile');
-    const name = result?.pipe?.trim();
-    if (!name || name === MAIN_PROFILE_NONE) return null;
-    return name;
-}
-
-async function switchMainConnectionProfileByName(profileName) {
-    if (!(await checkConnectionProfilesActive())) return;
-    const { executeSlashCommandsWithOptions } = SillyTavern.getContext();
-    const arg = profileName ? escapeSlashArg(profileName) : MAIN_PROFILE_NONE;
-    await executeSlashCommandsWithOptions(`/profile "${arg}"`);
-}
-
-async function applyCombatOverrides(combatProfileName, combatPresetId) {
-    await switchMainConnectionProfileByName(combatProfileName);
-    if (combatPresetId) {
-        await setCompletionPreset(combatPresetId);
-    }
-}
-
-async function restoreCombatBaseline(baselineProfile, baselinePreset) {
-    await switchMainConnectionProfileByName(baselineProfile);
-    if (baselinePreset) {
-        await setCompletionPreset(baselinePreset);
-    }
-}
-
-function combatOverridesMatch(currentProfile, currentPreset, combatProfileName, combatPresetId) {
-    if (currentProfile !== combatProfileName) return false;
-    if (!combatPresetId) return true;
-    return currentPreset === combatPresetId;
-}
-
-function runSerializedCombatSwitch(fn) {
-    const run = async () => {
-        if (_combatProfileSwitchChain) await _combatProfileSwitchChain.catch(() => { });
-        await fn();
-    };
-    _combatProfileSwitchChain = run();
-    return _combatProfileSwitchChain;
-}
-
-/** Restores the pre-combat main profile if the extension currently owns the override. */
-export async function resetCombatProfileOverride(settings) {
-    settings = settings || getSettings();
-    if (!_combatProfileOverrideActive) return;
-
-    const baseline = _combatBaselineProfileName;
-    const baselinePreset = _combatBaselinePresetName;
-    _combatProfileOverrideActive = false;
-    _combatBaselineProfileName = null;
-    _combatBaselinePresetName = null;
-
-    await runSerializedCombatSwitch(async () => {
-        try {
-            await restoreCombatBaseline(baseline, baselinePreset);
-            if (settings.debugMode) {
-                console.log(`[RPG Tracker] Combat profile override reset → ${baseline ?? MAIN_PROFILE_NONE}${baselinePreset ? ` / preset: ${baselinePreset}` : ''}`);
-            }
-        } catch (e) {
-            console.warn('[RPG Tracker] Failed to reset combat profile override:', e);
-        }
-    });
-}
-
-/**
- * Switches the main ST connection profile based on [COMBAT] presence in the memo.
- * Called after each narration generation (post State Tracker pass).
- * @param {string} memo
- * @param {ReturnType<import('./state-manager.js').getSettings>} [settings]
- */
-export async function syncCombatProfile(memo, settings) {
-    settings = settings || getSettings();
-
-    if (!settings.combatProfileAutoSwitch || !settings.enabled || settings.paused) {
-        await resetCombatProfileOverride(settings);
-        return;
-    }
-
-    if (!(await checkConnectionProfilesActive())) return;
-
-    const combatProfileId = settings.combatConnectionProfileId;
-    if (!combatProfileId) return;
-
-    const combatProfileName = getProfileNameById(combatProfileId);
-    if (!combatProfileName) return;
-
-    const combatPresetId = String(settings.combatCompletionPresetId || '').trim();
-    const combatActive = isCombatActive(memo);
-
-    await runSerializedCombatSwitch(async () => {
-        try {
-            const currentName = await getCurrentMainProfileName();
-            const currentPreset = await getCurrentCompletionPreset();
-
-            if (combatActive) {
-                if (!_combatProfileOverrideActive) {
-                    if (combatOverridesMatch(currentName, currentPreset, combatProfileName, combatPresetId)) return;
-                    _combatBaselineProfileName = currentName;
-                    _combatBaselinePresetName = currentPreset;
-                    _combatProfileOverrideActive = true;
-                    await applyCombatOverrides(combatProfileName, combatPresetId);
-                    if (settings.debugMode) {
-                        console.log(`[RPG Tracker] Combat profile activated: ${combatProfileName}${combatPresetId ? ` / preset: ${combatPresetId}` : ''} (baseline: ${_combatBaselineProfileName ?? MAIN_PROFILE_NONE}${_combatBaselinePresetName ? ` / ${_combatBaselinePresetName}` : ''})`);
-                    }
-                } else if (!combatOverridesMatch(currentName, currentPreset, combatProfileName, combatPresetId)) {
-                    await applyCombatOverrides(combatProfileName, combatPresetId);
-                    if (settings.debugMode) {
-                        console.log(`[RPG Tracker] Re-applied combat profile: ${combatProfileName}${combatPresetId ? ` / preset: ${combatPresetId}` : ''}`);
-                    }
-                }
-                return;
-            }
-
-            if (!_combatProfileOverrideActive) return;
-
-            const baseline = _combatBaselineProfileName;
-            const baselinePreset = _combatBaselinePresetName;
-            _combatProfileOverrideActive = false;
-            _combatBaselineProfileName = null;
-            _combatBaselinePresetName = null;
-
-            if (!combatOverridesMatch(currentName, currentPreset, baseline, baselinePreset || null)) {
-                await restoreCombatBaseline(baseline, baselinePreset);
-                if (settings.debugMode) {
-                    console.log(`[RPG Tracker] Combat ended — restored profile: ${baseline ?? MAIN_PROFILE_NONE}${baselinePreset ? ` / preset: ${baselinePreset}` : ''}`);
-                }
-            }
-        } catch (e) {
-            console.warn('[RPG Tracker] Combat profile sync failed:', e);
-        }
-    });
-}
+export const isCombatActive = isCombatMemoActive;
 
 // ── CORS Proxy Helpers ─────────────────────────────────────────────────────────
 

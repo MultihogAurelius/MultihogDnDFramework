@@ -95,7 +95,6 @@ import {
     ensureStableMessageIds,
     failChatLoad,
     getChatIdentity,
-    recoverSqliteDrafts,
     saveSqliteChatSnapshot,
     selectSqliteChat,
     setLoadedChatIdentity,
@@ -324,9 +323,6 @@ export async function getGroupChat(groupId, reload = false) {
     if (Array.isArray(data)) {
         chat.splice(0, chat.length, ...data);
         ensureStableMessageIds(chat);
-        const recovered = await recoverSqliteDrafts({ drafts: storage.drafts, messages: chat, headers: getRequestHeaders() });
-        if (recovered.recovered.length) toastr.info(t`An interrupted partial reply was recovered from SQLite.`, t`Reply Recovered`);
-        if (recovered.unresolved.length) toastr.warning(t`An interrupted reply needs recovery review.`, t`Recovery Review Required`);
         await selectSqliteChat({ headers: getRequestHeaders() });
         chat.forEach(ensureMessageMediaIsArray);
         chatElement.find('.mes').remove();

@@ -18,7 +18,7 @@ const REQUIRED_FIELDS = [
     'scope',
 ];
 
-const ALLOWED_CALLEES = new Set(['sendStateRequest', 'sendAgentTurn', '/profile', '/preset']);
+const ALLOWED_CALLEES = new Set(['sendStateRequest', 'sendAgentTurn']);
 const ALLOWED_STREAMING = new Set(['required', 'off', 'n/a']);
 const ALLOWED_STRUCTURED = new Set(['none', 'prompt-json', 'json-schema', 'n/a']);
 const ALLOWED_SCOPES = new Set(['campaign', 'global']);
@@ -35,8 +35,6 @@ const SKIP_DIRS = new Set(['node_modules', 'tests']);
 const CALL_SPECS = [
     { callee: 'sendStateRequest', re: /\bsendStateRequest\s*\(/g },
     { callee: 'sendAgentTurn', re: /\bsendAgentTurn\s*\(/g },
-    { callee: '/profile', re: /executeSlashCommandsWithOptions\(\s*(['"`])\/profile(?:\s|["'`])/g },
-    { callee: '/preset', re: /executeSlashCommandsWithOptions\(\s*(['"`])\/preset(?:\s|["'`])/g },
 ];
 
 function productionFiles(directory) {
@@ -162,7 +160,7 @@ function siteKey(site) {
 describe('LLM caller matrix', () => {
     const inventory = JSON.parse(readFileSync(new URL('./llm-caller-matrix.json', import.meta.url), 'utf8'));
 
-    it('classifies every production sendStateRequest, sendAgentTurn, /profile, and /preset use', () => {
+    it('classifies every production sendStateRequest and sendAgentTurn use', () => {
         expect(Array.isArray(inventory.callers)).toBe(true);
         expect(new Set(inventory.callers.map(caller => caller.id)).size).toBe(inventory.callers.length);
 
@@ -235,6 +233,19 @@ describe('LLM caller matrix', () => {
             for (const file of productionFiles(root)) {
                 const source = stripComments(readFileSync(file, 'utf8'));
                 if (/\bgenerateRaw(?:Data)?\b/.test(source)) {
+                    forbidden.push(relative(REPO_ROOT, file).replaceAll('\\', '/'));
+                }
+            }
+        }
+        expect(forbidden).toEqual([]);
+    });
+
+    it('does not mutate live connection profiles or presets through slash commands', () => {
+        const forbidden = [];
+        for (const root of SCAN_ROOTS) {
+            for (const file of productionFiles(root)) {
+                const source = stripComments(readFileSync(file, 'utf8'));
+                if (/executeSlashCommandsWithOptions\(\s*(['"`])\/(?:profile|preset)(?:\s|["'`])/g.test(source)) {
                     forbidden.push(relative(REPO_ROOT, file).replaceAll('\\', '/'));
                 }
             }

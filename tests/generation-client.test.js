@@ -7,8 +7,10 @@ import {
     buildGenerationProfileDraft,
     canStartServerGeneration,
     followGenerationEvents,
+    isCombatMemoActive,
     isTerminalGenerationStatus,
     normalizeServerReasoningEffort,
+    resolveNarratorGenerationProfile,
     resolvePreferredProfileId,
     resolveUtilityGenerationProfile,
     runServerGenerationTurn,
@@ -368,6 +370,70 @@ describe('browser generation subscriber', () => {
             secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
         });
         expect(JSON.stringify(requests[1].body)).not.toContain('sk-');
+    });
+
+    test('binds active combat to an immutable streaming Narrator profile without changing browser state', async () => {
+        const requests = [];
+        const fetchImpl = async (url, init = {}) => {
+            requests.push({ url, body: init.body ? JSON.parse(init.body) : null });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
+        };
+        expect(isCombatMemoActive('[COMBAT]\nGoblin, HP 4\n[/COMBAT]')).toBe(true);
+        expect(isCombatMemoActive('[COMBAT]END_COMBAT[/COMBAT]')).toBe(false);
+        await expect(resolveNarratorGenerationProfile({
+            settings: {
+                enabled: true,
+                paused: false,
+                combatProfileAutoSwitch: true,
+                combatConnectionProfileId: 'combat-fast',
+                combatCompletionPresetId: 'Fast combat',
+                currentMemo: '[COMBAT]\nGoblin, HP 4\n[/COMBAT]',
+            },
+            connectionProfiles: [{
+                id: 'combat-fast', name: 'Fast combat', api: 'openrouter', model: 'fast/model',
+                'secret-id': 'named-key',
+            }],
+            apiMap: { openrouter: { selected: 'openai', source: 'openrouter' } },
+            presetsByName: { 'Fast combat': { temp_openai: 0.3, reasoning_effort: 'low' } },
+            fetchImpl,
+        })).resolves.toBe('st-combat-narrator');
+        expect(requests.map(request => request.url)).toEqual([
+            '/api/multihog/profiles',
+            '/api/multihog/profiles/save',
+        ]);
+        expect(requests[1].body).toMatchObject({
+            id: 'st-combat-narrator',
+            name: 'Combat Narrator: Fast combat',
+            provider: 'openrouter',
+            config: { model: 'fast/model', stream: true, temperature: 0.3,
+                reasoning: { effort: 'low', exclude: true } },
+            secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
+        });
+        expect(requests.map(request => request.url)).not.toContain('/profile');
+        expect(requests.map(request => request.url)).not.toContain('/preset');
+    });
+
+    test('ignores auxiliary profiles when resolving the normal Narrator connection', async () => {
+        const requests = [];
+        const fetchImpl = async (url, init = {}) => {
+            requests.push({ url, body: init.body ? JSON.parse(init.body) : null });
+            if (url === '/api/multihog/profiles') {
+                return jsonResponse(200, { profiles: [
+                    { id: 'st-agent-state-tracker', name: 'Tracker', provider: 'openrouter' },
+                    { id: 'st-combat-narrator', name: 'Combat', provider: 'openrouter' },
+                ] });
+            }
+            return jsonResponse(200, { ...JSON.parse(init.body), id: 'st-connection', revision: 1 });
+        };
+        await expect(resolveNarratorGenerationProfile({
+            settings: { enabled: true, combatProfileAutoSwitch: false },
+            connection: { mainApi: 'openai', chatCompletionSource: 'openai', model: 'normal/model' },
+            fetchImpl,
+        })).resolves.toBe('st-connection');
+        expect(requests[1].body).toMatchObject({
+            id: 'st-connection', config: { model: 'normal/model', stream: true },
+        });
     });
 
     test('creates isolated server profiles for utility callers without exposing secrets', async () => {

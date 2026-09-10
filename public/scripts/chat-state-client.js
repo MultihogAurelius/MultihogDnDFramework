@@ -3,10 +3,10 @@ const OUTBOX_STORE = 'pending-mutations';
 
 let current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
 const queues = new Map();
-const streamCheckpoints = new Map();
 
 export function isEphemeralChatOutboxRecord(record) {
-    return record?.url === '/api/chats/select';
+    return record?.url === '/api/chats/select'
+        || /^\/api\/chats\/stream\/(?:start|checkpoint|finish|abort)$/.test(String(record?.url || ''));
 }
 
 function openOutbox() {
@@ -151,100 +151,6 @@ export async function branchSqliteChat({ name, throughMessageId, branchMessagePa
     const result = await post('/api/chats/branch', body, headers);
     await outboxDelete(mutationId);
     return result;
-}
-
-export async function startSqliteStream({ messageId, mode = 'append', payload = {}, headers }) {
-    const identity = getChatIdentity();
-    if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
-        throw new Error('A successfully loaded chat is required to start a recoverable stream.');
-    }
-    const mutationId = crypto.randomUUID();
-    const draftId = crypto.randomUUID();
-    const body = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
-        mutationId, draftId, messageId, mode, payload };
-    await outboxWrite({ mutationId, url: '/api/chats/stream/start', body, chatId: identity.chatId, createdAt: Date.now() });
-    const result = await post('/api/chats/stream/start', body, headers);
-    await outboxDelete(mutationId);
-    streamCheckpoints.set(result.draftId, { mutationId: crypto.randomUUID(),
-        expectedDraftRevision: result.draftRevision, lastSentAt: Date.now(), lastSentBytes: 0 });
-    return result;
-}
-
-export async function checkpointSqliteStream({ draftId, expectedDraftRevision, payload, headers }) {
-    const mutationId = crypto.randomUUID();
-    const body = { draftId, expectedDraftRevision, payload, mutationId };
-    await outboxWrite({ mutationId, url: '/api/chats/stream/checkpoint', body,
-        chatId: getChatIdentity().chatId, createdAt: Date.now() });
-    const result = await post('/api/chats/stream/checkpoint', body, headers);
-    await outboxDelete(mutationId);
-    return result;
-}
-
-export async function stageSqliteStreamCheckpoint({ draftId, payload, headers, force = false }) {
-    const session = streamCheckpoints.get(draftId);
-    if (!session) throw new Error('The recoverable stream checkpoint session is missing.');
-    const bytes = new TextEncoder().encode(JSON.stringify(payload ?? null)).byteLength;
-    const now = Date.now();
-    const body = { draftId, expectedDraftRevision: session.expectedDraftRevision,
-        payload, mutationId: session.mutationId };
-    await outboxWrite({ mutationId: session.mutationId, url: '/api/chats/stream/checkpoint', body,
-        chatId: getChatIdentity().chatId, createdAt: now });
-    if (!force && now - session.lastSentAt < 500 && Math.abs(bytes - session.lastSentBytes) < 2048) {
-        return { draftId, draftRevision: session.expectedDraftRevision, staged: true };
-    }
-    const result = await post('/api/chats/stream/checkpoint', body, headers);
-    await outboxDelete(session.mutationId);
-    streamCheckpoints.set(draftId, { mutationId: crypto.randomUUID(),
-        expectedDraftRevision: result.draftRevision, lastSentAt: Date.now(), lastSentBytes: bytes });
-    return result;
-}
-
-export async function finishSqliteStream({ draftId, expectedDraftRevision, headers }) {
-    const session = streamCheckpoints.get(draftId);
-    const revision = session?.expectedDraftRevision ?? expectedDraftRevision;
-    const mutationId = crypto.randomUUID();
-    const body = { draftId, expectedDraftRevision: revision, mutationId };
-    await outboxWrite({ mutationId, url: '/api/chats/stream/finish', body,
-        chatId: getChatIdentity().chatId, createdAt: Date.now() });
-    const result = await post('/api/chats/stream/finish', body, headers);
-    await outboxDelete(mutationId);
-    streamCheckpoints.delete(draftId);
-    if (current.chatId === result.chatId) setLoadedChatIdentity({ ...current, ...result });
-    return result;
-}
-
-export async function abortSqliteStream({ draftId, headers }) {
-    const mutationId = crypto.randomUUID();
-    const body = { draftId, mutationId };
-    await outboxWrite({ mutationId, url: '/api/chats/stream/abort', body,
-        chatId: getChatIdentity().chatId, createdAt: Date.now() });
-    const result = await post('/api/chats/stream/abort', body, headers);
-    await outboxDelete(mutationId);
-    streamCheckpoints.delete(draftId);
-    return result;
-}
-
-export async function recoverSqliteDrafts({ drafts, messages, headers }) {
-    const recovered = [];
-    const unresolved = [];
-    for (const draft of Array.isArray(drafts) ? drafts : []) {
-        try {
-            await finishSqliteStream({ draftId: draft.draftId,
-                expectedDraftRevision: draft.revision, headers });
-            const payload = { ...(draft.payload || {}), message_id: draft.messageId };
-            if (draft.mode === 'append') messages.push(payload);
-            else {
-                const index = messages.findIndex(item => item.message_id === draft.messageId);
-                if (index >= 0) messages[index] = payload;
-                else messages.push(payload);
-            }
-            recovered.push(draft.draftId);
-        } catch (error) {
-            unresolved.push({ draftId: draft.draftId, error });
-            break;
-        }
-    }
-    return { recovered, unresolved };
 }
 
 /** Metadata writes cannot delete or replace messages, including on a new empty chat. */

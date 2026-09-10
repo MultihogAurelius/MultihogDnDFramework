@@ -200,16 +200,11 @@ import {
     failChatLoad,
     getChatIdentity,
     reconcileChatOutbox,
-    recoverSqliteDrafts,
     renameSqliteChat,
     saveSqliteChatSnapshot,
     saveSqliteChatMetadata,
     selectSqliteChat,
     setLoadedChatIdentity,
-    stageSqliteStreamCheckpoint,
-    startSqliteStream,
-    finishSqliteStream,
-    abortSqliteStream,
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
@@ -315,7 +310,7 @@ import {
     ensureAssistantMessageShape,
     getServerGeneration,
     isTerminalGenerationStatus,
-    resolvePreferredProfileId,
+    resolveNarratorGenerationProfile,
     retryServerGeneration,
     runServerGenerationTurn,
     syncAgentGenerationProfiles,
@@ -747,10 +742,6 @@ function pendingChatOperationLabel(record) {
         '/api/chats/branch': 'Create branch',
         '/api/chats/rename': 'Rename chat',
         '/api/chats/delete': 'Delete chat',
-        '/api/chats/stream/start': 'Start generated reply',
-        '/api/chats/stream/checkpoint': 'Save partial generated reply',
-        '/api/chats/stream/finish': 'Finish generated reply',
-        '/api/chats/stream/abort': 'Abort generated reply',
     };
     return labels[record?.url] || String(record?.url || 'Chat write');
 }
@@ -2011,26 +2002,31 @@ async function submitThroughServerGeneration({ text, source }) {
     let profileId;
     let agentProfileIds;
     try {
-        profileId = await resolvePreferredProfileId({
+        const multihogSettings = await getFirstPartyMultihogSettings();
+        const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
+            .map(([name, index]) => [name, openai_settings?.[index]])
+            .filter(([, preset]) => preset && typeof preset === 'object'));
+        const connectionProfiles = extension_settings.connectionManager?.profiles || [];
+        profileId = await resolveNarratorGenerationProfile({
+            settings: multihogSettings,
             headers: getRequestHeaders(),
             connection: {
                 mainApi: main_api,
                 chatCompletionSettings: oai_settings,
                 model: main_api === 'openai' ? getChatCompletionModel() : '',
             },
+            connectionProfiles,
+            apiMap: CONNECT_API_MAP,
+            presetsByName,
         });
         if (!profileId) {
             const error = new Error('No server-owned generation profile is available for the active connection.');
             error.code = 'NO_GENERATION_PROFILE';
             throw error;
         }
-        const multihogSettings = await getFirstPartyMultihogSettings();
-        const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
-            .map(([name, index]) => [name, openai_settings?.[index]])
-            .filter(([, preset]) => preset && typeof preset === 'object'));
         agentProfileIds = await syncAgentGenerationProfiles({
             settings: multihogSettings,
-            connectionProfiles: extension_settings.connectionManager?.profiles || [],
+            connectionProfiles,
             apiMap: CONNECT_API_MAP,
             presetsByName,
             headers: getRequestHeaders(),
@@ -3983,8 +3979,6 @@ class StreamingProcessor {
         this.images = [];
         /** @type {string?} */
         this.reasoningSignature = null;
-        this.durableDraftId = '';
-        this.durableDraftRevision = 0;
     }
 
     /**
@@ -4035,14 +4029,6 @@ class StreamingProcessor {
             await saveReply({ type: this.type, getMessage: text, fromStreaming: true });
             messageId = chat.length - 1;
             ensureStableMessageIds([chat[messageId]]);
-            const draft = await startSqliteStream({
-                messageId: chat[messageId].message_id,
-                mode: ['swipe', 'continue'].includes(this.type) ? this.type : 'append',
-                payload: structuredClone(chat[messageId]),
-                headers: getRequestHeaders(),
-            });
-            this.durableDraftId = draft.draftId;
-            this.durableDraftRevision = draft.draftRevision;
             await this.#checkDomElements(messageId, continueOnReasoning);
             this.markUIGenStarted();
         }
@@ -4121,15 +4107,6 @@ class StreamingProcessor {
                     'gen_finished': chat[messageId].gen_finished,
                     'extra': structuredClone(chat[messageId].extra),
                 };
-            }
-
-            if (this.durableDraftId) {
-                const checkpoint = await stageSqliteStreamCheckpoint({
-                    draftId: this.durableDraftId,
-                    payload: structuredClone(chat[messageId]),
-                    headers: getRequestHeaders(),
-                });
-                this.durableDraftRevision = checkpoint.draftRevision;
             }
 
             const formattedText = messageFormatting(
@@ -4234,7 +4211,7 @@ class StreamingProcessor {
 
     async onFinishStreaming(messageId, text) {
         await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: false });
-        await this.commitDurableDraft();
+        await saveChatConditional({ throwOnError: true });
         this.markUIGenStopped();
 
         const isAborted = this.abortController.signal.aborted;
@@ -4242,26 +4219,6 @@ class StreamingProcessor {
             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
         }
         playMessageSound();
-    }
-
-    async commitDurableDraft() {
-        if (!this.durableDraftId || this.messageId < 0) return;
-        const checkpoint = await stageSqliteStreamCheckpoint({
-            draftId: this.durableDraftId,
-            payload: structuredClone(chat[this.messageId]),
-            headers: getRequestHeaders(),
-            force: true,
-        });
-        this.durableDraftRevision = checkpoint.draftRevision;
-        await finishSqliteStream({ draftId: this.durableDraftId,
-            expectedDraftRevision: this.durableDraftRevision, headers: getRequestHeaders() });
-        this.durableDraftId = '';
-    }
-
-    async abortDurableDraft() {
-        if (!this.durableDraftId) return;
-        await abortSqliteStream({ draftId: this.durableDraftId, headers: getRequestHeaders() });
-        this.durableDraftId = '';
     }
 
     onErrorStreaming() {
@@ -5865,12 +5822,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 const hasToolCalls = ToolManager.hasToolCalls(streamingProcessor.toolCalls);
                 const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(lastMessage?.mes) && !lastMessage?.extra?.reasoning && ['', '...'].includes(streamingProcessor?.result);
                 if (hasToolCalls && shouldDeleteMessage) {
-                    await streamingProcessor.abortDurableDraft();
                     await deleteLastMessage();
                 }
                 if (hasToolCalls && !shouldDeleteMessage) {
                     await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
-                    await streamingProcessor.commitDurableDraft();
+                    await saveChatConditional({ throwOnError: true });
                 }
                 const invocationResult = await ToolManager.invokeFunctionTools(streamingProcessor.toolCalls, {
                     reasoningText: streamingProcessor.reasoningHandler.reasoning,
@@ -8120,13 +8076,6 @@ export async function getChat() {
             revision: Number(response.headers.get('X-Chat-Revision') || storage.revision),
             loadToken: response.headers.get('X-Chat-Load-Token'),
         });
-        const recovered = await recoverSqliteDrafts({ drafts: storage.drafts, messages: chat, headers: getRequestHeaders() });
-        if (recovered.recovered.length) {
-            toastr.info(t`An interrupted partial reply was recovered from SQLite.`, t`Reply Recovered`);
-        }
-        if (recovered.unresolved.length) {
-            toastr.warning(t`An interrupted reply needs recovery review before it can be changed.`, t`Recovery Review Required`);
-        }
         await selectSqliteChat({ headers: getRequestHeaders() });
         await getChatResult();
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid],

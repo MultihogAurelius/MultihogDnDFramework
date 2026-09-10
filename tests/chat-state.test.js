@@ -272,26 +272,6 @@ describe('SQLite chat authority', () => {
         expect(repository.search('First', { chatId: created.chatId })).toHaveLength(1);
     });
 
-    test('persists interrupted streaming drafts without changing chat revision', () => {
-        const created = create();
-        const started = repository.startStream({
-            chatId: created.chatId, expectedRevision: 1, loadToken: created.loadToken,
-            mutationId: 'stream-start', payload: { name: 'Sera', mes: '' },
-        });
-        repository.checkpointStream({
-            draftId: started.draftId, expectedDraftRevision: 1,
-            mutationId: 'stream-progress', payload: { name: 'Sera', mes: 'partial reply' },
-        });
-        const loaded = repository.getChat(created.chatId);
-        expect(loaded.revision).toBe(1);
-        expect(loaded.drafts[0]).toMatchObject({ revision: 2, payload: { mes: 'partial reply' } });
-        const finished = repository.finishStream({
-            draftId: started.draftId, expectedDraftRevision: 2, mutationId: 'stream-finish',
-        });
-        expect(finished.revision).toBe(2);
-        expect(repository.getChat(created.chatId).messages.at(-1).mes).toBe('partial reply');
-    });
-
     test('keeps client-assigned create identity and accepts issued load tokens across restart', () => {
         const requestedId = crypto.randomUUID();
         const request = {

@@ -3,7 +3,7 @@ import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_S
 import { setLiveMainSyspromptText } from './src/state/main-prompt-owner.js';
 import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
-import { sendStateRequest, fetchOllamaModels, fetchOpenAIModels, testOpenAIConnection, getConnectionProfiles, syncCombatProfile, resetCombatProfileOverride, isCombatActive } from './llm-client.js';
+import { sendStateRequest, fetchOllamaModels, fetchOpenAIModels, testOpenAIConnection, getConnectionProfiles, isCombatActive } from './llm-client.js';
 import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, handleRelationshipSwipeChange, applyStateTrackerRelationshipCommands, resetRouterTick, getRouterTick, getMapUpdaterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
 import { deduplicateMemo, mergeMemo, computeDelta, escapeHtml, escapeRegex, highlightParens, cleanToolCallMessage, cleanMessageContent, getLastUserAction, buildLorebookContext, buildModulesInstructionText, buildModuleFormatInstruction, parseQuestsFromMemo, syncQuestsFromMemo, syncQuestsToMemo, writeQuestsToMemo, getQuestMood, extractCurrentTimeStr, stripArchivedQuestsFromMemo, stripCompletedQuestsFromMemo, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForTrackerContext, memoForGmContext } from './memo-processor.js';
 import { renderSubFieldByRule, tryRenderMarker, renderCustomBlockLine, stripMemoHtml, escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, loadActiveTab, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
@@ -1934,7 +1934,6 @@ async function onChatChanged(newChatId) {
     // Same-chat reloads (swipe, regenerate) must preserve the keyword pool.
     void syncActivePersonaDescriptionFromAvatar();
     resetRouterTick(false);
-    void resetCombatProfileOverride(s);
 
     // Scope ownership is immutable and independent of display names or global
     // World Info activation. The prefix is retained only as a naming default.
@@ -1963,7 +1962,6 @@ async function onChatChanged(newChatId) {
 
     scheduleAgentManifestRefresh();
     updateChatLinkUI();
-    void syncCombatProfile(s.currentMemo, s);
     void syncDynamicRngPrompt(s.currentMemo, s);
 }
 
@@ -4190,7 +4188,6 @@ export function syncMemoView() {
             s.currentMemo = stripped;
             updateUIMemo(stripped);
         }
-        void syncCombatProfile(s.currentMemo, s);
         void syncDynamicRngPrompt(s.currentMemo, s);
     }
 
@@ -4309,7 +4306,6 @@ async function handleTrackerEnabledChange(settings, enabled) {
     if (settings.enabled) {
         await autoApplySysprompt(true);
     } else {
-        void resetCombatProfileOverride(settings);
         try { stopRouterPass(); } catch (_) { /* ignore */ }
         try { stopMapUpdaterPass(); } catch (_) { /* ignore */ }
         try { stopMapEvolutionPass(); } catch (_) { /* ignore */ }
@@ -5994,15 +5990,10 @@ export const multihogReady = (async function init() {
             combatProfileGroup.toggle(!!settings.combatProfileAutoSwitch);
         }
 
-        $('#rpg_tracker_combat_profile_auto_switch').prop('checked', !!settings.combatProfileAutoSwitch).on('change', async function () {
+        $('#rpg_tracker_combat_profile_auto_switch').prop('checked', !!settings.combatProfileAutoSwitch).on('change', function () {
             settings.combatProfileAutoSwitch = !!$(this).prop('checked');
             updateCombatProfilePanel();
             saveSettings();
-            if (!settings.combatProfileAutoSwitch) {
-                await resetCombatProfileOverride(settings);
-            } else {
-                await syncCombatProfile(settings.currentMemo, settings);
-            }
         });
         updateCombatProfilePanel();
 

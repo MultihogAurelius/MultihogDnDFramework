@@ -573,26 +573,6 @@ router.post('/mutation/status', (request, response) => {
     catch (error) { return sendChatStateError(response, error); }
 });
 
-router.post('/stream/start', (request, response) => {
-    try { return response.json(sqliteChats(request).startStream(request.body || {})); }
-    catch (error) { return sendChatStateError(response, error); }
-});
-
-router.post('/stream/checkpoint', (request, response) => {
-    try { return response.json(sqliteChats(request).checkpointStream(request.body || {})); }
-    catch (error) { return sendChatStateError(response, error); }
-});
-
-router.post('/stream/finish', (request, response) => {
-    try { return response.json(sqliteChats(request).finishStream(request.body || {})); }
-    catch (error) { return sendChatStateError(response, error); }
-});
-
-router.post('/stream/abort', (request, response) => {
-    try { return response.json(sqliteChats(request).abortStream(request.body || {})); }
-    catch (error) { return sendChatStateError(response, error); }
-});
-
 router.post('/variants/select', (request, response) => {
     try { return response.json(sqliteChats(request).selectMessageVariant(request.body || {})); }
     catch (error) { return sendChatStateError(response, error); }
@@ -722,13 +702,15 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
             ? repository.getChat(request.body.chatId)
             : repository.findChat('character', String(request.body.avatar_url || '').replace(/\.png$/i, ''), request.body.file_name);
         if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
-        if (request.body?.format === 'envelope') return response.json(chat);
+        const publicChat = { ...chat };
+        delete publicChat.drafts;
+        if (request.body?.format === 'envelope') return response.json(publicChat);
         response.setHeader('X-Chat-ID', chat.chatId);
         response.setHeader('X-Chat-Revision', String(chat.revision));
         response.setHeader('X-Chat-Load-Token', chat.loadToken);
         return response.json([{
             chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision,
-                name: chat.name, drafts: chat.drafts } },
+                name: chat.name } },
             user_name: 'unused',
             character_name: 'unused',
         }, ...chat.messages]);
@@ -949,13 +931,15 @@ router.post('/group/get', (request, response) => {
             : repository.findChat('group', String(request.body.groupId || ''), request.body.id)
                 || repository.findAnyChatByName('group', request.body.id);
         if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
-        if (request.body?.format === 'envelope') return response.json(chat);
+        const publicChat = { ...chat };
+        delete publicChat.drafts;
+        if (request.body?.format === 'envelope') return response.json(publicChat);
         response.setHeader('X-Chat-ID', chat.chatId);
         response.setHeader('X-Chat-Revision', String(chat.revision));
         response.setHeader('X-Chat-Load-Token', chat.loadToken);
         return response.json([{
             chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision,
-                name: chat.name, drafts: chat.drafts } },
+                name: chat.name } },
             user_name: 'unused', character_name: 'unused',
         }, ...chat.messages]);
     } catch (error) { return sendChatStateError(response, error); }

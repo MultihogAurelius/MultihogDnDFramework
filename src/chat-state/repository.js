@@ -1292,23 +1292,6 @@ export class ChatStateRepository {
             projection: this.#projectionStatus(response.chatId) };
     }
 
-    startStream({ chatId, expectedRevision, mutationId, loadToken, draftId: requestedDraftId,
-        messageId, mode = 'append', payload = {} }) {
-        const id = String(chatId || '');
-        this.#verifyLoadToken(loadToken, id, expectedRevision);
-        const draftId = UUID_PATTERN.test(requestedDraftId) ? requestedDraftId : crypto.randomUUID();
-        const stableMessageId = UUID_PATTERN.test(messageId) ? messageId : crypto.randomUUID();
-        return this.#mutation({ mutationId, chatId: id,
-            payload: { action: 'stream.start', chatId: id, expectedRevision, draftId, messageId: stableMessageId, mode, payload }, apply: () => {
-                const row = this.#chatRow(id);
-                if (Number(row.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
-                this.database.prepare(`INSERT INTO chat_stream_drafts(draft_id, chat_id, message_id, mode, payload_json,
-                    draft_revision, base_chat_revision, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`)
-                    .run(draftId, id, stableMessageId, mode, json(payload), expectedRevision, Date.now());
-                return { chatId: id, draftId, messageId: stableMessageId, draftRevision: 1 };
-            } });
-    }
-
     checkpointStream({ draftId, expectedDraftRevision, mutationId, payload }) {
         return this.#mutation({ mutationId, payload: { action: 'stream.checkpoint', draftId, expectedDraftRevision, payload }, apply: () => {
             const row = this.database.prepare('SELECT * FROM chat_stream_drafts WHERE draft_id = ?').get(draftId);
@@ -1320,43 +1303,6 @@ export class ChatStateRepository {
             this.database.prepare(`UPDATE chat_stream_drafts SET payload_json = ?, draft_revision = ?, updated_at = ?
                 WHERE draft_id = ?`).run(json(payload), next, Date.now(), draftId);
             return { chatId: row.chat_id, draftId, draftRevision: next };
-        } });
-    }
-
-    finishStream({ draftId, expectedDraftRevision, mutationId }) {
-        const response = this.#mutation({ mutationId, payload: { action: 'stream.finish', draftId, expectedDraftRevision }, apply: () => {
-            const draft = this.database.prepare('SELECT * FROM chat_stream_drafts WHERE draft_id = ?').get(draftId);
-            if (!draft) throw new ChatStateError('Stream draft not found.', 'DRAFT_NOT_FOUND', 404);
-            if (Number(draft.draft_revision) !== expectedDraftRevision) {
-                throw new ChatRevisionConflictError(expectedDraftRevision, Number(draft.draft_revision));
-            }
-            const chat = this.#chatRow(draft.chat_id);
-            if (Number(chat.revision) !== Number(draft.base_chat_revision)) {
-                throw new ChatRevisionConflictError(Number(draft.base_chat_revision), Number(chat.revision));
-            }
-            const payload = parse(draft.payload_json, {});
-            if (draft.mode === 'append') {
-                const ordinal = Number(this.database.prepare('SELECT coalesce(max(ordinal), -1) + 1 AS ordinal FROM chat_messages WHERE chat_id = ?').get(chat.id).ordinal);
-                this.#insertMessage(chat.id, draft.message_id, ordinal, payload);
-            } else {
-                this.#replaceMessage(chat.id, draft.message_id, payload, Date.now());
-            }
-            const nextRevision = Number(chat.revision) + 1;
-            this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
-                .run(nextRevision, Date.now(), chat.id);
-            this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draftId);
-            return { chatId: chat.id, messageId: draft.message_id, revision: nextRevision };
-        } });
-        this.#projectSafely(response.chatId);
-        return { ...response, ...this.#loadResponseIdentity(response.chatId, response.revision) };
-    }
-
-    abortStream({ draftId, mutationId }) {
-        return this.#mutation({ mutationId, payload: { action: 'stream.abort', draftId }, apply: () => {
-            const row = this.database.prepare('SELECT chat_id FROM chat_stream_drafts WHERE draft_id = ?').get(draftId);
-            if (!row) return { draftId, aborted: false };
-            this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draftId);
-            return { chatId: row.chat_id, draftId, aborted: true };
         } });
     }
 

@@ -25,6 +25,9 @@ const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 const EVENT_LIMIT = 2_000;
 const MAX_COMPONENT_BYTES = 16 * 1024 * 1024;
 const MAX_EFFECT_BYTES = 16 * 1024 * 1024;
+const MAX_UTILITY_REQUEST_BYTES = 2 * 1024 * 1024;
+const MAX_UTILITY_RUNS = 1_000;
+const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
 const RECOVERY_TABLES = Object.freeze([
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
@@ -59,6 +62,53 @@ function profileRow(row) {
         createdAt: Number(row.created_at),
         updatedAt: Number(row.updated_at),
     };
+}
+
+function utilityRow(row) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        callerId: row.caller_id,
+        purpose: row.purpose,
+        scope: row.scope_type,
+        scopeId: row.scope_id,
+        chatId: row.chat_id,
+        status: row.status,
+        profile: parse(row.profile_snapshot_json, {}),
+        messages: parse(row.messages_json, []),
+        tools: parse(row.tools_json, []),
+        policy: parse(row.policy_json, {}),
+        inputRevisions: parse(row.input_revisions_json, {}),
+        output: parse(row.output_json, null),
+        attempts: Number(row.attempt_count),
+        nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at),
+        error: parse(row.error_json, null),
+        createdAt: Number(row.created_at),
+        updatedAt: Number(row.updated_at),
+        completedAt: row.completed_at == null ? null : Number(row.completed_at),
+    };
+}
+
+function validateUtilityPayload(messages, tools, policy) {
+    if (!Array.isArray(messages) || !messages.length || messages.length > 128
+        || messages.some(message => !message || typeof message !== 'object' || Array.isArray(message)
+            || !['system', 'user', 'assistant', 'tool'].includes(String(message.role || ''))
+            || (message.content != null && typeof message.content !== 'string'))) {
+        throw new MultihogStateError('Utility generation requires valid role/content messages.',
+            'INVALID_UTILITY_MESSAGES', 400);
+    }
+    if (!Array.isArray(tools) || tools.length > 64 || !policy || typeof policy !== 'object' || Array.isArray(policy)) {
+        throw new MultihogStateError('Utility generation tools or policy are invalid.', 'INVALID_UTILITY_POLICY', 400);
+    }
+    if (policy.structuredOutput != null
+        && !['none', 'prefer', 'required'].includes(String(policy.structuredOutput))) {
+        throw new MultihogStateError('structuredOutput must be none, prefer, or required.',
+            'INVALID_UTILITY_POLICY', 400);
+    }
+    const bytes = Buffer.byteLength(serialize({ messages, tools, policy }));
+    if (bytes > MAX_UTILITY_REQUEST_BYTES) {
+        throw new MultihogStateError('Utility generation input is limited to 2 MB.', 'UTILITY_REQUEST_TOO_LARGE', 413);
+    }
 }
 
 function sensitiveConfigPaths(value, prefix = '') {
@@ -479,6 +529,219 @@ export class MultihogRepository {
                 return { id: profileId, deleted: true, revision: actualRevision };
             },
         });
+    }
+
+    queueUtilityRun({
+        callerId,
+        purpose,
+        scope = GLOBAL_SCOPE,
+        chatId = null,
+        expectedChatRevision = null,
+        profileId,
+        expectedProfileRevision,
+        messages,
+        tools = [],
+        policy = {},
+        mutationId,
+    }) {
+        const cleanCallerId = String(callerId || '').trim();
+        const cleanPurpose = String(purpose || '').trim();
+        const cleanProfileId = String(profileId || '').trim();
+        const cleanChatId = scope === CAMPAIGN_SCOPE ? String(chatId || '').trim() : null;
+        if (!/^[a-z0-9][a-z0-9._:-]{0,127}$/i.test(cleanCallerId)
+            || !cleanPurpose || cleanPurpose.length > 160
+            || ![GLOBAL_SCOPE, CAMPAIGN_SCOPE].includes(scope)
+            || !cleanProfileId || !Number.isInteger(expectedProfileRevision) || expectedProfileRevision < 1) {
+            throw new MultihogStateError('Utility generation identity and profile revision are required.',
+                'INVALID_UTILITY_REQUEST', 400);
+        }
+        if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        validateUtilityPayload(messages, tools, policy);
+        const now = Date.now();
+        return commitGenerationMutation(this, {
+            mutationId,
+            request: {
+                action: 'utility.queue', callerId: cleanCallerId, purpose: cleanPurpose, scope,
+                chatId: cleanChatId, expectedChatRevision, profileId: cleanProfileId,
+                expectedProfileRevision, messages, tools, policy,
+            },
+            apply: () => {
+                const profile = this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?')
+                    .get(cleanProfileId);
+                if (!profile) {
+                    throw new MultihogStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
+                }
+                if (Number(profile.revision) !== expectedProfileRevision) {
+                    throw new MultihogRevisionConflictError(expectedProfileRevision, Number(profile.revision));
+                }
+                let inputRevisions = { profile: Number(profile.revision) };
+                if (scope === CAMPAIGN_SCOPE) {
+                    if (!cleanChatId || !Number.isInteger(expectedChatRevision) || expectedChatRevision < 1) {
+                        throw new MultihogStateError('Campaign utility generation requires chatId and expectedChatRevision.',
+                            'REVISION_CONTRACT_REQUIRED', 428);
+                    }
+                    const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL')
+                        .get(cleanChatId);
+                    if (!chat) throw new MultihogStateError('Chat not found.', 'CHAT_NOT_FOUND', 404);
+                    if (Number(chat.revision) !== expectedChatRevision) {
+                        throw new MultihogRevisionConflictError(expectedChatRevision, Number(chat.revision));
+                    }
+                    inputRevisions = this.#generationInputRevisions(cleanChatId, profile.revision).revisions;
+                } else {
+                    const globalRevision = Number(this.database.prepare(`SELECT revision FROM multihog_components
+                        WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`)
+                        .get()?.revision || 0);
+                    inputRevisions.globalConfig = globalRevision;
+                }
+                const profileSnapshot = profileRow(profile);
+                const runId = crypto.randomUUID();
+                this.database.prepare(`INSERT INTO multihog_utility_runs(
+                    id, caller_id, purpose, scope_type, scope_id, chat_id, status,
+                    profile_id, profile_revision, profile_snapshot_json, messages_json, tools_json,
+                    policy_json, input_revisions_json, attempt_count, mutation_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`)
+                    .run(runId, cleanCallerId, cleanPurpose, scope,
+                        scope === GLOBAL_SCOPE ? GLOBAL_SCOPE_ID : cleanChatId, cleanChatId,
+                        profile.id, Number(profile.revision), serialize(profileSnapshot), serialize(messages),
+                        serialize(tools), serialize(policy), serialize(inputRevisions), mutationId, now, now);
+                this.#pruneUtilityRunsWithinTransaction(now);
+                return { runId, status: 'queued', callerId: cleanCallerId, purpose: cleanPurpose,
+                    scope, scopeId: scope === GLOBAL_SCOPE ? GLOBAL_SCOPE_ID : cleanChatId,
+                    inputRevisions };
+            },
+        });
+    }
+
+    getUtilityRun(runId) {
+        const row = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?')
+            .get(String(runId || ''));
+        if (!row) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
+        return utilityRow(row);
+    }
+
+    claimNextUtilityRun({ leaseMs = 3 * 60 * 1_000 } = {}) {
+        const now = Date.now();
+        const ready = this.database.prepare(`SELECT id FROM multihog_utility_runs
+            WHERE status IN ('queued', 'waiting_retry')
+              AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+            ORDER BY created_at, id LIMIT 1`);
+        const expired = this.database.prepare(`SELECT id FROM multihog_utility_runs
+            WHERE status = 'running' AND lease_expires_at <= ? LIMIT 1`).get(now);
+        if (!expired && !ready.get(now)) return null;
+        const result = commitGenerationMutation(this, {
+            mutationId: `utility-claim:${crypto.randomUUID()}`,
+            request: { action: 'utility.claim', leaseMs },
+            apply: () => {
+                const expiredRuns = this.database.prepare(`SELECT * FROM multihog_utility_runs
+                    WHERE status = 'running' AND lease_expires_at <= ?`).all(now);
+                for (const run of expiredRuns) {
+                    this.#failUtilityWithinTransaction(run, {
+                        code: 'UTILITY_LEASE_EXPIRED',
+                        message: 'The utility worker did not finish before its lease expired.',
+                    }, now);
+                }
+                const selected = ready.get(now);
+                if (!selected) return null;
+                const leaseToken = crypto.randomUUID();
+                const attempt = Number(this.database.prepare('SELECT attempt_count FROM multihog_utility_runs WHERE id = ?')
+                    .get(selected.id).attempt_count) + 1;
+                this.database.prepare(`UPDATE multihog_utility_runs SET status = 'running', attempt_count = ?,
+                    lease_token = ?, lease_expires_at = ?, next_attempt_at = NULL, error_json = NULL, updated_at = ?
+                    WHERE id = ?`).run(attempt, leaseToken, now + Math.max(1_000, Number(leaseMs) || 180_000), now, selected.id);
+                return { runId: selected.id, leaseToken };
+            },
+        });
+        return result ? { ...this.getUtilityRun(result.runId), leaseToken: result.leaseToken } : null;
+    }
+
+    #failUtilityWithinTransaction(run, error, now) {
+        if (Number(run.attempt_count) < 4) {
+            const delay = RETRY_DELAYS_MS[Math.max(0, Number(run.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
+            this.database.prepare(`UPDATE multihog_utility_runs SET status = 'waiting_retry', error_json = ?,
+                next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
+                .run(serialize(error), now + delay, now, run.id);
+        } else {
+            this.database.prepare(`UPDATE multihog_utility_runs SET status = 'failed', error_json = ?,
+                lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
+                .run(serialize(error), now, now, run.id);
+        }
+    }
+
+    completeUtilityRun({ runId, leaseToken, output = null, error = null }) {
+        const now = Date.now();
+        const result = commitGenerationMutation(this, {
+            mutationId: `utility-complete:${runId}:${leaseToken}`,
+            request: { action: 'utility.complete', runId, leaseToken, output, error },
+            apply: () => {
+                const run = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?')
+                    .get(String(runId || ''));
+                if (!run) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
+                if (run.status !== 'running' || run.lease_token !== leaseToken || Number(run.lease_expires_at) <= now) {
+                    throw new MultihogStateError('Utility generation lease is no longer valid.',
+                        'UTILITY_LEASE_CONFLICT', 409);
+                }
+                if (error) this.#failUtilityWithinTransaction(run, error, now);
+                else this.database.prepare(`UPDATE multihog_utility_runs SET status = 'succeeded', output_json = ?,
+                    error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
+                    WHERE id = ?`).run(serialize(output), now, now, run.id);
+                this.#pruneUtilityRunsWithinTransaction(now);
+                return { runId: run.id };
+            },
+        });
+        return this.getUtilityRun(result.runId);
+    }
+
+    abortUtilityRun({ runId, mutationId }) {
+        if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        const now = Date.now();
+        const result = commitGenerationMutation(this, {
+            mutationId,
+            request: { action: 'utility.abort', runId },
+            apply: () => {
+                const run = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?')
+                    .get(String(runId || ''));
+                if (!run) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
+                if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return { runId: run.id, aborted: false };
+                this.database.prepare(`UPDATE multihog_utility_runs SET status = 'cancelled', next_attempt_at = NULL,
+                    lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
+                    .run(now, now, run.id);
+                return { runId: run.id, aborted: true };
+            },
+        });
+        return { ...result, run: this.getUtilityRun(result.runId) };
+    }
+
+    retryUtilityRun({ runId, mutationId }) {
+        if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        const now = Date.now();
+        const result = commitGenerationMutation(this, {
+            mutationId,
+            request: { action: 'utility.retry', runId },
+            apply: () => {
+                const run = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?')
+                    .get(String(runId || ''));
+                if (!run) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
+                if (run.status !== 'failed') {
+                    throw new MultihogStateError('Only a failed utility run can be retried.', 'UTILITY_RETRY_CONFLICT', 409);
+                }
+                this.database.prepare(`UPDATE multihog_utility_runs SET status = 'queued', attempt_count = 0,
+                    next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
+                    output_json = NULL, completed_at = NULL, updated_at = ? WHERE id = ?`).run(now, run.id);
+                return { runId: run.id, retried: true };
+            },
+        });
+        return { ...result, run: this.getUtilityRun(result.runId) };
+    }
+
+    #pruneUtilityRunsWithinTransaction(now) {
+        this.database.prepare(`DELETE FROM multihog_utility_runs
+            WHERE status IN ('succeeded', 'failed', 'cancelled') AND completed_at < ?`)
+            .run(now - UTILITY_RETENTION_MS);
+        this.database.prepare(`DELETE FROM multihog_utility_runs WHERE id IN (
+            SELECT id FROM multihog_utility_runs
+            WHERE status IN ('succeeded', 'failed', 'cancelled')
+            ORDER BY completed_at DESC, id DESC LIMIT -1 OFFSET ?
+        )`).run(MAX_UTILITY_RUNS);
     }
 
     getGenerationRun(runId) {
@@ -1056,6 +1319,11 @@ export class MultihogRepository {
             eventRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events').get().count),
             generationRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count),
             generationJobs: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_jobs').get().count),
+            utilityRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_utility_runs').get().count),
+            utilityRunBytes: Number(this.database.prepare(`SELECT coalesce(sum(
+                length(profile_snapshot_json) + length(messages_json) + length(tools_json) + length(policy_json)
+                + coalesce(length(output_json), 0) + coalesce(length(error_json), 0)
+            ), 0) AS bytes FROM multihog_utility_runs`).get().bytes),
             variantRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_message_variants').get().count),
             effectBytes: Number(this.database.prepare(`SELECT coalesce(sum(length(effect_json)), 0) AS bytes
                 FROM multihog_variant_effect_sets`).get().bytes),

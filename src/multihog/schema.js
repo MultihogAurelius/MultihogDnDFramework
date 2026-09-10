@@ -112,6 +112,40 @@ export function ensureMultihogSchema(database) {
             ON multihog_generation_jobs(status, next_attempt_at, created_at);
         CREATE INDEX IF NOT EXISTS multihog_jobs_chat
             ON multihog_generation_jobs(chat_id, required, status, created_at);
+        CREATE TABLE IF NOT EXISTS multihog_utility_runs (
+            id TEXT PRIMARY KEY,
+            caller_id TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            scope_type TEXT NOT NULL CHECK (scope_type IN ('global', 'campaign')),
+            scope_id TEXT NOT NULL,
+            chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK (status IN (
+                'queued', 'running', 'waiting_retry', 'succeeded', 'failed', 'cancelled'
+            )),
+            profile_id TEXT NOT NULL,
+            profile_revision INTEGER NOT NULL CHECK (profile_revision > 0),
+            profile_snapshot_json TEXT NOT NULL CHECK (json_valid(profile_snapshot_json)),
+            messages_json TEXT NOT NULL CHECK (json_valid(messages_json)),
+            tools_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tools_json)),
+            policy_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(policy_json)),
+            input_revisions_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(input_revisions_json)),
+            output_json TEXT CHECK (output_json IS NULL OR json_valid(output_json)),
+            attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0 AND attempt_count <= 4),
+            next_attempt_at INTEGER,
+            lease_token TEXT,
+            lease_expires_at INTEGER,
+            error_json TEXT CHECK (error_json IS NULL OR json_valid(error_json)),
+            mutation_id TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            completed_at INTEGER,
+            CHECK ((scope_type = 'global' AND scope_id = 'current' AND chat_id IS NULL)
+                OR (scope_type = 'campaign' AND scope_id = chat_id AND chat_id IS NOT NULL))
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_utility_ready
+            ON multihog_utility_runs(status, next_attempt_at, created_at);
+        CREATE INDEX IF NOT EXISTS multihog_utility_scope
+            ON multihog_utility_runs(scope_type, scope_id, created_at DESC);
         CREATE TABLE IF NOT EXISTS multihog_message_variants (
             id TEXT PRIMARY KEY,
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,

@@ -6,7 +6,7 @@ import express from 'express';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from '../multihog/errors.js';
-import { getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
+import { abortUtilityGeneration, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
 export const router = express.Router();
 
@@ -101,6 +101,40 @@ router.post('/profiles/save', (request, response) => {
 router.post('/profiles/delete', (request, response) => {
     try { response.json(repositoryFor(request).deleteGenerationProfile(request.body || {})); }
     catch (error) { sendError(response, error); }
+});
+
+router.post('/utility/start', (request, response) => {
+    try {
+        const result = repositoryFor(request).queueUtilityRun(request.body || {});
+        response.status(202).json(result);
+    } catch (error) { sendError(response, error); }
+});
+
+router.get('/utility/:runId', (request, response) => {
+    try {
+        response.set('Cache-Control', 'no-store');
+        response.set('ETag', false);
+        response.json(repositoryFor(request).getUtilityRun(String(request.params.runId || '')));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/utility/:runId/abort', (request, response) => {
+    try {
+        response.json(abortUtilityGeneration(
+            request.user.directories.root,
+            String(request.params.runId || ''),
+            request.body?.mutationId,
+        ));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/utility/:runId/retry', (request, response) => {
+    try {
+        response.json(repositoryFor(request).retryUtilityRun({
+            runId: String(request.params.runId || ''),
+            mutationId: request.body?.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
 });
 
 router.post('/media/store', (request, response) => {

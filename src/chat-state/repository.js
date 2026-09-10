@@ -30,6 +30,7 @@ const RECOVERY_TABLES = Object.freeze([
     'chat_projection_tombstones',
     'chat_mutation_receipts', 'user_commit_ledger',
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants',
+    'multihog_utility_runs',
     'multihog_variant_selection', 'multihog_variant_effect_sets', 'multihog_stale_waivers',
     'multihog_lifecycle_events', 'multihog_components', 'multihog_mutation_receipts',
 ]);

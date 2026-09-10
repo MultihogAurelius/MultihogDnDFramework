@@ -1,0 +1,138 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
+
+describe('server-owned utility generation', () => {
+    let directories;
+    let app;
+    let chats;
+    let lore;
+    let multihog;
+    let chat;
+    let profile;
+
+    beforeEach(() => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-utility-'));
+        directories = {
+            root,
+            chats: path.join(root, 'chats'),
+            groupChats: path.join(root, 'group chats'),
+            groups: path.join(root, 'groups'),
+            worlds: path.join(root, 'worlds'),
+        };
+        for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+        app = new AppStateRepository(root);
+        lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        multihog = new MultihogRepository(root);
+        chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Campaign',
+            messages: [], mutationId: 'create-chat' });
+        profile = multihog.saveGenerationProfile({
+            name: 'Utility', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'create-profile',
+        });
+    });
+
+    afterEach(() => {
+        multihog?.close();
+        chats?.close();
+        lore?.close();
+        app?.close();
+        fs.rmSync(directories.root, { recursive: true, force: true });
+    });
+
+    function request(overrides = {}) {
+        return {
+            callerId: 'test-utility', purpose: 'Test utility', scope: 'campaign',
+            chatId: chat.chatId, expectedChatRevision: chat.revision,
+            profileId: profile.id, expectedProfileRevision: profile.revision,
+            messages: [{ role: 'system', content: 'Return a result.' }, { role: 'user', content: 'Go.' }],
+            policy: { providerStreaming: true }, mutationId: 'utility-start', ...overrides,
+        };
+    }
+
+    test('queues idempotently and binds campaign and profile revisions', () => {
+        const first = multihog.queueUtilityRun(request());
+        const second = multihog.queueUtilityRun(request());
+        expect(second).toEqual(first);
+        expect(multihog.getUtilityRun(first.runId)).toMatchObject({
+            callerId: 'test-utility', scope: 'campaign', chatId: chat.chatId, status: 'queued',
+            inputRevisions: { chat: chat.revision, profile: profile.revision },
+            profile: { id: profile.id, revision: profile.revision, secretRefs: { apiKey: 'api_key_openrouter' } },
+        });
+        expect(() => multihog.queueUtilityRun(request({ mutationId: 'stale-chat', expectedChatRevision: 99 })))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => multihog.queueUtilityRun(request({ mutationId: 'stale-profile', expectedProfileRevision: 99 })))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    });
+
+    test('executes through the normalized provider and persists the complete result', async () => {
+        const queued = multihog.queueUtilityRun(request({
+            tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }],
+            policy: { providerStreaming: true, structuredOutput: 'prefer',
+                jsonSchema: { type: 'object', properties: { answer: { type: 'string' } } } },
+        }));
+        const capture = {};
+        const provider = {
+            async *dispatch(providerRequest) {
+                capture.request = providerRequest;
+                yield { type: 'reasoning', text: 'checking' };
+                yield { type: 'delta', text: '{"answer":' };
+                yield { type: 'delta', text: '"yes"}' };
+                yield { type: 'tool_call', id: 'call-1', name: 'lookup', arguments: '{"id":7}' };
+                yield { type: 'done', finishReason: 'tool_calls' };
+            },
+        };
+        const coordinator = new GenerationCoordinator(multihog, {
+            chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000,
+        });
+        expect(coordinator.runOnce()).toBe(1);
+        await coordinator.waitForIdle();
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run).toMatchObject({
+            status: 'succeeded', attempts: 1,
+            output: {
+                content: '{"answer":"yes"}', reasoning: 'checking', finishReason: 'tool_calls',
+                toolCall: { id: 'call-1', name: 'lookup', rawArguments: '{"id":7}' },
+            },
+        });
+        expect(capture.request).toMatchObject({
+            purpose: 'Test utility', runId: queued.runId, stream: true,
+            responseFormat: { type: 'json_schema' },
+        });
+        expect(capture.request.secrets).toEqual({ apiKey: 'secret-value' });
+        expect(multihog.getStatus()).toMatchObject({ utilityRuns: 1 });
+    });
+
+    test('retries failures four times without blocking the chat turn barrier', async () => {
+        const queued = multihog.queueUtilityRun(request());
+        const provider = { async *dispatch() { throw new Error('provider down'); } };
+        for (let attempt = 1; attempt <= 4; attempt++) {
+            const coordinator = new GenerationCoordinator(multihog, {
+                chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000,
+            });
+            expect(coordinator.runOnce()).toBe(1);
+            await coordinator.waitForIdle();
+            const run = multihog.getUtilityRun(queued.runId);
+            if (attempt < 4) {
+                expect(run.status).toBe('waiting_retry');
+                multihog.database.prepare('UPDATE multihog_utility_runs SET next_attempt_at = 0 WHERE id = ?')
+                    .run(run.id);
+            }
+        }
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({
+            status: 'failed', attempts: 4, error: { code: 'UTILITY_GENERATION_FAILED', message: 'provider down' },
+        });
+        expect(multihog.getJobsStatus({ chatId: chat.chatId })).toMatchObject({
+            generationReady: true, requiredPending: 0,
+        });
+    });
+});

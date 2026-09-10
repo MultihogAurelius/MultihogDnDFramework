@@ -1,0 +1,90 @@
+import { MultihogStateError } from './errors.js';
+import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+
+export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
+
+function asObject(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function responseFormatFor(policy) {
+    const schema = asObject(policy).jsonSchema;
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return null;
+    return {
+        type: 'json_schema',
+        json_schema: {
+            name: String(policy.schemaName || 'multihog_utility').replace(/[^a-z0-9_-]/gi, '_').slice(0, 64),
+            strict: policy.strictSchema !== false,
+            schema,
+        },
+    };
+}
+
+async function collect(provider, request) {
+    let content = '';
+    let reasoning = '';
+    let finishReason = 'stop';
+    let toolCall = null;
+    for await (const event of provider.dispatch(request)) {
+        if (event.type === 'delta' && event.text) content += event.text;
+        else if (event.type === 'reasoning' && event.text) reasoning += event.text;
+        else if (event.type === 'tool_call' && !toolCall) {
+            toolCall = {
+                id: String(event.id || ''),
+                name: String(event.name || ''),
+                rawArguments: String(event.arguments || ''),
+            };
+        } else if (event.type === 'done') finishReason = String(event.finishReason || 'stop');
+    }
+    return { content, reasoning: reasoning || null, toolCall, finishReason };
+}
+
+/** Execute one durable, non-turn-barrier Multihog model request. */
+export async function executeUtilityGeneration({
+    repository,
+    run,
+    provider,
+    directories,
+    readSecret,
+    signal,
+}) {
+    if (!provider || !directories) {
+        throw new MultihogStateError('Server-owned utility generation is unavailable.',
+            'UTILITY_PROVIDER_UNAVAILABLE', 503);
+    }
+    resolveProviderEndpoint(run.profile);
+    const secrets = resolveGenerationSecrets(directories, run.profile.secretRefs, { readSecret });
+    const policy = asObject(run.policy);
+    const responseFormat = responseFormatFor(policy);
+    const request = {
+        purpose: run.purpose,
+        runId: run.id,
+        profile: run.profile,
+        secrets,
+        messages: run.messages,
+        tools: run.tools,
+        stream: policy.providerStreaming !== false,
+        signal,
+        responseFormat,
+    };
+    try {
+        let output;
+        try {
+            output = await collect(provider, request);
+        } catch (error) {
+            if (!responseFormat || policy.structuredOutput === 'required') throw error;
+            output = await collect(provider, { ...request, responseFormat: null });
+            output.structuredFallback = true;
+        }
+        if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
+        return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output });
+    } catch (error) {
+        if (signal?.aborted || error?.name === 'AbortError') return repository.getUtilityRun(run.id);
+        const safeError = {
+            code: error.code || 'UTILITY_GENERATION_FAILED',
+            message: redactSecrets(error.message, secrets),
+        };
+        if (error.details) safeError.details = redactSecrets(error.details, secrets);
+        return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, error: safeError });
+    }
+}

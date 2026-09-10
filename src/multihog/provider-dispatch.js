@@ -107,7 +107,7 @@ export function resolveProviderEndpoint(profile) {
     return url;
 }
 
-export function buildProviderRequest({ profile, secrets, messages, tools = [] }) {
+export function buildProviderRequest({ profile, secrets, messages, tools = [], stream, responseFormat }) {
     const snapshot = asObject(profile);
     const config = asObject(snapshot.config);
     const url = resolveProviderEndpoint(snapshot);
@@ -127,13 +127,14 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [] })
     const body = {
         model,
         messages,
-        stream: config.stream !== false,
+        stream: stream == null ? config.stream !== false : Boolean(stream),
     };
     if (config.temperature != null) body.temperature = Number(config.temperature);
     if (config.max_tokens != null && Number.isFinite(Number(config.max_tokens)) && Number(config.max_tokens) > 0) {
         body.max_tokens = Math.min(Number(config.max_tokens), MAX_COMPLETION_TOKENS);
     }
-    if (config.response_format) body.response_format = config.response_format;
+    if (responseFormat) body.response_format = responseFormat;
+    else if (config.response_format) body.response_format = config.response_format;
     if (config.provider) body.provider = config.provider;
     for (const key of ['presence_penalty', 'frequency_penalty', 'top_p', 'top_k', 'min_p', 'top_a', 'repetition_penalty', 'seed']) {
         if (config[key] != null && Number.isFinite(Number(config[key]))) body[key] = Number(config[key]);
@@ -286,6 +287,8 @@ export function createProviderDispatcher({
                 secrets,
                 messages: request.messages,
                 tools: request.tools || [],
+                stream: request.stream,
+                responseFormat: request.responseFormat,
             });
             request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
             logProviderRequest(request, prepared, secrets);

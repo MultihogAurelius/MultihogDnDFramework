@@ -83,6 +83,14 @@ export function getMultihogStatus(userRoot) {
     };
 }
 
+export function abortUtilityGeneration(userRoot, runId, mutationId) {
+    const coordinator = coordinators.get(userRoot);
+    if (!coordinator) {
+        return getMultihogRepository(userRoot).abortUtilityRun({ runId, mutationId });
+    }
+    return coordinator.abortUtility(runId, mutationId);
+}
+
 export function closeMultihogRepository(userRoot) {
     coordinators.get(userRoot)?.stop();
     coordinators.delete(userRoot);

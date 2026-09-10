@@ -6,6 +6,7 @@ import { executeMapEvolutionJob, MAP_EVOLUTION_LEASE_MS } from './map-evolution-
 import { executeLorebookAgentJob, LOREBOOK_AGENT_LEASE_MS } from './lorebook-agent-executor.js';
 import { redactSecrets } from './provider-dispatch.js';
 import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
+import { executeUtilityGeneration, UTILITY_GENERATION_LEASE_MS } from './utility-generation-executor.js';
 import {
     executeWorldProgressionJob,
     WORLD_PROGRESSION_JOB_KINDS,
@@ -141,6 +142,15 @@ export class GenerationCoordinator {
                 completed++;
             }
         }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const run = this.repository.claimNextUtilityRun({ leaseMs: UTILITY_GENERATION_LEASE_MS });
+            if (run) {
+                const controller = new AbortController();
+                const execution = this.#runUtility(run, controller);
+                this.inFlight.set(run.id, { execution, controller, type: 'utility' });
+                completed++;
+            }
+        }
         return completed;
     }
 
@@ -148,7 +158,7 @@ export class GenerationCoordinator {
         while (true) {
             this.runOnce();
             if (!this.inFlight.size) break;
-            await Promise.allSettled(this.inFlight.values());
+            await Promise.allSettled([...this.inFlight.values()].map(value => value?.execution || value));
         }
     }
 
@@ -290,6 +300,31 @@ export class GenerationCoordinator {
         }
     }
 
+    async #runUtility(run, controller) {
+        try {
+            await executeUtilityGeneration({
+                repository: this.repository,
+                run,
+                provider: this.provider,
+                directories: this.directories,
+                readSecret: this.readSecret,
+                signal: controller.signal,
+            });
+        } catch (error) {
+            if (error.code !== 'UTILITY_LEASE_CONFLICT') {
+                console.error('[Multihog] Utility generation failed outside its durable job boundary.', error);
+            }
+        } finally {
+            this.inFlight.delete(run.id);
+        }
+    }
+
+    abortUtility(runId, mutationId) {
+        const result = this.repository.abortUtilityRun({ runId, mutationId });
+        this.inFlight.get(String(runId || ''))?.controller?.abort();
+        return result;
+    }
+
     start() {
         if (this.running) return;
         this.running = true;
@@ -309,6 +344,7 @@ export class GenerationCoordinator {
 
     stop() {
         this.running = false;
+        for (const value of this.inFlight.values()) value?.controller?.abort?.();
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
     }

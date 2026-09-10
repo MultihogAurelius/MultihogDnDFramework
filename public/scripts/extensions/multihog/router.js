@@ -1,10 +1,10 @@
-import { getSettings, getEffectiveRouterCampaignPrefix, persistWorldProgressionTimer, persistRouterLastRunWatermark, persistRouterLastRunTimestamp, persistMapEvolutionState, getNpcRelationshipMax, clampRelationshipValue, buildRouterRelationshipInstruction, sanitizeRouterState, adjustPromptTimestamps, DEFAULT_NPC_SECTIONS, saveChatState, computeUnpinnedActiveCount, extractCharacterBlock, extractPartyBlock, isPcCoreTarget, isAppearanceField, isEquipmentField, isCombatProfileField, getEligibleCoreFieldNames, patchLabeledSection, mergePreservedColorMarkup, expandLorebookPromptTemplate, resolveRecordCategoryTag, getEnabledRouterCategoryTags, getRouterCategoryBookSuffix, buildRouterCategoryMap } from './state-manager.js';
+import { getSettings, getEffectiveRouterCampaignPrefix, persistWorldProgressionTimer, persistRouterLastRunWatermark, persistRouterLastRunTimestamp, persistMapEvolutionState, getNpcRelationshipMax, clampRelationshipValue, buildRouterRelationshipInstruction, sanitizeRouterState, adjustPromptTimestamps, DEFAULT_NPC_SECTIONS, computeUnpinnedActiveCount, extractCharacterBlock, extractPartyBlock, isPcCoreTarget, isAppearanceField, isEquipmentField, isCombatProfileField, getEligibleCoreFieldNames, patchLabeledSection, mergePreservedColorMarkup, expandLorebookPromptTemplate, resolveRecordCategoryTag, getEnabledRouterCategoryTags, getRouterCategoryBookSuffix, buildRouterCategoryMap } from './state-manager.js';
 import { sendStateRequest, sendAgentTurn } from './llm-client.js';
 import { getRequestHeaders } from '../../../script.js';
 import { extractCurrentTimeStr, cleanMessageContent, parseInWorldTime, formatInWorldTime, findNthUserMessageStartIdx, formatAgentChatLogFromIndex, sanitizeLorebookRecordContent, parseJsonWithColorRepair } from './memo-processor.js';
 import { recordSchedulerEvent } from './swipe-scheduler-debug.js';
-import { saveSettings } from './src/app/runtime-bridge.js';
 import { runtimeState } from './src/app/runtime-state.js';
+import { saveCampaignFields } from './src/state/sqlite-state-store.js';
 import {
     commitLorebookScopeState,
     listLorebookHistory,
@@ -1544,13 +1544,7 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
                     `${characterBlock}\n\n`;
             }
             settings.pcCharacterBlockSeeded = true;
-            try {
-                const seedChatId = ctx.chatId || SillyTavern.getContext()?.chatId;
-                if (seedChatId) saveChatState(seedChatId);
-                else void saveSettings();
-            } catch (_) {
-                void saveSettings();
-            }
+            await saveCampaignFields(['pcCharacterBlockSeeded']);
         }
 
         // One authoritative runtime list drives schemas, text-mode instructions,
@@ -3049,7 +3043,7 @@ async function applyAction(action, allBooks = {}, currentTime = '', breadcrumb =
         } catch { }
     }
 
-    await Promise.resolve(saveSettings());
+    await saveCampaignFields(['playerCharacter', 'npcRelationshipValues', 'npcRelationshipLog']);
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     return {
         success: true,
@@ -3067,7 +3061,6 @@ export async function rollbackRouterPass() {
         const result = await undoLorebookHistory(ensureLorebookScopeId());
         applyLorebookScopeState(result);
         if (!result.changed) return false;
-        await Promise.resolve(saveSettings());
         document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'rollback' } }));
         return true;
     } catch (error) {
@@ -3082,7 +3075,6 @@ export async function reapplyRouterPass() {
         const result = await redoLorebookHistory(ensureLorebookScopeId());
         applyLorebookScopeState(result);
         if (!result.changed) return false;
-        await Promise.resolve(saveSettings());
         document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'redo' } }));
         return true;
     } catch (error) {
@@ -3985,8 +3977,6 @@ async function clearWorldInfoBookEntries(bookName) {
 export async function purgeWorldHistoryForChat(opts = {}) {
     const includeSkeleton = opts.includeSkeleton !== false;
     const settings = getSettings();
-    const ctx = SillyTavern.getContext();
-    const chatId = ctx.chatId || '';
     const prefix = getLivePrefix();
     const worldBookName = prefix ? `${prefix}_World` : 'World';
     const skeletonBookName = prefix ? `${prefix}_Skeleton` : 'World_Skeleton';
@@ -4005,11 +3995,8 @@ export async function purgeWorldHistoryForChat(opts = {}) {
     settings.mapEvolutionWorldReportApplications = {};
 
     persistWorldProgressionTimer();
+    persistMapEvolutionState();
     await persistLorebookScopeState();
-    void saveSettings();
-    if (settings.chatLinkEnabled && chatId) {
-        saveChatState(chatId);
-    }
 
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildDefaultSettings } from '../src/state/defaults.js';
+import { CHAT_SETUP_KEYS } from '../src/state/chat-setup.js';
 import {
     BROWSER_UI_STATE_KEYS,
     CAMPAIGN_STATE_KEYS,
@@ -75,14 +76,19 @@ describe('explicit global and campaign documents', () => {
         expect(global.customizedPaths).not.toContain('lastSeenPromptDefaultsFingerprint');
     });
 
-    it('records nested paths for sparse user overrides', () => {
+    it('keeps CYOA behavior in campaign configuration', () => {
         const runtime = buildDefaultSettings();
         runtime.cyoaConfig = { ...runtime.cyoaConfig, enabled: !runtime.cyoaConfig.enabled };
 
-        const { global } = splitRuntimeState(runtime);
+        const { global, campaign } = splitRuntimeState(runtime);
 
-        expect(global.customizedPaths).toContain('cyoaConfig.enabled');
-        expect(global.customizedPaths).not.toContain('cyoaConfig');
+        expect(global.customizedPaths).not.toContain('cyoaConfig.enabled');
+        expect(global).not.toHaveProperty('cyoaConfig');
+        expect(campaign.cyoaConfig.enabled).toBe(runtime.cyoaConfig.enabled);
+    });
+
+    it('assigns every per-chat setup field to campaign authority', () => {
+        for (const key of CHAT_SETUP_KEYS) expect(CAMPAIGN_STATE_KEYS).toContain(key);
     });
 
     it('loads a blank campaign from factory campaign defaults without disturbing global configuration', () => {

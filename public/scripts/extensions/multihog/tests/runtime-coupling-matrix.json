@@ -469,54 +469,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:game-cartridges-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Game cartridges: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:createcartridgefromcurrent:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "createCartridgeFromCurrent",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game cartridges: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:updatecartridgefromcurrent:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "updateCartridgeFromCurrent",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game cartridges: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:loadcartridge:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "loadCartridge",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game cartridges: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:game-cartridges-js:loadcartridge:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
@@ -538,42 +490,6 @@
       "feature": "Game cartridges: Apply the managed system prompt",
       "owningController": "sysprompt",
       "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:deletecartridgewithconfirm:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "deleteCartridgeWithConfirm",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game cartridges: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:importcartridgefromjson:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "importCartridgeFromJson",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game cartridges: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:editcartridgemeta:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "editCartridgeMeta",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game cartridges: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {

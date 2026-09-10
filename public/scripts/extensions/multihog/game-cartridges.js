@@ -14,10 +14,10 @@ import { getSettings, getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } fro
 import { escapeHtml } from './memo-processor.js';
 import { refreshOrderList } from './ui-editors.js';
 import {
-    saveSettings,
     refreshRenderedView,
     autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
+import { saveGlobalFields, saveSettingsFields } from './src/state/sqlite-state-store.js';
 import { syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { runtimeState } from './src/app/runtime-state.js';
 
@@ -28,6 +28,12 @@ export const STOCK_CARTRIDGE_ID = '__stock__';
 const MAX_CARTRIDGES = 32;
 const MAX_CARTRIDGE_BYTES = 2 * 1024 * 1024;
 const MAX_CARTRIDGES_BYTES = 16 * 1024 * 1024;
+
+function persistCartridgeLibrary() {
+    void saveGlobalFields('gameCartridges').catch(error => {
+        console.error('[Multihog] Game Cartridge save failed:', error);
+    });
+}
 
 const encodedBytes = value => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
@@ -196,7 +202,7 @@ export function createCartridgeFromCurrent(name, description, icon) {
     };
     assertCartridgeLimits(settings, cartridge);
     settings.gameCartridges.push(cartridge);
-    saveSettings();
+    persistCartridgeLibrary();
     toastr['success'](`Cartridge "${finalName}" saved! 💾`, 'Game Cartridges');
     return cartridge;
 }
@@ -206,7 +212,7 @@ export function updateCartridgeFromCurrent(cartridge) {
     const next = { ...cartridge, payload: buildCartridgePayload(settings), updatedAt: Date.now() };
     assertCartridgeLimits(settings, next, cartridge.id);
     Object.assign(cartridge, next);
-    saveSettings();
+    persistCartridgeLibrary();
     toastr['success'](`Cartridge "${cartridge.name}" updated! 💾`, 'Game Cartridges');
 }
 
@@ -303,7 +309,7 @@ export async function loadCartridge(cartridge) {
 
     const settings = getSettings();
     applyCartridgePayloadKeys(settings, cartridge.payload, keysToApply);
-    saveSettings();
+    await saveSettingsFields(keysToApply);
     refreshOrderList();
     syncAllNarratorTogglesForUnlockState();
     refreshRenderedView();
@@ -317,7 +323,7 @@ export function deleteCartridgeWithConfirm(cartridge) {
     if (!confirm(`Delete the cartridge "${cartridge.name}"? This cannot be undone.`)) return false;
     const settings = getSettings();
     settings.gameCartridges = (settings.gameCartridges || []).filter(c => c.id !== cartridge.id);
-    saveSettings();
+    persistCartridgeLibrary();
     toastr['info'](`Cartridge "${cartridge.name}" deleted.`, 'Game Cartridges');
     return true;
 }
@@ -547,7 +553,7 @@ export async function importCartridgeFromJson() {
         return;
     }
     settings.gameCartridges.push(cartridge);
-    saveSettings();
+    persistCartridgeLibrary();
     toastr['success'](`Cartridge "${name}" imported! ✅`, 'Game Cartridges');
 
     if (confirm(`Load "${name}" into your current configuration now?`)) {
@@ -636,7 +642,7 @@ async function editCartridgeMeta(cartridge) {
     cartridge.description = values.description.trim();
     cartridge.icon = sanitizeCartridgeIcon(values.icon);
     cartridge.updatedAt = Date.now();
-    saveSettings();
+    persistCartridgeLibrary();
     toastr['success'](`Cartridge "${cartridge.name}" updated.`, 'Game Cartridges');
 }
 

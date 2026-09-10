@@ -3112,30 +3112,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:src-ui-settings-overlay-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/settings-overlay.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Settings overlay: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-settings-overlay-js:setsettingsoverlayappearance:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/settings-overlay.js",
-      "enclosingName": "setSettingsOverlayAppearance",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Settings overlay: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:theme-manager-js:module:applyTrackerThemeToDom:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
@@ -3160,30 +3136,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:theme-manager-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:theme-manager-js:openthemewizard:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "openThemeWizard",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:theme-manager-js:openthemewizard:applyTrackerThemeToDom:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
@@ -3193,18 +3145,6 @@
       "feature": "Theme manager: Apply tracker theme to the DOM",
       "owningController": "theme",
       "sourceMatch": "applyTrackerThemeToDom('rt-theme-custom')",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:theme-manager-js:refreshsavedthemeslist:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "refreshSavedThemesList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -3220,30 +3160,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:theme-manager-js:refreshsavedthemeslist:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "refreshSavedThemesList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:theme-manager-js:applylive:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "applyLive",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:theme-manager-js:applylive:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
@@ -3253,18 +3169,6 @@
       "feature": "Theme manager: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:theme-manager-js:rendercontent:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "renderContent",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings(true)",
       "occurrenceIndex": 0
     },
     {
@@ -3280,18 +3184,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:theme-manager-js:rendercontent:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "renderContent",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings(true)",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "bridge-call:theme-manager-js:rendercontent:refreshRenderedView:reader:1",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
@@ -3302,18 +3194,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:theme-manager-js:undothemechange:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "undoThemeChange",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Theme manager: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
     },
     {
       "id": "bridge-import:ui-editors-js:module:autoApplySysprompt:import:0",

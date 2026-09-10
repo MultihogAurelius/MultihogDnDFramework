@@ -13,7 +13,7 @@
  */
 
 import { getSettings } from '../../state-manager.js';
-import { saveSettings } from '../app/runtime-bridge.js';
+import { saveGlobalFields } from '../state/sqlite-state-store.js';
 import {
     clearSettingsSearch,
     handleSettingsSearchKeydown,
@@ -67,7 +67,7 @@ export function setSettingsOverlayAppearance(mode) {
     const s = getSettings();
     s.settingsOverlayAppearance = resolved;
     applySettingsOverlayAppearance(resolved);
-    try { void saveSettings(); } catch (_) { /* non-fatal */ }
+    void saveGlobalFields('settingsOverlayAppearance').catch(() => {});
 }
 
 /**

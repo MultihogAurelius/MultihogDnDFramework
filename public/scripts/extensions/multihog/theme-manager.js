@@ -1,8 +1,15 @@
 import { getSettings } from './state-manager.js';
 import { sendStateRequest } from './llm-client.js';
-import { saveSettings, refreshRenderedView, applyTrackerThemeToDom } from './src/app/runtime-bridge.js';
+import { refreshRenderedView, applyTrackerThemeToDom } from './src/app/runtime-bridge.js';
+import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 
 let themeUndoStack = [];
+
+function persistThemeFields(keys) {
+    void saveGlobalFields(keys).catch(error => {
+        console.error('[Multihog] Theme setting save failed:', error);
+    });
+}
 
 /**
  * Injects/updates the <style id="rt-custom-theme-style"> tag in <head>
@@ -134,7 +141,7 @@ Rules:
     }
     settings.customTheme = vars;
     settings.trackerTheme = 'rt-theme-custom';
-    saveSettings();
+    persistThemeFields(['customTheme', 'trackerTheme']);
     applyCustomTheme(vars);
 
     applyTrackerThemeToDom('rt-theme-custom');
@@ -181,7 +188,7 @@ export function refreshSavedThemesList() {
         nameSpan.addEventListener('click', () => {
             settings.customTheme = JSON.parse(JSON.stringify(vars));
             settings.trackerTheme = 'rt-theme-custom';
-            saveSettings();
+            persistThemeFields(['customTheme', 'trackerTheme']);
             applyCustomTheme(settings.customTheme);
 
             // Update UI
@@ -205,7 +212,7 @@ export function refreshSavedThemesList() {
         delBtn.addEventListener('click', () => {
             if (confirm(`Are you sure you want to delete the theme "${name}"?`)) {
                 delete settings.savedThemes[name];
-                saveSettings();
+                persistThemeFields('savedThemes');
                 refreshSavedThemesList();
                 toastr['info'](`Deleted theme: ${name}`, 'Theme Library');
             }
@@ -247,7 +254,7 @@ export function handleRecolor(barId, currentBg, targetEl) {
         ss.barColors[barId] = { ...cfg };
         // Persist immediately through the tracker-owned SQLite state store.
         // Visual preview below is instant via refreshRenderedView().
-        saveSettings();
+        persistThemeFields('barColors');
         refreshRenderedView();
     };
 
@@ -406,7 +413,7 @@ export function handleRecolor(barId, currentBg, targetEl) {
             const ss = getSettings();
             if (initialCfg) ss.barColors[barId] = initialCfg;
             else delete ss.barColors[barId];
-            saveSettings(true);
+            persistThemeFields('barColors');
             refreshRenderedView();
             popup.remove();
         });
@@ -414,7 +421,7 @@ export function handleRecolor(barId, currentBg, targetEl) {
         popup.querySelector('#recolor-reset').addEventListener('click', () => {
             const ss = getSettings();
             if (ss.barColors) delete ss.barColors[barId];
-            saveSettings(true);
+            persistThemeFields('barColors');
             refreshRenderedView();
             popup.remove();
         });
@@ -469,7 +476,7 @@ export function undoThemeChange(settings) {
     }
     const prev = themeUndoStack.pop();
     settings.customTheme = prev;
-    saveSettings();
+    persistThemeFields('customTheme');
     applyCustomTheme(prev);
     const statusEl = document.getElementById('rpg_tracker_theme_wizard_status');
     if (statusEl) {

@@ -355,6 +355,7 @@ export function buildDefaultSettings() {
 
         modulePageSizes: {},
 
+        trackerTheme: 'rt-theme-native',
         customTheme: null,
 
         savedThemes: {},

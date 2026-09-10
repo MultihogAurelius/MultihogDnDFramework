@@ -23,7 +23,7 @@ const PROVIDER_CHAT_URLS = Object.freeze({
 });
 
 const SENSITIVE_HEADER_NAMES = Object.freeze(['authorization', 'x-api-key', 'api-key', 'cookie']);
-const MAX_COMPLETION_TOKENS = 16_384;
+const MAX_COMPLETION_TOKENS = 131_072;
 const PROVIDER_TIMEOUT_MS = 180_000;
 const LOG_PROVIDER_REQUESTS = process.env.NODE_ENV !== 'test'
     && getConfigValue('logging.multihogProviderRequests', true, 'boolean') !== false;

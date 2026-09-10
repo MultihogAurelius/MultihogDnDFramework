@@ -133,6 +133,30 @@ export function buildGenerationProfileDraft(connection = {}) {
     const maxTokens = connection.max_tokens ?? settings.openai_max_tokens;
     if (temperature != null && Number.isFinite(Number(temperature))) config.temperature = Number(temperature);
     if (maxTokens != null && Number.isFinite(Number(maxTokens))) config.max_tokens = Number(maxTokens);
+    const samplerFields = {
+        presence_penalty: 'pres_pen_openai',
+        frequency_penalty: 'freq_pen_openai',
+        top_p: 'top_p_openai',
+        top_k: 'top_k_openai',
+        min_p: 'min_p_openai',
+        top_a: 'top_a_openai',
+        repetition_penalty: 'repetition_penalty_openai',
+        seed: 'seed',
+    };
+    for (const [target, sourceKey] of Object.entries(samplerFields)) {
+        const value = settings[sourceKey];
+        if (value != null && Number.isFinite(Number(value))) config[target] = Number(value);
+    }
+    const effort = normalizeServerReasoningEffort(settings.reasoning_effort);
+    if (effort) config.reasoning = { effort, exclude: settings.show_thoughts !== true };
+    if (source === 'openrouter') {
+        const routing = {};
+        if (Array.isArray(settings.openrouter_providers) && settings.openrouter_providers.length) {
+            routing.order = settings.openrouter_providers.slice();
+        }
+        if (settings.openrouter_allow_fallbacks != null) routing.allow_fallbacks = Boolean(settings.openrouter_allow_fallbacks);
+        if (Object.keys(routing).length) config.provider = routing;
+    }
     return {
         id: ST_CONNECTION_PROFILE_ID,
         name: 'SillyTavern connection',
@@ -235,6 +259,104 @@ export function applyRunSnapshotToMessages(messages, run) {
         if (assistant) assistant.extra = { ...assistant.extra, streaming: false };
     }
     return messages;
+}
+
+function namedCompletionPreset(context, name) {
+    const wanted = String(name || '').trim();
+    if (!wanted || typeof context?.getPresetManager !== 'function') return {};
+    for (const type of [undefined, 'openai', 'textgenerationwebui']) {
+        const manager = type ? context.getPresetManager(type) : context.getPresetManager();
+        const preset = manager?.getCompletionPresetByName?.(wanted);
+        if (preset && typeof preset === 'object') return preset;
+    }
+    return {};
+}
+
+function stableProfileSuffix(value) {
+    const text = String(value || 'profile');
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index++) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+async function saveProfileDraft(draft, existing, { headers, fetchImpl }) {
+    if (existing && profileMatchesDraft(existing, draft)) return existing;
+    try {
+        return await postJson('/api/multihog/profiles/save', {
+            ...draft,
+            expectedRevision: Number(existing?.revision || 0),
+            mutationId: crypto.randomUUID(),
+        }, { headers, fetchImpl });
+    } catch (error) {
+        if (error.code !== 'REVISION_CONFLICT') throw error;
+        const response = await fetchImpl('/api/multihog/profiles', { headers });
+        const result = await readJson(response);
+        if (!response.ok) throw requestError(result, response.status, 'Generation profiles could not be reloaded.');
+        const current = (result.profiles || []).find(profile => profile.id === draft.id) || null;
+        if (current && profileMatchesDraft(current, draft)) return current;
+        return postJson('/api/multihog/profiles/save', {
+            ...draft,
+            expectedRevision: Number(current?.revision || 0),
+            mutationId: crypto.randomUUID(),
+        }, { headers, fetchImpl });
+    }
+}
+
+/** Resolve and snapshot the selected browser connection as a server-owned utility profile. */
+export async function resolveUtilityGenerationProfile({
+    settings = {},
+    context = globalThis.SillyTavern?.getContext?.(),
+    headers,
+    fetchImpl = globalThis.fetch,
+    profileKey = 'utility',
+} = {}) {
+    if (!context) throw new Error('SillyTavern connection context is unavailable.');
+    const requestHeaders = headers || context.getRequestHeaders?.() || {};
+    const response = await fetchImpl('/api/multihog/profiles', { headers: requestHeaders });
+    const result = await readJson(response);
+    if (!response.ok) throw requestError(result, response.status, 'Generation profiles could not be loaded.');
+    const saved = new Map((result.profiles || []).map(profile => [profile.id, profile]));
+    const source = String(settings.connectionSource || 'default').trim().toLowerCase();
+
+    if (source === 'profile') {
+        const sourceId = String(settings.connectionProfileId || '').trim();
+        const sourceProfile = (context.extensionSettings?.connectionManager?.profiles || [])
+            .find(profile => String(profile?.id || '') === sourceId);
+        if (!sourceProfile) throw new Error('The selected Connection Manager profile no longer exists.');
+        const presetName = String(settings.completionPresetId || sourceProfile.preset || '');
+        const draft = buildConnectionManagerProfileDraft(
+            sourceProfile,
+            context.CONNECT_API_MAP || {},
+            namedCompletionPreset(context, presetName),
+        );
+        if (!draft) {
+            throw new Error('The selected Connection Manager profile is not supported by server-owned generation.');
+        }
+        draft.id = `st-utility-${stableProfileSuffix(`${sourceId}:${presetName}:${profileKey}`)}`;
+        return saveProfileDraft(draft, saved.get(draft.id), { headers: requestHeaders, fetchImpl });
+    }
+
+    if (source !== 'default') {
+        throw new Error(`The ${source} browser connection mode is not available to server-owned generation. Select Default or a Connection Profile.`);
+    }
+    const preset = namedCompletionPreset(context, settings.completionPresetId);
+    const live = { ...asObject(context.chatCompletionSettings), ...asObject(preset) };
+    const draft = buildGenerationProfileDraft({
+        mainApi: context.mainApi,
+        chatCompletionSettings: live,
+        chatCompletionSource: live.chat_completion_source,
+        model: context.getChatCompletionModel?.(live) || '',
+        temperature: live.temp_openai,
+        max_tokens: settings.maxTokens || live.openai_max_tokens,
+    });
+    if (!draft) {
+        throw new Error('The active connection is not supported by server-owned generation.');
+    }
+    draft.id = `st-utility-${stableProfileSuffix(`default:${settings.completionPresetId || ''}:${profileKey}`)}`;
+    return saveProfileDraft(draft, saved.get(draft.id), { headers: requestHeaders, fetchImpl });
 }
 
 function numericSetting(source, key) {

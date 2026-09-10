@@ -1322,7 +1322,6 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
     if (settings.routerPaused && !isManual) return;
 
     const ctx = SillyTavern.getContext();
-    if (!ctx.generateRaw) return;
 
     try {
         _routerRunning = true;
@@ -3288,7 +3287,6 @@ async function addLorebookEntry(lorebookName, entryData) {
 export async function saveSceneToLorebook(hint = "") {
     const settings = getSettings();
     const ctx = SillyTavern.getContext();
-    if (!ctx.generateRaw) return;
 
     try {
         (/** @type {any} */ (toastr)).info("Saving scene...", "Lorebook Agent");

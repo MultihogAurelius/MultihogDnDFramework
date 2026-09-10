@@ -10,6 +10,7 @@ import {
     isTerminalGenerationStatus,
     normalizeServerReasoningEffort,
     resolvePreferredProfileId,
+    resolveUtilityGenerationProfile,
     runServerGenerationTurn,
     startServerGeneration,
     syncAgentGenerationProfiles,
@@ -339,6 +340,38 @@ describe('browser generation subscriber', () => {
             id: 'st-agent-lorebook-agent', provider: 'openrouter', expectedRevision: 0,
             secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
         });
+        expect(JSON.stringify(requests[1].body)).not.toContain('sk-');
+    });
+
+    test('creates isolated server profiles for utility callers without exposing secrets', async () => {
+        const requests = [];
+        const fetchImpl = async (url, init = {}) => {
+            requests.push({ url, body: init.body ? JSON.parse(init.body) : null });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
+        };
+        const profile = await resolveUtilityGenerationProfile({
+            settings: { connectionSource: 'profile', connectionProfileId: 'cm-1', completionPresetId: 'Utility' },
+            context: {
+                extensionSettings: { connectionManager: { profiles: [{
+                    id: 'cm-1', name: 'Small model', api: 'openrouter', model: 'small/model', 'secret-id': 'named-key',
+                }] } },
+                CONNECT_API_MAP: { openrouter: { selected: 'openai', source: 'openrouter' } },
+                getPresetManager: () => ({
+                    getCompletionPresetByName: name => name === 'Utility' ? { temp_openai: 0.2 } : null,
+                }),
+                getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }),
+            },
+            profileKey: 'portrait-npc',
+            fetchImpl,
+        });
+        expect(profile).toMatchObject({
+            id: expect.stringMatching(/^st-utility-[a-f0-9]{8}$/),
+            provider: 'openrouter', revision: 1,
+            config: { model: 'small/model', temperature: 0.2 },
+            secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
+        });
+        expect(requests[1].url).toBe('/api/multihog/profiles/save');
         expect(JSON.stringify(requests[1].body)).not.toContain('sk-');
     });
 

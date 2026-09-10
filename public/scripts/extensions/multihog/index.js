@@ -2080,14 +2080,6 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
     // Deterministic logic: Auto-fail quests past deadline (if not using frustration)
     checkQuestDeadlines();
 
-    const { generateRaw } = SillyTavern.getContext();
-
-    if (!generateRaw) {
-        console.error("[RPG Tracker] generateRaw not found in context.");
-        broadcastStateTrackerStep('error', 'State Tracker unavailable: text generation is not connected.');
-        return;
-    }
-
     try {
         runtimeState.stateModelRunning = true;
         updateStatusIndicator('running');
@@ -2520,12 +2512,6 @@ export async function sendDirectPrompt(message, options = {}) {
 
     const settings = getSettings();
     const passChatId = runtimeState.currentChatId;
-    const { generateRaw } = SillyTavern.getContext();
-    if (!generateRaw) {
-        toastr['warning']('Text generation is not available. Connect an API in SillyTavern settings.', 'RPG Tracker');
-        return { success: false, status: 'unavailable', changed: false, message: 'State Tracker connection is unavailable.' };
-    }
-
     try {
         runtimeState.stateModelRunning = true;
         updateStatusIndicator('running');

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { wireAgentActivity } from '../src/ui/panel/panel-agent-activity.js';
 
 afterEach(() => {
@@ -34,12 +35,16 @@ function wire(history) {
         reapplyRouterPass,
         refreshManifest,
         rollbackRouterPass,
-        saveSettings: vi.fn(),
     });
     return { ...ui, activity, captureRouterLoreState, rollbackRouterPass, reapplyRouterPass, refreshManifest };
 }
 
 describe('database-owned Lorebook Agent history controls', () => {
+    it('does not turn a lore lifecycle notification into a whole-settings write', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-agent-activity.js', import.meta.url), 'utf8');
+        expect(source).not.toContain('saveSettings');
+    });
+
     it('wires lifecycle listeners even without optional controls', () => {
         globalThis.document = { addEventListener: vi.fn() };
         const activity = wireAgentActivity({
@@ -47,7 +52,7 @@ describe('database-owned Lorebook Agent history controls', () => {
             captureRouterLoreState: vi.fn().mockResolvedValue({ history: [] }),
             getRouterTick: () => 0,
             getSettings: () => ({}),
-            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(), saveSettings: vi.fn(),
+            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
         });
         expect(typeof activity.syncAgentNav).toBe('function');
         expect(globalThis.document.addEventListener).toHaveBeenCalledWith('rt_lore_agent_updated', expect.any(Function));

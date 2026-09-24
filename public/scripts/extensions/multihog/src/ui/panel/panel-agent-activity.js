@@ -21,7 +21,6 @@ export function wireAgentActivity({
     reapplyRouterPass,
     refreshManifest,
     rollbackRouterPass,
-    saveSettings,
 }) {
     const agentNavBack = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-back'));
     const agentNavFwd = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-fwd'));
@@ -163,7 +162,6 @@ export function wireAgentActivity({
     syncLastRunDisplay();
 
     document.addEventListener('rt_lore_agent_updated', async (event) => {
-        saveSettings();
         // Rollback/redo requests use the manifest's dedicated disk-authoritative
         // list path. Avoid updateWorldInfoList here: it downloads and parses the
         // user's complete settings payload and made event bursts extremely costly.

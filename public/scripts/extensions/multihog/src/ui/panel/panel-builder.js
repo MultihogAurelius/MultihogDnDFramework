@@ -6241,7 +6241,6 @@ ${namingRule}`;
         reapplyRouterPass,
         refreshManifest,
         rollbackRouterPass,
-        saveSettings,
     });
     const { syncAgentNav, syncLastRunDisplay, updateUndoLabel } = agentActivity;
 

@@ -657,6 +657,9 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         },
 
+        // Appearance is shared across campaigns; choice behavior is per chat.
+        cyoaVisualConfig: {},
+
         routerEnabled: true,
 
         routerLog: [],

@@ -1,6 +1,7 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
+import { CYOA_VISUAL_CONFIG_KEYS } from './chat-setup.js';
 import {
     BROWSER_UI_STATE_KEYS as FIRST_PARTY_BROWSER_UI_STATE_KEYS,
     CAMPAIGN_STATE_KEYS as FIRST_PARTY_CAMPAIGN_STATE_KEYS,
@@ -83,9 +84,28 @@ function sparseCartridges(cartridges) {
     }));
 }
 
+function cyoaVisualOverrides(config, defaults) {
+    const overrides = {};
+    for (const key of CYOA_VISUAL_CONFIG_KEYS) {
+        const value = Object.hasOwn(config || {}, key) ? config[key] : defaults?.[key];
+        if (JSON.stringify(value) !== JSON.stringify(defaults?.[key])) {
+            overrides[key] = clone(value);
+        }
+    }
+    return overrides;
+}
+
+function campaignCyoaConfig(config) {
+    const value = clone(config || {});
+    for (const key of CYOA_VISUAL_CONFIG_KEYS) delete value[key];
+    return value;
+}
+
 export function splitRuntimeState(settings) {
     const global = clone(settings || {});
     const campaign = {};
+    const defaults = buildDefaultSettings();
+    global.cyoaVisualConfig = cyoaVisualOverrides(global.cyoaConfig, defaults.cyoaConfig);
     for (const key of ['chatStates', 'chatStateProjectionOwner', '_persistence', 'memoPersistedAt', 'memoPersistedBy']) {
         delete global[key];
     }
@@ -96,12 +116,12 @@ export function splitRuntimeState(settings) {
     }
     global.gameCartridges = sparseCartridges(global.gameCartridges);
     for (const key of CAMPAIGN_STATE_KEYS) {
-        if (Object.hasOwn(global, key)) campaign[key] = clone(global[key]);
+        if (Object.hasOwn(global, key)) campaign[key] = key === 'cyoaConfig'
+            ? campaignCyoaConfig(global[key]) : clone(global[key]);
         delete global[key];
     }
     for (const key of LORE_SCOPE_STATE_KEYS) delete global[key];
     for (const key of BROWSER_UI_STATE_KEYS) delete global[key];
-    const defaults = buildDefaultSettings();
     const sparseGlobal = sparseDiff(global, defaults) || {};
     sparseGlobal.factoryVersion = FACTORY_SETTINGS_VERSION;
     const releaseMetadataKeys = new Set([
@@ -113,7 +133,7 @@ export function splitRuntimeState(settings) {
         .sort();
     const campaignDefaults = Object.fromEntries(CAMPAIGN_STATE_KEYS
         .filter(key => Object.hasOwn(defaults, key))
-        .map(key => [key, defaults[key]]));
+        .map(key => [key, key === 'cyoaConfig' ? campaignCyoaConfig(defaults[key]) : defaults[key]]));
     return { global: sparseGlobal, campaign: sparseDiff(campaign, campaignDefaults) || {} };
 }
 
@@ -140,14 +160,23 @@ async function loadLoreScope(runtime) {
     applyLoreScope(runtime, result.scopeState || { value: {}, revision: 0 });
 }
 
-export function applyCampaignState(runtime, campaign) {
+export function applyCampaignState(runtime, campaign, globalVisuals = null) {
     const defaults = buildDefaultSettings();
+    const visuals = {};
+    const visualSource = globalVisuals == null
+        ? runtime.cyoaConfig
+        : { ...defaults.cyoaConfig, ...globalVisuals };
+    for (const key of CYOA_VISUAL_CONFIG_KEYS) {
+        visuals[key] = clone(Object.hasOwn(visualSource || {}, key)
+            ? visualSource[key] : defaults.cyoaConfig[key]);
+    }
     for (const key of CAMPAIGN_STATE_KEYS) {
         runtime[key] = clone(campaign && typeof campaign === 'object' && Object.hasOwn(campaign, key)
             ? campaign[key]
             : defaults[key]);
         if (runtime[key] === undefined) delete runtime[key];
     }
+    runtime.cyoaConfig = { ...campaignCyoaConfig(runtime.cyoaConfig), ...visuals };
 }
 
 async function storeManagedImage(dataUrl) {
@@ -381,7 +410,8 @@ export async function initializeSqliteStateStore(options) {
     const runtime = applyTopLevelOverrides(buildDefaultSettings(), data.global.value || {});
     delete runtime.chatStates;
     delete runtime.chatStateProjectionOwner;
-    applyCampaignState(runtime, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
+    applyCampaignState(runtime, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) },
+        data.global.value?.cyoaVisualConfig);
     if (!runtime.lorebookScopeId) runtime.lorebookScopeId = requestedChatId;
     await loadLoreScope(runtime);
     runtimeSettings = runtime;
@@ -441,16 +471,24 @@ export function saveCampaignFields(keys, { chatId = activeCampaignId } = {}) {
         const component = campaignComponentForKey(key);
         if (!component) throw new TypeError(`No campaign component owns ${key}.`);
         if (!grouped.has(component)) grouped.set(component, {});
+        const fieldValue = key === 'cyoaConfig'
+            ? campaignCyoaConfig(runtimeSettings[key]) : runtimeSettings[key];
+        const defaultValue = key === 'cyoaConfig'
+            ? campaignCyoaConfig(defaults[key]) : defaults[key];
         const present = Object.hasOwn(runtimeSettings, key)
-            && JSON.stringify(runtimeSettings[key]) !== JSON.stringify(defaults[key]);
+            && JSON.stringify(fieldValue) !== JSON.stringify(defaultValue);
         grouped.get(component)[key] = present
-            ? { present: true, value: clone(runtimeSettings[key]) }
+            ? { present: true, value: clone(fieldValue) }
             : { present: false };
     }
     if (!grouped.size) return Promise.resolve();
     dirty = true;
-    return Promise.all([...grouped.entries()]
-        .map(([component, snapshot]) => enqueueCampaignFieldOperations(chatId, component, snapshot)))
+    const writes = [...grouped.entries()]
+        .map(([component, snapshot]) => enqueueCampaignFieldOperations(chatId, component, snapshot));
+    if (grouped.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG)?.cyoaConfig) {
+        writes.push(saveGlobalFields(['cyoaVisualConfig']));
+    }
+    return Promise.all(writes)
         .then(() => {
             failed = null;
             if (!pendingSnapshot && !pendingMemo) dirty = false;
@@ -540,7 +578,8 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign load failed.');
-    applyCampaignState(runtimeSettings, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) });
+    applyCampaignState(runtimeSettings, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) },
+        globalValue.cyoaVisualConfig);
     if (!runtimeSettings.lorebookScopeId) runtimeSettings.lorebookScopeId = id;
     await loadLoreScope(runtimeSettings);
     activeCampaignId = id;

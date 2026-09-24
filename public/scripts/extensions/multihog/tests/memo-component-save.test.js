@@ -169,6 +169,24 @@ describe('tracker-only memo persistence', () => {
         });
     });
 
+    it('persists CYOA style globally while committing choice behavior to the campaign', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().cyoaConfig.buttonColor = '#abcdef';
+        getRuntimeSettings().cyoaConfig.useEmojis = false;
+        await saveCampaignFields('cyoaConfig');
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(2);
+        const campaign = commits.find(request => request.url.includes('/campaign/'));
+        const global = commits.find(request => request.url.includes('/global/'));
+        expect(campaign.body.component).toBe('campaign-config');
+        expect(campaign.body.operations[0].path).toBe('cyoaConfig');
+        expect(campaign.body.operations[0].value.useEmojis).toBe(false);
+        expect(campaign.body.operations[0].value).not.toHaveProperty('buttonColor');
+        expect(global.body.operations).toContainEqual({
+            type: 'set', path: 'cyoaVisualConfig', value: { buttonColor: '#abcdef' },
+        });
+    });
+
     it('refuses to persist UI and lore fields through global configuration', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         await expect(saveGlobalFields('trackerCollapsed')).rejects.toThrow('browser-local UI state');

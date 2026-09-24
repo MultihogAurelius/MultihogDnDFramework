@@ -76,19 +76,40 @@ describe('explicit global and campaign documents', () => {
         expect(global.customizedPaths).not.toContain('lastSeenPromptDefaultsFingerprint');
     });
 
-    it('keeps CYOA behavior in campaign configuration', () => {
+    it('keeps CYOA behavior in the campaign and appearance in global configuration', () => {
         const runtime = buildDefaultSettings();
         runtime.cyoaConfig = { ...runtime.cyoaConfig, enabled: !runtime.cyoaConfig.enabled };
+        runtime.cyoaConfig.buttonColor = '#abcdef';
 
         const { global, campaign } = splitRuntimeState(runtime);
 
         expect(global.customizedPaths).not.toContain('cyoaConfig.enabled');
+        expect(global.customizedPaths).toContain('cyoaVisualConfig.buttonColor');
         expect(global).not.toHaveProperty('cyoaConfig');
+        expect(global.cyoaVisualConfig).toEqual({ buttonColor: '#abcdef' });
         expect(campaign.cyoaConfig.enabled).toBe(runtime.cyoaConfig.enabled);
+        expect(campaign.cyoaConfig).not.toHaveProperty('buttonColor');
+        expect(campaign.cyoaConfig).not.toHaveProperty('mechBgOpacity');
+
+        const nextRuntime = buildDefaultSettings();
+        applyCampaignState(nextRuntime, campaign, global.cyoaVisualConfig);
+        expect(nextRuntime.cyoaConfig.enabled).toBe(runtime.cyoaConfig.enabled);
+        expect(nextRuntime.cyoaConfig.buttonColor).toBe('#abcdef');
+        applyCampaignState(nextRuntime, null, global.cyoaVisualConfig);
+        expect(nextRuntime.cyoaConfig.buttonColor).toBe('#abcdef');
+        expect(nextRuntime.cyoaConfig.enabled).toBeUndefined();
     });
 
     it('assigns every per-chat setup field to campaign authority', () => {
         for (const key of CHAT_SETUP_KEYS) expect(CAMPAIGN_STATE_KEYS).toContain(key);
+    });
+
+    it('does not create campaign state for a shared CYOA color alone', () => {
+        const runtime = buildDefaultSettings();
+        runtime.cyoaConfig.buttonColor = '#abcdef';
+        const { global, campaign } = splitRuntimeState(runtime);
+        expect(campaign).toEqual({});
+        expect(global.cyoaVisualConfig).toEqual({ buttonColor: '#abcdef' });
     });
 
     it('loads a blank campaign from factory campaign defaults without disturbing global configuration', () => {

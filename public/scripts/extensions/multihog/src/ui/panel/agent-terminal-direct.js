@@ -1,6 +1,7 @@
 /** Wire per-tab Terminal/Direct Prompt send bars in the Lorebook Agent panel. */
 
 import { AGENT_TERMINAL_TAB_IDS } from './agent-terminal.js';
+import { saveDirectPromptDraft, saveSettingsFields } from '../../state/sqlite-state-store.js';
 
 const DRAFT_KEYS = {
     state_tracker: 'stateTrackerDirectPrompt',
@@ -37,7 +38,6 @@ export function parseMapArchitectCreateDirective(value) {
  * @param {object} options
  * @param {HTMLElement} options.agentPanel
  * @param {() => object} options.getSettings
- * @param {() => void} options.saveSettings
  * @param {() => boolean} options.agentsBusy
  * @param {(chat: any[], lookback: number, includeHidden?: boolean) => string} options.getNarrativeBlocks
  * @param {(narrative: string, manualPrompt: string|null, lookback: number|null, isManual: boolean) => Promise<any>} options.runRouterPass
@@ -55,7 +55,6 @@ export function parseMapArchitectCreateDirective(value) {
 export function wireAgentTerminalDirectPrompts({
     agentPanel,
     getSettings,
-    saveSettings,
     agentsBusy,
     getNarrativeBlocks,
     runRouterPass,
@@ -72,12 +71,12 @@ export function wireAgentTerminalDirectPrompts({
 }) {
     if (!agentPanel) return;
 
-    const persistDraft = (tabId, value) => {
+    const persistDraft = (tabId, value, delay = 600) => {
         const key = DRAFT_KEYS[tabId];
-        if (!key) return;
+        if (!key) return Promise.resolve();
         const s = getSettings();
         s[key] = value;
-        saveSettings();
+        return saveDirectPromptDraft(key, value, delay);
     };
 
     const persistLookback = (tabId, value) => {
@@ -85,7 +84,9 @@ export function wireAgentTerminalDirectPrompts({
         if (!key) return;
         const s = getSettings();
         s[key] = value;
-        saveSettings();
+        void saveSettingsFields([key]).catch(error => {
+            console.error(`[Multihog] Could not save direct-prompt lookback ${key}:`, error);
+        });
     };
 
     const readLookback = (tabId) => {
@@ -95,10 +96,17 @@ export function wireAgentTerminalDirectPrompts({
         return input ? parseLookback(input.value, fallback) : fallback;
     };
 
-    const clearDraft = (tabId) => {
+    const clearDraft = async (tabId) => {
         const input = /** @type {HTMLTextAreaElement|null} */ (agentPanel.querySelector(`#rt-terminal-direct-${tabId}`));
+        const key = DRAFT_KEYS[tabId];
+        const previous = input?.value ?? getSettings()[key];
+        try {
+            await persistDraft(tabId, '', 0);
+        } catch (error) {
+            getSettings()[key] = previous;
+            throw error;
+        }
         if (input) input.value = '';
-        persistDraft(tabId, '');
     };
 
     const summarizeMapUpdater = (result) => {
@@ -155,12 +163,15 @@ export function wireAgentTerminalDirectPrompts({
             return;
         }
 
-        clearDraft(tabId);
+        try {
+            await clearDraft(tabId);
+        } catch (error) {
+            console.error('[Multihog] Could not clear direct-prompt draft:', error);
+            toastr.error('The direct-prompt draft was not saved. Reload before sending again.', 'Terminal/Direct Prompt');
+            return;
+        }
 
         if (tabId === 'state_tracker') {
-            const s = getSettings();
-            s.directPromptContext = lookback;
-            saveSettings();
             toastr['info']('Running State Tracker with specific command...');
             await sendDirectPrompt(msg);
             return;

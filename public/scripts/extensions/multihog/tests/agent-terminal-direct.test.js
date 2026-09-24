@@ -38,11 +38,14 @@ describe('agent terminal direct prompts', () => {
 
     it('persists per-agent direct prompt drafts', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
+        const direct = readFileSync(new URL('../src/ui/panel/agent-terminal-direct.js', import.meta.url), 'utf8');
         expect(defaults).toContain("stateTrackerDirectPrompt: ''");
         expect(defaults).toContain("mapEvolutionDirectPrompt: ''");
         expect(defaults).toContain('mapEvolutionDirectLookback: 10');
         expect(defaults).toContain("mapArchitectDirectPrompt: ''");
         expect(defaults).toContain('mapArchitectDirectLookback: 10');
+        expect(direct).toContain('saveDirectPromptDraft(key, value, delay)');
+        expect(direct).not.toMatch(/\bsaveSettings\s*\(/);
     });
 });
 

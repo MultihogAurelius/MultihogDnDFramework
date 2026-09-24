@@ -6366,7 +6366,6 @@ ${namingRule}`;
     wireAgentTerminalDirectPrompts({
         agentPanel,
         getSettings,
-        saveSettings,
         agentsBusy: () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning(),
         getNarrativeBlocks,
         runRouterPass,

@@ -41,6 +41,9 @@ let drainPromise = null;
 let pendingMemo = null;
 let memoTimer = null;
 let memoDrainPromise = null;
+const pendingDraftFields = new Map();
+let draftTimer = null;
+let draftDrainPromise = null;
 let removeStartupReadyListener = null;
 let dirty = false;
 let failed = null;
@@ -369,6 +372,38 @@ function ensureMemoDrain() {
     return memoDrainPromise;
 }
 
+function ensureDraftDrain() {
+    if (draftDrainPromise) return draftDrainPromise;
+    draftDrainPromise = (async () => {
+        while (pendingDraftFields.size) {
+            const batch = [...pendingDraftFields.entries()];
+            pendingDraftFields.clear();
+            const chatId = batch[0][1].chatId;
+            try {
+                if (chatId !== activeCampaignId || batch.some(([, field]) => field.chatId !== chatId)) {
+                    throw new Error('The direct-prompt campaign changed before its save completed. Reload before editing.');
+                }
+                const defaults = buildDefaultSettings();
+                const snapshot = Object.fromEntries(batch.map(([key, field]) => [key,
+                    field.value === defaults[key]
+                        ? { present: false }
+                        : { present: true, value: field.value },
+                ]));
+                await enqueueCampaignFieldOperations(chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, snapshot);
+            } catch (error) {
+                for (const [key, field] of batch) {
+                    if (!pendingDraftFields.has(key)) pendingDraftFields.set(key, field);
+                }
+                failed = error;
+                statusListener({ unsafe: true, error: error.message });
+                throw error;
+            }
+        }
+        if (!pendingSnapshot && !pendingMemo && !drainPromise) dirty = false;
+    })().finally(() => { draftDrainPromise = null; });
+    return draftDrainPromise;
+}
+
 async function persistSnapshot(settings) {
     await externalizeMapThemeImages(settings);
     const { global, campaign } = splitRuntimeState(settings);
@@ -467,6 +502,27 @@ export function saveMemoDocument(value, delay = 600) {
     }
     memoTimer = null;
     return ensureMemoDrain();
+}
+
+/** Debounce only a campaign-owned direct-prompt draft, never a whole settings snapshot. */
+export function saveDirectPromptDraft(key, value, delay = 600) {
+    if (!['stateTrackerDirectPrompt', 'routerDirectPrompt', 'mapUpdaterDirectPrompt',
+        'mapEvolutionDirectPrompt', 'mapArchitectDirectPrompt'].includes(key)) {
+        throw new TypeError(`No direct-prompt draft field named ${key}.`);
+    }
+    if (!activeCampaignId) return Promise.resolve();
+    dirty = true;
+    pendingDraftFields.set(key, { chatId: activeCampaignId, value: String(value ?? '') });
+    if (draftTimer) clearTimeout(draftTimer);
+    if (delay > 0) {
+        draftTimer = setTimeout(() => {
+            draftTimer = null;
+            void ensureDraftDrain().catch(() => {});
+        }, delay);
+        return Promise.resolve();
+    }
+    draftTimer = null;
+    return ensureDraftDrain();
 }
 
 /**
@@ -590,6 +646,12 @@ export async function flushStateSaves() {
     }
     if (memoDrainPromise) await memoDrainPromise;
     if (pendingMemo) await ensureMemoDrain();
+    if (draftTimer) {
+        clearTimeout(draftTimer);
+        draftTimer = null;
+    }
+    if (draftDrainPromise) await draftDrainPromise;
+    if (pendingDraftFields.size) await ensureDraftDrain();
     await Promise.all([...campaignQueues.values()]);
     if (dirty && runtimeSettings) await saveStateDocuments(runtimeSettings);
 }

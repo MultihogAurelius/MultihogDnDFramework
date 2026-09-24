@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
 import {
     getRuntimeSettings,
+    flushStateSaves,
     initializeSqliteStateStore,
     saveCampaignFields,
+    saveDirectPromptDraft,
     saveGlobalFields,
     saveMemoDocument,
     saveSettingsFields,
@@ -83,6 +85,31 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         await saveMemoDocument('Before', 0);
         expect(requests.filter(request => request.url.endsWith('/commit'))).toEqual([]);
+    });
+
+    it('coalesces direct-prompt keystrokes into one campaign field commit', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        await saveDirectPromptDraft('routerDirectPrompt', 'hello');
+        await saveDirectPromptDraft('routerDirectPrompt', 'hello world');
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
+        await flushStateSaves();
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        expect(commits[0]).toMatchObject({
+            url: '/api/multihog/campaign/commit',
+            body: {
+                chatId: 'chat-uuid', component: 'campaign-config',
+                operations: [{ type: 'set', path: 'routerDirectPrompt', value: 'hello world' }],
+            },
+        });
+    });
+
+    it('cancels an unsaved direct-prompt draft when the prompt is cleared', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        await saveDirectPromptDraft('routerDirectPrompt', 'unsent');
+        await saveDirectPromptDraft('routerDirectPrompt', '', 0);
+        await flushStateSaves();
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
     });
 
     it('writes a scheduler watermark without serializing any other component', async () => {

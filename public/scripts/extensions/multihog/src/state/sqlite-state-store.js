@@ -76,6 +76,17 @@ function collectCustomizedPaths(value, prefix = '') {
     return entries.flatMap(([key, child]) => collectCustomizedPaths(child, prefix ? `${prefix}.${key}` : key));
 }
 
+const RELEASE_METADATA_KEYS = new Set([
+    'factoryVersion', 'lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'promptDefaultsRelease',
+]);
+
+function customizedPathsForGlobal(value) {
+    return Object.entries(value)
+        .filter(([key]) => !RELEASE_METADATA_KEYS.has(key) && key !== 'customizedPaths')
+        .flatMap(([key, item]) => collectCustomizedPaths(item, key))
+        .sort();
+}
+
 function sparseCartridges(cartridges) {
     const factory = getFactoryCartridgePayload();
     return (Array.isArray(cartridges) ? cartridges : []).slice(0, 32).map(cartridge => ({
@@ -124,13 +135,7 @@ export function splitRuntimeState(settings) {
     for (const key of BROWSER_UI_STATE_KEYS) delete global[key];
     const sparseGlobal = sparseDiff(global, defaults) || {};
     sparseGlobal.factoryVersion = FACTORY_SETTINGS_VERSION;
-    const releaseMetadataKeys = new Set([
-        'factoryVersion', 'lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'promptDefaultsRelease',
-    ]);
-    sparseGlobal.customizedPaths = Object.entries(sparseGlobal)
-        .filter(([key]) => !releaseMetadataKeys.has(key))
-        .flatMap(([key, value]) => collectCustomizedPaths(value, key))
-        .sort();
+    sparseGlobal.customizedPaths = customizedPathsForGlobal(sparseGlobal);
     const campaignDefaults = Object.fromEntries(CAMPAIGN_STATE_KEYS
         .filter(key => Object.hasOwn(defaults, key))
         .map(key => [key, key === 'cyoaConfig' ? campaignCyoaConfig(defaults[key]) : defaults[key]]));
@@ -256,8 +261,20 @@ function enqueueGlobal(value) {
 
 function enqueueGlobalFieldOperations(snapshot) {
     globalQueue = globalQueue.then(async () => {
-        const operations = [];
+        const nextGlobal = clone(globalValue);
         for (const [key, field] of Object.entries(snapshot)) {
+            if (field.present) nextGlobal[key] = clone(field.value);
+            else delete nextGlobal[key];
+        }
+        nextGlobal.factoryVersion = FACTORY_SETTINGS_VERSION;
+        nextGlobal.customizedPaths = customizedPathsForGlobal(nextGlobal);
+        const operations = [];
+        const pending = {
+            ...snapshot,
+            factoryVersion: { present: true, value: nextGlobal.factoryVersion },
+            customizedPaths: { present: true, value: nextGlobal.customizedPaths },
+        };
+        for (const [key, field] of Object.entries(pending)) {
             if (!field.present) {
                 if (Object.hasOwn(globalValue, key)) operations.push({ type: 'delete', path: key });
             } else if (JSON.stringify(globalValue[key]) !== JSON.stringify(field.value)) {
@@ -518,12 +535,18 @@ export async function saveGlobalFields(keys) {
         if (!requested.includes('mapTheme')) requested.push('mapTheme');
         if (!requested.includes('savedMapThemePresets')) requested.push('savedMapThemePresets');
     }
-    const sparse = splitRuntimeState(runtimeSettings).global;
     const snapshot = {};
-    for (const key of [...requested, 'factoryVersion', 'customizedPaths']) {
-        snapshot[key] = Object.hasOwn(sparse, key)
-            ? { present: true, value: clone(sparse[key]) }
-            : { present: false };
+    for (const key of requested) {
+        const value = key === 'cyoaVisualConfig'
+            ? cyoaVisualOverrides(runtimeSettings.cyoaConfig, defaults.cyoaConfig)
+            : key === 'gameCartridges'
+                ? sparseCartridges(runtimeSettings.gameCartridges)
+                : runtimeSettings[key];
+        if (JSON.stringify(value) === JSON.stringify(defaults[key]) || value === undefined) {
+            snapshot[key] = { present: false };
+        } else {
+            snapshot[key] = { present: true, value: clone(value) };
+        }
     }
     dirty = true;
     await enqueueGlobalFieldOperations(snapshot);

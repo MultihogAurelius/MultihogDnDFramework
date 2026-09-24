@@ -11,9 +11,11 @@ import {
 
 describe('tracker-only memo persistence', () => {
     let requests;
+    let globalDocument;
 
     beforeEach(() => {
         requests = [];
+        globalDocument = {};
         vi.spyOn(appStateClient, 'beginWrite').mockImplementation(() => {});
         vi.spyOn(appStateClient, 'finishWrite').mockImplementation(() => {});
         vi.spyOn(appStateClient, 'failWrite').mockImplementation(() => {});
@@ -45,11 +47,11 @@ describe('tracker-only memo persistence', () => {
                 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
             }
             if (url === '/api/multihog/global/commit') {
-                const value = {};
                 for (const operation of body.operations) {
-                    if (operation.type === 'set') value[operation.path] = operation.value;
+                    if (operation.type === 'set') globalDocument[operation.path] = operation.value;
+                    else if (operation.type === 'delete') delete globalDocument[operation.path];
                 }
-                return new Response(JSON.stringify({ revision: 1, value }), {
+                return new Response(JSON.stringify({ revision: requests.filter(request => request.url === url).length, value: globalDocument }), {
                     status: 200, headers: { 'Content-Type': 'application/json' },
                 });
             }
@@ -151,6 +153,28 @@ describe('tracker-only memo persistence', () => {
                     { type: 'set', path: 'customizedPaths', value: ['enabled'] },
                 ],
             },
+        });
+    });
+
+    it('does not list unsaved runtime fields as persisted customizations', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().enabled = false;
+        getRuntimeSettings().onboardingGenre = 'scifi';
+        await saveGlobalFields('enabled');
+        expect(globalDocument.customizedPaths).toEqual(['enabled']);
+        await saveGlobalFields('onboardingGenre');
+        expect(globalDocument.customizedPaths).toEqual(['enabled', 'onboardingGenre']);
+    });
+
+    it('serializes concurrent field commits without dropping customization paths', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().enabled = false;
+        getRuntimeSettings().onboardingGenre = 'scifi';
+        await Promise.all([saveGlobalFields('enabled'), saveGlobalFields('onboardingGenre')]);
+        expect(globalDocument).toMatchObject({
+            enabled: false,
+            onboardingGenre: 'scifi',
+            customizedPaths: ['enabled', 'onboardingGenre'],
         });
     });
 

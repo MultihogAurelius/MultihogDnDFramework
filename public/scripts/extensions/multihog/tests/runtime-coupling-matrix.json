@@ -8045,30 +8045,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Map Evolution panel: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Map Evolution panel: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateMapEvolutionScheduleDisplayRef:reader:2",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
@@ -8451,30 +8427,6 @@
       "owningController": "world-progression",
       "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:currentChatId:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "wireAgentWorldProgression",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "World Progression panel: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:currentChatId:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "wireAgentWorldProgression",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "World Progression panel: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 3
     },
     {
       "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:updateWorldProgressionLastFiredDisplayRef:reader:0",

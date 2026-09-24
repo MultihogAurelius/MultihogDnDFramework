@@ -220,6 +220,40 @@ describe('tracker-only memo persistence', () => {
         });
     });
 
+    it('commits Map Evolution controls to their separate global and scheduler owners', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().mapEvolutionEnabled = false;
+        getRuntimeSettings().mapEvolutionLastFiredBySite = { 'LOC:1': 42 };
+        await saveSettingsFields(['mapEvolutionEnabled', 'mapEvolutionLastFiredBySite']);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(2);
+        expect(commits.find(request => request.url.includes('/global/')).body.operations)
+            .toContainEqual({ type: 'set', path: 'mapEvolutionEnabled', value: false });
+        expect(commits.find(request => request.url.includes('/campaign/')).body).toMatchObject({
+            chatId: 'chat-uuid', component: 'scheduler',
+            operations: [{ type: 'set', path: 'mapEvolutionLastFiredBySite', value: { 'LOC:1': 42 } }],
+        });
+    });
+
+    it('commits World Progression report settings and timeline to their owning components', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().worldProgressionLocationsPerReport = 5;
+        getRuntimeSettings().worldProgressionLastFiredAtMinutes = 123;
+        getRuntimeSettings().worldProgressionLastFiredPeriodLabel = '01:02';
+        await saveSettingsFields([
+            'worldProgressionLocationsPerReport',
+            'worldProgressionLastFiredAtMinutes',
+            'worldProgressionLastFiredPeriodLabel',
+        ]);
+        const commits = requests.filter(request => request.url === '/api/multihog/campaign/commit');
+        expect(commits).toHaveLength(2);
+        expect(commits.find(request => request.body.component === 'campaign-config').body.operations)
+            .toContainEqual({ type: 'set', path: 'worldProgressionLocationsPerReport', value: 5 });
+        expect(commits.find(request => request.body.component === 'scheduler').body.operations)
+            .toContainEqual({ type: 'set', path: 'worldProgressionLastFiredAtMinutes', value: 123 });
+        expect(requests.filter(request => request.url === '/api/multihog/global/commit')).toHaveLength(0);
+    });
+
     it('persists CYOA style globally while committing choice behavior to the campaign', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().cyoaConfig.buttonColor = '#abcdef';

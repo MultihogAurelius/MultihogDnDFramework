@@ -941,8 +941,6 @@ export function createPanel(dependencies) {
             formatInWorldTime,
             getSettings,
             parseInWorldTime,
-            saveChatState,
-            saveSettings,
         });
         const updateAgentMapEvolutionStatus = agentMapEvolution.updateStatus;
 
@@ -953,8 +951,6 @@ export function createPanel(dependencies) {
             formatInWorldTime,
             getSettings,
             parseInWorldTime,
-            saveChatState,
-            saveSettings,
             syncCampaignPrefixAndWorldsForChat,
         });
         const updateAgentWorldStatus = agentWorldProgression.updateStatus;

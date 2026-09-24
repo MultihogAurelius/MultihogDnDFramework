@@ -1,4 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
+import { saveSettingsFields } from '../../state/sqlite-state-store.js';
 
 /** Wires the Lorebook Agent's World Progression controls and status readout. */
 export function wireAgentWorldProgression({
@@ -8,10 +9,18 @@ export function wireAgentWorldProgression({
     formatInWorldTime,
     getSettings,
     parseInWorldTime,
-    saveChatState,
-    saveSettings,
     syncCampaignPrefixAndWorldsForChat,
 }) {
+        const persistFields = async (...fields) => {
+            try {
+                await saveSettingsFields(fields);
+                return true;
+            } catch (error) {
+                console.error(`[Multihog] Could not save World Progression ${fields.join(', ')}:`, error);
+                toastr.error('World Progression change was not saved. Reload before editing again.', 'World Progression');
+                return false;
+            }
+        };
         const toggleAgentWorld = () => {
             const s = getSettings();
             s.agentWorldOpen = !s.agentWorldOpen;
@@ -35,7 +44,7 @@ export function wireAgentWorldProgression({
                 e.stopPropagation();
                 const s = getSettings();
                 s.worldProgressionEnabled = !s.worldProgressionEnabled;
-                saveSettings();
+                if (!await persistFields('worldProgressionEnabled')) return;
                 updateAgentWorldStatus();
                 $('#rpg_world_progression_enabled').prop('checked', s.worldProgressionEnabled);
                 if (runtimeState.currentChatId) {
@@ -85,7 +94,7 @@ export function wireAgentWorldProgression({
         if (worldIntervalInp) {
             worldIntervalInp.addEventListener('input', () => {
                 getSettings().worldProgressionIntervalHours = parseInt(worldIntervalInp.value) || 24;
-                saveSettings();
+                persistFields('worldProgressionIntervalHours');
                 updateAgentWorldStatus();
                 $('#rpg_world_progression_interval').val(getSettings().worldProgressionIntervalHours);
                 if (typeof runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {
@@ -101,7 +110,7 @@ export function wireAgentWorldProgression({
                 const s = getSettings();
                 s.worldProgressionLocationsPerReport = Math.max(1, Math.min(12, parseInt(worldLocationsInp.value, 10) || 3));
                 worldLocationsInp.value = String(s.worldProgressionLocationsPerReport);
-                saveSettings();
+                persistFields('worldProgressionLocationsPerReport');
                 $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport);
             });
         }
@@ -196,12 +205,11 @@ export function wireAgentWorldProgression({
         // ── Agent World Reset Timeline button ──
         const worldResetBtn = agentPanel.querySelector('#rt-agent-world-reset-timeline');
         if (worldResetBtn) {
-            worldResetBtn.addEventListener('click', () => {
+            worldResetBtn.addEventListener('click', async () => {
                 const s = getSettings();
                 s.worldProgressionLastFiredAtMinutes = -1;
                 s.worldProgressionLastFiredPeriodLabel = '';
-                saveSettings();
-                if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+                if (!await persistFields('worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel')) return;
                 updateAgentWorldStatus();
                 if (typeof runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') runtimeState.updateWorldProgressionLastFiredDisplayRef();
                 toastr['info']('World Progression timeline reset. Next report will start from the current time.', 'World Progression');

@@ -1,4 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
+import { saveSettingsFields } from '../../state/sqlite-state-store.js';
 import { evolutionIntervalHoursForSettings, summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 
 const BADGE_ON = 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);';
@@ -18,9 +19,17 @@ export function wireAgentMapEvolution({
     formatInWorldTime,
     getSettings,
     parseInWorldTime,
-    saveChatState,
-    saveSettings,
 }) {
+    const persistField = async (field) => {
+        try {
+            await saveSettingsFields([field]);
+            return true;
+        } catch (error) {
+            console.error(`[Multihog] Could not save Map Evolution ${field}:`, error);
+            toastr.error('Map Evolution change was not saved. Reload before editing again.', 'Map Evolution');
+            return false;
+        }
+    };
     const toggleAgentMapEvo = () => {
         const s = getSettings();
         s.agentMapEvolutionOpen = !s.agentMapEvolutionOpen;
@@ -45,7 +54,7 @@ export function wireAgentMapEvolution({
             e.stopPropagation();
             const s = getSettings();
             s.mapEvolutionEnabled = s.mapEvolutionEnabled === false;
-            saveSettings();
+            persistField('mapEvolutionEnabled');
             updateAgentMapEvolutionStatus();
             $('#rpg_map_evolution_enabled').prop('checked', s.mapEvolutionEnabled !== false);
         });
@@ -110,7 +119,7 @@ export function wireAgentMapEvolution({
             const s = getSettings();
             s.mapEvolutionIntervalHours = Math.max(1, Math.min(168, parseInt(intervalInp.value, 10) || 8));
             intervalInp.value = String(s.mapEvolutionIntervalHours);
-            saveSettings();
+            persistField('mapEvolutionIntervalHours');
             $('#rpg_map_evolution_interval_hours').val(s.mapEvolutionIntervalHours);
             if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
                 runtimeState.updateMapEvolutionScheduleDisplayRef();
@@ -127,7 +136,7 @@ export function wireAgentMapEvolution({
             const parsed = parseInt(onSiteInp.value, 10);
             s.mapEvolutionOnSiteIntervalHours = Math.max(0, Math.min(168, Number.isFinite(parsed) ? parsed : 1));
             onSiteInp.value = String(s.mapEvolutionOnSiteIntervalHours);
-            saveSettings();
+            persistField('mapEvolutionOnSiteIntervalHours');
             $('#rpg_map_evolution_onsite_interval_hours').val(s.mapEvolutionOnSiteIntervalHours);
             if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
                 runtimeState.updateMapEvolutionScheduleDisplayRef();
@@ -144,7 +153,7 @@ export function wireAgentMapEvolution({
             const parsed = parseInt(onSiteMinutesInp.value, 10);
             s.mapEvolutionOnSiteIntervalMinutes = Math.max(0, Math.min(59, Number.isFinite(parsed) ? parsed : 0));
             onSiteMinutesInp.value = String(s.mapEvolutionOnSiteIntervalMinutes);
-            saveSettings();
+            persistField('mapEvolutionOnSiteIntervalMinutes');
             $('#rpg_map_evolution_onsite_interval_minutes').val(s.mapEvolutionOnSiteIntervalMinutes);
             if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
                 runtimeState.updateMapEvolutionScheduleDisplayRef();
@@ -160,7 +169,7 @@ export function wireAgentMapEvolution({
             const s = getSettings();
             s.mapEvolutionTickScope = String(scopeSel.value || 'all');
             syncTickRows(agentPanel, s.mapEvolutionTickScope);
-            saveSettings();
+            persistField('mapEvolutionTickScope');
             $('#rpg_map_evolution_tick_scope').val(s.mapEvolutionTickScope);
             if (typeof runtimeState.applyMapEvolutionTickSettingsToUiRef === 'function') {
                 runtimeState.applyMapEvolutionTickSettingsToUiRef(s);
@@ -178,7 +187,7 @@ export function wireAgentMapEvolution({
             const parsed = parseInt(countInp.value, 10);
             s.mapEvolutionTickCount = Math.max(0, Math.min(50, Number.isFinite(parsed) ? parsed : 2));
             countInp.value = String(s.mapEvolutionTickCount);
-            saveSettings();
+            persistField('mapEvolutionTickCount');
             $('#rpg_map_evolution_tick_count').val(s.mapEvolutionTickCount);
         });
     }
@@ -188,7 +197,7 @@ export function wireAgentMapEvolution({
         randChk.addEventListener('change', () => {
             const s = getSettings();
             s.mapEvolutionTickRandomize = !!randChk.checked;
-            saveSettings();
+            persistField('mapEvolutionTickRandomize');
             $('#rpg_map_evolution_tick_randomize').prop('checked', s.mapEvolutionTickRandomize);
         });
     }
@@ -244,11 +253,10 @@ export function wireAgentMapEvolution({
 
     const resetBtn = agentPanel.querySelector('#rt-agent-map-evo-reset-timeline');
     if (resetBtn) {
-        resetBtn.addEventListener('click', () => {
+        resetBtn.addEventListener('click', async () => {
             const s = getSettings();
             s.mapEvolutionLastFiredBySite = {};
-            saveSettings();
-            if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+            if (!await persistField('mapEvolutionLastFiredBySite')) return;
             updateAgentMapEvolutionStatus();
             if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
                 runtimeState.updateMapEvolutionScheduleDisplayRef();

@@ -457,30 +457,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:game-systems-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:persistsyspromptchanges:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "persistSyspromptChanges",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:game-systems-js:persistsyspromptchanges:autoApplySysprompt:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
@@ -490,18 +466,6 @@
       "feature": "Game Systems: Apply the managed system prompt",
       "owningController": "sysprompt",
       "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:trimmed:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "trimmed",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -553,42 +517,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:game-systems-js:syncpreviewcontextprefs:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "syncPreviewContextPrefs",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:savegamesystemfrompreview:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "saveGameSystemFromPreview",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:promptgamesystemwizarddescription:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "promptGameSystemWizardDescription",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:game-systems-js:opengamesystemwizard:autoApplySysprompt:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
@@ -625,18 +553,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:game-systems-js:setgamesystemenabled:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "setGameSystemEnabled",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:game-systems-js:setgamesystemenabled:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
@@ -658,18 +574,6 @@
       "feature": "Game Systems: Apply the managed system prompt",
       "owningController": "sysprompt",
       "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:deletegamesystemwithconfirm:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "deleteGameSystemWithConfirm",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -697,18 +601,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:game-systems-js:bindevents:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "bindEvents",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:game-systems-js:unlockbasesection:fetchBaseSyspromptRaw:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
@@ -730,18 +622,6 @@
       "feature": "Game Systems: Load the base system prompt",
       "owningController": "sysprompt",
       "sourceMatch": "fetchBaseSyspromptRaw(settings)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:opensystempromptcontrolroom:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "openSystemPromptControlRoom",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Game Systems: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {

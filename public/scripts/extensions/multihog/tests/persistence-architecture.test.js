@@ -126,6 +126,32 @@ describe('SQLite-only persistence architecture', () => {
         expect(companion).toContain('persistCompanionState(chatId)');
     });
 
+    it('saves game-system catalog edits by owning field without rewriting wizard connection secrets', () => {
+        const source = readFileSync(new URL('../game-systems.js', import.meta.url), 'utf8');
+        expect(source.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
+        expect(source).toContain('const WIZARD_CONTEXT_FIELDS = [');
+        expect(source).toContain('const GAME_SYSTEM_BUNDLE_FIELDS = [');
+        expect(source).toContain('const CONTROL_ROOM_FIELDS = [');
+        expect(source).toContain("persistGameSystemFieldsDebounced(WIZARD_CONTEXT_FIELDS, 'Wizard context')");
+        expect(source).toContain("saveSettingsFieldsDebounced(['gameSystemWizardSystemPrompt'], delay)");
+        expect(source).toContain("await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt')");
+        expect(source).toContain('openaiKey: s.gameSystemWizardOpenaiKey || \'\'');
+        expect(source).toContain("callerId: 'game-systems-wizard'");
+        expect(source).not.toContain("'gameSystemWizardOpenaiKey'");
+        expect(source).not.toContain("'gameSystemWizardConnectionSource'");
+        const connection = source.slice(
+            source.indexOf('function getGameSystemWizardConnectionSettings'),
+            source.indexOf('function getPlayerMacroReplacementNames'),
+        );
+        expect(connection).toContain('openaiKey: s.gameSystemWizardOpenaiKey');
+        const request = source.slice(
+            source.indexOf('async function sendWizardStateRequest'),
+            source.indexOf('async function buildWizardMechanicUserPrompt'),
+        );
+        expect(request).toContain('sendStateRequest(');
+        expect(request).not.toContain('saveSettingsFields');
+    });
+
     it('saves panel and editor edits by owning field and debounces high-frequency inputs', () => {
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
         const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');

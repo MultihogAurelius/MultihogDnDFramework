@@ -21,9 +21,9 @@ import { QUESTS_NARRATOR } from './constants.js';
 import { getSortableDelay } from '../../utils.js';
 import { POPUP_RESULT } from '../../popup.js';
 import { openManageGameCartridges } from './game-cartridges.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced } from './src/state/sqlite-state-store.js';
 import {
     RENDERING_TAGS_LIBRARY,
-    saveSettings,
     refreshRenderedView,
     autoApplySysprompt,
     fetchBaseSyspromptRaw,
@@ -48,12 +48,48 @@ import {
 
 export { isBaseSectionEnabled, isEffectiveSectionEnabled } from './src/state/section-enabled.js';
 
+const WIZARD_CONTEXT_FIELDS = [
+    'gameSystemWizardLookback', 'gameSystemWizardLookbackAll', 'gameSystemWizardInjectLore',
+    'gameSystemWizardInjectMemo', 'gameSystemWizardInjectModulePrompts', 'gameSystemWizardModuleExampleKeys',
+];
+const GAME_SYSTEM_BUNDLE_FIELDS = [
+    'customSyspromptLibrary', 'customFields', 'gameSystems', 'blockOrder', 'syspromptSectionOrder',
+    'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'setup',
+];
+const CONTROL_ROOM_FIELDS = [
+    ...GAME_SYSTEM_BUNDLE_FIELDS, 'syspromptModules', 'npcRelationshipBars', 'customSysprompt',
+];
+
+function reportGameSystemSaveError(label, error) {
+    console.error(`[Multihog] Could not save ${label}:`, error);
+    toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
+}
+
+async function persistGameSystemFields(fields, label) {
+    try {
+        await saveSettingsFields(fields);
+        return true;
+    } catch (error) {
+        reportGameSystemSaveError(label, error);
+        return false;
+    }
+}
+
+function persistGameSystemFieldsDebounced(fields, label, delay = 600) {
+    const write = delay > 0
+        ? saveSettingsFieldsDebounced(fields, delay)
+        : saveSettingsFields(fields);
+    void Promise.resolve(write).catch(error => reportGameSystemSaveError(label, error));
+}
+
 /** @typedef {{ deferPersistence?: boolean }} SyspromptPersistOptions */
 
 async function persistSyspromptChanges(deferPersistence) {
-    if (deferPersistence) return;
-    saveSettings();
+    if (deferPersistence) return true;
+    const saved = await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt');
+    if (!saved) return false;
     await autoApplySysprompt(true);
+    return true;
 }
 
 function snapshotControlRoomSettings(settings) {
@@ -103,12 +139,18 @@ export function getEffectiveWizardSystemPrompt(settings, overrideText) {
     return custom || buildWizardSystemPrompt();
 }
 
-/** @param {object} settings @param {string} text */
-function persistWizardSystemPrompt(settings, text) {
+/** @param {object} settings @param {string} text @param {number} [delay] */
+function persistWizardSystemPrompt(settings, text, delay = 600) {
     const trimmed = (text || '').trim();
     const defaultPrompt = buildWizardSystemPrompt();
     settings.gameSystemWizardSystemPrompt = (trimmed && trimmed !== defaultPrompt) ? trimmed : '';
-    saveSettings();
+    const write = delay > 0
+        ? saveSettingsFieldsDebounced(['gameSystemWizardSystemPrompt'], delay)
+        : saveSettingsFields(['gameSystemWizardSystemPrompt']);
+    return Promise.resolve(write).catch(error => {
+        reportGameSystemSaveError('Wizard system prompt', error);
+        return false;
+    });
 }
 
 /** @param {string} textareaId @param {string} promptText */
@@ -150,11 +192,11 @@ function bindWizardPromptEditor(settings, textareaId) {
         const ta = document.getElementById(textareaId);
         if (!ta) return;
         ta.value = buildWizardSystemPrompt();
-        persistWizardSystemPrompt(settings, '');
+        persistWizardSystemPrompt(settings, '', 0);
         toastr['info']('Wizard system prompt reset to default.', 'Game System Wizard');
     });
     const ta = document.getElementById(textareaId);
-    ta?.addEventListener('change', () => persistWizardSystemPrompt(settings, ta.value));
+    ta?.addEventListener('change', () => persistWizardSystemPrompt(settings, ta.value, 0));
     ta?.addEventListener('input', () => persistWizardSystemPrompt(settings, ta.value));
 }
 
@@ -162,7 +204,7 @@ function bindWizardPromptEditor(settings, textareaId) {
 function readWizardSystemPromptFromUi(settings, textareaId) {
     const ta = document.getElementById(textareaId);
     const text = ta?.value?.trim() || '';
-    persistWizardSystemPrompt(settings, text);
+    persistWizardSystemPrompt(settings, text, 0);
     return getEffectiveWizardSystemPrompt(settings, text);
 }
 
@@ -869,8 +911,8 @@ export async function resetSyspromptLibrary(options = {}) {
     settings.customSyspromptLibrary = (settings.customSyspromptLibrary || []).filter(p => p.origin === 'unlocked_base' || p.origin === 'wizard');
     removeChatSetupCatalogEntries(settings, { syspromptIds: removedIds });
     settings.syspromptSectionOrder = [];
-    await persistSyspromptChanges(deferPersistence);
-    if (!deferPersistence) {
+    const saved = await persistSyspromptChanges(deferPersistence);
+    if (saved && !deferPersistence) {
         toastr['success']('Custom sections cleared & section order reset to defaults! 🔄', 'System Prompt Control Room');
     }
 }
@@ -951,9 +993,9 @@ export async function runAiSectionBuilder(options = {}) {
 
         settings.customSyspromptLibrary = settings.customSyspromptLibrary || [];
         settings.customSyspromptLibrary.push(newItem);
-        await persistSyspromptChanges(deferPersistence);
+        const saved = await persistSyspromptChanges(deferPersistence);
 
-        if (!deferPersistence) {
+        if (saved && !deferPersistence) {
             if (result.saveMode === 'apply') {
                 toastr['success']('Saved to Library & Applied to Sysprompt! \u2705', 'AI Section Builder');
             } else {
@@ -984,9 +1026,9 @@ export async function runManualSectionBuilder(options = {}) {
 
     settings.customSyspromptLibrary = settings.customSyspromptLibrary || [];
     settings.customSyspromptLibrary.push(newItem);
-    await persistSyspromptChanges(deferPersistence);
+    const saved = await persistSyspromptChanges(deferPersistence);
 
-    if (!deferPersistence) {
+    if (saved && !deferPersistence) {
         if (result.saveMode === 'apply') {
             toastr['success']('Saved to Library & Applied to Sysprompt! \u2705', 'Section Builder');
         } else {
@@ -1672,7 +1714,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
                 previewLookback.value = String(prefs.lookback);
                 previewLookback.disabled = prefs.lookbackAll;
             }
-            saveSettings();
+            persistGameSystemFieldsDebounced(WIZARD_CONTEXT_FIELDS, 'Wizard context');
         };
         previewLookback?.addEventListener('input', syncPreviewContextPrefs);
         previewLookback?.addEventListener('change', syncPreviewContextPrefs);
@@ -1972,7 +2014,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
 }
 
 /** Writes a wizard result into the linked customSyspromptLibrary/customFields/gameSystems records. */
-function saveGameSystemFromPreview(result, existingSystemId = null) {
+async function saveGameSystemFromPreview(result, existingSystemId = null) {
     const settings = getSettings();
     if (!settings.customSyspromptLibrary) settings.customSyspromptLibrary = [];
     if (!settings.customFields) settings.customFields = [];
@@ -2087,8 +2129,7 @@ function saveGameSystemFromPreview(result, existingSystemId = null) {
     }
 
     refreshOrderList();
-    saveSettings();
-    return true;
+    return persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system');
 }
 
 /** Example mechanic descriptions shown as clickable chips in the wizard prompt UI. */
@@ -2256,10 +2297,12 @@ async function promptGameSystemWizardDescription(initialDescription = '') {
     settings.gameSystemWizardInjectMemo = contextPrefs.injectMemo;
     settings.gameSystemWizardInjectModulePrompts = contextPrefs.injectModulePrompts;
     settings.gameSystemWizardModuleExampleKeys = contextPrefs.moduleExampleKeys;
-    saveSettings();
+    const saved = await persistGameSystemFields(WIZARD_CONTEXT_FIELDS, 'Wizard context');
+    if (!saved) return null;
     const promptTa = document.getElementById('rt_gs_wizard_system_prompt');
     if (promptTa) {
-        persistWizardSystemPrompt(settings, promptTa.value);
+        const promptSaved = await persistWizardSystemPrompt(settings, promptTa.value, 0);
+        if (promptSaved === false) return null;
         systemPrompt = getEffectiveWizardSystemPrompt(settings, promptTa.value);
     }
     if (!description) {
@@ -2308,7 +2351,8 @@ export async function openGameSystemWizard(existingSystem = null) {
         const result = await showGameSystemPreview(parsed, { description, isEdit: true });
         if (!result || result.back) return;
 
-        saveGameSystemFromPreview(result, existingSystem.id);
+        const saved = await saveGameSystemFromPreview(result, existingSystem.id);
+        if (!saved) return;
         if (result.saveMode === 'apply') await autoApplySysprompt(true);
         toastr['success'](`Game System "${result.name}" saved! ✅`, 'Game System Wizard');
         return;
@@ -2343,7 +2387,8 @@ export async function openGameSystemWizard(existingSystem = null) {
             if (!result) return;
             if (result.back) break;
 
-            saveGameSystemFromPreview(result, null);
+            const saved = await saveGameSystemFromPreview(result, null);
+            if (!saved) return;
             if (result.saveMode === 'apply') await autoApplySysprompt(true);
             toastr['success'](`Game System "${result.name}" saved! ✅`, 'Game System Wizard');
             return;
@@ -2424,7 +2469,8 @@ export async function importGameSystem() {
     }
     const result = await showGameSystemPreview(parsed, { description: '', isEdit: false });
     if (!result) return;
-    saveGameSystemFromPreview(result, null);
+    const saved = await saveGameSystemFromPreview(result, null);
+    if (!saved) return;
     if (result.saveMode === 'apply') await autoApplySysprompt(true);
     toastr['success'](`Game System "${result.name}" imported! ✅`, 'Game Systems');
 }
@@ -2439,7 +2485,8 @@ export async function setGameSystemEnabled(gs, enabled, options = {}) {
     const settings = getSettings();
     setChatSetupItemEnabled(settings, 'gameSystem', gs, enabled);
     if (deferPersistence) return;
-    saveSettings();
+    const saved = await persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system');
+    if (!saved) return;
     refreshOrderList();
     refreshRenderedView();
     await autoApplySysprompt(true);
@@ -2471,7 +2518,8 @@ export async function deleteGameSystemWithConfirm(gs, options = {}) {
     }
     settings.gameSystems = (settings.gameSystems || []).filter(g => g.id !== gs.id);
     if (deferPersistence) return true;
-    saveSettings();
+    const saved = await persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system');
+    if (!saved) return false;
     refreshOrderList();
     refreshRenderedView();
     await autoApplySysprompt(true);
@@ -2541,11 +2589,12 @@ export async function openManageGameSystems() {
             });
 
             wrap.querySelectorAll('.rt-gs-scope').forEach(el => {
-                el.addEventListener('change', (e) => {
+                el.addEventListener('change', async (e) => {
                     const idx = parseInt(e.target.dataset.index);
                     const gs = settings.gameSystems[idx];
                     setChatSetupItemScope(settings, 'gameSystem', gs, e.target.value);
-                    saveSettings();
+                    const saved = await persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system scope');
+                    if (!saved) return;
                     refreshOrderList();
                     const w = document.getElementById('rt-gs-manage-list-wrap');
                     if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
@@ -2635,9 +2684,9 @@ export async function unlockBaseSection(tag, options = {}) {
     if (!settings.syspromptModules) settings.syspromptModules = {};
     settings.syspromptModules[tag] = false;
 
-    await persistSyspromptChanges(deferPersistence);
-    if (!deferPersistence) {
-        syncNarratorToggleUi(tag, settings);
+    const saved = await persistSyspromptChanges(deferPersistence);
+    if (!deferPersistence) syncNarratorToggleUi(tag, settings);
+    if (saved && !deferPersistence) {
         toastr['success'](`<${tag}> unlocked for customization.`, 'Game Systems');
     }
 }
@@ -2658,9 +2707,9 @@ export async function relockBaseSection(tag, options = {}) {
         delete settings.syspromptModules[tag];
     }
 
-    await persistSyspromptChanges(deferPersistence);
-    if (!deferPersistence) {
-        syncNarratorToggleUi(tag, settings);
+    const saved = await persistSyspromptChanges(deferPersistence);
+    if (!deferPersistence) syncNarratorToggleUi(tag, settings);
+    if (saved && !deferPersistence) {
         toastr['success'](`<${tag}> re-locked and restored to default.`, 'Game Systems');
     }
 }
@@ -2693,8 +2742,8 @@ export async function editUnlockedSection(tag, options = {}) {
 
     item.content = normalizeGmContent(tag, result.content);
     item.description = result.description || item.description;
-    await persistSyspromptChanges(deferPersistence);
-    if (!deferPersistence) {
+    const saved = await persistSyspromptChanges(deferPersistence);
+    if (saved && !deferPersistence) {
         toastr['success'](`<${tag}> updated.`, 'Game Systems');
     }
 }
@@ -3094,7 +3143,8 @@ export async function openSystemPromptControlRoom() {
     });
 
     if (result === POPUP_RESULT.AFFIRMATIVE) {
-        saveSettings();
+        const saved = await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt');
+        if (!saved) return;
         syncAllNarratorTogglesForUnlockState();
         refreshOrderList();
         refreshRenderedView();

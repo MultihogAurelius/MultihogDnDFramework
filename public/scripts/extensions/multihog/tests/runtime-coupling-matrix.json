@@ -1234,18 +1234,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:getSettings:reader:1",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1267,18 +1255,6 @@
       "feature": "Rendered-card events: Read live settings object",
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindlevelselect:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindLevelSelect",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -1306,18 +1282,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindcombatguidecb:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindCombatGuideCb",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:bindcombatguidecb:syncOnboardingUI:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1339,18 +1303,6 @@
       "feature": "Rendered-card events: Read live settings object",
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindgeartierselect:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindGearTierSelect",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -1378,18 +1330,6 @@
       "occurrenceIndex": 2
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:onboardingplayercardcb:getSettings:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1399,18 +1339,6 @@
       "feature": "Rendered-card events: Read live settings object",
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:onboardingplayercardcb:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "onboardingPlayerCardCb",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -1426,18 +1354,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:onboardingstpersonacb:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "onboardingStPersonaCb",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:onboardingpersonawordscustom:getSettings:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1447,18 +1363,6 @@
       "feature": "Rendered-card events: Read live settings object",
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:onboardingpersonawordscustom:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "onboardingPersonaWordsCustom",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -1472,18 +1376,6 @@
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
       "occurrenceIndex": 3
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:saveSettings:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 2
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:binddateformatseg:setUseDdMmYyFormat:reader:0",
@@ -1604,18 +1496,6 @@
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:geartierel:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "gearTierEl",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:geartierel:showCharacterRollPanel:reader:0",
@@ -2180,18 +2060,6 @@
       "owningController": "quests",
       "sourceMatch": "removeArchivedQuest(questId)",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:saveSettings:reader:3",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 3
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:loadCollapsed:reader:0",

@@ -2,6 +2,7 @@ import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { selectRngToolsFromMode } from '../../state/rng-mode.js';
+import { saveCampaignFields, saveGlobalFields } from '../../state/sqlite-state-store.js';
 import { setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { applyMapArchitectOpenerToUi, normalizeMapArchitectOpener, syncMapArchitectOpenerNestedVisibility } from '../../../map-architect-opener.js';
 
@@ -11,6 +12,11 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
+    const persistOnboardingPreference = (...keys) => {
+        void saveGlobalFields(keys).catch(error => {
+            console.error('[Multihog] Could not save onboarding preference:', error);
+        });
+    };
 
     bindQuickStartEvents(el);
     bindCharacterCreationConnectionSettings(el);
@@ -108,7 +114,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         genreSelect.addEventListener('change', () => {
             const val = genreSelect.value;
             getSettings().onboardingGenre = val;
-            saveSettings();
+            persistOnboardingPreference('onboardingGenre');
             Object.entries(genreGroups).forEach(([key, groupEl]) => {
                 if (groupEl) groupEl.style.display = key === val ? 'flex' : 'none';
             });
@@ -142,7 +148,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             getSettings().onboardingLevel = selectEl.value === 'none'
                 ? 'none'
                 : (parseInt(selectEl.value, 10) || 1);
-            saveSettings();
+            persistOnboardingPreference('onboardingLevel');
             syncOnboardingUI();
         });
     };
@@ -155,7 +161,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         cb._bound = true;
         cb.addEventListener('change', () => {
             getSettings().onboardingUseCombatScalingGuide = !!cb.checked;
-            saveSettings();
+            persistOnboardingPreference('onboardingUseCombatScalingGuide');
             syncOnboardingUI();
         });
     };
@@ -167,7 +173,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         selectEl._gearTierBound = true;
         selectEl.addEventListener('change', () => {
             getSettings().onboardingGearTier = selectEl.value || 'auto';
-            saveSettings();
+            persistOnboardingPreference('onboardingGearTier');
             syncOnboardingUI();
         });
     };
@@ -179,7 +185,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     if (customInstructionsInput) {
         customInstructionsInput.addEventListener('input', () => {
             getSettings().onboardingCustomInstructions = customInstructionsInput.value;
-            saveSettings();
+            persistOnboardingPreference('onboardingCustomInstructions');
         });
     }
 
@@ -188,14 +194,14 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     if (onboardingPlayerCardCb) {
         onboardingPlayerCardCb.addEventListener('change', () => {
             getSettings().onboardingCreatePersona = !!onboardingPlayerCardCb.checked;
-            saveSettings();
+            persistOnboardingPreference('onboardingCreatePersona');
         });
     }
     const onboardingStPersonaCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-st-persona-cb'));
     if (onboardingStPersonaCb) {
         onboardingStPersonaCb.addEventListener('change', () => {
             getSettings().onboardingCreateSillyTavernPersona = !!onboardingStPersonaCb.checked;
-            saveSettings();
+            persistOnboardingPreference('onboardingCreateSillyTavernPersona');
         });
     }
     const onboardingPersonaWords = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-persona-words'));
@@ -206,13 +212,13 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             if (onboardingPersonaWordsCustom) {
                 onboardingPersonaWordsCustom.style.display = onboardingPersonaWords.value === 'other' ? 'inline-block' : 'none';
             }
-            saveSettings();
+            persistOnboardingPreference('onboardingPersonaWords');
         });
     }
     if (onboardingPersonaWordsCustom) {
         onboardingPersonaWordsCustom.addEventListener('input', () => {
             getSettings().onboardingPersonaWordsCustom = onboardingPersonaWordsCustom.value;
-            saveSettings();
+            persistOnboardingPreference('onboardingPersonaWordsCustom');
         });
     }
 
@@ -307,7 +313,12 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const gearTierEl = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-gear-tier'));
             const gearTier = gearTierEl?.value || getSettings().onboardingGearTier || 'auto';
             getSettings().onboardingGearTier = gearTier;
-            saveSettings();
+            try {
+                await saveGlobalFields(['onboardingLevel', 'onboardingGearTier']);
+            } catch (error) {
+                toastr['error'](`Could not save starting preferences: ${error.message}`, 'RPG Tracker');
+                return;
+            }
 
             // char_roll and pc_import just open UI panels — no need to persist or trigger I/O
             if (archetype === 'char_roll') {
@@ -759,7 +770,9 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const questId = btn.getAttribute('data-quest-id');
             if (!questId) return;
             removeArchivedQuest(questId);
-            saveSettings();
+            void saveCampaignFields(['quests']).catch(error => {
+                console.error('[Multihog] Could not save quest dismissal:', error);
+            });
             refresh();
         });
     });

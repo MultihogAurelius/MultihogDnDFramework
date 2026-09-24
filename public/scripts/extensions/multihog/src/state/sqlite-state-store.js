@@ -557,6 +557,9 @@ export function saveSettingsFieldsDebounced(keys, delay = 600) {
             if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
             if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
         }
+    }
+    for (const key of requested) {
+        const component = campaignComponentForKey(key);
         pendingOwnedFields.set(key, {
             chatId: component ? activeCampaignId : null,
             value: clone(runtimeSettings[key]),

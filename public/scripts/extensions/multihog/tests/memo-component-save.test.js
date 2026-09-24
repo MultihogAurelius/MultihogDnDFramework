@@ -338,6 +338,15 @@ describe('tracker-only memo persistence', () => {
         expect(getRuntimeSettings().routerMaxActivations).toBe(8);
     });
 
+    it('rejects a mixed invalid debounce request without staging its valid fields', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().routerLookback = 9;
+        expect(() => saveSettingsFieldsDebounced(['routerLookback', 'notASetting']))
+            .toThrow('No global configuration field named notASetting.');
+        await flushStateSaves();
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
+    });
+
     it('flushes a debounced field save before the delay elapses', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().routerLookback = 9;

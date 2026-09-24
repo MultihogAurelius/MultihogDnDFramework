@@ -3,8 +3,8 @@ import { sendStateRequest } from './llm-client.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced } from './src/state/sqlite-state-store.js';
 import { 
-    saveSettings, 
     refreshRenderedView, 
     setUse24hTime, 
     setUseDdMmYyFormat, 
@@ -23,6 +23,35 @@ import { renderMemoAsCards, MARKER_TYPE_MAP, getMarkerLibraryKeys } from './rend
 import { moveDisplayGroupInOrder, normalizeDisplayGroups } from './src/features/display-groups.js';
 import { applyMapArchitectOpenerToUi, syncMapArchitectOpenerNestedVisibility } from './map-architect-opener.js';
 import { LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
+
+const CUSTOM_MODULE_FIELDS = [
+    'customFields', 'modulePageSizes', 'blockOrder', 'displayGroups', 'categoryRenderOptions',
+    'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase',
+    'customSyspromptLibrary', 'setup',
+];
+const CHAT_SETUP_ITEM_FIELDS = [
+    'customFields', 'gameSystems', 'customSyspromptLibrary',
+    'gameSystemDatabase', 'syspromptSnippetDatabase', 'trackerModuleDatabase',
+];
+
+function reportEditorSaveError(label, error) {
+    console.error(`[Multihog] Could not save ${label}:`, error);
+    toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
+}
+
+async function persistEditorFields(fields, label) {
+    try {
+        await saveSettingsFields(fields);
+        return true;
+    } catch (error) {
+        reportEditorSaveError(label, error);
+        return false;
+    }
+}
+
+function persistEditorFieldsDebounced(fields, label) {
+    void saveSettingsFieldsDebounced(fields).catch(error => reportEditorSaveError(label, error));
+}
 
 export function handleCategorySettings(tag, targetEl) {
     const existing = document.getElementById('rt-cat-settings-popup');
@@ -55,13 +84,9 @@ export function handleCategorySettings(tag, targetEl) {
     const cfg = s.categoryRenderOptions[tag];
     const initialCfg = JSON.stringify(cfg);
 
-    let applyTimeout = null;
     const applyLive = () => {
-        if (applyTimeout) clearTimeout(applyTimeout);
-        applyTimeout = setTimeout(() => {
-            saveSettings();
-            refreshRenderedView();
-        }, 50);
+        persistEditorFieldsDebounced(['categoryRenderOptions'], 'Category appearance');
+        refreshRenderedView();
     };
 
     const popup = document.createElement('div');
@@ -624,7 +649,7 @@ export function openCustomFieldEditor(index) {
         overlay.remove();
     };
 
-    document.getElementById('rt_cfe_save').onclick = () => {
+    document.getElementById('rt_cfe_save').onclick = async () => {
         const rawTag = tagEl.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
         if (!rawTag) { toastr['warning']('Module Tag cannot be empty.'); return; }
         const rawLabel = labelEl.value.trim();
@@ -685,14 +710,15 @@ export function openCustomFieldEditor(index) {
             }
         }
 
-        saveSettings(true);
+        const saved = await persistEditorFields(CUSTOM_MODULE_FIELDS, 'Custom module');
+        if (!saved) return;
         refreshOrderList();
         refreshRenderedView();
         toastr['success'](`Module "${liveField.label}" updated.`);
         close();
     };
 
-    document.getElementById('rt_cfe_delete').onclick = () => {
+    document.getElementById('rt_cfe_delete').onclick = async () => {
         const { live, liveIndex, liveField } = resolveLiveField();
         const label = liveField?.label || liveField?.tag || openedTag || 'module';
         if (!liveField || liveIndex < 0) {
@@ -707,7 +733,8 @@ export function openCustomFieldEditor(index) {
                 live.blockOrder = live.blockOrder.filter(t => t.toUpperCase() !== String(deletedTag).toUpperCase());
             }
             removeChatSetupCatalogEntries(live, { customFieldTags: [deletedTag] });
-            saveSettings(true);
+            const saved = await persistEditorFields(CUSTOM_MODULE_FIELDS, 'Custom module');
+            if (!saved) return;
             refreshOrderList();
             refreshRenderedView();
             toastr['info'](`Module "${label}" deleted.`);
@@ -908,7 +935,7 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, onSa
         const val = parseInt(String(pageSizeEl.value), 10);
         if (!isNaN(val) && val >= 1) {
             s.modulePageSizes[blockTag.toUpperCase()] = val;
-            saveSettings();
+            persistEditorFieldsDebounced(['modulePageSizes'], 'Module page size');
             refreshRenderedView();
             schedulePreview();
         }
@@ -1191,13 +1218,13 @@ export async function importModulesFromJson(jsonString) {
         return;
     }
 
-    saveSettings();
     refreshOrderList();
     syncMemoView();
-    toastr['success'](`Imported ${importedCount} custom module(s).`, 'Multihog Framework');
+    const saved = await persistEditorFields(['customFields', 'blockOrder'], 'Custom modules');
+    if (saved) toastr['success'](`Imported ${importedCount} custom module(s).`, 'Multihog Framework');
 }
 
-export function syncSettingsAndUI(updateFn) {
+export async function syncSettingsAndUI(updateFn, fields = []) {
     const fresh = getSettings();
     updateFn(fresh);
 
@@ -1265,12 +1292,13 @@ export function syncSettingsAndUI(updateFn) {
     const narratorBlockEl = document.getElementById('rpg_narrator_config_block');
     if (narratorBlockEl) narratorBlockEl.style.display = !!fresh.customSysprompt ? 'none' : '';
 
-    saveSettings();
-
     refreshQuestPrompt(fresh);
     refreshOrderList();
-    saveSettings();
-    if (!document.querySelector('.rt-empty')) {
+    const saved = await persistEditorFields(
+        [...new Set([].concat(fields, ['stockPrompts', 'customFields', 'blockOrder']))],
+        'Settings',
+    );
+    if (saved && !document.querySelector('.rt-empty')) {
         refreshRenderedView();
     }
 }
@@ -1381,7 +1409,13 @@ export function refreshOrderList() {
             } else {
                 setChatSetupItemEnabled(s, 'customField', field, cb.checked);
             }
-            saveSettings();
+            const saved = await persistEditorFields(
+                isStock
+                    ? (tag === 'PARTY' && !cb.checked ? ['modules', 'syspromptModules'] : ['modules'])
+                    : CHAT_SETUP_ITEM_FIELDS,
+                'Module',
+            );
+            if (!saved) return;
             refreshOrderList();
             refreshRenderedView();
             if (linkedGameSystem) await autoApplySysprompt(true);
@@ -1439,9 +1473,10 @@ export function refreshOrderList() {
                 scopeControl.style.cssText = 'width:auto;max-width:105px;height:24px;font-size:9px;padding:1px 4px;';
                 scopeControl.innerHTML = '<option value="chat">CHAT-BOUND</option><option value="global">GLOBAL</option>';
                 scopeControl.value = scope;
-                scopeControl.onchange = () => {
+                scopeControl.onchange = async () => {
                     setChatSetupItemScope(s, 'customField', field, scopeControl.value);
-                    saveSettings();
+                    const saved = await persistEditorFields(CHAT_SETUP_ITEM_FIELDS, 'Module scope');
+                    if (!saved) return;
                     refreshOrderList();
                 };
             }
@@ -1470,10 +1505,10 @@ export function refreshOrderList() {
                     `Edit Default [${displayTag}] Prompt`,
                     s.stockPrompts[mod] || DEFAULT_STOCK_PROMPTS[mod],
                     DEFAULT_STOCK_PROMPTS[mod],
-                    (newVal) => {
+                    async (newVal) => {
                         s.stockPrompts[mod] = newVal;
-                        saveSettings();
-                        toastr['success'](`[${displayTag}] prompt updated.`, 'RPG Tracker');
+                        const saved = await persistEditorFields(['stockPrompts'], 'Module prompt');
+                        if (saved) toastr['success'](`[${displayTag}] prompt updated.`, 'RPG Tracker');
                     },
                     mod
                 );
@@ -1489,15 +1524,15 @@ export function refreshOrderList() {
             resetBtn.style.padding = '2px 6px';
             resetBtn.title = 'Reset Prompt to Default';
             resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i>';
-            resetBtn.onclick = () => {
+            resetBtn.onclick = async () => {
                 let mod = tag.toLowerCase();
                 if (tag === 'TIME') mod = resolveTimePromptKey(s);
 
                 if (confirm(`Reset [${tag}] prompt to default? This will lose any custom changes.`)) {
                     if (!s.stockPrompts) s.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
                     s.stockPrompts[mod] = DEFAULT_STOCK_PROMPTS[mod];
-                    saveSettings();
-                    toastr['success'](`[${tag}] prompt reset.`, 'RPG Tracker');
+                    const saved = await persistEditorFields(['stockPrompts'], 'Module prompt');
+                    if (saved) toastr['success'](`[${tag}] prompt reset.`, 'RPG Tracker');
                 }
             };
         }
@@ -1507,14 +1542,14 @@ export function refreshOrderList() {
         upBtn.style.padding = '2px 6px';
         upBtn.innerHTML = '<i class="fa-solid fa-arrow-up"></i>';
         upBtn.disabled = groupIndex === 0;
-        upBtn.onclick = () => {
+        upBtn.onclick = async () => {
             const newOrder = [...order];
             const previousIndex = order.indexOf(group.tags[groupIndex - 1]);
             [newOrder[previousIndex], newOrder[index]] = [newOrder[index], newOrder[previousIndex]];
             s.blockOrder = newOrder;
-            saveSettings();
             refreshOrderList();
-            refreshRenderedView();
+            const saved = await persistEditorFields(['blockOrder', 'customFields'], 'Module order');
+            if (saved) refreshRenderedView();
         };
 
         const downBtn = document.createElement('button');
@@ -1522,14 +1557,14 @@ export function refreshOrderList() {
         downBtn.style.padding = '2px 6px';
         downBtn.innerHTML = '<i class="fa-solid fa-arrow-down"></i>';
         downBtn.disabled = groupIndex === group.tags.length - 1;
-        downBtn.onclick = () => {
+        downBtn.onclick = async () => {
             const newOrder = [...order];
             const nextIndex = order.indexOf(group.tags[groupIndex + 1]);
             [newOrder[nextIndex], newOrder[index]] = [newOrder[index], newOrder[nextIndex]];
             s.blockOrder = newOrder;
-            saveSettings();
             refreshOrderList();
-            refreshRenderedView();
+            const saved = await persistEditorFields(['blockOrder', 'customFields'], 'Module order');
+            if (saved) refreshRenderedView();
         };
 
         item.appendChild(cb);
@@ -1616,11 +1651,11 @@ function buildDisplayGroupOrderRow(settings, order, group) {
 
     const controls = document.createElement('div');
     controls.className = 'flex-container gap-1';
-    const move = (direction) => {
+    const move = async (direction) => {
         settings.blockOrder = moveDisplayGroupInOrder(order, group.members, direction);
-        saveSettings();
         refreshOrderList();
-        refreshRenderedView();
+        const saved = await persistEditorFields(['blockOrder', 'customFields'], 'Display group order');
+        if (saved) refreshRenderedView();
     };
     const upBtn = document.createElement('button');
     upBtn.className = 'menu_button interactable rt-order-btn';
@@ -1668,7 +1703,7 @@ function buildBenchedPartySubRow(s) {
     cb.checked = isEnabled;
     cb.style.margin = '0 5px';
     cb.title = 'Sub-module of PARTY — Tracker emits [BENCH]/[UNBENCH] commands; code moves full stat sheets to the camp roster.';
-    cb.onchange = () => {
+    cb.onchange = async () => {
         s.modules[modKey] = cb.checked;
         if (cb.checked) {
             s.modules.party = true;
@@ -1679,7 +1714,8 @@ function buildBenchedPartySubRow(s) {
         if (quickAccessCb) quickAccessCb.checked = cb.checked;
         const onboardingCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rt_onboarding_mod_party_bench'));
         if (onboardingCb) onboardingCb.checked = cb.checked;
-        saveSettings();
+        const saved = await persistEditorFields(['modules', 'syspromptModules'], 'Benched party');
+        if (!saved) return;
         refreshOrderList();
         refreshRenderedView();
     };
@@ -1703,10 +1739,10 @@ function buildBenchedPartySubRow(s) {
             'Edit Default [BENCHED PARTY] Prompt',
             s.stockPrompts[modKey] || DEFAULT_STOCK_PROMPTS[modKey],
             DEFAULT_STOCK_PROMPTS[modKey],
-            (newVal) => {
+            async (newVal) => {
                 s.stockPrompts[modKey] = newVal;
-                saveSettings();
-                toastr['success'](`[BENCHED PARTY] prompt updated.`, 'RPG Tracker');
+                const saved = await persistEditorFields(['stockPrompts'], 'Benched party prompt');
+                if (saved) toastr['success'](`[BENCHED PARTY] prompt updated.`, 'RPG Tracker');
             },
             modKey
         );
@@ -1717,12 +1753,12 @@ function buildBenchedPartySubRow(s) {
     resetBtn.style.padding = '2px 6px';
     resetBtn.title = 'Reset Prompt to Default';
     resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i>';
-    resetBtn.onclick = () => {
+    resetBtn.onclick = async () => {
         if (confirm('Reset [BENCHED PARTY] prompt to default? This will lose any custom changes.')) {
             if (!s.stockPrompts) s.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
             s.stockPrompts[modKey] = DEFAULT_STOCK_PROMPTS[modKey];
-            saveSettings();
-            toastr['success']('[BENCHED PARTY] prompt reset.', 'RPG Tracker');
+            const saved = await persistEditorFields(['stockPrompts'], 'Benched party prompt');
+            if (saved) toastr['success']('[BENCHED PARTY] prompt reset.', 'RPG Tracker');
         }
     };
 
@@ -1880,18 +1916,19 @@ function openSectionEditor(targetType) {
         };
 
         // Save — overwrite active preset silently
-        document.getElementById('rt_sec_se_preset_save_overwrite').onclick = () => {
+        document.getElementById('rt_sec_se_preset_save_overwrite').onclick = async () => {
             if (!activePresetName) { toastr['warning']('Select a preset first, or use Save As… to create one.'); return; }
             s[presetsKey][activePresetName] = JSON.parse(JSON.stringify(workingSections));
             s[presetsKey] = { ...s[presetsKey] };
             s[_activeKey] = activePresetName;
-            saveSettings();
+            const saved = await persistEditorFields([presetsKey, _activeKey], 'Section preset');
+            if (!saved) return;
             render();
             toastr['success'](`Preset saved: ${activePresetName}`);
         };
 
         // Save As… — prompt for a (new) name
-        document.getElementById('rt_sec_se_preset_save').onclick = () => {
+        document.getElementById('rt_sec_se_preset_save').onclick = async () => {
             const presetName = prompt('Enter a name for this preset:', activePresetName || '');
             if (!presetName || !presetName.trim()) return;
             const nameTrimmed = presetName.trim();
@@ -1900,12 +1937,13 @@ function openSectionEditor(targetType) {
             s[presetsKey] = { ...s[presetsKey] };
             activePresetName = nameTrimmed;
             s[_activeKey] = nameTrimmed;
-            saveSettings();
+            const saved = await persistEditorFields([presetsKey, _activeKey], 'Section preset');
+            if (!saved) return;
             render();
             toastr['success'](`Saved preset: ${nameTrimmed}`);
         };
 
-        document.getElementById('rt_sec_se_preset_delete').onclick = () => {
+        document.getElementById('rt_sec_se_preset_delete').onclick = async () => {
             const presetName = document.getElementById('rt_sec_se_preset_select').value;
             if (!presetName || !s[presetsKey][presetName]) return;
             if (confirm(`Delete preset "${presetName}"?`)) {
@@ -1913,7 +1951,8 @@ function openSectionEditor(targetType) {
                 // Force top-level reassignment so SillyTavern's shallow proxy detects the change
                 s[presetsKey] = { ...s[presetsKey] };
                 if (activePresetName === presetName) { activePresetName = ''; s[_activeKey] = ''; }
-                saveSettings();
+                const saved = await persistEditorFields([presetsKey, _activeKey], 'Section preset');
+                if (!saved) return;
                 render();
                 toastr['info'](`Deleted preset: ${presetName}`);
             }
@@ -1960,7 +1999,7 @@ function openSectionEditor(targetType) {
             };
         });
 
-        document.getElementById('rt_sec_se_save').onclick = () => {
+        document.getElementById('rt_sec_se_save').onclick = async () => {
             // Validate
             for (let sec of workingSections) {
                 if (!sec.name.trim()) {
@@ -1973,8 +2012,9 @@ function openSectionEditor(targetType) {
                 }
             }
             s[settingsKey] = JSON.parse(JSON.stringify(workingSections));
-            saveSettings();
-            rebuildNpcInstructionIfNeeded(); // Handles NPC rebuilds, safe to call always
+            rebuildNpcInstructionIfNeeded();
+            const saved = await persistEditorFields([settingsKey, 'routerModules'], isNPC ? 'NPC sections' : 'PC sections');
+            if (!saved) return;
             refreshRenderedView();
             toastr['success'](`${isNPC ? 'NPC Identity' : 'PC Persona'} sections updated!`, isNPC ? 'NPC Settings' : 'PC Settings');
             close();

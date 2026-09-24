@@ -95,6 +95,8 @@ export function buildDefaultSettings() {
 
         enabled: true,
 
+        paused: false,
+
         trackerCollapsed: false,
 
         /** Integrated panel content: 'tracker' | 'agent' (card-flip mode when docked). */
@@ -266,6 +268,10 @@ export function buildDefaultSettings() {
         npcSectionPresets: {},
 
         pcSectionPresets: {},
+
+        _activePreset_npcSectionPresets: '',
+
+        _activePreset_pcSectionPresets: '',
 
         npcMajorWords: 225,
 

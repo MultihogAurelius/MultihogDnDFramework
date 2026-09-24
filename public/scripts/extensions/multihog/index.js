@@ -1343,17 +1343,10 @@ function applyChatNpcRelMaxSettings(saved) {
     scheduleAutoApply();
 }
 
-function persistChatNpcRelMaxIfLinked() {
-    const s = getSettings();
-    if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
-}
-
 /** Update this chat's relationship scale (not the global new-chat default). */
 function setNpcRelationshipMaxForCurrentChat(val) {
     const s = getSettings();
     s.npcRelationshipMax = getNpcRelationshipMax({ npcRelationshipMax: val });
-    saveSettings();
-    persistChatNpcRelMaxIfLinked();
     rebuildNpcInstructionIfNeeded();
     scheduleAutoApply();
 }

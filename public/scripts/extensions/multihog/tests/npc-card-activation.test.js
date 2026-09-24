@@ -23,9 +23,11 @@ describe('NPC card / lore activation after a newly created entry', () => {
         const creatorEnd = panel.indexOf('const minimalReviewNpcWithAI = async', creatorStart);
         const creator = panel.slice(creatorStart, creatorEnd);
         expect(creator).toContain('rememberCampaignBook(bookName, s)');
-        expect(creator).toContain('void saveSettings()');
+        expect(creator).toContain("await persistOwnedFieldsNow(['npcRelationshipValues'], 'NPC relationship')");
         expect(creator).toContain('scopeId: s.lorebookScopeId');
-        expect(creator.indexOf('rememberCampaignBook')).toBeLessThan(creator.indexOf('void saveSettings()'));
+        expect(creator.indexOf('await persistLorebookScopeState()')).toBeLessThan(
+            creator.indexOf("await persistOwnedFieldsNow(['npcRelationshipValues'], 'NPC relationship')"),
+        );
         expect(creator).not.toContain('/world state=on');
         expect(creator).not.toContain('updateWorldInfoList');
     });

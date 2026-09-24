@@ -24,7 +24,7 @@ import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
 import { clearMemoAndMapHistory, getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
-import { saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
+import { saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced } from '../../state/sqlite-state-store.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName, getNpcLibrary, sanitizeNpcLibraryRecords } from '../../../npc-library-lib.js';
@@ -743,11 +743,24 @@ export function createPanel(dependencies) {
     } = dependencies;
 
     const settings = getSettings();
+    const reportFieldSaveError = (label, error) => {
+        console.error(`[Multihog] Could not save ${label}:`, error);
+        toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
+    };
+    const persistOwnedFieldsNow = async (fields, label) => {
+        try {
+            await saveSettingsFields(fields);
+            return true;
+        } catch (error) {
+            reportFieldSaveError(label, error);
+            return false;
+        }
+    };
     const persistOwnedFields = (fields, label) => {
-        void saveSettingsFields(fields).catch(error => {
-            console.error(`[Multihog] Could not save ${label}:`, error);
-            toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
-        });
+        void persistOwnedFieldsNow(fields, label);
+    };
+    const persistOwnedFieldsDebounced = (fields, label) => {
+        void saveSettingsFieldsDebounced(fields).catch(error => reportFieldSaveError(label, error));
     };
 
     // Cleanup any existing detached panels from the body to prevent duplicates on re-init
@@ -865,7 +878,7 @@ export function createPanel(dependencies) {
             const s = getSettings();
             // Pause button only toggles the paused state, not the enabled state
             s.paused = !s.paused;
-            saveSettings();
+            persistOwnedFields(['paused'], 'Tracker pause');
             updatePanelStatus();
         });
     }
@@ -2399,8 +2412,12 @@ export function createPanel(dependencies) {
                                                 updS.routerModules.npc.instruction = buildNpcInstruction(finalMajor, finalMinor, false, updS); // ignoreLimits only applies at import-time, not stored globally
                                             }
 
-                                            saveSettings();
-                                            toastr['success']('NPC and PC card settings saved.', 'NPC and PC Card Settings');
+                                            const saved = await persistOwnedFieldsNow([
+                                                'ignoreNpcImportLimits', 'npcMajorWords', 'npcMinorWords', 'npcAddAsIsMode',
+                                                'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast',
+                                                'npcPortraits', 'portraitAutoGenerateNpcs', 'routerModules',
+                                            ], 'NPC and PC card settings');
+                                            if (saved) toastr['success']('NPC and PC card settings saved.', 'NPC and PC Card Settings');
                                             renderAgentModules();
                                             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
                                         }
@@ -2479,8 +2496,11 @@ export function createPanel(dependencies) {
                                         if (result) {
                                             const updS = getSettings();
                                             applyLocationImageSetting(updS, newLocImages);
-                                            saveSettings();
-                                            toastr['success']('Location settings saved.', 'Location Settings');
+                                            const saved = await persistOwnedFieldsNow([
+                                                'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView',
+                                                'portraitRegenerateVisitedLocations', 'portraitLocationIncludePresentNpcs', 'agentImmersionMode',
+                                            ], 'Location settings');
+                                            if (saved) toastr['success']('Location settings saved.', 'Location Settings');
                                             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
                                         }
                                     });
@@ -4072,7 +4092,7 @@ export function createPanel(dependencies) {
                 s.npcRelationshipValues[fullId] = { friendship: 0, affection: 0 };
             }
 
-            void saveSettings();
+            await persistOwnedFieldsNow(['npcRelationshipValues'], 'NPC relationship');
 
             // Embed portrait: library/package data URL or path, else ST character avatar
             let appliedPortrait = false;
@@ -5055,7 +5075,7 @@ ${namingRule}`;
                 const renderLibraryList = () => {
                     listContainer.innerHTML = '';
                     const s = getSettings();
-                    if (sanitizeNpcLibraryRecords(s)) saveSettings();
+                    if (sanitizeNpcLibraryRecords(s)) persistOwnedFields(['npcLibrary'], 'NPC library');
                     const records = getNpcLibrary(s)
                         .slice()
                         .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
@@ -5653,7 +5673,7 @@ ${namingRule}`;
                 const val = parseInt(maxAct.value) || 12;
                 s.routerMaxActivations = val;
                 $('#rpg_tracker_router_max_activations').val(s.routerMaxActivations);
-                saveSettings();
+                persistOwnedFieldsDebounced(['routerMaxActivations'], 'Lorebook Agent activation cap');
             });
         }
 
@@ -5663,7 +5683,7 @@ ${namingRule}`;
                 const s = getSettings();
                 s.routerMaxKeywordOverflow = parseInt(kwOverflowInp.value) || 0;
                 $('#rpg_tracker_router_max_keyword_overflow').val(s.routerMaxKeywordOverflow);
-                saveSettings();
+                persistOwnedFieldsDebounced(['routerMaxKeywordOverflow'], 'Lorebook Agent keyword overflow');
             });
         }
 
@@ -5677,7 +5697,7 @@ ${namingRule}`;
                 const s = getSettings();
                 s.routerMaxTurns = parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 5;
                 $('#rpg_tracker_router_max_turns').val(s.routerMaxTurns);
-                saveSettings();
+                persistOwnedFieldsDebounced(['routerMaxTurns'], 'Lorebook Agent turn cap');
             });
         }
 
@@ -5687,7 +5707,7 @@ ${namingRule}`;
                 const s = getSettings();
                 s.routerLookback = parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 4;
                 $('#rpg_tracker_router_lookback').val(s.routerLookback);
-                saveSettings();
+                persistOwnedFieldsDebounced(['routerLookback'], 'Lorebook Agent lookback');
             });
         }
 
@@ -5752,7 +5772,7 @@ ${namingRule}`;
                 const s = getSettings();
                 s.routerRunEvery = parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 3;
                 $('#rpg_tracker_router_run_every').val(s.routerRunEvery);
-                saveSettings();
+                persistOwnedFieldsDebounced(['routerRunEvery'], 'Lorebook Agent run interval');
             });
         }
         const mapRunEveryInput = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-map-updater-run-every'));
@@ -5761,7 +5781,7 @@ ${namingRule}`;
                 const s = getSettings();
                 s.mapUpdaterRunEvery = Math.max(1, parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 1);
                 $('#rpg_map_updater_run_every').val(s.mapUpdaterRunEvery);
-                saveSettings();
+                persistOwnedFieldsDebounced(['mapUpdaterRunEvery'], 'Map updater interval');
             });
         }
 
@@ -6607,7 +6627,6 @@ ${namingRule}`;
         runtimeState.renderedViewActive = !runtimeState.renderedViewActive;
         settings.renderedViewActive = runtimeState.renderedViewActive;
         localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));
-        saveSettings();
         applyViewState();
     });
 
@@ -6869,7 +6888,7 @@ ${namingRule}`;
     });
 
     // Restore via label click (Commit)
-    panel.querySelector('#rpg-tracker-nav-label').addEventListener('click', () => {
+    panel.querySelector('#rpg-tracker-nav-label').addEventListener('click', async () => {
         const s = getSettings();
         if (runtimeState.historyViewIndex === -1) return;
         const snapshot = s.memoHistory[runtimeState.historyViewIndex];
@@ -6884,19 +6903,18 @@ ${namingRule}`;
         runtimeState.historyViewIndex = -1;
         runtimeState.dungeonMapHistoryOverlay = null;
         runtimeState.liveDungeonMapBackup = null;
-        saveSettings();
-        if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+        const saved = await persistOwnedFieldsNow(['currentMemo', 'historyIndex'], 'Tracker history');
         syncMemoView();
         if (mapSnapshot && typeof restoreActiveDungeonMapHistory === 'function') {
             void restoreActiveDungeonMapHistory(mapSnapshot).then(ok => {
                 if (!ok) console.warn('[RPG Tracker] Could not restore dungeon map occupancy for this snapshot.');
             });
         }
-        toastr['success']('Historical state restored as LIVE.', 'RPG Tracker');
+        if (saved) toastr['success']('Historical state restored as LIVE.', 'RPG Tracker');
     });
 
     // Clear memo button
-    panel.querySelector('#rpg-tracker-memo-clear').addEventListener('click', () => {
+    panel.querySelector('#rpg-tracker-memo-clear').addEventListener('click', async () => {
         if (confirm("Are you sure you want to clear the memory history and wipe the tracker?")) {
             settings.currentMemo = "";
             settings.prevMemo1 = "";
@@ -6905,12 +6923,14 @@ ${namingRule}`;
             settings.historyIndex = -1;
             settings.lastDelta = "";
             runtimeState.historyViewIndex = -1;
-            saveSettings();
-            if (settings.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+            const saved = await persistOwnedFieldsNow(
+                ['currentMemo', 'prevMemo1', 'prevMemo2', 'historyIndex', 'lastDelta'],
+                'Tracker memory',
+            );
             syncMemoView();
             const dp = document.getElementById('rpg-tracker-delta-content');
             if (dp) dp.innerHTML = '<span class="delta-empty">Log cleared.</span>';
-            toastr['success']("RPG Tracker logic wiped.", "RPG Tracker");
+            if (saved) toastr['success']("RPG Tracker logic wiped.", "RPG Tracker");
         }
     });
 

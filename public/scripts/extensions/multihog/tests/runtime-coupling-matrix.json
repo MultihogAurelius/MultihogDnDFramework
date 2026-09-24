@@ -2691,18 +2691,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:ui-editors-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:ui-editors-js:module:sectionPages:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -2799,18 +2787,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:applylive:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "applyLive",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:ui-editors-js:applylive:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -2859,18 +2835,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:opencustomfieldeditor:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "openCustomFieldEditor",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings(true)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:ui-editors-js:opencustomfieldeditor:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -2883,18 +2847,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:opencustomfieldeditor:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "openCustomFieldEditor",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings(true)",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "bridge-call:ui-editors-js:opencustomfieldeditor:refreshRenderedView:reader:1",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -2905,18 +2857,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:ui-editors-js:pagesizeel:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "pageSizeEl",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
     },
     {
       "id": "bridge-call:ui-editors-js:pagesizeel:refreshRenderedView:reader:0",
@@ -2952,18 +2892,6 @@
       "feature": "Module and prompt editors: Bind tracker card events",
       "owningController": "tracker-panel",
       "sourceMatch": "bindRenderedCardEvents(renderView, previewMemo, true, renderPreview)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:importmodulesfromjson:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "importModulesFromJson",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -3015,18 +2943,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:customsyspromptel:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "customSyspromptEl",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:ui-editors-js:customsyspromptel:refreshQuestPrompt:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -3039,18 +2955,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:customsyspromptel:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "customSyspromptEl",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "bridge-call:ui-editors-js:customsyspromptel:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -3060,18 +2964,6 @@
       "feature": "Module and prompt editors: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -3099,54 +2991,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:saveSettings:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:saveSettings:reader:3",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 3
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:saveSettings:reader:4",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 4
-    },
-    {
       "id": "bridge-call:ui-editors-js:refreshorderlist:refreshRenderedView:reader:1",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -3157,18 +3001,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:saveSettings:reader:5",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 5
     },
     {
       "id": "bridge-call:ui-editors-js:refreshorderlist:refreshRenderedView:reader:2",
@@ -3207,18 +3039,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:move:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "move",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:ui-editors-js:move:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -3228,18 +3048,6 @@
       "feature": "Module and prompt editors: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:onboardingcb:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "onboardingCb",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {
@@ -3253,78 +3061,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:buildbenchedpartysubrow:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "buildBenchedPartySubRow",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:buildbenchedpartysubrow:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "buildBenchedPartySubRow",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:ui-editors-js:render:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "render",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:render:saveSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "render",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:ui-editors-js:render:saveSettings:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "render",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:ui-editors-js:render:saveSettings:reader:3",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "render",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Module and prompt editors: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 3
     },
     {
       "id": "bridge-call:ui-editors-js:render:rebuildNpcInstructionIfNeeded:reader:0",
@@ -3921,30 +3657,6 @@
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
       "enclosingName": "persistChatTimeFormatIfLinked",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:persistchatnpcrelmaxiflinked:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "persistChatNpcRelMaxIfLinked",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:persistchatnpcrelmaxiflinked:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "persistChatNpcRelMaxIfLinked",
       "symbol": "currentChatId",
       "role": "reader",
       "feature": "Application entry: Loaded chat identity",
@@ -7829,30 +7541,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:writer:1",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -7863,30 +7551,6 @@
       "owningController": "tracker-history",
       "sourceMatch": "runtimeState.historyViewIndex = -1;",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:currentChatId:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:currentChatId:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 3
     },
     {
       "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateAgentMapEvolutionStatusRef:writer:0",

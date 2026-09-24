@@ -44,6 +44,10 @@ let memoDrainPromise = null;
 const pendingDraftFields = new Map();
 let draftTimer = null;
 let draftDrainPromise = null;
+const pendingOwnedFields = new Map();
+let ownedFieldTimer = null;
+let ownedFieldDrainPromise = null;
+let ownedFieldGeneration = null;
 let removeStartupReadyListener = null;
 let dirty = false;
 let failed = null;
@@ -51,6 +55,13 @@ let statusListener = () => {};
 const managedMedia = new Map();
 
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+
+function refreshDirtyFlag() {
+    dirty = Boolean(
+        pendingSnapshot || pendingMemo || pendingDraftFields.size || pendingOwnedFields.size
+        || memoTimer || draftTimer || ownedFieldTimer,
+    );
+}
 
 function sparseDiff(value, defaults) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -263,7 +274,7 @@ function enqueueGlobal(value) {
 }
 
 function enqueueGlobalFieldOperations(snapshot) {
-    globalQueue = globalQueue.then(async () => {
+    globalQueue = globalQueue.catch(() => {}).then(async () => {
         const nextGlobal = clone(globalValue);
         for (const [key, field] of Object.entries(snapshot)) {
             if (field.present) nextGlobal[key] = clone(field.value);
@@ -311,7 +322,7 @@ function enqueueCampaignComponent(chatId, component, value) {
 function enqueueCampaignFieldOperations(chatId, component, snapshot) {
     const queueKey = `${chatId}\u0000${component}`;
     const prior = campaignQueues.get(queueKey) || Promise.resolve();
-    const queued = prior.then(async () => {
+    const queued = prior.catch(() => {}).then(async () => {
         if (!chatId) return;
         const stored = campaignValues[component] || {};
         const operations = [];
@@ -367,7 +378,7 @@ function ensureMemoDrain() {
                 throw error;
             }
         }
-        if (!pendingSnapshot && !drainPromise) dirty = false;
+        refreshDirtyFlag();
     })().finally(() => { memoDrainPromise = null; });
     return memoDrainPromise;
 }
@@ -399,7 +410,7 @@ function ensureDraftDrain() {
                 throw error;
             }
         }
-        if (!pendingSnapshot && !pendingMemo && !drainPromise) dirty = false;
+        refreshDirtyFlag();
     })().finally(() => { draftDrainPromise = null; });
     return draftDrainPromise;
 }
@@ -433,7 +444,7 @@ function ensureSaveDrain() {
                 throw error;
             }
         }
-        dirty = false;
+        refreshDirtyFlag();
     })().finally(() => {
         drainPromise = null;
     });
@@ -526,6 +537,106 @@ export function saveDirectPromptDraft(key, value, delay = 600) {
 }
 
 /**
+ * Coalesce high-frequency edits to their owning fields. Values and the active
+ * campaign are captured at schedule time. flushStateSaves drains this queue
+ * before chat navigation can apply the write to a different campaign.
+ */
+export function saveSettingsFieldsDebounced(keys, delay = 600) {
+    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])]
+        .map(key => String(key || '').trim())
+        .filter(Boolean);
+    const defaults = buildDefaultSettings();
+    for (const key of requested) {
+        const component = campaignComponentForKey(key);
+        if (!component) {
+            if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
+            if (CAMPAIGN_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to campaign state.`);
+            if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
+            if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
+        }
+        pendingOwnedFields.set(key, {
+            chatId: component ? activeCampaignId : null,
+            value: clone(runtimeSettings[key]),
+        });
+    }
+    if (!requested.length) return Promise.resolve();
+    dirty = true;
+    if (!ownedFieldGeneration) {
+        let resolve;
+        let reject;
+        const promise = new Promise((res, rej) => {
+            resolve = res;
+            reject = rej;
+        });
+        ownedFieldGeneration = { promise, resolve, reject };
+    }
+    const promise = ownedFieldGeneration.promise;
+    if (ownedFieldTimer) clearTimeout(ownedFieldTimer);
+    const wait = Number(delay) > 0 ? Number(delay) : 0;
+    if (wait > 0) {
+        ownedFieldTimer = setTimeout(() => {
+            ownedFieldTimer = null;
+            void drainOwnedFieldsNow().catch(() => {});
+        }, wait);
+    } else {
+        ownedFieldTimer = null;
+        void drainOwnedFieldsNow().catch(() => {});
+    }
+    return promise;
+}
+
+function ensureOwnedFieldDrain() {
+    if (ownedFieldDrainPromise) return ownedFieldDrainPromise;
+    ownedFieldDrainPromise = (async () => {
+        while (pendingOwnedFields.size) {
+            const batch = [...pendingOwnedFields.entries()];
+            pendingOwnedFields.clear();
+            try {
+                const mismatched = batch.filter(([, field]) => field.chatId && field.chatId !== activeCampaignId);
+                const writable = batch.filter(([key]) => !mismatched.some(([other]) => other === key));
+                for (const [key, field] of mismatched) {
+                    if (!pendingOwnedFields.has(key)) pendingOwnedFields.set(key, field);
+                }
+                if (writable.length) {
+                    for (const [key, field] of writable) runtimeSettings[key] = field.value;
+                    const chatId = writable.find(([, field]) => field.chatId)?.[1].chatId || activeCampaignId;
+                    await saveSettingsFields(writable.map(([key]) => key), { chatId });
+                }
+                if (mismatched.length) {
+                    throw new Error('The campaign changed before its field save completed. Reload before editing.');
+                }
+            } catch (error) {
+                for (const [key, field] of batch) {
+                    if (!pendingOwnedFields.has(key)) pendingOwnedFields.set(key, field);
+                }
+                failed = error;
+                statusListener({ unsafe: true, error: error.message });
+                throw error;
+            }
+        }
+        refreshDirtyFlag();
+    })().finally(() => { ownedFieldDrainPromise = null; });
+    return ownedFieldDrainPromise;
+}
+
+async function drainOwnedFieldsNow() {
+    if (ownedFieldTimer) {
+        clearTimeout(ownedFieldTimer);
+        ownedFieldTimer = null;
+    }
+    const generation = ownedFieldGeneration;
+    ownedFieldGeneration = null;
+    try {
+        if (ownedFieldDrainPromise) await ownedFieldDrainPromise;
+        if (pendingOwnedFields.size) await ensureOwnedFieldDrain();
+        generation?.resolve();
+    } catch (error) {
+        generation?.reject(error);
+        throw error;
+    }
+}
+
+/**
  * Persist selected campaign fields through their owning component queues.
  * Values are captured at call time so navigation cannot redirect a late write
  * to the newly active campaign.
@@ -564,7 +675,7 @@ export function saveCampaignFields(keys, { chatId = activeCampaignId } = {}) {
     return Promise.all(writes)
         .then(() => {
             failed = null;
-            if (!pendingSnapshot && !pendingMemo) dirty = false;
+            refreshDirtyFlag();
             statusListener({ unsafe: false });
         });
 }
@@ -607,7 +718,7 @@ export async function saveGlobalFields(keys) {
     dirty = true;
     await enqueueGlobalFieldOperations(snapshot);
     failed = null;
-    if (!pendingSnapshot && !pendingMemo) dirty = false;
+    refreshDirtyFlag();
     statusListener({ unsafe: false });
 }
 
@@ -652,6 +763,7 @@ export async function flushStateSaves() {
     }
     if (draftDrainPromise) await draftDrainPromise;
     if (pendingDraftFields.size) await ensureDraftDrain();
+    await drainOwnedFieldsNow();
     await Promise.all([...campaignQueues.values()]);
     if (dirty && runtimeSettings) await saveStateDocuments(runtimeSettings);
 }

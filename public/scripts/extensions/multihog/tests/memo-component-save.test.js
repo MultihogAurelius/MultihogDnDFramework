@@ -7,8 +7,10 @@ import {
     saveCampaignFields,
     saveDirectPromptDraft,
     saveGlobalFields,
+    getStateStoreStatus,
     saveMemoDocument,
     saveSettingsFields,
+    saveSettingsFieldsDebounced,
 } from '../src/state/sqlite-state-store.js';
 
 describe('tracker-only memo persistence', () => {
@@ -303,5 +305,77 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         await expect(saveGlobalFields('trackerCollapsed')).rejects.toThrow('browser-local UI state');
         await expect(saveGlobalFields('activeRouterKeys')).rejects.toThrow('lore scope state');
+    });
+
+    it('coalesces debounced field edits and commits the latest value', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        vi.useFakeTimers();
+        try {
+            getRuntimeSettings().routerMaxActivations = 3;
+            const first = saveSettingsFieldsDebounced(['routerMaxActivations']);
+            getRuntimeSettings().routerMaxActivations = 8;
+            const second = saveSettingsFieldsDebounced(['routerMaxActivations']);
+            await vi.advanceTimersByTimeAsync(599);
+            expect(requests.filter(request => request.url === '/api/multihog/global/commit')).toHaveLength(0);
+            await vi.advanceTimersByTimeAsync(1);
+            await Promise.all([first, second]);
+            const commits = requests.filter(request => request.url === '/api/multihog/global/commit');
+            expect(commits).toHaveLength(1);
+            expect(commits[0].body.operations).toContainEqual({ type: 'set', path: 'routerMaxActivations', value: 8 });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('flushes a debounced field save before the delay elapses', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().routerLookback = 9;
+        const pending = saveSettingsFieldsDebounced(['routerLookback']);
+        await flushStateSaves();
+        await pending;
+        const commits = requests.filter(request => request.url === '/api/multihog/campaign/commit');
+        expect(commits).toHaveLength(1);
+        expect(commits[0].body).toMatchObject({
+            chatId: 'chat-uuid',
+            component: 'campaign-config',
+            operations: [{ type: 'set', path: 'routerLookback', value: 9 }],
+        });
+    });
+
+    it('does not write a debounced campaign field onto a campaign that became active later', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-a' });
+        getRuntimeSettings().routerLookback = 9;
+        const pending = saveSettingsFieldsDebounced(['routerLookback'], 60_000);
+        await initializeSqliteStateStore({ chatId: 'chat-b' });
+        await expect(flushStateSaves()).rejects.toThrow('campaign changed');
+        await expect(pending).rejects.toThrow('campaign changed');
+        expect(getRuntimeSettings().routerLookback).not.toBe(9);
+        expect(requests.filter(request => request.url === '/api/multihog/campaign/commit'
+            && request.body?.chatId === 'chat-b'
+            && request.body.operations?.some(operation => operation.path === 'routerLookback'))).toHaveLength(0);
+        expect(getStateStoreStatus().unsafe).toBe(true);
+        await initializeSqliteStateStore({ chatId: 'chat-a' });
+        await flushStateSaves();
+    });
+
+    it('keeps a failed debounced field save retryable without reporting success', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const original = appStateClient.post.getMockImplementation();
+        appStateClient.post.mockImplementation(async (url, body) => {
+            if (url === '/api/multihog/global/commit') {
+                return new Response(JSON.stringify({ error: 'disk full' }), {
+                    status: 500, headers: { 'Content-Type': 'application/json' },
+                });
+            }
+            return original(url, body);
+        });
+        getRuntimeSettings().enabled = false;
+        await expect(saveSettingsFieldsDebounced(['enabled'], 0)).rejects.toThrow('disk full');
+        expect(getStateStoreStatus().unsafe).toBe(true);
+        expect(globalDocument.enabled).toBeUndefined();
+        appStateClient.post.mockImplementation(original);
+        await flushStateSaves();
+        expect(globalDocument.enabled).toBe(false);
+        expect(getStateStoreStatus().unsafe).toBe(false);
     });
 });

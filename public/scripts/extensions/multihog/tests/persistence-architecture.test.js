@@ -126,6 +126,21 @@ describe('SQLite-only persistence architecture', () => {
         expect(companion).toContain('persistCompanionState(chatId)');
     });
 
+    it('saves panel and editor edits by owning field and debounces high-frequency inputs', () => {
+        const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+        const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const editors = readFileSync(new URL('../ui-editors.js', import.meta.url), 'utf8');
+        expect(store).toContain('export function saveSettingsFieldsDebounced(keys, delay = 600)');
+        expect(store).toContain('await drainOwnedFieldsNow();');
+        expect(panel.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
+        expect(editors.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
+        expect(editors).toContain("persistEditorFieldsDebounced(['categoryRenderOptions'], 'Category appearance')");
+        expect(editors).toContain("persistEditorFieldsDebounced(['modulePageSizes'], 'Module page size')");
+        expect(editors).toContain('CUSTOM_MODULE_FIELDS');
+        expect(editors).toContain("persistEditorFields([presetsKey, _activeKey], 'Section preset')");
+        expect(editors).toContain("persistEditorFields([settingsKey, 'routerModules']");
+    });
+
     it('commits dungeon reveal and map-updater direct fields without a full settings save', () => {
         const panel = readFileSync(new URL('../src/ui/panel/dungeon-map-panel.js', import.meta.url), 'utf8');
         expect(panel).toContain('persistDungeonRevealState()');

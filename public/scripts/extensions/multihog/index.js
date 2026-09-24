@@ -60,6 +60,7 @@ import {
     initializeSqliteStateStore,
     markStateDirty,
     saveMemoDocument,
+    saveSettingsFieldsDebounced,
     installDatabaseChatChangeGuard,
     ensureDatabaseCampaignLoaded,
 } from './src/state/sqlite-state-store.js';
@@ -230,7 +231,20 @@ function notifyMapEvolutionPassResult(result) {
     else toastr.error('Could not apply a valid evolution update.', 'Map Evolution');
 }
 
-function persistMapEvolutionSelectedRootsFromUi() {
+async function persistMapAgentFields(keys, delay = 0) {
+    try {
+        // The same owned-field queue handles typing and resets, so a queued
+        // pre-reset draft cannot later overwrite the immediate reset value.
+        await saveSettingsFieldsDebounced(keys, delay);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] Map agent settings could not be saved:', error);
+        toastr.error('Map agent settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
+async function persistMapEvolutionSelectedRootsFromUi() {
     const roots = [];
     $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
         const root = String($(this).attr('data-site-root') || '').trim();
@@ -238,10 +252,7 @@ function persistMapEvolutionSelectedRootsFromUi() {
     });
     const settings = getSettings();
     settings.mapEvolutionSelectedRoots = roots;
-    // This discrete campaign choice must reach disk before an immediate F5 can
-    // cancel SillyTavern's normal debounced settings write.
-    void saveSettings(true);
-    return roots;
+    return await persistMapAgentFields(['mapEvolutionSelectedRoots']) ? roots : null;
 }
 
 function persistMapEvolutionIntervalOverrideFromUi(siteRoot, rawValue) {
@@ -251,8 +262,7 @@ function persistMapEvolutionIntervalOverrideFromUi(siteRoot, rawValue) {
         siteRoot,
         String(rawValue || '').trim(),
     );
-    void saveSettings(true);
-    if (settings.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+    void persistMapAgentFields(['mapEvolutionIntervalHoursBySite']);
     updateMapEvolutionScheduleDisplay();
 }
 
@@ -4901,59 +4911,57 @@ export const multihogReady = (async function init() {
         syncMapArchitectOpenerNestedVisibility(settings.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
         $('input[name="rpg_map_architect_opener"], input[name="rpg_map_architect_opener_components"]').on('change', function () {
             settings.mapArchitectOpener = normalizeMapArchitectOpener($(this).val());
-            saveSettings();
+            void persistMapAgentFields(['mapArchitectOpener']);
             scheduleAutoApply();
             applyMapArchitectOpenerToUi(settings.mapArchitectOpener);
         });
         $('#rpg_map_architect_lookback').val(settings.mapArchitectLookback ?? 12).on('change', function () {
             settings.mapArchitectLookback = Math.max(0, Math.min(100, parseInt(String($(this).val()), 10) || 0));
             $(this).val(settings.mapArchitectLookback);
-            saveSettings();
+            void persistMapAgentFields(['mapArchitectLookback']);
         });
         $('#rpg_map_architect_max_tokens').val(settings.mapArchitectMaxTokens ?? 25000).on('change', function () {
             settings.mapArchitectMaxTokens = Math.max(1000, Math.min(32000, parseInt(String($(this).val()), 10) || 25000));
             $(this).val(settings.mapArchitectMaxTokens);
-            saveSettings();
+            void persistMapAgentFields(['mapArchitectMaxTokens']);
         });
         $('#rpg_map_architect_system_prompt').val(settings.mapArchitectSystemPrompt || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT).on('input', function () {
             settings.mapArchitectSystemPrompt = String($(this).val() || '');
-            saveSettings();
+            void persistMapAgentFields(['mapArchitectSystemPrompt'], 600);
         });
-        $('#rpg_map_architect_reset_prompt').on('click', function () {
+        $('#rpg_map_architect_reset_prompt').on('click', async function () {
             settings.mapArchitectSystemPrompt = DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT;
             $('#rpg_map_architect_system_prompt').val(settings.mapArchitectSystemPrompt);
-            saveSettings();
-            toastr['success']('Map Architect prompt reset.');
+            if (await persistMapAgentFields(['mapArchitectSystemPrompt'])) toastr['success']('Map Architect prompt reset.');
         });
         $('#rpg_map_updater_enabled').prop('checked', settings.mapUpdaterEnabled !== false).on('change', function () {
             settings.mapUpdaterEnabled = !!$(this).prop('checked');
             $('#rt-agent-map-updater-run-every').closest('div').toggle(settings.mapUpdaterEnabled !== false);
-            saveSettings();
+            void persistMapAgentFields(['mapUpdaterEnabled']);
         });
         $('#rpg_map_updater_run_every').val(settings.mapUpdaterRunEvery ?? 1).on('change', function () {
             settings.mapUpdaterRunEvery = Math.max(1, Math.min(50, parseInt(String($(this).val()), 10) || 1));
             $(this).val(settings.mapUpdaterRunEvery);
             $('#rt-agent-map-updater-run-every').val(settings.mapUpdaterRunEvery);
-            saveSettings();
+            void persistMapAgentFields(['mapUpdaterRunEvery']);
         });
         $('#rpg_map_updater_max_tokens').val(settings.mapUpdaterMaxTokens ?? 25000).on('change', function () {
             settings.mapUpdaterMaxTokens = Math.max(1000, Math.min(32000, parseInt(String($(this).val()), 10) || 25000));
             $(this).val(settings.mapUpdaterMaxTokens);
-            saveSettings();
+            void persistMapAgentFields(['mapUpdaterMaxTokens']);
         });
         $('#rpg_map_updater_system_prompt').val(settings.mapUpdaterSystemPrompt || DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).on('input', function () {
             settings.mapUpdaterSystemPrompt = String($(this).val() || '');
-            saveSettings();
+            void persistMapAgentFields(['mapUpdaterSystemPrompt'], 600);
         });
-        $('#rpg_map_updater_reset_prompt').on('click', function () {
+        $('#rpg_map_updater_reset_prompt').on('click', async function () {
             settings.mapUpdaterSystemPrompt = DEFAULT_MAP_UPDATER_SYSTEM_PROMPT;
             $('#rpg_map_updater_system_prompt').val(settings.mapUpdaterSystemPrompt);
-            saveSettings();
-            toastr['success']('Map Updater prompt reset.');
+            if (await persistMapAgentFields(['mapUpdaterSystemPrompt'])) toastr['success']('Map Updater prompt reset.');
         });
         $('#rpg_map_evolution_enabled').prop('checked', settings.mapEvolutionEnabled !== false).on('change', function () {
             settings.mapEvolutionEnabled = !!$(this).prop('checked');
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionEnabled']);
             if (typeof runtimeState.updateAgentMapEvolutionStatusRef === 'function') {
                 runtimeState.updateAgentMapEvolutionStatusRef();
             }
@@ -4961,7 +4969,7 @@ export const multihogReady = (async function init() {
         $('#rpg_map_evolution_interval_hours').val(settings.mapEvolutionIntervalHours ?? 8).on('change', function () {
             settings.mapEvolutionIntervalHours = Math.max(1, Math.min(168, parseInt(String($(this).val()), 10) || 8));
             $(this).val(settings.mapEvolutionIntervalHours);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionIntervalHours']);
             updateMapEvolutionScheduleDisplay();
             $('#rt-agent-map-evo-interval').val(settings.mapEvolutionIntervalHours);
             void refreshMapEvolutionSelectedList();
@@ -4970,7 +4978,7 @@ export const multihogReady = (async function init() {
             const parsed = parseInt(String($(this).val()), 10);
             settings.mapEvolutionOnSiteIntervalHours = Math.max(0, Math.min(168, Number.isFinite(parsed) ? parsed : 1));
             $(this).val(settings.mapEvolutionOnSiteIntervalHours);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionOnSiteIntervalHours']);
             updateMapEvolutionScheduleDisplay();
             $('#rt-agent-map-evo-onsite-interval').val(settings.mapEvolutionOnSiteIntervalHours);
             void refreshMapEvolutionSelectedList();
@@ -4979,7 +4987,7 @@ export const multihogReady = (async function init() {
             const parsed = parseInt(String($(this).val()), 10);
             settings.mapEvolutionOnSiteIntervalMinutes = Math.max(0, Math.min(59, Number.isFinite(parsed) ? parsed : 0));
             $(this).val(settings.mapEvolutionOnSiteIntervalMinutes);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionOnSiteIntervalMinutes']);
             updateMapEvolutionScheduleDisplay();
             $('#rt-agent-map-evo-onsite-minutes').val(settings.mapEvolutionOnSiteIntervalMinutes);
             void refreshMapEvolutionSelectedList();
@@ -4987,44 +4995,44 @@ export const multihogReady = (async function init() {
         $('#rpg_map_evolution_onsite_preset').val(settings.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic').on('change', function () {
             settings.mapEvolutionOnSitePreset = String($(this).val() || '') === 'standard' ? 'standard' : 'dynamic';
             $(this).val(settings.mapEvolutionOnSitePreset);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionOnSitePreset']);
         });
         $('#rpg_map_evolution_lookback').val(settings.mapEvolutionLookback ?? 20).on('change', function () {
             settings.mapEvolutionLookback = Math.max(0, Math.min(100, parseInt(String($(this).val()), 10) || 0));
             $(this).val(settings.mapEvolutionLookback);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionLookback']);
         });
         $('#rpg_map_evolution_max_tokens').val(settings.mapEvolutionMaxTokens ?? 25000).on('change', function () {
             settings.mapEvolutionMaxTokens = Math.max(1000, Math.min(32000, parseInt(String($(this).val()), 10) || 25000));
             $(this).val(settings.mapEvolutionMaxTokens);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionMaxTokens']);
         });
         $('#rpg_map_evolution_compress_enabled').prop('checked', settings.mapEvolutionCompressEnabled !== false).on('change', function () {
             settings.mapEvolutionCompressEnabled = !!$(this).prop('checked');
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionCompressEnabled']);
         });
         $('#rpg_map_evolution_compress_threshold').val(settings.mapEvolutionCompressThreshold ?? 10000).on('change', function () {
             const n = Math.floor(parseInt(String($(this).val()), 10));
             settings.mapEvolutionCompressThreshold = Number.isFinite(n) ? Math.max(500, Math.min(100000, n)) : 10000;
             $(this).val(settings.mapEvolutionCompressThreshold);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionCompressThreshold']);
         });
         $('#rpg_map_evolution_narrator_commit_tokens').val(settings.mapEvolutionNarratorCommitTokens ?? 2000).on('change', function () {
             settings.mapEvolutionNarratorCommitTokens = normalizeMapEvolutionNarratorCommitTokens($(this).val());
             $(this).val(settings.mapEvolutionNarratorCommitTokens);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionNarratorCommitTokens']);
         });
         $('#rpg_map_evolution_world_report_lookback').val(settings.mapEvolutionWorldReportLookback ?? 5).on('change', function () {
             settings.mapEvolutionWorldReportLookback = Math.max(1, Math.min(20, parseInt(String($(this).val()), 10) || 5));
             $(this).val(settings.mapEvolutionWorldReportLookback);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionWorldReportLookback']);
         });
         applyMapEvolutionTickSettingsToUi(settings);
         $('#rpg_map_evolution_tick_scope').on('change', function () {
             settings.mapEvolutionTickScope = String($(this).val() || 'all');
             syncMapEvolutionTickRows(settings);
             void refreshMapEvolutionSelectedList();
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionTickScope']);
             if (typeof runtimeState.updateAgentMapEvolutionStatusRef === 'function') {
                 runtimeState.updateAgentMapEvolutionStatusRef();
             }
@@ -5033,12 +5041,12 @@ export const multihogReady = (async function init() {
             const parsed = parseInt(String($(this).val()), 10);
             settings.mapEvolutionTickCount = Math.max(0, Math.min(50, Number.isFinite(parsed) ? parsed : 2));
             $(this).val(settings.mapEvolutionTickCount);
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionTickCount']);
             $('#rt-agent-map-evo-tick-count').val(settings.mapEvolutionTickCount);
         });
         $('#rpg_map_evolution_tick_randomize').prop('checked', settings.mapEvolutionTickRandomize !== false).on('change', function () {
             settings.mapEvolutionTickRandomize = !!$(this).prop('checked');
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionTickRandomize']);
             $('#rt-agent-map-evo-tick-randomize').prop('checked', settings.mapEvolutionTickRandomize);
         });
         $('#rpg_map_evolution_selected_refresh').on('click', function () {
@@ -5046,11 +5054,11 @@ export const multihogReady = (async function init() {
         });
         $('#rpg_map_evolution_selected_all').on('click', function () {
             $('#rpg_map_evolution_selected_list input[type="checkbox"]').prop('checked', true);
-            persistMapEvolutionSelectedRootsFromUi();
+            void persistMapEvolutionSelectedRootsFromUi();
         });
         $('#rpg_map_evolution_selected_none').on('click', function () {
             $('#rpg_map_evolution_selected_list input[type="checkbox"]').prop('checked', false);
-            persistMapEvolutionSelectedRootsFromUi();
+            void persistMapEvolutionSelectedRootsFromUi();
         });
         $('#rpg_map_evolution_selected_current').on('click', async function () {
             const sites = await listMappedEvolutionSites();
@@ -5062,10 +5070,11 @@ export const multihogReady = (async function init() {
             $('#rpg_map_evolution_selected_list input[type="checkbox"]').each(function () {
                 $(this).prop('checked', String($(this).attr('data-site-root') || '') === current.siteRoot);
             });
-            persistMapEvolutionSelectedRootsFromUi();
+            void persistMapEvolutionSelectedRootsFromUi();
         });
         $('#rpg_map_evolution_evolve_now').on('click', async function () {
-            const roots = persistMapEvolutionSelectedRootsFromUi();
+            const roots = await persistMapEvolutionSelectedRootsFromUi();
+            if (!roots) return;
             if (!roots.length) {
                 toastr.warning('Check at least one mapped site.', 'Map Evolution');
                 return;
@@ -5139,16 +5148,14 @@ export const multihogReady = (async function init() {
                 return;
             }
             s.mapEvolutionLastFiredBySite = stamps;
-            saveSettings();
-            if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+            if (!await persistMapAgentFields(['mapEvolutionLastFiredBySite'])) return;
             updateMapEvolutionScheduleDisplay();
             toastr['success'](`Next interval tick set to ${fmtHint(parsedNextMins)}.`, 'Map Evolution');
         });
-        $('#rpg_map_evolution_reset_timeline').on('click', function () {
+        $('#rpg_map_evolution_reset_timeline').on('click', async function () {
             const s = getSettings();
             s.mapEvolutionLastFiredBySite = {};
-            saveSettings();
-            if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+            if (!await persistMapAgentFields(['mapEvolutionLastFiredBySite'])) return;
             updateMapEvolutionScheduleDisplay();
             toastr['info']('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
         });
@@ -5158,23 +5165,21 @@ export const multihogReady = (async function init() {
         });
         $('#rpg_map_evolution_system_prompt').val(settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).on('input', function () {
             settings.mapEvolutionSystemPrompt = String($(this).val() || '');
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionSystemPrompt'], 600);
         });
-        $('#rpg_map_evolution_reset_prompt').on('click', function () {
+        $('#rpg_map_evolution_reset_prompt').on('click', async function () {
             settings.mapEvolutionSystemPrompt = DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT;
             $('#rpg_map_evolution_system_prompt').val(settings.mapEvolutionSystemPrompt);
-            saveSettings();
-            toastr['success']('Map Evolution prompt reset.');
+            if (await persistMapAgentFields(['mapEvolutionSystemPrompt'])) toastr['success']('Map Evolution prompt reset.');
         });
         $('#rpg_map_evolution_compress_prompt').val(settings.mapEvolutionCompressSystemPrompt || DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT).on('input', function () {
             settings.mapEvolutionCompressSystemPrompt = String($(this).val() || '');
-            saveSettings();
+            void persistMapAgentFields(['mapEvolutionCompressSystemPrompt'], 600);
         });
-        $('#rpg_map_evolution_reset_compress_prompt').on('click', function () {
+        $('#rpg_map_evolution_reset_compress_prompt').on('click', async function () {
             settings.mapEvolutionCompressSystemPrompt = DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT;
             $('#rpg_map_evolution_compress_prompt').val(settings.mapEvolutionCompressSystemPrompt);
-            saveSettings();
-            toastr['success']('Map Evolution history compression prompt reset.');
+            if (await persistMapAgentFields(['mapEvolutionCompressSystemPrompt'])) toastr['success']('Map Evolution history compression prompt reset.');
         });
 
         function hasPendingPromptDefaultsUpdate(settings = getSettings()) {

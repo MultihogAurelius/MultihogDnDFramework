@@ -174,4 +174,18 @@ describe('SQLite-only persistence architecture', () => {
         expect(panel).not.toContain('saveSettings');
         expect(panel).not.toContain('saveChatState');
     });
+
+    it('persists map-agent controls by owning field and awaits manual-run selections', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const mapControls = source.slice(
+            source.indexOf("$('input[name=\"rpg_map_architect_opener\"]"),
+            source.indexOf('function hasPendingPromptDefaultsUpdate'),
+        );
+        expect(mapControls).not.toContain('saveSettings(');
+        expect(mapControls).not.toContain('saveChatState(');
+        expect(mapControls).toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
+        expect(mapControls).toContain("persistMapAgentFields(['mapEvolutionSystemPrompt'], 600)");
+        expect(mapControls).toContain('const roots = await persistMapEvolutionSelectedRootsFromUi()');
+        expect(source).toContain("await saveSettingsFieldsDebounced(keys, delay)");
+    });
 });

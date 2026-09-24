@@ -3185,30 +3185,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:persistmapevolutionintervaloverridefromui:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "persistMapEvolutionIntervalOverrideFromUi",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:persistmapevolutionintervaloverridefromui:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "persistMapEvolutionIntervalOverrideFromUi",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:index-js:updatemapevolutionscheduledisplay:updateAgentMapEvolutionStatusRef:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -4659,54 +4635,6 @@
       "owningController": "map-evolution",
       "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef()",
       "occurrenceIndex": 3
-    },
-    {
-      "id": "runtime-state:index-js:rpg-map-evolution-btn-override-next:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_map_evolution_btn_override_next",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:rpg-map-evolution-btn-override-next:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_map_evolution_btn_override_next",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:rpg-map-evolution-reset-timeline:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_map_evolution_reset_timeline",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:rpg-map-evolution-reset-timeline:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_map_evolution_reset_timeline",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:index-js:init:renderAgentModules:reader:0",

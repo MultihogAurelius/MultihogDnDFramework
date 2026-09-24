@@ -338,6 +338,54 @@ describe('tracker-only memo persistence', () => {
         expect(getRuntimeSettings().routerMaxActivations).toBe(8);
     });
 
+    it('replaces a queued prompt draft with an immediate reset of the same field', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().mapEvolutionSystemPrompt = 'draft prompt';
+        const draft = saveSettingsFieldsDebounced(['mapEvolutionSystemPrompt'], 60_000);
+        getRuntimeSettings().mapEvolutionSystemPrompt = 'reset prompt';
+        const reset = saveSettingsFieldsDebounced(['mapEvolutionSystemPrompt'], 0);
+        await Promise.all([draft, reset]);
+        const commits = requests.filter(request => request.url === '/api/multihog/global/commit');
+        expect(commits).toHaveLength(1);
+        expect(commits[0].body.operations).toContainEqual({
+            type: 'set', path: 'mapEvolutionSystemPrompt', value: 'reset prompt',
+        });
+        expect(getRuntimeSettings().mapEvolutionSystemPrompt).toBe('reset prompt');
+    });
+
+    it('routes map control edits to global, map, and scheduler authorities without snapshots', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.mapUpdaterEnabled = false;
+        settings.mapEvolutionSelectedRoots = ['Old Ward'];
+        settings.mapEvolutionLastFiredBySite = { 'Old Ward': 'Day 2, 08:00' };
+        await saveSettingsFieldsDebounced([
+            'mapUpdaterEnabled', 'mapEvolutionSelectedRoots', 'mapEvolutionLastFiredBySite',
+        ], 0);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(3);
+        expect(commits).toContainEqual(expect.objectContaining({
+            url: '/api/multihog/global/commit',
+            body: expect.objectContaining({
+                operations: expect.arrayContaining([{ type: 'set', path: 'mapUpdaterEnabled', value: false }]),
+            }),
+        }));
+        expect(commits).toContainEqual(expect.objectContaining({
+            url: '/api/multihog/campaign/commit',
+            body: expect.objectContaining({
+                chatId: 'chat-uuid', component: 'map',
+                operations: [{ type: 'set', path: 'mapEvolutionSelectedRoots', value: ['Old Ward'] }],
+            }),
+        }));
+        expect(commits).toContainEqual(expect.objectContaining({
+            url: '/api/multihog/campaign/commit',
+            body: expect.objectContaining({
+                chatId: 'chat-uuid', component: 'scheduler',
+                operations: [{ type: 'set', path: 'mapEvolutionLastFiredBySite', value: { 'Old Ward': 'Day 2, 08:00' } }],
+            }),
+        }));
+    });
+
     it('rejects a mixed invalid debounce request without staging its valid fields', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().routerLookback = 9;

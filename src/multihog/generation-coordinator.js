@@ -1,10 +1,11 @@
 import { createCreateAreaMapTool } from './map-architect-executor.js';
+import { MultihogStateError } from './errors.js';
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { DETERMINISTIC_POST_TURN_KINDS, executePostTurnJob } from './post-turn-executor.js';
 import { executeMapUpdaterJob, MAP_UPDATER_LEASE_MS } from './map-updater-executor.js';
 import { executeMapEvolutionJob, MAP_EVOLUTION_LEASE_MS } from './map-evolution-executor.js';
 import { executeLorebookAgentJob, LOREBOOK_AGENT_LEASE_MS } from './lorebook-agent-executor.js';
-import { redactSecrets } from './provider-dispatch.js';
+import { redactSecrets, resolveGenerationSecrets } from './provider-dispatch.js';
 import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
 import { executeUtilityGeneration, UTILITY_GENERATION_LEASE_MS } from './utility-generation-executor.js';
 import {
@@ -44,6 +45,27 @@ export class GenerationCoordinator {
         return Boolean(this.provider && this.chats && this.directories);
     }
 
+    #safeJobErrorMessage(error, job) {
+        if (!(error instanceof MultihogStateError)) {
+            return 'Generation failed unexpectedly; details withheld to protect credentials.';
+        }
+        try {
+            const run = this.repository.getGenerationRun(job.runId);
+            const secrets = resolveGenerationSecrets(this.directories, run.profile?.secretRefs, {
+                readSecret: this.readSecret,
+            });
+            return redactSecrets(String(error?.message || error), secrets);
+        } catch {
+            return 'Generation failed; error details were withheld because credentials could not be redacted safely.';
+        }
+    }
+
+    #safeJobError(error, job, fallbackCode) {
+        const code = error instanceof MultihogStateError && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+            ? error.code : fallbackCode;
+        return { code, message: this.#safeJobErrorMessage(error, job) };
+    }
+
     runOnce({ limit = 25 } = {}) {
         let completed = 0;
         while (completed < limit) {
@@ -59,7 +81,7 @@ export class GenerationCoordinator {
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: { code: error.code || 'GENERATION_CONTEXT_FAILED', message: error.message },
+                    error: this.#safeJobError(error, job, 'GENERATION_CONTEXT_FAILED'),
                 });
             }
             completed++;
@@ -79,7 +101,7 @@ export class GenerationCoordinator {
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: { code: error.code || 'POST_TURN_FAILED', message: error.message },
+                    error: this.#safeJobError(error, job, 'POST_TURN_FAILED'),
                 });
             }
             completed++;
@@ -180,10 +202,7 @@ export class GenerationCoordinator {
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: {
-                        code: error.code || 'NARRATOR_EXECUTION_FAILED',
-                        message: redactSecrets(error.message, {}),
-                    },
+                    error: this.#safeJobError(error, job, 'NARRATOR_EXECUTION_FAILED'),
                 });
             } catch (completeError) {
                 if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
@@ -211,10 +230,7 @@ export class GenerationCoordinator {
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: {
-                        code: error.code || 'STATE_TRACKER_EXECUTION_FAILED',
-                        message: redactSecrets(error.message, {}),
-                    },
+                    error: this.#safeJobError(error, job, 'STATE_TRACKER_EXECUTION_FAILED'),
                 });
             } catch (completeError) {
                 if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
@@ -242,10 +258,7 @@ export class GenerationCoordinator {
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: {
-                        code: error.code || 'MAP_UPDATER_EXECUTION_FAILED',
-                        message: redactSecrets(error.message, {}),
-                    },
+                    error: this.#safeJobError(error, job, 'MAP_UPDATER_EXECUTION_FAILED'),
                 });
             } catch (completeError) {
                 if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
@@ -288,7 +301,7 @@ export class GenerationCoordinator {
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: { code: error.code || fallbackCode, message: redactSecrets(error.message, {}) },
+                    error: this.#safeJobError(error, job, fallbackCode),
                 });
             } catch (completeError) {
                 if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {

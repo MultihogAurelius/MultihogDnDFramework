@@ -9,6 +9,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { MultihogStateError } from '../src/multihog/errors.js';
 import { executeNarratorJob } from '../src/multihog/narrator-executor.js';
 import {
     composeNarratorMessages,
@@ -205,6 +206,49 @@ describe('server-owned Narrator execution', () => {
         await worker.waitForIdle();
         expect(chats.getChat(chat.chatId).messages.filter(message => !message.is_user)).toHaveLength(1);
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('A committed reply.');
+        expect(serializedAuthority()).not.toContain(SECRET);
+    });
+
+    test('redacts coordinator-level failures before persisting job errors', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        const worker = coordinator(scriptedProvider([]), {
+            testHooks: {
+                beforeDispatch() {
+                    const error = new Error(`provider detail included ${SECRET}`);
+                    error.code = `LEAK_${SECRET}`;
+                    throw error;
+                },
+            },
+        });
+        await worker.waitForIdle();
+        const narrator = multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator');
+        expect(narrator).toMatchObject({
+            status: 'waiting_retry',
+            error: {
+                code: 'NARRATOR_EXECUTION_FAILED',
+                message: 'Generation failed unexpectedly; details withheld to protect credentials.',
+            },
+        });
+        expect(serializedAuthority()).not.toContain(SECRET);
+    });
+
+    test('keeps actionable typed errors while redacting server-resolved credentials', async () => {
+        const queued = queue();
+        queuedRunId = queued.runId;
+        const worker = coordinator(scriptedProvider([]), {
+            testHooks: {
+                beforeDispatch() {
+                    throw new MultihogStateError(`Provider rejected ${SECRET}`, 'PROVIDER_DISPATCH_FAILED', 502);
+                },
+            },
+        });
+        await worker.waitForIdle();
+        const narrator = multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator');
+        expect(narrator).toMatchObject({
+            status: 'waiting_retry',
+            error: { code: 'PROVIDER_DISPATCH_FAILED', message: 'Provider rejected [redacted]' },
+        });
         expect(serializedAuthority()).not.toContain(SECRET);
     });
 

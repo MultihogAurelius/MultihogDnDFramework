@@ -129,10 +129,36 @@ describe('server-owned utility generation', () => {
             }
         }
         expect(multihog.getUtilityRun(queued.runId)).toMatchObject({
-            status: 'failed', attempts: 4, error: { code: 'UTILITY_GENERATION_FAILED', message: 'provider down' },
+            status: 'failed', attempts: 4,
+            error: {
+                code: 'UTILITY_GENERATION_FAILED',
+                message: 'Utility generation failed unexpectedly; details withheld to protect credentials.',
+            },
         });
         expect(multihog.getJobsStatus({ chatId: chat.chatId })).toMatchObject({
             generationReady: true, requiredPending: 0,
         });
+    });
+
+    test('does not persist secrets from untrusted provider exceptions', async () => {
+        const secret = 'secret-value';
+        const queued = multihog.queueUtilityRun(request());
+        const provider = { async *dispatch() {
+            const error = new Error(`Provider failed with ${secret}`);
+            error.code = `LEAK_${secret}`;
+            error.details = { authorization: secret };
+            throw error;
+        } };
+        const coordinator = new GenerationCoordinator(multihog, {
+            chats, directories, provider, readSecret: () => secret, pollIntervalMs: 1_000_000,
+        });
+        expect(coordinator.runOnce()).toBe(1);
+        await coordinator.waitForIdle();
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.error).toEqual({
+            code: 'UTILITY_GENERATION_FAILED',
+            message: 'Utility generation failed unexpectedly; details withheld to protect credentials.',
+        });
+        expect(JSON.stringify(run.error)).not.toContain(secret);
     });
 });

@@ -80,11 +80,17 @@ export async function executeUtilityGeneration({
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output });
     } catch (error) {
         if (signal?.aborted || error?.name === 'AbortError') return repository.getUtilityRun(run.id);
-        const safeError = {
-            code: error.code || 'UTILITY_GENERATION_FAILED',
-            message: redactSecrets(error.message, secrets),
-        };
-        if (error.details) safeError.details = redactSecrets(error.details, secrets);
+        const trusted = error instanceof MultihogStateError;
+        const safeError = trusted
+            ? {
+                code: /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code) ? error.code : 'UTILITY_GENERATION_FAILED',
+                message: redactSecrets(error.message, secrets),
+            }
+            : {
+                code: 'UTILITY_GENERATION_FAILED',
+                message: 'Utility generation failed unexpectedly; details withheld to protect credentials.',
+            };
+        if (trusted && error.details) safeError.details = redactSecrets(error.details, secrets);
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, error: safeError });
     }
 }

@@ -9,6 +9,14 @@ import { renderMapEvolutionHistoryHtml } from '../src/ui/panel/dungeon-map-panel
 import { runtimeState } from '../src/app/runtime-state.js';
 
 describe('panel builder', () => {
+    it('commits Lorebook Agent module definitions without a whole-settings save', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const editor = source.split('const persistRouterDefinition =')[1]?.split('const maxAct =')[0] || '';
+        expect(editor).toContain("persistRouterDefinition('routerModules')");
+        expect(editor).toContain("persistRouterDefinition('routerCustomTags')");
+        expect(editor).not.toMatch(/\bsaveSettings\s*\(/);
+    });
+
     it('loads independently from the application entry point', () => {
         expect(typeof createPanel).toBe('function');
         expect(runtimeState).toMatchObject({

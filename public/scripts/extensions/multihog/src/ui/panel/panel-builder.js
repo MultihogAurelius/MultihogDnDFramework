@@ -24,6 +24,7 @@ import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
 import { clearMemoAndMapHistory, getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
+import { saveGlobalFields } from '../../state/sqlite-state-store.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName, getNpcLibrary, sanitizeNpcLibraryRecords } from '../../../npc-library-lib.js';
@@ -5470,6 +5471,13 @@ ${namingRule}`;
             return bar;
         };
 
+        const persistRouterDefinition = (field) => {
+            void saveGlobalFields([field]).catch(error => {
+                console.error(`[Multihog] Could not save Lorebook Agent ${field}:`, error);
+                toastr.error('Lorebook Agent settings were not saved. Reload before editing again.', 'Lorebook Agent');
+            });
+        };
+
         const renderAgentModules = () => {
             const s = getSettings();
             const list = agentPanel.querySelector('#rt-agent-stock-modules-list');
@@ -5499,7 +5507,7 @@ ${namingRule}`;
                 header.querySelector('.rt-agent-module-check').addEventListener('change', (e) => {
                     const st = getSettings();
                     st.routerModules[id].enabled = (/** @type {HTMLInputElement} */ (e.target)).checked;
-                    saveSettings();
+                    persistRouterDefinition('routerModules');
                 });
                 header.querySelector('.rt-agent-module-reset').addEventListener('click', () => {
                     if (confirm(`Reset ${id.toUpperCase()} module slots and instruction to default?`)) {
@@ -5511,7 +5519,7 @@ ${namingRule}`;
                                 st.routerModules[id].instruction = DEFAULT_MODULES[id].instruction;
                             }
                             if (DEFAULT_MODULES[id].format != null) st.routerModules[id].format = DEFAULT_MODULES[id].format;
-                            saveSettings();
+                            persistRouterDefinition('routerModules');
                             renderAgentModules();
                         }
                     }
@@ -5521,7 +5529,7 @@ ${namingRule}`;
                 row.appendChild(buildSlotBar(config.tag, config.format || 'Name | Description | Keywords', (nf) => {
                     const st = getSettings();
                     st.routerModules[id].format = nf;
-                    saveSettings();
+                    persistRouterDefinition('routerModules');
                 }));
 
                 const inst = document.createElement('textarea');
@@ -5532,7 +5540,7 @@ ${namingRule}`;
                 inst.addEventListener('change', () => {
                     const st = getSettings();
                     st.routerModules[id].instruction = inst.value;
-                    saveSettings();
+                    persistRouterDefinition('routerModules');
                 });
                 row.appendChild(inst);
                 list.appendChild(row);
@@ -5563,7 +5571,7 @@ ${namingRule}`;
                 tagInp.addEventListener('change', () => {
                     const st = getSettings();
                     st.routerCustomTags[idx].tag = tagInp.value.toUpperCase();
-                    saveSettings();
+                    persistRouterDefinition('routerCustomTags');
                     renderAgentCustomTags();
                 });
                 header.appendChild(tagInp);
@@ -5587,7 +5595,7 @@ ${namingRule}`;
                 delBtn.addEventListener('click', () => {
                     const st = getSettings();
                     st.routerCustomTags.splice(idx, 1);
-                    saveSettings();
+                    persistRouterDefinition('routerCustomTags');
                     renderAgentCustomTags();
                 });
                 header.appendChild(delBtn);
@@ -5596,7 +5604,7 @@ ${namingRule}`;
                 row.appendChild(buildSlotBar(tag.tag || 'CUSTOM', fmt, (nf) => {
                     const st = getSettings();
                     st.routerCustomTags[idx].format = nf;
-                    saveSettings();
+                    persistRouterDefinition('routerCustomTags');
                 }));
 
                 const inst = document.createElement('textarea');
@@ -5608,7 +5616,7 @@ ${namingRule}`;
                 inst.addEventListener('change', () => {
                     const st = getSettings();
                     st.routerCustomTags[idx].instruction = inst.value;
-                    saveSettings();
+                    persistRouterDefinition('routerCustomTags');
                 });
                 row.appendChild(inst);
                 list.appendChild(row);
@@ -5621,7 +5629,7 @@ ${namingRule}`;
                 const s = getSettings();
                 if (!s.routerCustomTags) s.routerCustomTags = [];
                 s.routerCustomTags.push({ tag: 'NEW_TAG', instruction: 'New instructions...', format: 'Name | Description | Keywords' });
-                saveSettings();
+                persistRouterDefinition('routerCustomTags');
                 renderAgentCustomTags();
             });
         }

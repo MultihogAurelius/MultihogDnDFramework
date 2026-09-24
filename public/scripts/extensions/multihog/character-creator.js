@@ -1,9 +1,10 @@
-import { getSettings, saveChatState, DEFAULT_PC_SECTIONS } from './state-manager.js';
+import { getSettings, DEFAULT_PC_SECTIONS } from './state-manager.js';
 import { sendStateRequest } from './llm-client.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
-import { getRequestHeaders } from '../../../script.js';
-import { saveSettings, sendDirectPrompt, refreshAgentManifestNow, refreshRenderedView, syncTimeFormatSettingsUi } from './src/app/runtime-bridge.js';
+import { getRequestHeaders, saveSettings as saveNativeSettings } from '../../../script.js';
+import { sendDirectPrompt, refreshAgentManifestNow, refreshRenderedView, syncTimeFormatSettingsUi } from './src/app/runtime-bridge.js';
+import { saveCampaignFields, saveGlobalFields } from './src/state/sqlite-state-store.js';
 import { openPcSectionEditor } from './ui-editors.js';
 import {
     buildNameOnlyPersonaIdentity,
@@ -312,7 +313,7 @@ export async function addPlayerCardToLorebookAgent(name, bio, wordCount = 150) {
         wordCount: wordCount || 100,
         timestamp: Date.now(),
     };
-    saveChatState(currentChatId);
+    await saveCampaignFields(['playerCharacter'], { chatId: currentChatId });
     // The card is ready as soon as it is stored above. Campaign Records can be
     // rebuilding a large lorebook or Scene View, so never make the approval UI
     // wait for that unrelated work to finish.
@@ -407,7 +408,9 @@ export function applyCharacterCreatorDraft(panel, draft, populateClasses) {
 /** @param {HTMLElement} panel */
 export function saveCharacterCreatorDraft(panel) {
     getSettings().characterCreatorDraft = collectCharacterCreatorDraft(panel);
-    saveSettings();
+    void saveGlobalFields(['characterCreatorDraft']).catch(error => {
+        console.error('[Character Creator] Could not save draft:', error);
+    });
 }
 
 /**
@@ -447,7 +450,9 @@ export function resetCharacterCreatorFields(panel, populateClasses) {
     const wordsCustom = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-persona-words-custom'));
     if (wordsSelect) wordsSelect.value = '150';
     if (wordsCustom) { wordsCustom.value = ''; wordsCustom.style.display = 'none'; }
-    saveSettings();
+    void saveGlobalFields(['characterCreatorDraft']).catch(error => {
+        console.error('[Character Creator] Could not clear draft:', error);
+    });
 }
 
 /** Resolve the live onboarding container after a render refresh. */
@@ -647,7 +652,9 @@ export function showCharacterRollPanel(el) {
             const preset = (st.characterCreatorPresets || []).find(p => p.id === id);
             if (!preset) return;
             st.characterCreatorPresets = st.characterCreatorPresets.filter(p => p.id !== id);
-            saveSettings();
+            void saveGlobalFields(['characterCreatorPresets']).catch(error => {
+                console.error('[Character Creator] Could not delete preset:', error);
+            });
             renderPresetPills();
             toastr['info'](`Preset "${preset.name}" deleted.`, 'Character Creator');
         });
@@ -689,7 +696,7 @@ export function showCharacterRollPanel(el) {
                 () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
             );
             st.characterCreatorPresets = result.presets;
-            saveSettings();
+            await saveGlobalFields(['characterCreatorPresets']);
             renderPresetPills();
             if (presetSelect) presetSelect.value = result.preset.id;
             toastr['success'](
@@ -725,7 +732,7 @@ async function handleCharRollGenerate(el, panel) {
     s.onboardingLevel = levelRawVal === 'none' ? 'none' : level;
     s.onboardingGearTier = gearTier;
     if (combatGuideCb) s.onboardingUseCombatScalingGuide = useCombatScalingGuide;
-    saveSettings();
+    await saveGlobalFields(['onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide']);
     const classSelect    = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#rt-cr-class'));
     const classRaw       = classSelect?.value || '__story__';
     const classOtherVal  = /** @type {HTMLInputElement} */ (panel.querySelector('#rt-cr-class-other'))?.value.trim()   || '';
@@ -921,7 +928,7 @@ async function injectAsSillyTavernPersona(name, options = {}) {
 
     await setUserAvatar(avatarId);
     setPersonaDescription();
-    await saveSettings();
+    await saveNativeSettings();
     await getUserAvatars(true, avatarId);
     return avatarId;
 }
@@ -1307,9 +1314,7 @@ ${worldCtx}`;
         }
         
         const currentChatId = SillyTavern.getContext().chatId;
-        if (currentChatId && typeof saveChatState === 'function') {
-            saveChatState(currentChatId);
-        }
+        if (currentChatId) await saveCampaignFields(['customPortraits'], { chatId: currentChatId });
         
         // Force an immediate synchronous re-render of the State Tracker 
         // now that the customPortraits object has the PC avatar.

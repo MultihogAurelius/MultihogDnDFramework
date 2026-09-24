@@ -205,18 +205,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:character-creator-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Character Creator: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:character-creator-js:module:sendDirectPrompt:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
@@ -265,30 +253,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:character-creator-js:savecharactercreatordraft:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "saveCharacterCreatorDraft",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Character Creator: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:resetcharactercreatorfields:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "resetCharacterCreatorFields",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Character Creator: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:character-creator-js:allbtngroups:syncTimeFormatSettingsUi:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
@@ -301,42 +265,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:character-creator-js:preset:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "preset",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Character Creator: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:showcharacterrollpanel:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "showCharacterRollPanel",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Character Creator: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:combatguidecb:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "combatGuideCb",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Character Creator: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:character-creator-js:handlecharrollgenerate:sendDirectPrompt:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
@@ -346,18 +274,6 @@
       "feature": "Character Creator: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
       "sourceMatch": "sendDirectPrompt(prompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(s), })",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:injectassillytavernpersona:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "injectAsSillyTavernPersona",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Character Creator: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
       "occurrenceIndex": 0
     },
     {

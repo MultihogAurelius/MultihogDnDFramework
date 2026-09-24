@@ -547,6 +547,9 @@ export function saveSettingsFieldsDebounced(keys, delay = 600) {
         .filter(Boolean);
     const defaults = buildDefaultSettings();
     for (const key of requested) {
+        if (['cyoaConfig', 'cyoaVisualConfig', 'gameCartridges', 'mapTheme', 'savedMapThemePresets'].includes(key)) {
+            throw new TypeError(`${key} requires its dedicated immediate save path.`);
+        }
         const component = campaignComponentForKey(key);
         if (!component) {
             if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
@@ -598,9 +601,28 @@ function ensureOwnedFieldDrain() {
                     if (!pendingOwnedFields.has(key)) pendingOwnedFields.set(key, field);
                 }
                 if (writable.length) {
-                    for (const [key, field] of writable) runtimeSettings[key] = field.value;
-                    const chatId = writable.find(([, field]) => field.chatId)?.[1].chatId || activeCampaignId;
-                    await saveSettingsFields(writable.map(([key]) => key), { chatId });
+                    const defaults = buildDefaultSettings();
+                    const campaignSnapshots = new Map();
+                    const globalSnapshot = {};
+                    for (const [key, field] of writable) {
+                        const component = campaignComponentForKey(key);
+                        const snapshot = field.value === undefined || JSON.stringify(field.value) === JSON.stringify(defaults[key])
+                            ? { present: false }
+                            : { present: true, value: field.value };
+                        if (component) {
+                            if (!campaignSnapshots.has(component)) campaignSnapshots.set(component, {});
+                            campaignSnapshots.get(component)[key] = snapshot;
+                        } else {
+                            globalSnapshot[key] = snapshot;
+                        }
+                    }
+                    await Promise.all([
+                        ...[...campaignSnapshots.entries()].map(([component, snapshot]) =>
+                            enqueueCampaignFieldOperations(activeCampaignId, component, snapshot)),
+                        ...(Object.keys(globalSnapshot).length ? [enqueueGlobalFieldOperations(globalSnapshot)] : []),
+                    ]);
+                    failed = null;
+                    statusListener({ unsafe: false });
                 }
                 if (mismatched.length) {
                     throw new Error('The campaign changed before its field save completed. Reload before editing.');

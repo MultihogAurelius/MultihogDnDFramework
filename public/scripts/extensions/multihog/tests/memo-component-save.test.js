@@ -327,6 +327,17 @@ describe('tracker-only memo persistence', () => {
         }
     });
 
+    it('does not overwrite a newer live value while draining an older captured edit', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().routerMaxActivations = 3;
+        const pending = saveSettingsFieldsDebounced(['routerMaxActivations'], 60_000);
+        getRuntimeSettings().routerMaxActivations = 8;
+        await flushStateSaves();
+        await pending;
+        expect(globalDocument.routerMaxActivations).toBe(3);
+        expect(getRuntimeSettings().routerMaxActivations).toBe(8);
+    });
+
     it('flushes a debounced field save before the delay elapses', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().routerLookback = 9;
@@ -358,8 +369,13 @@ describe('tracker-only memo persistence', () => {
         await flushStateSaves();
     });
 
-    it('keeps a failed debounced field save retryable without reporting success', async () => {
+    it('fails closed after an uncertain debounced write instead of replaying it automatically', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        let writesBlocked = false;
+        appStateClient.beginWrite.mockImplementation(() => {
+            if (writesBlocked) throw new Error('Writes are blocked until reload.');
+        });
+        appStateClient.failWrite.mockImplementation(() => { writesBlocked = true; });
         const original = appStateClient.post.getMockImplementation();
         appStateClient.post.mockImplementation(async (url, body) => {
             if (url === '/api/multihog/global/commit') {
@@ -374,8 +390,8 @@ describe('tracker-only memo persistence', () => {
         expect(getStateStoreStatus().unsafe).toBe(true);
         expect(globalDocument.enabled).toBeUndefined();
         appStateClient.post.mockImplementation(original);
-        await flushStateSaves();
-        expect(globalDocument.enabled).toBe(false);
-        expect(getStateStoreStatus().unsafe).toBe(false);
+        await expect(flushStateSaves()).rejects.toThrow('Writes are blocked until reload.');
+        expect(globalDocument.enabled).toBeUndefined();
+        expect(getStateStoreStatus().unsafe).toBe(true);
     });
 });

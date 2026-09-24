@@ -2,6 +2,7 @@ import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICON
 import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, saveChatState, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
 import { setLiveMainSyspromptText } from './src/state/main-prompt-owner.js';
 import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
+import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
 import { sendStateRequest, fetchOllamaModels, fetchOpenAIModels, testOpenAIConnection, getConnectionProfiles, isCombatActive } from './llm-client.js';
 import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, handleRelationshipSwipeChange, applyStateTrackerRelationshipCommands, resetRouterTick, getRouterTick, getMapUpdaterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
@@ -10354,36 +10355,7 @@ RULES:
         }
 
         function autoSelectRngToolsFromMode(s) {
-            if (!s.rngEnabled) {
-                s.rngToolD20 = false;
-                s.rngToolD100 = false;
-                s.rngQueueD20 = false;
-                s.rngQueueD100 = false;
-            } else if (s.diceFunctionTool === false) {
-                if (s.diceD100Mode) {
-                    s.rngToolD20 = false;
-                    s.rngToolD100 = false;
-                    s.rngQueueD20 = false;
-                    s.rngQueueD100 = true;
-                } else {
-                    s.rngToolD20 = false;
-                    s.rngToolD100 = false;
-                    s.rngQueueD20 = true;
-                    s.rngQueueD100 = false;
-                }
-            } else {
-                if (s.diceD100Mode) {
-                    s.rngToolD20 = false;
-                    s.rngToolD100 = true;
-                    s.rngQueueD20 = false;
-                    s.rngQueueD100 = true;
-                } else {
-                    s.rngToolD20 = true;
-                    s.rngToolD100 = false;
-                    s.rngQueueD20 = true;
-                    s.rngQueueD100 = false;
-                }
-            }
+            selectRngToolsFromMode(s);
             syncRngToolsUi(s);
         }
 

@@ -1,6 +1,7 @@
 import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
+import { selectRngToolsFromMode } from '../../state/rng-mode.js';
 import { setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { applyMapArchitectOpenerToUi, normalizeMapArchitectOpener, syncMapArchitectOpenerNestedVisibility } from '../../../map-architect-opener.js';
 
@@ -577,7 +578,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     settings.rngEnabled = false;
                     settings.diceFunctionTool = false;
                 }
-                autoSelectRngToolsFromMode(settings);
+                selectRngToolsFromMode(settings);
             });
         });
     });

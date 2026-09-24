@@ -44,6 +44,27 @@ describe('first-party server image service', () => {
         expect(fetchImpl).not.toHaveBeenCalled();
     });
 
+    it('never returns a fetch exception containing a credential or prompt in fallback details', async () => {
+        const secret = 'secret-value';
+        const prompt = 'private portrait description';
+        const fetchImpl = vi.fn(async () => {
+            throw new Error(`Request failed for ${prompt} with Bearer ${secret}`);
+        });
+        let failure;
+        try {
+            await generatePollinationsImage({
+                directories: {}, prompt, model: 'flux', readSecret: () => secret, fetchImpl,
+            });
+        } catch (error) {
+            failure = error;
+        }
+        expect(failure).toMatchObject({ code: 'IMAGE_GENERATION_FAILED', status: 502 });
+        expect(failure.details).toHaveLength(2);
+        expect(failure.details.every(item => item.message === 'Image provider request failed; details withheld.')).toBe(true);
+        expect(JSON.stringify(failure.details)).not.toContain(secret);
+        expect(JSON.stringify(failure.details)).not.toContain(prompt);
+    });
+
     it('contains no Pollinations key or authenticated provider URL in browser runtime state', () => {
         const portraits = readFileSync(new URL('../portraits.js', import.meta.url), 'utf8');
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');

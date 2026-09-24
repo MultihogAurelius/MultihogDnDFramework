@@ -3,6 +3,18 @@ import { SECRET_KEYS } from '../secret-keys.js';
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const SAFE_IMAGE_FAILURES = new Set([
+    'Image provider returned an unsupported content type.',
+    'Image provider returned an empty image.',
+    'Generated image exceeds the 16 MB limit.',
+]);
+
+function safeImageFailure(error) {
+    const message = String(error?.message || '');
+    if (SAFE_IMAGE_FAILURES.has(message)) return message;
+    if (/^Image provider returned HTTP [1-5]\d\d\.$/.test(message)) return message;
+    return 'Image provider request failed; details withheld.';
+}
 
 function cleanModel(value) {
     const model = String(value || 'flux').trim();
@@ -97,7 +109,7 @@ export async function generatePollinationsImage({
             });
         } catch (error) {
             if (error.code === 'IMAGE_ABORTED' || error.code === 'IMAGE_TIMEOUT') throw error;
-            failures.push({ model: candidate, message: error.message });
+            failures.push({ model: candidate, message: safeImageFailure(error) });
         }
     }
     const error = new Error('All image provider model attempts failed.');

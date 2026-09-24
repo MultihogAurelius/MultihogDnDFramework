@@ -17,6 +17,46 @@ describe('panel builder', () => {
         expect(editor).not.toMatch(/\bsaveSettings\s*\(/);
     });
 
+    it('saves straightforward panel changes by owning field and leaves keystroke and cross-feature writes on saveSettings', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        for (const call of [
+            "persistOwnedFields(['routerBasicMode'], 'Lorebook Agent basic mode')",
+            "persistOwnedFields(['routerNativeKeywordActivation'], 'Lorebook Agent keyword activation')",
+            "persistOwnedFields(['npcRelationshipLog'], 'NPC relationship log')",
+            "persistOwnedFields(['npcRelationshipValues'], 'NPC relationship')",
+            "persistOwnedFields(['agentImmersionMode'], 'Scene view')",
+            "persistOwnedFields(['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser'], 'Lorebook Agent lookback')",
+            "persistOwnedFields(['routerIncludeHidden'], 'Lorebook Agent hidden messages')",
+            "persistOwnedFields(['routerSwipeRollback'], 'Lorebook Agent swipe rollback')",
+            "persistOwnedFields(['routerPaused'], 'Lorebook Agent pause')",
+            "persistOwnedFields(['routerCleanupTokenThreshold'], 'Lorebook Agent cleanup')",
+            "persistOwnedFields(['routerCleanupEvery'], 'Lorebook Agent cleanup')",
+            "persistOwnedFields(['routerCleanupUseThreshold'], 'Lorebook Agent cleanup')",
+            "persistOwnedFields(['lastDelta'], 'Tracker delta')",
+            "persistOwnedFields(['closeCount'], 'Tracker close count')",
+            "persistOwnedFields(['directPromptContext'], 'State Tracker lookback')",
+        ]) {
+            expect(source).toContain(call);
+        }
+
+        const broadSaves = source.match(/\bsaveSettings\s*\(/g) || [];
+        expect(broadSaves).toHaveLength(14);
+        expect(source).toContain('s.paused = !s.paused;');
+        expect(source).toContain("maxAct.addEventListener('input'");
+        expect(source).toContain("kwOverflowInp.addEventListener('input'");
+        expect(source).toContain("maxTur.addEventListener('input'");
+        expect(source).toContain("lookbackInp.addEventListener('input'");
+        expect(source).toContain("runEveryInput.addEventListener('input'");
+        expect(source).toContain("mapRunEveryInput.addEventListener('input'");
+        expect(source).toContain('applyNpcPortraitSetting(updS, newNpcPortraits);');
+        expect(source).toContain('applyLocationImageSetting(updS, newLocImages);');
+        expect(source).toContain('await persistLorebookScopeState();');
+        expect(source).toContain('if (sanitizeNpcLibraryRecords(s)) saveSettings();');
+        expect(source).toContain("localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));");
+        expect(source).toContain('s.currentMemo = snapshot;');
+        expect(source).toContain('clearMemoAndMapHistory(settings);');
+    });
+
     it('loads independently from the application entry point', () => {
         expect(typeof createPanel).toBe('function');
         expect(runtimeState).toMatchObject({

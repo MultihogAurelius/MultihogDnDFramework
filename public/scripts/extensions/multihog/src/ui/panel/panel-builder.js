@@ -24,7 +24,7 @@ import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
 import { clearMemoAndMapHistory, getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
-import { saveGlobalFields } from '../../state/sqlite-state-store.js';
+import { saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName, getNpcLibrary, sanitizeNpcLibraryRecords } from '../../../npc-library-lib.js';
@@ -743,6 +743,12 @@ export function createPanel(dependencies) {
     } = dependencies;
 
     const settings = getSettings();
+    const persistOwnedFields = (fields, label) => {
+        void saveSettingsFields(fields).catch(error => {
+            console.error(`[Multihog] Could not save ${label}:`, error);
+            toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
+        });
+    };
 
     // Cleanup any existing detached panels from the body to prevent duplicates on re-init
     document.querySelectorAll('body > .rpg-tracker-detached-panel').forEach(el => el.remove());
@@ -1100,7 +1106,7 @@ export function createPanel(dependencies) {
                 const s = getSettings();
                 s.routerBasicMode = (/** @type {HTMLInputElement} */ (e.target)).checked;
                 $('#rpg_tracker_router_basic_mode').prop('checked', s.routerBasicMode);
-                saveSettings();
+                persistOwnedFields(['routerBasicMode'], 'Lorebook Agent basic mode');
                 runtimeState.syncSettingsUi();
             });
         }
@@ -1111,7 +1117,7 @@ export function createPanel(dependencies) {
                 const s = getSettings();
                 s.routerNativeKeywordActivation = (/** @type {HTMLInputElement} */ (e.target)).checked;
                 $('#rpg_tracker_router_native_keyword_activation').prop('checked', s.routerNativeKeywordActivation);
-                saveSettings();
+                persistOwnedFields(['routerNativeKeywordActivation'], 'Lorebook Agent keyword activation');
             });
         }
 
@@ -2856,7 +2862,7 @@ export function createPanel(dependencies) {
                                                 const cleanS = getSettings();
                                                 if (cleanS.npcRelationshipLog) {
                                                     delete cleanS.npcRelationshipLog[item.id];
-                                                    saveSettings();
+                                                    persistOwnedFields(['npcRelationshipLog'], 'NPC relationship log');
                                                 }
                                                 const logContainer = popupDom.querySelector('.rt-npc-log-container');
                                                 if (logContainer) logContainer.style.display = 'none';
@@ -2909,7 +2915,7 @@ export function createPanel(dependencies) {
                                             if (!s.npcRelationshipValues) s.npcRelationshipValues = {};
                                             if (!s.npcRelationshipValues[item.id]) s.npcRelationshipValues[item.id] = { friendship: 0, affection: 0 };
                                             s.npcRelationshipValues[item.id][type] = val;
-                                            saveSettings();
+                                            persistOwnedFields(['npcRelationshipValues'], 'NPC relationship');
 
                                             originalValue = val;
 
@@ -5337,7 +5343,7 @@ ${namingRule}`;
                 const s = getSettings();
                 if (btn.id === 'rt-agent-view-mode-visualization' && !s.locationImages && !runtimeState.hasActiveDungeonMap) return;
                 s.agentImmersionMode = btn.id === 'rt-agent-view-mode-visualization';
-                saveSettings(true);
+                persistOwnedFields(['agentImmersionMode'], 'Scene view');
                 await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
             });
         }
@@ -5713,7 +5719,7 @@ ${namingRule}`;
                 if (drawerRow.length) {
                     drawerRow.css({ opacity: mode === 'fixed' ? '1' : '0.35', 'pointer-events': mode === 'fixed' ? 'auto' : 'none' });
                 }
-                saveSettings();
+                persistOwnedFields(['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser'], 'Lorebook Agent lookback');
             });
         });
 
@@ -5725,7 +5731,7 @@ ${namingRule}`;
                 const s = getSettings();
                 s.routerIncludeHidden = includeHiddenCheck.checked;
                 $('#rpg_tracker_router_include_hidden').prop('checked', s.routerIncludeHidden);
-                saveSettings();
+                persistOwnedFields(['routerIncludeHidden'], 'Lorebook Agent hidden messages');
             });
         }
 
@@ -5735,7 +5741,7 @@ ${namingRule}`;
                 const s = getSettings();
                 s.routerSwipeRollback = swipeRollbackCheck.checked;
                 $('#rpg_tracker_router_swipe_rollback').prop('checked', s.routerSwipeRollback);
-                saveSettings();
+                persistOwnedFields(['routerSwipeRollback'], 'Lorebook Agent swipe rollback');
             });
         }
 
@@ -5767,7 +5773,7 @@ ${namingRule}`;
                 e.stopPropagation();
                 const s = getSettings();
                 s.routerPaused = !s.routerPaused;
-                saveSettings();
+                persistOwnedFields(['routerPaused'], 'Lorebook Agent pause');
                 agentPauseBtn.textContent = s.routerPaused ? '▶' : '⏸';
                     /** @type {HTMLElement} */ (agentPauseBtn).title = s.routerPaused
                     ? 'Resume Agent (auto-runs paused)'
@@ -6023,7 +6029,7 @@ ${namingRule}`;
                     const v = parseInt(/** @type {HTMLInputElement} */(e.target).value) || 300;
                     s.routerCleanupTokenThreshold = Math.max(50, Math.min(5000, v));
                         /** @type {HTMLInputElement} */ (e.target).value = String(s.routerCleanupTokenThreshold);
-                    void saveSettings();
+                    persistOwnedFields(['routerCleanupTokenThreshold'], 'Lorebook Agent cleanup');
                 });
             }
 
@@ -6034,7 +6040,7 @@ ${namingRule}`;
                     const v = parseInt(/** @type {HTMLInputElement} */(e.target).value);
                     s.routerCleanupEvery = isNaN(v) ? 0 : Math.max(0, Math.min(100, v));
                         /** @type {HTMLInputElement} */ (e.target).value = String(s.routerCleanupEvery);
-                    void saveSettings();
+                    persistOwnedFields(['routerCleanupEvery'], 'Lorebook Agent cleanup');
                 });
             }
 
@@ -6045,7 +6051,7 @@ ${namingRule}`;
                     s.routerCleanupUseThreshold = cleanupUseThresholdChk.checked;
                     cleanupThresholdRow.style.opacity = cleanupUseThresholdChk.checked ? '1' : '0.35';
                     cleanupThresholdRow.style.pointerEvents = cleanupUseThresholdChk.checked ? 'auto' : 'none';
-                    void saveSettings();
+                    persistOwnedFields(['routerCleanupUseThreshold'], 'Lorebook Agent cleanup');
                 });
             }
         }
@@ -6658,7 +6664,7 @@ ${namingRule}`;
         settings.lastDelta = '';
         const dp = document.getElementById('rpg-tracker-delta-content');
         if (dp) dp.innerHTML = '<span class="delta-empty">Log cleared.</span>';
-        saveSettings();
+        persistOwnedFields(['lastDelta'], 'Tracker delta');
     });
 
     // Delta resize handle drag
@@ -6691,7 +6697,7 @@ ${namingRule}`;
         if (settings.closeCount === 1 || settings.closeCount % 10 === 0) {
             toastr['info']('Tracker hidden. You can reopen it at any time from the Extensions (Wand) Menu.', 'RPG Tracker');
         }
-        saveSettings();
+        persistOwnedFields(['closeCount'], 'Tracker close count');
     });
 
     // Direct prompt toggle
@@ -6721,7 +6727,7 @@ ${namingRule}`;
     });
     panel.querySelector('#rt-prompt-context-val').addEventListener('change', (e) => {
         settings.directPromptContext = parseInt(/** @type {HTMLInputElement} */(e.target).value) || 0;
-        saveSettings();
+        persistOwnedFields(['directPromptContext'], 'State Tracker lookback');
     });
 
     // Manual update from panel button

@@ -2,13 +2,13 @@ import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { selectRngToolsFromMode } from '../../state/rng-mode.js';
-import { saveCampaignFields, saveGlobalFields } from '../../state/sqlite-state-store.js';
+import { saveCampaignFields, saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
 import { setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { applyMapArchitectOpenerToUi, normalizeMapArchitectOpener, syncMapArchitectOpenerNestedVisibility } from '../../../map-architect-opener.js';
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-    const { applyPortraitData, autoApplySysprompt, bindCharacterCreationConnectionSettings, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildNpcInstruction, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createDetachedPanel, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getCharacterCreationConnectionSettings, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, handleRecolor, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, registerDiceFunctionTool, removeArchivedQuest, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, saveSettings, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
+    const { applyPortraitData, autoApplySysprompt, bindCharacterCreationConnectionSettings, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildNpcInstruction, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createDetachedPanel, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getCharacterCreationConnectionSettings, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, handleRecolor, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, registerDiceFunctionTool, removeArchivedQuest, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -559,11 +559,13 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     // Keep startup controls on the same persistence path as their sidebar counterparts.
     // This intentionally lives here because this renderer can be mounted independently
     // of the sidebar settings panel.
-    const syncSettingsAndUI = (mutator) => {
+    const syncSettingsAndUI = (mutator, fields) => {
         const settings = getSettings();
         mutator(settings);
         registerDiceFunctionTool();
-        saveSettings();
+        void saveSettingsFields(fields).catch(error => {
+            console.error('[Multihog] Could not save Narrator Configuration:', error);
+        });
         scheduleAutoApply();
     };
 
@@ -590,7 +592,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     settings.diceFunctionTool = false;
                 }
                 selectRngToolsFromMode(settings);
-            });
+            }, ['rngEnabled', 'diceFunctionTool', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100']);
         });
     });
 
@@ -611,7 +613,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             if (!input.checked || !['normal', 'shorter_outputs', 'high_agency', 'downtime'].includes(input.value)) return;
             syncSettingsAndUI(settings => {
                 settings.narrativePacing = input.value;
-            });
+            }, ['narrativePacing']);
         });
     });
 
@@ -628,7 +630,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             syncSettingsAndUI(settings => {
                 if (!settings.syspromptModules) settings.syspromptModules = {};
                 settings.syspromptModules.quests = isEnabled;
-            });
+            }, ['syspromptModules']);
         });
     }
 
@@ -649,12 +651,12 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     if (!settings.syspromptModules) settings.syspromptModules = {};
                     settings.syspromptModules.questsDeadlines = false;
                     settings.syspromptModules.questsFrustration = false;
-                });
+                }, ['syspromptModules']);
             } else {
                 syncSettingsAndUI(settings => {
                     if (!settings.syspromptModules) settings.syspromptModules = {};
                     settings.syspromptModules.questsDeadlines = true;
-                });
+                }, ['syspromptModules']);
             }
             syncOnboardingFrustrationVisibility();
         });
@@ -668,7 +670,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             syncSettingsAndUI(settings => {
                 if (!settings.syspromptModules) settings.syspromptModules = {};
                 settings.syspromptModules.questsFrustration = !!onboardingFrustrationCb.checked;
-            });
+            }, ['syspromptModules']);
         });
     }
 
@@ -679,7 +681,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             syncSettingsAndUI(settings => {
                 if (!settings.syspromptModules) settings.syspromptModules = {};
                 settings.syspromptModules.questsShowArchive = !!onboardingShowArchiveCb.checked;
-            });
+            }, ['syspromptModules']);
             refresh();
         });
     }
@@ -705,7 +707,9 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                         settings.modules['benched party'] = !!cb.checked;
                         if (cb.checked) settings.modules.party = true;
                     }
-                });
+                }, settingKey === LOCATION_MAPPING_SECTION_TAG
+                    ? ['syspromptModules', 'customSyspromptLibrary']
+                    : settingKey === 'party_bench' ? ['syspromptModules', 'modules'] : ['syspromptModules']);
                 if (settingKey === LOCATION_MAPPING_SECTION_TAG) {
                     // Keep the optional Components toggle authoritative for
                     // the live Scene View and any detached map window.
@@ -730,7 +734,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             if (!input.checked) return;
             syncSettingsAndUI(settings => {
                 settings.mapArchitectOpener = normalizeMapArchitectOpener(input.value);
-            });
+            }, ['mapArchitectOpener']);
             applyMapArchitectOpenerToUi(input.value);
         });
     });
@@ -745,7 +749,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 if (settings.routerModules?.npc) {
                     settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
                 }
-            });
+            }, ['npcRelationshipBars', 'routerModules']);
             setTimeout(() => {
                 runtimeState.renderAgentModules();
                 if (typeof refreshAgentManifest === 'function') {
@@ -824,7 +828,9 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const idx = s.fullViewSections.indexOf(tag);
             if (idx === -1) s.fullViewSections.push(tag);
             else s.fullViewSections.splice(idx, 1);
-            saveSettings();
+            void saveGlobalFields(['fullViewSections']).catch(error => {
+                console.error('[Multihog] Could not save full-view sections:', error);
+            });
             refresh();
         });
     });

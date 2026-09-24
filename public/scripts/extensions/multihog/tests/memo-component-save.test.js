@@ -193,6 +193,33 @@ describe('tracker-only memo persistence', () => {
         });
     });
 
+    it('keeps a campaign section toggle separate from its global unlocked override', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().syspromptModules.quests = false;
+        getRuntimeSettings().customSyspromptLibrary = [{ baseTag: 'quests', enabled: false }];
+        await saveSettingsFields(['syspromptModules', 'customSyspromptLibrary']);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(2);
+        expect(commits.find(request => request.url.includes('/campaign/')).body).toMatchObject({
+            chatId: 'chat-uuid', component: 'campaign-config',
+            operations: [{ type: 'set', path: 'syspromptModules', value: expect.objectContaining({ quests: false }) }],
+        });
+        expect(commits.find(request => request.url.includes('/global/')).body.operations)
+            .toContainEqual({ type: 'set', path: 'customSyspromptLibrary', value: [{ baseTag: 'quests', enabled: false }] });
+    });
+
+    it('persists full-view panel selections without committing a campaign', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().fullViewSections = ['QUESTS'];
+        await saveGlobalFields('fullViewSections');
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        expect(commits[0].url).toBe('/api/multihog/global/commit');
+        expect(commits[0].body.operations).toContainEqual({
+            type: 'set', path: 'fullViewSections', value: ['QUESTS'],
+        });
+    });
+
     it('persists CYOA style globally while committing choice behavior to the campaign', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().cyoaConfig.buttonColor = '#abcdef';

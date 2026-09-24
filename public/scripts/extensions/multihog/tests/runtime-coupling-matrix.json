@@ -1116,7 +1116,6 @@
         "saveCollapsed",
         "saveDetached",
         "savePartyCompact",
-        "saveSettings",
         "scaleImageTo512Square",
         "scheduleAutoApply",
         "sendDirectPrompt",
@@ -1498,10 +1497,10 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:geartierel:showCharacterRollPanel:reader:0",
+      "id": "bridge-call:src-ui-panel-card-events-js:target:showCharacterRollPanel:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "gearTierEl",
+      "enclosingName": "target",
       "symbol": "showCharacterRollPanel",
       "role": "reader",
       "feature": "Rendered-card events: Open character-roll panel",
@@ -1966,18 +1965,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:syncsettingsandui:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "syncSettingsAndUI",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:syncsettingsandui:scheduleAutoApply:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -2144,18 +2131,6 @@
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:customfield:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "customField",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings()",
-      "occurrenceIndex": 0
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:loadPartyCompact:reader:0",

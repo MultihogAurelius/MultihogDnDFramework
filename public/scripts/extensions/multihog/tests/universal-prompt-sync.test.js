@@ -8,12 +8,24 @@ import {
 import { buildBundledPromptsSnapshot } from '../src/state/factory-and-diff.js';
 import {
     expandLorebookPromptTemplate,
+    lorebookPromptTemplateKeys,
     resetLorebookPromptTemplates,
 } from '../src/state/lorebook-prompt-templates.js';
 import { getSettings } from '../src/state/settings.js';
 import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 
 describe('Lorebook prompt templates', () => {
+    it('reset field lists include only the selected mode and its shared fragments', () => {
+        const basic = lorebookPromptTemplateKeys('basic');
+        const agent = lorebookPromptTemplateKeys('agent');
+        expect(basic).toContain('routerBasicSystemPromptTemplate');
+        expect(basic).not.toContain('routerSystemPromptTemplate');
+        expect(agent).toContain('routerSystemPromptTemplate');
+        expect(agent).not.toContain('routerBasicSystemPromptTemplate');
+        expect(basic).toContain('routerAutoPassRestrictionTemplate');
+        expect(agent).toContain('routerAutoPassRestrictionTemplate');
+        expect(new Set(lorebookPromptTemplateKeys('all'))).toEqual(new Set([...basic, ...agent]));
+    });
     beforeEach(() => {
         const runtime = getRuntimeSettings();
         for (const key of Object.keys(runtime)) {

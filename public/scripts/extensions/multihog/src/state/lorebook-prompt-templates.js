@@ -13,6 +13,14 @@ export const LOREBOOK_PROMPT_TEMPLATE_KEYS = Object.freeze([
     ...LOREBOOK_RUNTIME_FRAGMENT_KEYS,
 ]);
 
+export function lorebookPromptTemplateKeys(scope = 'all') {
+    return scope === 'basic'
+        ? ['routerBasicSystemPromptTemplate', 'routerModularPromptTemplate', ...LOREBOOK_BASIC_FRAGMENT_KEYS]
+        : scope === 'agent'
+            ? ['routerSystemPromptTemplate', 'routerAgentSharedContextTemplate', ...LOREBOOK_AGENT_FRAGMENT_KEYS]
+            : [...LOREBOOK_PROMPT_TEMPLATE_KEYS];
+}
+
 /**
  * Restore factory Lorebook Agent prompt templates without going through the
  * settings migration pipeline. Prompt-content upgrades are owned by the
@@ -26,13 +34,7 @@ export const LOREBOOK_PROMPT_TEMPLATE_KEYS = Object.freeze([
 export function resetLorebookPromptTemplates(settings, scope = 'all', defaults = buildDefaultSettings()) {
     if (!settings || !defaults) return settings;
 
-    const keys = scope === 'basic'
-        ? ['routerBasicSystemPromptTemplate', 'routerModularPromptTemplate', ...LOREBOOK_BASIC_FRAGMENT_KEYS]
-        : scope === 'agent'
-            ? ['routerSystemPromptTemplate', 'routerAgentSharedContextTemplate', ...LOREBOOK_AGENT_FRAGMENT_KEYS]
-            : LOREBOOK_PROMPT_TEMPLATE_KEYS;
-
-    for (const key of keys) {
+    for (const key of lorebookPromptTemplateKeys(scope)) {
         settings[key] = String(defaults[key] ?? '');
     }
 

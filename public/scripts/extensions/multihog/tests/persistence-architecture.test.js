@@ -259,4 +259,16 @@ describe('SQLite-only persistence architecture', () => {
         expect(injection).toContain("persistLorebookAgentFields(['routerDefaultPosition', 'routerDefaultRole'])");
         expect(injection).toContain("persistLorebookAgentFields(['loreInjectionDepth'], 600)");
     });
+
+    it('saves Lorebook Agent prompt edits and resets by their exact fields', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const prompts = source.slice(
+            source.indexOf("$('#rpg_tracker_router_prompt').on('input'"),
+            source.indexOf('// One-time notice after migrating NPC word targets', source.indexOf("$('#rpg_tracker_router_btn_reset_prompt').on('click'")),
+        );
+        expect(prompts).not.toContain('saveSettings(');
+        expect(prompts).toContain('persistLorebookAgentFields(fields, 600)');
+        expect(prompts).toContain('persistLorebookAgentFields([key], 600)');
+        expect(prompts).toContain('lorebookPromptTemplateKeys(scope)');
+    });
 });

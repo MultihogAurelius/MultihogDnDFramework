@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
+import { lorebookPromptTemplateKeys, resetLorebookPromptTemplates } from '../src/state/lorebook-prompt-templates.js';
 import {
     getRuntimeSettings,
     flushStateSaves,
@@ -351,6 +352,24 @@ describe('tracker-only memo persistence', () => {
             type: 'set', path: 'mapEvolutionSystemPrompt', value: 'reset prompt',
         });
         expect(getRuntimeSettings().mapEvolutionSystemPrompt).toBe('reset prompt');
+    });
+
+    it('resets every Lorebook Agent prompt field without saving a queued draft', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.routerSystemPromptTemplate = 'unsaved draft';
+        const draft = saveSettingsFieldsDebounced(['routerSystemPromptTemplate'], 60_000);
+        resetLorebookPromptTemplates(settings, 'agent');
+        const expected = settings.routerSystemPromptTemplate;
+        const reset = saveSettingsFieldsDebounced(lorebookPromptTemplateKeys('agent'), 0);
+        await Promise.all([draft, reset]);
+        const commits = requests.filter(request => request.url === '/api/multihog/global/commit');
+        expect(commits).toHaveLength(1);
+        expect(commits[0].body.operations).not.toContainEqual({
+            type: 'set', path: 'routerSystemPromptTemplate', value: 'unsaved draft',
+        });
+        expect(getRuntimeSettings().routerSystemPromptTemplate).toBe(expected);
+        expect(commits[0].body.operations.some(operation => operation.value === 'unsaved draft')).toBe(false);
     });
 
     it('routes map control edits to global, map, and scheduler authorities without snapshots', async () => {

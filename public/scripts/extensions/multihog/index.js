@@ -1,6 +1,7 @@
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, resolveTimePromptDisplayTag, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
 import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, saveChatState, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
 import { setLiveMainSyspromptText } from './src/state/main-prompt-owner.js';
+import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-templates.js';
 import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
@@ -9656,10 +9657,13 @@ RULES:
         $('#rpg_tracker_router_prompt').on('input', function () {
             if (isSyncingRouterPrompt) return;
             const val = String($(this).val() || '');
+            const fields = [];
             if (settings.routerBasicMode) {
                 settings.routerBasicSystemPromptTemplate = val;
+                fields.push('routerBasicSystemPromptTemplate');
             } else {
                 settings.routerSystemPromptTemplate = val;
+                fields.push('routerSystemPromptTemplate');
             }
             // If user edited the limit in the text directly, sync back to the settings inputs!
             const limitMatch = val.match(/You are limited to \*\*(\d+) active entries\*\*/i)
@@ -9670,21 +9674,22 @@ RULES:
                     settings.routerMaxActivations = parsed;
                     $('#rpg_tracker_router_max_activations').val(parsed);
                     $('#rt-agent-router-max-activations').val(parsed);
+                    fields.push('routerMaxActivations');
                 }
             }
-            saveSettings();
+            void persistLorebookAgentFields(fields, 600);
         });
 
         $('#rpg_tracker_router_agent_context').on('input', function () {
             if (isSyncingRouterPrompt || settings.routerBasicMode) return;
             settings.routerAgentSharedContextTemplate = String($(this).val() || '');
-            saveSettings();
+            void persistLorebookAgentFields(['routerAgentSharedContextTemplate'], 600);
         });
 
         $('#rpg_tracker_router_modular_prompt').on('input', function () {
             if (isSyncingRouterPrompt || !settings.routerBasicMode) return;
             settings.routerModularPromptTemplate = String($(this).val() || '');
-            saveSettings();
+            void persistLorebookAgentFields(['routerModularPromptTemplate'], 600);
         });
 
         const routerFragmentBindings = [
@@ -9700,20 +9705,22 @@ RULES:
             $(selector).on('input', function () {
                 if (isSyncingRouterPrompt) return;
                 settings[key] = String($(this).val() || '');
-                saveSettings();
+                void persistLorebookAgentFields([key], 600);
             });
         }
 
-        $('#rpg_tracker_router_btn_reset_prompt').on('click', function () {
+        $('#rpg_tracker_router_btn_reset_prompt').on('click', async function () {
             const isBasic = !!settings.routerBasicMode;
             const modeName = isBasic ? 'Basic Mode' : 'Agent Mode';
             const promptLabel = isBasic ? 'base, format/module, and runtime-fragment prompts' : 'base, shared-context, and runtime-fragment prompts';
             if (!confirm(`Reset ${modeName} ${promptLabel} to default?`)) return;
 
-            resetLorebookPromptTemplates(settings, isBasic ? 'basic' : 'agent');
+            const scope = isBasic ? 'basic' : 'agent';
+            resetLorebookPromptTemplates(settings, scope);
             syncRouterPromptUi();
-            saveSettings();
-            toastr['success'](`${modeName} prompts reset to default.`, 'RPG Tracker');
+            if (await persistLorebookAgentFields(lorebookPromptTemplateKeys(scope))) {
+                toastr['success'](`${modeName} prompts reset to default.`, 'RPG Tracker');
+            }
         });
 
         syncRouterPromptUi();

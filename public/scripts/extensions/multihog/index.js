@@ -244,6 +244,17 @@ async function persistMapAgentFields(keys, delay = 0) {
     }
 }
 
+async function persistWorldProgressionFields(keys, delay = 0) {
+    try {
+        await saveSettingsFieldsDebounced(keys, delay);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] World Progression settings could not be saved:', error);
+        toastr.error('World Progression settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
 async function persistMapEvolutionSelectedRootsFromUi() {
     const roots = [];
     $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
@@ -9745,7 +9756,7 @@ RULES:
 
         $wpEnabled.prop('checked', !!settings.worldProgressionEnabled).on('change', async function () {
             getSettings().worldProgressionEnabled = !!$(this).prop('checked');
-            saveSettings();
+            if (!await persistWorldProgressionFields(['worldProgressionEnabled'])) return;
             if (typeof runtimeState.updateAgentWorldStatusRef === 'function') {
                 runtimeState.updateAgentWorldStatusRef();
             }
@@ -9755,27 +9766,27 @@ RULES:
         });
         $wpInterval.val(settings.worldProgressionIntervalHours || 24).on('input', function () {
             getSettings().worldProgressionIntervalHours = parseInt(String($(this).val() || '')) || 24;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionIntervalHours'], 600);
             updateWorldProgressionLastFiredDisplay();
         });
 
         $wpKeepActive.val(settings.worldProgressionKeepActive || 1).on('input', function () {
             getSettings().worldProgressionKeepActive = parseInt(String($(this).val() || '')) || 1;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionKeepActive'], 600);
         });
         $wpHistoryLookback.val(settings.worldProgressionHistoryLookback ?? 0).on('input', function () {
             getSettings().worldProgressionHistoryLookback = parseInt(String($(this).val() || '')) || 0;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionHistoryLookback'], 600);
         });
         $wpLocationsPerReport.val(settings.worldProgressionLocationsPerReport ?? 3).on('change', function () {
             getSettings().worldProgressionLocationsPerReport = Math.max(1, Math.min(12, parseInt(String($(this).val()), 10) || 3));
             $(this).val(getSettings().worldProgressionLocationsPerReport);
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionLocationsPerReport']);
             $('#rt-agent-world-locations').val(getSettings().worldProgressionLocationsPerReport);
         });
         $wpLocationRandomize.prop('checked', settings.worldProgressionLocationRandomize !== false).on('change', function () {
             getSettings().worldProgressionLocationRandomize = !!$(this).prop('checked');
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionLocationRandomize']);
         });
 
         const $wpConsolidateEnabled = $('#rpg_world_progression_consolidate_enabled');
@@ -9792,35 +9803,35 @@ RULES:
 
         $wpConsolidateEnabled.prop('checked', !!settings.worldProgressionConsolidateEnabled).on('change', function () {
             getSettings().worldProgressionConsolidateEnabled = !!$(this).prop('checked');
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionConsolidateEnabled']);
             updateConsolidateVisibility();
         });
         $wpConsolidateInterval.val(settings.worldProgressionConsolidateInterval ?? 7).on('input', function () {
             getSettings().worldProgressionConsolidateInterval = parseInt(String($(this).val() || '')) || 7;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionConsolidateInterval'], 600);
         });
         updateConsolidateVisibility();
 
         $wpLookback.val(settings.worldProgressionLookback ?? 0).on('input', function () {
             getSettings().worldProgressionLookback = parseInt(String($(this).val() || '')) || 0;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionLookback'], 600);
         });
         const $wpExclusionList = $('#rpg_world_progression_exclusion_list');
         $wpExclusionList.val(settings.worldProgressionExclusionList || '').on('input', function () {
             getSettings().worldProgressionExclusionList = String($(this).val() || '');
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionExclusionList'], 600);
         });
         $wpSystemPrompt.val(settings.worldProgressionSystemPrompt || '').on('input', function () {
             getSettings().worldProgressionSystemPrompt = String($(this).val() || '');
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSystemPrompt'], 600);
         });
-        $wpResetPrompt.on('click', function () {
+        $wpResetPrompt.on('click', async function () {
             if (!confirm('Reset World Progression system prompt to default?')) return;
             delete getSettings().worldProgressionSystemPrompt;
             const freshDefault = getSettings().worldProgressionSystemPrompt;
             getSettings().worldProgressionSystemPrompt = freshDefault;
             $wpSystemPrompt.val(freshDefault);
-            saveSettings();
+            if (!await persistWorldProgressionFields(['worldProgressionSystemPrompt'])) return;
             toastr['success']('World Progression prompt reset to default.', 'World Progression');
         });
         const $wpInjectionPosition = $('#rpg_world_progression_injection_position');
@@ -9846,13 +9857,13 @@ RULES:
             const roleVal = selectedOpt.data('role');
             settings.worldProgressionInjectionPosition = isNaN(pos) ? 4 : pos;
             settings.worldProgressionInjectionRole = roleVal !== undefined && roleVal !== '' ? parseInt(String(roleVal)) : 0;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionInjectionPosition', 'worldProgressionInjectionRole']);
             updateWpPositionFieldsVisibility();
         });
 
         $wpInjectionDepth.on('input', function () {
             settings.worldProgressionInjectionDepth = parseInt(String($(this).val() || '')) || 0;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionInjectionDepth'], 600);
         });
 
         updateWorldProgressionLastFiredDisplay();

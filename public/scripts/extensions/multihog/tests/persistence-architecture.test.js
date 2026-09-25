@@ -188,4 +188,18 @@ describe('SQLite-only persistence architecture', () => {
         expect(mapControls).toContain('const roots = await persistMapEvolutionSelectedRootsFromUi()');
         expect(source).toContain("await saveSettingsFieldsDebounced(keys, delay)");
     });
+
+    it('persists World Progression controls through their owning fields', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const controls = source.slice(
+            source.indexOf('const $wpEnabled ='),
+            source.indexOf('// ── Override Next Report button', source.indexOf('const $wpEnabled =')),
+        );
+        expect(controls).not.toContain('saveSettings(');
+        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionEnabled'])");
+        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionIntervalHours'], 600)");
+        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSystemPrompt'], 600)");
+        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'])");
+        expect(source).toContain('await saveSettingsFieldsDebounced(keys, delay)');
+    });
 });

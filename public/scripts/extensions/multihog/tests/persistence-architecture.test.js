@@ -271,4 +271,16 @@ describe('SQLite-only persistence architecture', () => {
         expect(prompts).toContain('persistLorebookAgentFields([key], 600)');
         expect(prompts).toContain('lorebookPromptTemplateKeys(scope)');
     });
+
+    it('saves RNG controls together with their derived d100 mode', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const controls = source.slice(
+            source.indexOf("$('#rpg_tracker_legacy_dice').prop('checked'"),
+            source.indexOf("$('#rpg_tracker_chat_link_enabled').prop('checked'", source.indexOf("$('#rpg_tracker_legacy_dice').prop('checked'")),
+        );
+        expect(controls).not.toContain('saveSettings(');
+        expect(controls).toContain("persistRngSettingsFields(['diceD100Mode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100'])");
+        expect(controls).toContain("persistRngSettingsFields(['rngToolD100', 'diceD100Mode'])");
+        expect(controls).toContain("persistRngSettingsFields(['rngQueueD100', 'diceD100Mode'])");
+    });
 });

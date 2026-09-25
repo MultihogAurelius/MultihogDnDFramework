@@ -278,6 +278,17 @@ async function persistLorebookAgentFields(keys, delay = 0) {
     }
 }
 
+async function persistRngSettingsFields(keys) {
+    try {
+        await saveSettingsFieldsDebounced(keys, 0);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] RNG settings could not be saved:', error);
+        toastr.error('RNG settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
 async function persistMapEvolutionSelectedRootsFromUi() {
     const roots = [];
     $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
@@ -6071,7 +6082,7 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_legacy_dice').prop('checked', settings.legacyDiceNaming).on('change', function () {
             settings.legacyDiceNaming = !!$(this).prop('checked');
-            saveSettings();
+            void persistRngSettingsFields(['legacyDiceNaming']);
             registerDiceFunctionTool();
             registerDiceSlashCommand();
             toastr['info']("Dice logic updated.", "RPG Tracker");
@@ -6080,7 +6091,7 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_dice_d100_mode').prop('checked', !!settings.diceD100Mode).on('change', function () {
             settings.diceD100Mode = !!$(this).prop('checked');
             autoSelectRngToolsFromMode(settings);
-            saveSettings();
+            void persistRngSettingsFields(['diceD100Mode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100']);
             registerDiceFunctionTool();
             registerDiceSlashCommand();
             scheduleAutoApply();
@@ -6090,7 +6101,7 @@ export const multihogReady = (async function init() {
         $('#rpg_rng_tool_d20').prop('checked', !!settings.rngToolD20).on('change', function () {
             settings.rngToolD20 = !!$(this).prop('checked');
             updateD100ToggleState(settings);
-            saveSettings();
+            void persistRngSettingsFields(['rngToolD20', 'diceD100Mode']);
             registerDiceFunctionTool();
             scheduleAutoApply();
         });
@@ -6098,7 +6109,7 @@ export const multihogReady = (async function init() {
         $('#rpg_rng_tool_d100').prop('checked', !!settings.rngToolD100).on('change', function () {
             settings.rngToolD100 = !!$(this).prop('checked');
             updateD100ToggleState(settings);
-            saveSettings();
+            void persistRngSettingsFields(['rngToolD100', 'diceD100Mode']);
             registerDiceFunctionTool();
             scheduleAutoApply();
         });
@@ -6106,20 +6117,20 @@ export const multihogReady = (async function init() {
         $('#rpg_rng_queue_d20').prop('checked', !!settings.rngQueueD20).on('change', function () {
             settings.rngQueueD20 = !!$(this).prop('checked');
             updateD100ToggleState(settings);
-            saveSettings();
+            void persistRngSettingsFields(['rngQueueD20', 'diceD100Mode']);
             scheduleAutoApply();
         });
 
         $('#rpg_rng_queue_d100').prop('checked', !!settings.rngQueueD100).on('change', function () {
             settings.rngQueueD100 = !!$(this).prop('checked');
             updateD100ToggleState(settings);
-            saveSettings();
+            void persistRngSettingsFields(['rngQueueD100', 'diceD100Mode']);
             scheduleAutoApply();
         });
 
         $('#rpg_tracker_dice_function_tool').prop('checked', settings.diceFunctionTool).on('change', function () {
             settings.diceFunctionTool = !!$(this).prop('checked');
-            saveSettings();
+            void persistRngSettingsFields(['diceFunctionTool']);
             registerDiceFunctionTool();
         });
 

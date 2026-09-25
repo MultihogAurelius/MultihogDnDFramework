@@ -372,6 +372,21 @@ describe('tracker-only memo persistence', () => {
         expect(commits[0].body.operations.some(operation => operation.value === 'unsaved draft')).toBe(false);
     });
 
+    it('commits a derived d100 mode with its RNG toggle only', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.rngToolD100 = true;
+        settings.diceD100Mode = true;
+        await saveSettingsFieldsDebounced(['rngToolD100', 'diceD100Mode'], 0);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        const paths = commits[0].body.operations.map(operation => operation.path);
+        expect(paths).toContain('rngToolD100');
+        expect(paths).toContain('diceD100Mode');
+        expect(paths).not.toContain('currentMemo');
+        expect(paths).not.toContain('routerSystemPromptTemplate');
+    });
+
     it('routes map control edits to global, map, and scheduler authorities without snapshots', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();

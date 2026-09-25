@@ -202,4 +202,17 @@ describe('SQLite-only persistence architecture', () => {
         expect(controls).toContain("persistWorldProgressionFields(['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'])");
         expect(source).toContain('await saveSettingsFieldsDebounced(keys, delay)');
     });
+
+    it('persists World Skeleton controls and generated source without full settings saves', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const controls = source.slice(
+            source.indexOf('async function refreshSkeletonLorebookList()'),
+            source.indexOf("$wpGenerateSkeleton.on('click'", source.indexOf('async function refreshSkeletonLorebookList()')),
+        );
+        expect(controls).not.toContain('saveSettings(');
+        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonLorebookFilter'])");
+        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'], 600)");
+        expect(controls).toContain("if (!await persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'])) return;");
+        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt'], 600)");
+    });
 });

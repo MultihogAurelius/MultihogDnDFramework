@@ -10088,7 +10088,7 @@ RULES:
                     if ($(this).prop('checked')) current.add(bookName);
                     else current.delete(bookName);
                     getSettings().worldProgressionSkeletonLorebookFilter = [...current];
-                    saveSettings();
+                    void persistWorldProgressionFields(['worldProgressionSkeletonLorebookFilter']);
                 });
                 $wpSkeletonLorebookList.append($item);
             }
@@ -10125,30 +10125,30 @@ RULES:
 
         $wpSkeletonAtmosphere.val(settings.worldProgressionSkeletonAtmosphereSummary || '').on('input', function () {
             getSettings().worldProgressionSkeletonAtmosphereSummary = String($(this).val() || '');
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'], 600);
         });
 
         $wpSkeletonAtmosphereLookback.val(settings.worldProgressionSkeletonAtmosphereLookback ?? 30).on('input', function () {
             getSettings().worldProgressionSkeletonAtmosphereLookback = parseInt(String($(this).val() || '')) || 30;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereLookback'], 600);
         });
 
         $wpSkeletonUseExisting.prop('checked', !!settings.worldProgressionSkeletonUseExisting).on('change', function () {
             getSettings().worldProgressionSkeletonUseExisting = !!$(this).prop('checked');
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonUseExisting']);
         });
 
         $wpSkeletonUseLorebooks.prop('checked', !!settings.worldProgressionSkeletonUseLorebooks).on('change', async function () {
             getSettings().worldProgressionSkeletonUseLorebooks = !!$(this).prop('checked');
             $wpSkeletonLorebookGroup.toggle(getSettings().worldProgressionSkeletonUseLorebooks);
             syncSkeletonLorebookOnlyAvailability();
+            if (!await persistWorldProgressionFields(['worldProgressionSkeletonUseLorebooks'])) return;
             if (getSettings().worldProgressionSkeletonUseLorebooks) await refreshSkeletonLorebookList();
-            saveSettings();
         });
         $wpSkeletonLorebookOnly.prop('checked', !!settings.worldProgressionSkeletonLorebookOnly).on('change', function () {
             getSettings().worldProgressionSkeletonLorebookOnly = !!$(this).prop('checked');
             syncSkeletonLorebookOnlyAvailability();
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonLorebookOnly']);
         });
         $wpSkeletonLorebookGroup.toggle(!!settings.worldProgressionSkeletonUseLorebooks);
         syncSkeletonLorebookOnlyAvailability();
@@ -10168,7 +10168,7 @@ RULES:
                 const summary = await runAtmosphereGenerationPass(lookback);
                 getSettings().worldProgressionSkeletonAtmosphereSummary = summary;
                 $wpSkeletonAtmosphere.val(summary);
-                saveSettings();
+                if (!await persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'])) return;
                 toastr['success']('Skeleton Source auto-generated successfully.', 'World Skeleton');
             } catch (e) {
                 toastr['error'](`Failed to generate Skeleton Source: ${e.message}`, 'World Skeleton');
@@ -10179,31 +10179,31 @@ RULES:
 
         $wpSkeletonFactions.val(settings.worldProgressionSkeletonFactions ?? 4).on('input', function () {
             getSettings().worldProgressionSkeletonFactions = parseInt(String($(this).val() || '')) || 4;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonFactions'], 600);
         });
 
         $wpSkeletonLocations.val(settings.worldProgressionSkeletonLocations ?? 4).on('input', function () {
             getSettings().worldProgressionSkeletonLocations = parseInt(String($(this).val() || '')) || 4;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonLocations'], 600);
         });
 
         $wpSkeletonConflicts.val(settings.worldProgressionSkeletonConflicts ?? 3).on('input', function () {
             getSettings().worldProgressionSkeletonConflicts = parseInt(String($(this).val() || '')) || 3;
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonConflicts'], 600);
         });
 
         $wpSkeletonPrompt.val(settings.worldProgressionSkeletonSystemPrompt || '').on('input', function () {
             getSettings().worldProgressionSkeletonSystemPrompt = String($(this).val() || '');
-            saveSettings();
+            void persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt'], 600);
         });
 
-        $wpResetSkeletonPrompt.on('click', function () {
+        $wpResetSkeletonPrompt.on('click', async function () {
             if (!confirm('Reset World Skeleton system prompt to default?')) return;
             delete getSettings().worldProgressionSkeletonSystemPrompt;
             const freshDefault = getSettings().worldProgressionSkeletonSystemPrompt;
             getSettings().worldProgressionSkeletonSystemPrompt = freshDefault;
             $wpSkeletonPrompt.val(freshDefault);
-            saveSettings();
+            if (!await persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt'])) return;
             toastr['success']('World Skeleton prompt reset to default.', 'World Skeleton');
         });
 

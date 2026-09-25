@@ -386,6 +386,38 @@ describe('tracker-only memo persistence', () => {
         }));
     });
 
+    it('routes State Tracker controls and World Progression timeline to their separate authorities', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.lookbackSinceLastUser = false;
+        settings.trackerHistoryCount = 3;
+        settings.worldProgressionLastFiredAtMinutes = 120;
+        settings.worldProgressionLastFiredPeriodLabel = 'Day 1, 02:00 AM';
+        await saveSettingsFieldsDebounced([
+            'lookbackSinceLastUser', 'trackerHistoryCount',
+            'worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel',
+        ], 0);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(2);
+        expect(commits).toContainEqual(expect.objectContaining({
+            url: '/api/multihog/global/commit',
+            body: expect.objectContaining({ operations: expect.arrayContaining([
+                { type: 'set', path: 'lookbackSinceLastUser', value: false },
+                { type: 'set', path: 'trackerHistoryCount', value: 3 },
+            ]) }),
+        }));
+        expect(commits).toContainEqual(expect.objectContaining({
+            url: '/api/multihog/campaign/commit',
+            body: expect.objectContaining({
+                chatId: 'chat-uuid', component: 'scheduler',
+                operations: expect.arrayContaining([
+                    { type: 'set', path: 'worldProgressionLastFiredAtMinutes', value: 120 },
+                    { type: 'set', path: 'worldProgressionLastFiredPeriodLabel', value: 'Day 1, 02:00 AM' },
+                ]),
+            }),
+        }));
+    });
+
     it('rejects a mixed invalid debounce request without staging its valid fields', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().routerLookback = 9;

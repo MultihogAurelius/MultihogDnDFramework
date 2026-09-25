@@ -255,6 +255,17 @@ async function persistWorldProgressionFields(keys, delay = 0) {
     }
 }
 
+async function persistTrackerSettingsFields(keys, delay = 0) {
+    try {
+        await saveSettingsFieldsDebounced(keys, delay);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] State Tracker settings could not be saved:', error);
+        toastr.error('State Tracker settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
 async function persistMapEvolutionSelectedRootsFromUi() {
     const roots = [];
     $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
@@ -6873,41 +6884,41 @@ export const multihogReady = (async function init() {
             sinceLastUserChk.on('change', function () {
                 settings.lookbackSinceLastUser = !!$(this).prop('checked');
                 applySinceLastUserUI(settings.lookbackSinceLastUser);
-                saveSettings();
+                void persistTrackerSettingsFields(['lookbackSinceLastUser']);
             });
         }
         if (lookbackInput.length) {
             lookbackInput.val(settings.lookbackMessages !== undefined ? settings.lookbackMessages : 2).on('input', function () {
                 settings.lookbackMessages = parseInt(/** @type {string} */($(this).val())) || 2;
-                saveSettings();
+                void persistTrackerSettingsFields(['lookbackMessages'], 600);
             });
         }
         const historyCountInput = $('#rpg_tracker_history_count');
         if (historyCountInput.length) {
             historyCountInput.val(settings.trackerHistoryCount !== undefined ? settings.trackerHistoryCount : 1).on('input', function () {
                 settings.trackerHistoryCount = parseInt(/** @type {string} */($(this).val())) || 1;
-                saveSettings();
+                void persistTrackerSettingsFields(['trackerHistoryCount'], 600);
             });
         }
         const fullAuditMaxTokensInput = $('#rpg_tracker_full_audit_max_tokens');
         if (fullAuditMaxTokensInput.length) {
             fullAuditMaxTokensInput.val(settings.fullAuditMaxTokens !== undefined ? settings.fullAuditMaxTokens : 32000).on('input', function () {
                 settings.fullAuditMaxTokens = parseInt(/** @type {string} */($(this).val())) || 32000;
-                saveSettings();
+                void persistTrackerSettingsFields(['fullAuditMaxTokens'], 600);
             });
         }
         const stateRunEveryInput = $('#rpg_tracker_state_run_every');
         if (stateRunEveryInput.length) {
             stateRunEveryInput.val(settings.stateTrackerRunEvery !== undefined ? settings.stateTrackerRunEvery : 1).on('input', function () {
                 settings.stateTrackerRunEvery = Math.max(1, parseInt(/** @type {string} */($(this).val())) || 1);
-                saveSettings();
+                void persistTrackerSettingsFields(['stateTrackerRunEvery'], 600);
             });
         }
         const stateSwipeRollbackCb = $('#rpg_tracker_state_swipe_rollback');
         if (stateSwipeRollbackCb.length) {
             stateSwipeRollbackCb.prop('checked', settings.stateTrackerSwipeRollback !== false).on('change', function () {
                 settings.stateTrackerSwipeRollback = $(this).prop('checked');
-                saveSettings();
+                void persistTrackerSettingsFields(['stateTrackerSwipeRollback']);
             });
         }
 
@@ -6949,7 +6960,7 @@ export const multihogReady = (async function init() {
                     } else {
                         settings.lorebookFilter = settings.lorebookFilter.filter(b => b !== book);
                     }
-                    saveSettings();
+                    void persistTrackerSettingsFields(['lorebookFilter']);
                 });
                 $container.append($item);
             });
@@ -6959,8 +6970,10 @@ export const multihogReady = (async function init() {
             settings.ctxWorldInfo = !!$(this).prop('checked');
             if (settings.ctxWorldInfo) await refreshLorebookList();
             $('#rpg_tracker_lorebook_filter_group').toggle(settings.ctxWorldInfo);
-            saveSettings();
-        }).trigger('change');
+            void persistTrackerSettingsFields(['ctxWorldInfo']);
+        });
+        $('#rpg_tracker_lorebook_filter_group').toggle(!!settings.ctxWorldInfo);
+        if (settings.ctxWorldInfo) void refreshLorebookList();
 
         $('#rpg_tracker_lorebook_list_refresh').on('click', async function () {
             await refreshLorebookList();
@@ -9869,7 +9882,7 @@ RULES:
         updateWorldProgressionLastFiredDisplay();
 
         // ── Override Next Report button ──────────────────────────────────────────
-        $('#rpg_world_progression_btn_override_next').on('click', function () {
+        $('#rpg_world_progression_btn_override_next').on('click', async function () {
             const s = getSettings();
             const intervalHours = s.worldProgressionIntervalHours || 24;
             const intervalMinutes = intervalHours * 60;
@@ -9903,7 +9916,7 @@ RULES:
             // Back-calculate: set label to what the period-end date would be at nextMins - interval
             const lastFiredMins = parsedNextMins - intervalMinutes;
             s.worldProgressionLastFiredPeriodLabel = formatInWorldTime(lastFiredMins);
-            saveSettings();
+            if (!await persistWorldProgressionFields(['worldProgressionLastFiredPeriodLabel'])) return;
             updateWorldProgressionLastFiredDisplay();
             toastr['success'](`Next report set to ${fmtHint(parsedNextMins)}.`, 'World Progression');
         });
@@ -9988,12 +10001,13 @@ RULES:
 
         // ── World Progression Reset Timeline ──
         const $wpResetTimeline = $('#rpg_world_progression_reset_timeline');
-        $wpResetTimeline.on('click', function () {
+        $wpResetTimeline.on('click', async function () {
             const s = getSettings();
             s.worldProgressionLastFiredAtMinutes = -1;
             s.worldProgressionLastFiredPeriodLabel = '';
-            saveSettings();
-            if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
+            if (!await persistWorldProgressionFields([
+                'worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel',
+            ])) return;
             updateWorldProgressionLastFiredDisplay();
             if (typeof runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();
             toastr['info']('World Progression timeline reset. Next report will start from the current time.', 'World Progression');

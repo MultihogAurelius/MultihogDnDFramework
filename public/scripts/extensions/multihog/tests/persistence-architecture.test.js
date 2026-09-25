@@ -215,4 +215,30 @@ describe('SQLite-only persistence architecture', () => {
         expect(controls).toContain("if (!await persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'])) return;");
         expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt'], 600)");
     });
+
+    it('commits World Progression timeline edits through scheduler fields only', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const timeline = source.slice(
+            source.indexOf('// ── Override Next Report button'),
+            source.indexOf("$('#rpg_world_progression_purge_history')", source.indexOf('// ── Override Next Report button')),
+        );
+        expect(timeline).not.toContain('saveSettings(');
+        expect(timeline).not.toContain('saveChatState(');
+        expect(timeline).toContain("persistWorldProgressionFields(['worldProgressionLastFiredPeriodLabel'])");
+        expect(timeline).toContain("'worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel'");
+    });
+
+    it('saves State Tracker advanced controls without a startup settings write', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const controls = source.slice(
+            source.indexOf('// Advanced Options'),
+            source.indexOf("$('#rpg_tracker_lorebook_list_refresh')", source.indexOf('// Advanced Options')),
+        );
+        expect(controls).not.toContain('saveSettings(');
+        expect(controls).not.toContain(".trigger('change')");
+        expect(controls).toContain("persistTrackerSettingsFields(['lookbackSinceLastUser'])");
+        expect(controls).toContain("persistTrackerSettingsFields(['trackerHistoryCount'], 600)");
+        expect(controls).toContain("persistTrackerSettingsFields(['lorebookFilter'])");
+        expect(controls).toContain("persistTrackerSettingsFields(['ctxWorldInfo'])");
+    });
 });

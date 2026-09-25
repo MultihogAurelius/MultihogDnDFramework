@@ -4985,30 +4985,6 @@
       "occurrenceIndex": 5
     },
     {
-      "id": "runtime-state:index-js:init:currentChatId:reader:6",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 6
-    },
-    {
-      "id": "runtime-state:index-js:init:currentChatId:reader:7",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 7
-    },
-    {
       "id": "runtime-state:index-js:init:updateAgentWorldStatusRef:reader:2",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",

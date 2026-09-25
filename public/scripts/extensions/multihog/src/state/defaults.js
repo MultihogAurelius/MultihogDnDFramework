@@ -547,6 +547,10 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         lookbackMessages: 2,
 
+        lookbackSinceLastUser: true,
+
+        trackerHistoryCount: 1,
+
         directPromptContext: 5,
 
         stateTrackerDirectPrompt: '',

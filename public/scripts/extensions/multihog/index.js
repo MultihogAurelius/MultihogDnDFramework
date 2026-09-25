@@ -266,6 +266,17 @@ async function persistTrackerSettingsFields(keys, delay = 0) {
     }
 }
 
+async function persistLorebookAgentFields(keys, delay = 0) {
+    try {
+        await saveSettingsFieldsDebounced(keys, delay);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] Lorebook Agent settings could not be saved:', error);
+        toastr.error('Lorebook Agent settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
 async function persistMapEvolutionSelectedRootsFromUi() {
     const roots = [];
     $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
@@ -9341,23 +9352,23 @@ RULES:
         $('#rpg_tracker_router_basic_mode').prop('checked', settings.routerBasicMode).on('change', function () {
             settings.routerBasicMode = $(this).prop('checked');
             $('#rt-agent-router-basic').prop('checked', settings.routerBasicMode);
-            saveSettings();
+            void persistLorebookAgentFields(['routerBasicMode']);
             if (typeof syncRouterPromptUi === 'function') syncRouterPromptUi();
         });
         $('#rpg_tracker_router_native_keyword_activation').prop('checked', settings.routerNativeKeywordActivation).on('change', function () {
             settings.routerNativeKeywordActivation = $(this).prop('checked');
             $('#rt-agent-router-native-kw').prop('checked', settings.routerNativeKeywordActivation);
-            saveSettings();
+            void persistLorebookAgentFields(['routerNativeKeywordActivation']);
         });
         $('#rpg_tracker_router_include_hidden').prop('checked', settings.routerIncludeHidden).on('change', function () {
             settings.routerIncludeHidden = $(this).prop('checked');
             $('#rt-agent-router-include-hidden').prop('checked', settings.routerIncludeHidden);
-            saveSettings();
+            void persistLorebookAgentFields(['routerIncludeHidden']);
         });
         $('#rpg_tracker_router_swipe_rollback').prop('checked', settings.routerSwipeRollback !== false).on('change', function () {
             settings.routerSwipeRollback = $(this).prop('checked');
             $('#rt-agent-router-swipe-rollback').prop('checked', settings.routerSwipeRollback);
-            saveSettings();
+            void persistLorebookAgentFields(['routerSwipeRollback']);
         });
         // Lorebook Agent lookback mode — three-option radio group
         const routerLookbackNumericRow = $('#rpg_tracker_router_lookback_numeric_row');
@@ -9389,34 +9400,34 @@ RULES:
             if (panelContainer.length) {
                 panelContainer.css({ opacity: mode === 'fixed' ? '1' : '0.35', 'pointer-events': mode === 'fixed' ? 'auto' : 'none' });
             }
-            saveSettings();
+            void persistLorebookAgentFields(['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser']);
         });
 
         $('#rpg_tracker_router_lookback').val(settings.routerLookback).on('input', function () {
             settings.routerLookback = parseInt(String($(this).val() || '')) || 4;
             $('#rt-agent-router-lookback').val(settings.routerLookback);
-            saveSettings();
+            void persistLorebookAgentFields(['routerLookback'], 600);
         });
         $('#rpg_tracker_router_run_every').val(settings.routerRunEvery || 3).on('input', function () {
             settings.routerRunEvery = parseInt(String($(this).val() || '')) || 3;
             $('#rt-agent-router-run-every').val(settings.routerRunEvery);
-            saveSettings();
+            void persistLorebookAgentFields(['routerRunEvery'], 600);
         });
         $('#rpg_tracker_router_max_turns').val(settings.routerMaxTurns).on('input', function () {
             settings.routerMaxTurns = parseInt(String($(this).val() || '')) || 5;
             $('#rt-agent-router-max-turns').val(settings.routerMaxTurns);
-            saveSettings();
+            void persistLorebookAgentFields(['routerMaxTurns'], 600);
         });
         $('#rpg_tracker_router_max_activations').val(settings.routerMaxActivations).on('input', function () {
             const val = parseInt(String($(this).val() || '')) || 12;
             settings.routerMaxActivations = val;
             $('#rt-agent-router-max-activations').val(settings.routerMaxActivations);
-            saveSettings();
+            void persistLorebookAgentFields(['routerMaxActivations'], 600);
         });
         $('#rpg_tracker_router_max_keyword_overflow').val(settings.routerMaxKeywordOverflow ?? 6).on('input', function () {
             settings.routerMaxKeywordOverflow = parseInt(String($(this).val() || '')) || 0;
             $('#rt-agent-router-kw-overflow-cap').val(settings.routerMaxKeywordOverflow);
-            saveSettings();
+            void persistLorebookAgentFields(['routerMaxKeywordOverflow'], 600);
         });
 
         // NPC and PC Card Settings bindings — delegated so toggles stay live if settings HTML is re-injected.
@@ -9548,18 +9559,18 @@ RULES:
             const roleVal = selectedOpt.data('role');
             settings.routerDefaultPosition = isNaN(pos) ? 4 : pos;
             settings.routerDefaultRole = roleVal !== undefined && roleVal !== '' ? parseInt(String(roleVal)) : 0;
-            saveSettings();
+            void persistLorebookAgentFields(['routerDefaultPosition', 'routerDefaultRole']);
             updateDefaultPositionFieldsVisibility();
         });
 
         $('#rpg_tracker_router_default_depth').on('input', function () {
             settings.routerDefaultDepth = parseInt(String($(this).val() || '')) || 0;
-            saveSettings();
+            void persistLorebookAgentFields(['routerDefaultDepth'], 600);
         });
 
         $('#rpg_tracker_router_default_order').on('input', function () {
             settings.routerDefaultOrder = parseInt(String($(this).val() || '')) || 0;
-            saveSettings();
+            void persistLorebookAgentFields(['routerDefaultOrder'], 600);
         });
 
         // Active Lore Injection Settings Bindings
@@ -9583,13 +9594,13 @@ RULES:
             const roleVal = selectedOpt.data('role');
             settings.loreInjectionPosition = isNaN(pos) ? 4 : pos;
             settings.loreInjectionRole = roleVal !== undefined && roleVal !== '' ? parseInt(String(roleVal)) : 0;
-            saveSettings();
+            void persistLorebookAgentFields(['loreInjectionPosition', 'loreInjectionRole']);
             updateLorePositionFieldsVisibility();
         });
 
         $('#rpg_tracker_lore_injection_depth').on('input', function () {
             settings.loreInjectionDepth = parseInt(String($(this).val() || '')) || 0;
-            saveSettings();
+            void persistLorebookAgentFields(['loreInjectionDepth'], 600);
         });
 
         let isSyncingRouterPrompt = false;

@@ -241,4 +241,22 @@ describe('SQLite-only persistence architecture', () => {
         expect(controls).toContain("persistTrackerSettingsFields(['lorebookFilter'])");
         expect(controls).toContain("persistTrackerSettingsFields(['ctxWorldInfo'])");
     });
+
+    it('saves Lorebook Agent cadence and injection controls by their owning fields', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const cadence = source.slice(
+            source.indexOf("$('#rpg_tracker_router_basic_mode')"),
+            source.indexOf('// NPC and PC Card Settings bindings', source.indexOf("$('#rpg_tracker_router_basic_mode')")),
+        );
+        const injection = source.slice(
+            source.indexOf('// New Entry Settings Bindings'),
+            source.indexOf('let isSyncingRouterPrompt', source.indexOf('// New Entry Settings Bindings')),
+        );
+        expect(cadence).not.toContain('saveSettings(');
+        expect(injection).not.toContain('saveSettings(');
+        expect(cadence).toContain("persistLorebookAgentFields(['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser'])");
+        expect(cadence).toContain("persistLorebookAgentFields(['routerMaxActivations'], 600)");
+        expect(injection).toContain("persistLorebookAgentFields(['routerDefaultPosition', 'routerDefaultRole'])");
+        expect(injection).toContain("persistLorebookAgentFields(['loreInjectionDepth'], 600)");
+    });
 });

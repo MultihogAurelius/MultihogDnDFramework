@@ -418,6 +418,35 @@ describe('tracker-only memo persistence', () => {
         }));
     });
 
+    it('routes Lorebook Agent cadence and injection edits without a full campaign snapshot', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.routerMaxActivations = 9;
+        settings.routerDefaultDepth = 7;
+        settings.loreInjectionDepth = 6;
+        await saveSettingsFieldsDebounced([
+            'routerMaxActivations', 'routerDefaultDepth', 'loreInjectionDepth',
+        ], 0);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(2);
+        expect(commits).toContainEqual(expect.objectContaining({
+            url: '/api/multihog/global/commit',
+            body: expect.objectContaining({ operations: expect.arrayContaining([
+                { type: 'set', path: 'routerMaxActivations', value: 9 },
+            ]) }),
+        }));
+        expect(commits).toContainEqual(expect.objectContaining({
+            url: '/api/multihog/campaign/commit',
+            body: expect.objectContaining({
+                chatId: 'chat-uuid', component: 'campaign-config',
+                operations: expect.arrayContaining([
+                    { type: 'set', path: 'routerDefaultDepth', value: 7 },
+                    { type: 'set', path: 'loreInjectionDepth', value: 6 },
+                ]),
+            }),
+        }));
+    });
+
     it('rejects a mixed invalid debounce request without staging its valid fields', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().routerLookback = 9;

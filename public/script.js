@@ -208,7 +208,7 @@ import {
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
-import { getFirstPartyMultihogSettings, initFirstPartyMultihog } from './scripts/multihog/runtime.js';
+import { getFirstPartyMultihogSettings, initFirstPartyMultihog, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -2040,100 +2040,18 @@ async function submitThroughServerGeneration({ text, source }) {
     let showedStop = false;
     let reportedFailure = false;
     let terminalFailure = null;
-    try {
-        await eventSource.emit(event_types.GENERATION_STARTED, 'normal');
-        showStopButton();
-        showedStop = true;
-        const started = await runServerGenerationTurn({
-            text,
-            source,
-            name: name1,
-            profileId,
-            agentProfileIds,
-            headers: getRequestHeaders(),
-            view: {
-                onQueued(queued) {
-                    activeServerRunId = queued.runId;
-                    if (source === 'send') clearSendTextarea();
-                    const userMessage = {
-                        name: name1,
-                        is_user: true,
-                        is_system: false,
-                        mes: String(text ?? ''),
-                        send_date: Date.now(),
-                        extra: { source },
-                        message_id: queued.userMessageId,
-                    };
-                    chat.push(userMessage);
-                    addOneMessage(userMessage);
-                    const assistantMessage = ensureAssistantMessageShape({
-                        name: name2,
-                        is_user: false,
-                        is_system: false,
-                        mes: '',
-                        send_date: Date.now(),
-                        extra: { streaming: true },
-                        message_id: queued.assistantMessageId,
-                    }, '');
-                    chat.push(assistantMessage);
-                    addOneMessage(assistantMessage);
-                },
-                onSnapshot(run) {
-                    applyRunSnapshotToMessages(chat, run);
-                    const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
-                    if (index >= 0) updateMessageBlock(index, chat[index]);
-                    if (isTerminalGenerationStatus(run.status) && !String(chat[index]?.mes || '').trim()) {
-                        removeEmptyServerAssistant(run.assistantMessageId);
-                    }
-                },
-                onFailed(event) {
-                    reportedFailure = true;
-                    terminalFailure = event;
-                    reportServerGenerationFailure(event, event);
-                },
-                onTerminal(run) {
-                    if (!['failed', 'barrier_failed'].includes(run.status) || reportedFailure) return;
-                    reportedFailure = true;
-                    terminalFailure = {
-                        message: run.error?.message || 'Required post-turn work failed.',
-                        code: run.error?.code || 'TURN_BARRIER_FAILED',
-                        runId: run.id,
-                        details: { runId: run.id, jobs: run.jobs || [] },
-                    };
-                    reportServerGenerationFailure(terminalFailure, run);
-                },
-            },
-        });
-        if (terminalFailure) {
-            const error = new Error(terminalFailure.message || terminalFailure.error
-                || terminalFailure.payload?.message || 'Required post-turn work failed.');
-            error.code = terminalFailure.code || terminalFailure.payload?.code || 'TURN_BARRIER_FAILED';
-            error.details = terminalFailure.details || terminalFailure.payload?.details;
-            throw error;
-        }
-        const assistant = chat.find(message => message.message_id === started.assistantMessageId);
-        if (!reportedFailure && assistant && !String(assistant.mes || '').trim()) {
-            reportedFailure = true;
-            reportServerGenerationFailure({
-                message: 'The Narrator returned no text.',
-                code: 'NARRATOR_EMPTY_RESPONSE',
-            }, started);
-        }
-        return started;
-    } catch (error) {
-        if (!reportedFailure) {
-            reportServerGenerationFailure(error, { assistantMessageId: chat.at(-1)?.message_id });
-        }
-        if (error?.code === 'TURN_BARRIER_FAILED') {
-            try {
-                await reviewFailedTurnBarrier(error);
-            } catch (recoveryError) {
-                toastr.error(recoveryError?.message || t`Turn recovery failed.`, t`Turn processing`);
-            }
-        }
-        throw error;
-    } finally {
-        activeServerRunId = null;
+    let turnRunId = null;
+    let turnAssistantId = null;
+    let replyCommitted = false;
+    let foregroundReleased = false;
+    let resolveReplyCommitted;
+    const replyCommittedSignal = new Promise(resolve => { resolveReplyCommitted = resolve; });
+    // Post-turn agents keep running behind the server turn barrier after the
+    // reply commits; a new send waits on that barrier server-side.
+    const releaseForeground = async () => {
+        if (foregroundReleased) return;
+        foregroundReleased = true;
+        if (activeServerRunId === turnRunId) activeServerRunId = null;
         is_send_press = false;
         if (showedStop) hideStopButton();
         if (!reportedFailure) {
@@ -2142,7 +2060,128 @@ async function submitThroughServerGeneration({ text, source }) {
             await eventSource.emit(event_types.GENERATION_ENDED, 'normal');
         }
         showSwipeButtons();
-    }
+    };
+    const runTurn = async () => {
+        try {
+            await eventSource.emit(event_types.GENERATION_STARTED, 'normal');
+            showStopButton();
+            showedStop = true;
+            const started = await runServerGenerationTurn({
+                text,
+                source,
+                name: name1,
+                profileId,
+                agentProfileIds,
+                headers: getRequestHeaders(),
+                view: {
+                    onQueued(queued) {
+                        turnRunId = queued.runId;
+                        turnAssistantId = queued.assistantMessageId;
+                        activeServerRunId = queued.runId;
+                        if (source === 'send') clearSendTextarea();
+                        const userMessage = {
+                            name: name1,
+                            is_user: true,
+                            is_system: false,
+                            mes: String(text ?? ''),
+                            send_date: Date.now(),
+                            extra: { source },
+                            message_id: queued.userMessageId,
+                        };
+                        chat.push(userMessage);
+                        addOneMessage(userMessage);
+                        const assistantMessage = ensureAssistantMessageShape({
+                            name: name2,
+                            is_user: false,
+                            is_system: false,
+                            mes: '',
+                            send_date: Date.now(),
+                            extra: { streaming: true },
+                            message_id: queued.assistantMessageId,
+                        }, '');
+                        chat.push(assistantMessage);
+                        addOneMessage(assistantMessage);
+                    },
+                    onSnapshot(run) {
+                        syncFirstPartyServerRun(run);
+                        // Once committed, the local message belongs to the user; later
+                        // post-turn snapshots must not overwrite edits made meanwhile.
+                        if (replyCommitted) return;
+                        applyRunSnapshotToMessages(chat, run);
+                        const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
+                        if (index >= 0) updateMessageBlock(index, chat[index]);
+                        if (isTerminalGenerationStatus(run.status) && !String(chat[index]?.mes || '').trim()) {
+                            removeEmptyServerAssistant(run.assistantMessageId);
+                        }
+                    },
+                    onNarratorCommitted(run) {
+                        replyCommitted = true;
+                        resolveReplyCommitted(run);
+                    },
+                    onFailed(event) {
+                        reportedFailure = true;
+                        terminalFailure = event;
+                        reportServerGenerationFailure(event, event);
+                    },
+                    onTerminal(run) {
+                        if (!['failed', 'barrier_failed'].includes(run.status) || reportedFailure) return;
+                        reportedFailure = true;
+                        terminalFailure = {
+                            message: run.error?.message || 'Required post-turn work failed.',
+                            code: run.error?.code || 'TURN_BARRIER_FAILED',
+                            runId: run.id,
+                            details: { runId: run.id, jobs: run.jobs || [] },
+                        };
+                        reportServerGenerationFailure(terminalFailure, run);
+                    },
+                },
+            });
+            if (terminalFailure) {
+                const error = new Error(terminalFailure.message || terminalFailure.error
+                    || terminalFailure.payload?.message || 'Required post-turn work failed.');
+                error.code = terminalFailure.code || terminalFailure.payload?.code || 'TURN_BARRIER_FAILED';
+                error.details = terminalFailure.details || terminalFailure.payload?.details;
+                throw error;
+            }
+            const assistant = chat.find(message => message.message_id === started.assistantMessageId);
+            if (!reportedFailure && assistant && !String(assistant.mes || '').trim()) {
+                reportedFailure = true;
+                reportServerGenerationFailure({
+                    message: 'The Narrator returned no text.',
+                    code: 'NARRATOR_EMPTY_RESPONSE',
+                }, started);
+            }
+            return started;
+        } catch (error) {
+            if (!reportedFailure) {
+                reportServerGenerationFailure(error, { assistantMessageId: turnAssistantId });
+            }
+            if (error?.code === 'TURN_BARRIER_FAILED') {
+                try {
+                    await reviewFailedTurnBarrier(error);
+                } catch (recoveryError) {
+                    toastr.error(recoveryError?.message || t`Turn recovery failed.`, t`Turn processing`);
+                }
+            }
+            throw error;
+        } finally {
+            if (activeServerRunId === turnRunId) activeServerRunId = null;
+            await releaseForeground();
+        }
+    };
+    const turn = runTurn();
+    const committed = await Promise.race([turn.then(() => null), replyCommittedSignal]);
+    if (!committed) return turn;
+    // Failures after the reply commits are reported by the turn itself.
+    turn.catch(() => {});
+    await releaseForeground();
+    return {
+        runId: committed.id,
+        chatId: committed.chatId,
+        userMessageId: committed.userMessageId,
+        assistantMessageId: committed.assistantMessageId,
+        turn,
+    };
 }
 
 registerUserMessageSubmitter(async ({ text, source }) => {

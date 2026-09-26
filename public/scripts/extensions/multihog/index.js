@@ -65,7 +65,10 @@ import {
     saveSettingsFieldsDebounced,
     installDatabaseChatChangeGuard,
     ensureDatabaseCampaignLoaded,
+    getActiveDatabaseCampaignId,
+    refreshDatabaseCampaign,
 } from './src/state/sqlite-state-store.js';
+import { createServerRunSync } from './src/features/generation/server-run-sync.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import {
     clearMemoAndMapHistory,
@@ -2535,6 +2538,39 @@ function resetTrackerUi(opts = {}) {
     return msg;
 }
 
+/** Re-render the panels that read campaign state a server-owned job just committed. */
+function applyServerCampaignRefresh({ components = [], loreScopeChanged = false } = {}) {
+    const s = getSettings();
+    if (components.includes('tracker')) {
+        s.currentMemo = applyQuestSyncAndStripMemo(s.currentMemo);
+        runtimeState.historyViewIndex = -1;
+        runtimeState.dungeonMapHistoryOverlay = null;
+        const deltaPanel = document.getElementById('rpg-tracker-delta-content');
+        if (deltaPanel) deltaPanel.innerHTML = s.lastDelta || '<span class="delta-empty">No changes yet.</span>';
+        runtimeState.updateUiMemo(s.currentMemo);
+        void syncDynamicRngPrompt(s.currentMemo, s);
+    }
+    if (loreScopeChanged || components.some(component => component !== 'tracker')) {
+        if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
+        if (isAgentPanelVisible()) void runtimeState.refreshLorebookAgentViews();
+        scheduleAgentManifestRefresh();
+    }
+}
+
+runtimeState.applyServerRunSnapshot = createServerRunSync({
+    getActiveChatId: getActiveDatabaseCampaignId,
+    refreshCampaign: refreshDatabaseCampaign,
+    onCampaignRefreshed: applyServerCampaignRefresh,
+    setTrackerBusy: (busy) => {
+        updateStatusIndicator(busy ? 'running' : 'active');
+        if (!busy) updatePanelStatus();
+    },
+    setAgentBusy: (busy) => {
+        runtimeState.serverAgentRunning = busy;
+        updateAgentStatusIndicator(isRouterRunning());
+    },
+    onRefreshError: error => console.warn('[Multihog] Could not adopt server turn state:', error),
+});
 runtimeState.runStateModelPass = runStateModelPass;
 runtimeState.resetRouterAutoTick = resetRouterAutoTick;
 runtimeState.resetTrackerUi = resetTrackerUi;
@@ -4312,7 +4348,7 @@ function updateUIMemo(text) {
 function updateAgentStatusIndicator(running) {
     const stopBtn = /** @type {HTMLElement} */ (document.getElementById('rt-agent-stop-btn'));
     const playBtn = /** @type {HTMLElement} */ (document.getElementById('rt-agent-router-manual-run'));
-    const busy = !!running || isMapUpdaterRunning() || isMapEvolutionRunning();
+    const busy = !!running || isMapUpdaterRunning() || isMapEvolutionRunning() || runtimeState.serverAgentRunning;
     if (stopBtn) stopBtn.style.display = busy ? 'flex' : 'none';
     if (playBtn) playBtn.style.opacity = busy ? '0.3' : '';
 }

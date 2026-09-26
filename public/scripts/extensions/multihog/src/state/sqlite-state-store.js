@@ -6,9 +6,11 @@ import {
     BROWSER_UI_STATE_KEYS as FIRST_PARTY_BROWSER_UI_STATE_KEYS,
     CAMPAIGN_STATE_KEYS as FIRST_PARTY_CAMPAIGN_STATE_KEYS,
     campaignComponentForKey,
+    componentKeys,
     LORE_SCOPE_STATE_KEYS as FIRST_PARTY_LORE_SCOPE_STATE_KEYS,
     mergeCampaignComponents,
     MULTIHOG_COMPONENTS,
+    NORMALIZED_HISTORY_STATE_KEYS,
     splitCampaignComponents,
 } from '../../../../multihog/schema-registry.js';
 
@@ -167,16 +169,17 @@ function applyLoreScope(runtime, scopeState) {
     });
 }
 
-async function loadLoreScope(runtime) {
+async function fetchLoreScope(runtime) {
     const scopeId = String(runtime.lorebookScopeId || '').trim();
-    if (!scopeId) {
-        applyLoreScope(runtime, { value: {}, revision: 0 });
-        return;
-    }
+    if (!scopeId) return { value: {}, revision: 0 };
     const response = await appStateClient.post('/api/worldinfo/history/list', { scopeId });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Lorebook scope load failed.');
-    applyLoreScope(runtime, result.scopeState || { value: {}, revision: 0 });
+    return result.scopeState || { value: {}, revision: 0 };
+}
+
+async function loadLoreScope(runtime) {
+    applyLoreScope(runtime, await fetchLoreScope(runtime));
 }
 
 export function applyCampaignState(runtime, campaign, globalVisuals = null) {
@@ -830,6 +833,62 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
         campaignRevisions.set(component, Number(document?.revision || 0));
     }
     return Object.values(data.campaign || {}).some(document => Number(document?.revision || 0) > 0);
+}
+
+/**
+ * Adopt campaign components, normalized history, and lore scope committed by
+ * server-owned jobs. A field with an unsaved local edit keeps its live value;
+ * its queued write then lands against the adopted revision.
+ */
+export async function refreshDatabaseCampaign(chatId) {
+    const id = String(chatId || '');
+    const unchanged = { refreshed: false, components: [], loreScopeChanged: false };
+    if (!id || id !== activeCampaignId) return unchanged;
+    if (drainPromise) await drainPromise.catch(() => {});
+    await Promise.all([...campaignQueues.values()].map(queue => queue.catch(() => {})));
+    const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Campaign refresh failed.');
+    const loreScope = await fetchLoreScope(runtimeSettings);
+    if (id !== activeCampaignId) return unchanged;
+
+    const pending = new Set([
+        ...[...pendingOwnedFields.entries()].filter(([, field]) => field.chatId === id).map(([key]) => key),
+        ...pendingDraftFields.keys(),
+        ...(pendingMemo || memoTimer ? ['currentMemo'] : []),
+    ]);
+    const defaults = buildDefaultSettings();
+    const components = [];
+    for (const [component, document] of Object.entries(data.campaign || {})) {
+        const revision = Number(document?.revision || 0);
+        if (revision <= Number(campaignRevisions.get(component) || 0)) continue;
+        const value = document?.value || {};
+        for (const key of componentKeys(component)) {
+            if (pending.has(key)) continue;
+            const next = Object.hasOwn(value, key) ? value[key] : defaults[key];
+            if (key === 'cyoaConfig') {
+                const visuals = Object.fromEntries(CYOA_VISUAL_CONFIG_KEYS
+                    .filter(visualKey => Object.hasOwn(runtimeSettings.cyoaConfig || {}, visualKey))
+                    .map(visualKey => [visualKey, runtimeSettings.cyoaConfig[visualKey]]));
+                runtimeSettings.cyoaConfig = { ...campaignCyoaConfig(next), ...visuals };
+            } else if (next === undefined) {
+                delete runtimeSettings[key];
+            } else {
+                runtimeSettings[key] = clone(next);
+            }
+        }
+        campaignValues[component] = clone(value);
+        campaignRevisions.set(component, revision);
+        components.push(component);
+    }
+    if (components.includes(MULTIHOG_COMPONENTS.TRACKER) || components.includes(MULTIHOG_COMPONENTS.MAP)) {
+        for (const key of NORMALIZED_HISTORY_STATE_KEYS) {
+            if (Array.isArray(data.history?.[key])) runtimeSettings[key] = clone(data.history[key]);
+        }
+    }
+    const loreScopeChanged = Number(loreScope.revision || 0) !== Number(runtimeSettings.__lorebookScopeRevision || 0);
+    if (loreScopeChanged) applyLoreScope(runtimeSettings, loreScope);
+    return { refreshed: Boolean(components.length || loreScopeChanged), components, loreScopeChanged };
 }
 
 export function getActiveDatabaseCampaignId() { return activeCampaignId; }

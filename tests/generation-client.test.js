@@ -8,6 +8,7 @@ import {
     canStartServerGeneration,
     followGenerationEvents,
     isCombatMemoActive,
+    isNarratorCommitted,
     isTerminalGenerationStatus,
     normalizeServerReasoningEffort,
     resolveNarratorGenerationProfile,
@@ -273,6 +274,68 @@ describe('browser generation subscriber', () => {
             ['draft', 'Partial.'],
             ['failed', 'TURN_BARRIER_FAILED'],
         ]);
+    });
+
+    test('runServerGenerationTurn reports the committed reply once while post-turn jobs continue', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 1, loadToken: 'token-1' });
+        const fetchImpl = async () => jsonResponse(202, {
+            chatId: 'chat-1', revision: 2, loadToken: 'token-2', runId: 'run-3',
+            userMessageId: 'user-3', assistantMessageId: 'asst-3',
+        });
+        const seen = [];
+        const turn = runServerGenerationTurn({
+            text: 'Look.',
+            fetchImpl,
+            eventSourceFactory: fakeEventSource,
+            pollIntervalMs: 0,
+            view: {
+                onNarratorCommitted: run => seen.push(['committed', run.jobs[1].status]),
+                onTerminal: run => seen.push(['terminal', run.status]),
+            },
+        });
+        while (!fakeEventSource.last) await new Promise(resolve => setImmediate(resolve));
+        const narrator = { id: 'j1', kind: 'narrator', status: 'succeeded' };
+        fakeEventSource.last.emit('generation:snapshot', {
+            status: 'streaming', draft: { payload: { mes: 'Partial.' } },
+            jobs: [{ ...narrator, status: 'running' }, { id: 'j2', kind: 'state-tracker', status: 'queued' }],
+        });
+        fakeEventSource.last.emit('generation:snapshot', {
+            status: 'streaming', selectedVariantId: 'v1',
+            jobs: [narrator, { id: 'j2', kind: 'state-tracker', status: 'running' }],
+        });
+        fakeEventSource.last.emit('generation:snapshot', {
+            status: 'streaming', selectedVariantId: 'v1',
+            jobs: [narrator, { id: 'j2', kind: 'state-tracker', status: 'succeeded' }],
+        });
+        fakeEventSource.last.emit('generation:snapshot', {
+            status: 'finalized', selectedVariantId: 'v1',
+            jobs: [narrator, { id: 'j2', kind: 'state-tracker', status: 'succeeded' }],
+        });
+        await turn;
+        expect(seen).toEqual([['committed', 'running'], ['terminal', 'finalized']]);
+    });
+
+    test('HTTP polling delivers post-turn job progress even when the reply text is unchanged', async () => {
+        const snapshots = [
+            { id: 'run-4', status: 'streaming', selectedVariantId: 'v1', jobs: [{ id: 'j2', status: 'running' }] },
+            { id: 'run-4', status: 'streaming', selectedVariantId: 'v1', jobs: [{ id: 'j2', status: 'succeeded' }] },
+        ];
+        let polls = 0;
+        const fetchImpl = async () => jsonResponse(200, snapshots[Math.min(polls++, snapshots.length - 1)]);
+        const stream = followGenerationEvents('run-4', { eventSourceFactory: fakeEventSource, fetchImpl, pollIntervalMs: 5 });
+        const iterator = stream.events();
+        const first = await iterator.next();
+        const second = await iterator.next();
+        await iterator.return();
+        expect(first.value.data.jobs[0].status).toBe('running');
+        expect(second.value.data.jobs[0].status).toBe('succeeded');
+    });
+
+    test('treats a selected variant as a committed reply unless the run failed or aborted', () => {
+        expect(isNarratorCommitted({ status: 'streaming', selectedVariantId: 'v1' })).toBe(true);
+        expect(isNarratorCommitted({ status: 'barrier_failed', selectedVariantId: 'v1' })).toBe(true);
+        expect(isNarratorCommitted({ status: 'streaming', selectedVariantId: null })).toBe(false);
+        expect(isNarratorCommitted({ status: 'aborted', selectedVariantId: 'v1' })).toBe(false);
     });
 
     test('loads the first saved generation profile and recognizes terminal statuses', async () => {

@@ -6,6 +6,8 @@
 export const runtimeState = {
     stateModelRunning: false,
     stateController: null,
+    serverAgentRunning: false,
+    applyServerRunSnapshot: null,
     currentChatId: null,
     pendingUnseenChatReset: null,
     historyViewIndex: -1,

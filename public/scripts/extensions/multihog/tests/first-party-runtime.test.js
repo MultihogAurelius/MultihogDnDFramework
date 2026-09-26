@@ -87,6 +87,10 @@ describe('first-party runtime', () => {
             core.indexOf('registerUserMessageSubmitter(async'),
         );
         expect(serverSubmission).not.toContain('return null');
+        expect(serverSubmission).toContain('onNarratorCommitted(run)');
+        expect(serverSubmission).toContain('syncFirstPartyServerRun(run)');
+        expect(serverSubmission.indexOf('await releaseForeground()'))
+            .toBeLessThan(serverSubmission.lastIndexOf('return {'));
         const submitter = core.slice(
             core.indexOf('registerUserMessageSubmitter(async'),
             core.indexOf('export function messageFormatting', core.indexOf('registerUserMessageSubmitter(async')),

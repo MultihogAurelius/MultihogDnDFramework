@@ -43,6 +43,11 @@ export function isTerminalGenerationStatus(status) {
     return TERMINAL_STATUSES.has(String(status || ''));
 }
 
+/** The Narrator reply is durable once a variant is selected; post-turn jobs may still be running. */
+export function isNarratorCommitted(run) {
+    return Boolean(run?.selectedVariantId) && !['failed', 'aborted'].includes(String(run?.status || ''));
+}
+
 export function canStartServerGeneration(identity = getChatIdentity()) {
     return identity.state === 'loaded' && Boolean(identity.chatId) && Boolean(identity.loadToken)
         && Number(identity.revision) >= 1;
@@ -242,6 +247,7 @@ function snapshotKey(data) {
             mes: asChatMessageText(data?.draft?.payload?.mes),
             error: data?.error || null,
             selectedVariantId: data?.selectedVariantId || null,
+            jobs: (Array.isArray(data?.jobs) ? data.jobs : []).map(job => `${job?.id}:${job?.status}`),
         });
     } catch {
         return '';
@@ -717,12 +723,17 @@ export async function startServerGeneration({
 export async function runServerGenerationTurn(options = {}) {
     const started = await startServerGeneration(options);
     options.view?.onQueued?.(started);
+    let narratorCommitted = false;
     for await (const event of started.events()) {
         applyRunSnapshotToChatIdentity(event.data);
         options.view?.onEvent?.(event);
         if (event.type === 'generation:snapshot') {
             options.view?.onSnapshot?.(event.data);
             if (event.data?.draft) options.view?.onDraft?.(event.data.draft, event.data);
+            if (!narratorCommitted && isNarratorCommitted(event.data)) {
+                narratorCommitted = true;
+                options.view?.onNarratorCommitted?.(event.data);
+            }
             if (isTerminalGenerationStatus(event.data?.status)) options.view?.onTerminal?.(event.data);
         }
         if (event.type === 'generation:finalized') options.view?.onFinalized?.(event.data);

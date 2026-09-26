@@ -20,6 +20,15 @@ export function initFirstPartyMultihog() {
     return initialization;
 }
 
+/** Forward server-owned turn progress to the Multihog panels once the subsystem is loaded. */
+export function syncFirstPartyServerRun(run) {
+    if (!initialization) return;
+    void initialization
+        .then(() => import('../extensions/multihog/src/app/runtime-state.js'))
+        .then(({ runtimeState }) => runtimeState.applyServerRunSnapshot?.(run))
+        .catch(error => console.warn('[Multihog] Server turn progress could not be applied:', error));
+}
+
 /** Transitional typed read used while the settings UI is being split out of the legacy entry module. */
 export async function getFirstPartyMultihogSettings() {
     await initFirstPartyMultihog();

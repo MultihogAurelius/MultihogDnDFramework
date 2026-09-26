@@ -44,11 +44,15 @@ export function wireAgentActivity({
         }
     };
 
+    let historyRequest = 0;
     const syncAgentNav = () => {
+        const request = ++historyRequest;
         void captureRouterLoreState().then(result => {
+            if (request !== historyRequest) return;
             history = Array.isArray(result?.history) ? result.history : [];
             renderAgentNav();
         }).catch(error => {
+            if (request !== historyRequest) return;
             console.warn('[RPG Tracker] Could not refresh lorebook history:', error);
             history = [];
             renderAgentNav();
@@ -174,6 +178,13 @@ export function wireAgentActivity({
     });
 
     document.addEventListener('rt_generation_tick', () => {
+        syncLastRunDisplay();
+    });
+
+    // Chat loads and server-owned passes change which history applies without
+    // a browser-side lore pass, so they only ask the arrows to re-read it.
+    document.addEventListener('rt_lore_history_changed', () => {
+        syncAgentNav();
         syncLastRunDisplay();
     });
 

@@ -300,6 +300,7 @@ export function createChatStateLoader({
         runtimeState.renderRouterUI();
     }
     scheduleAgentManifestRefresh();
+    document.dispatchEvent(new CustomEvent('rt_lore_history_changed', { detail: { source: 'chat-load' } }));
 
     if (typeof runtimeState.refreshImmersionView === 'function') {
         void runtimeState.refreshImmersionView().catch(() => {});

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../adventure-companion.js';
 import { createChatStateLoader } from '../src/features/chat/chat-state-loader.js';
-
 vi.mock('../adventure-companion.js', () => ({
     applyAdventureCompanionSnapshot: vi.fn(),
     loadAdventureCompanionForChat: vi.fn(),
@@ -43,7 +42,8 @@ describe('chat state loader', () => {
             ui[method] = vi.fn(() => ui);
         }
         vi.stubGlobal('$', vi.fn(() => ui));
-        vi.stubGlobal('document', { getElementById: vi.fn(() => null) });
+        const dispatchEvent = vi.fn();
+        vi.stubGlobal('document', { getElementById: vi.fn(() => null), dispatchEvent });
         const settings = { enabled: true, routerEnabled: enabled, currentMemo: 'Campaign memo',
             activeRouterKeys: ['NPC:104'], activeWorldKeys: ['LOC:105'] };
         const deferred = [];
@@ -68,6 +68,7 @@ describe('chat state loader', () => {
         expect(settings.activeWorldKeys).toEqual(['LOC:105']);
         expect(dependencies.scheduleAgentManifestRefresh).toHaveBeenCalledOnce();
         expect(dependencies.syncMemoView).toHaveBeenCalledOnce();
+        expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'rt_lore_history_changed' }));
         expect(loadAdventureCompanionForChat).toHaveBeenCalledWith('chat-one');
         expect(applyAdventureCompanionSnapshot).not.toHaveBeenCalled();
     });

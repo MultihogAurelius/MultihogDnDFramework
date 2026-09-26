@@ -2555,6 +2555,9 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
         if (isAgentPanelVisible()) void runtimeState.refreshLorebookAgentViews();
         scheduleAgentManifestRefresh();
     }
+    if (loreScopeChanged) {
+        document.dispatchEvent(new CustomEvent('rt_lore_history_changed', { detail: { source: 'server-pass' } }));
+    }
     document.dispatchEvent(new CustomEvent('rt_generation_tick'));
 }
 

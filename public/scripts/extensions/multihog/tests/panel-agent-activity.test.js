@@ -91,6 +91,54 @@ describe('database-owned Lorebook Agent history controls', () => {
         expect(redo.refreshManifest).toHaveBeenCalledWith('redo');
     });
 
+    it('re-reads history when a chat loads or a server pass changes lore', async () => {
+        const listeners = {};
+        const ui = controls();
+        globalThis.document = { addEventListener: (name, fn) => { listeners[name] = fn; } };
+        globalThis.toastr = { error: vi.fn() };
+        const captureRouterLoreState = vi.fn()
+            .mockResolvedValueOnce({ history: [] })
+            .mockResolvedValueOnce({ history: [{ applied: true }] });
+        wireAgentActivity({
+            agentPanel: { querySelector: selector => ({
+                '#rt-agent-nav-back': ui.back, '#rt-agent-nav-fwd': ui.forward, '#rt-agent-nav-label': ui.label,
+            }[selector] || null) },
+            captureRouterLoreState,
+            getChat: () => [],
+            getSettings: () => ({}),
+            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
+        });
+        await vi.waitFor(() => expect(ui.back.disabled).toBe(true));
+        listeners.rt_lore_history_changed();
+        await vi.waitFor(() => expect(ui.back.disabled).toBe(false));
+        expect(ui.forward.disabled).toBe(true);
+    });
+
+    it('ignores a stale history response that resolves after a newer one', async () => {
+        const listeners = {};
+        const ui = controls();
+        globalThis.document = { addEventListener: (name, fn) => { listeners[name] = fn; } };
+        globalThis.toastr = { error: vi.fn() };
+        let resolveStartup;
+        const captureRouterLoreState = vi.fn()
+            .mockReturnValueOnce(new Promise(resolve => { resolveStartup = resolve; }))
+            .mockResolvedValueOnce({ history: [{ applied: true }] });
+        wireAgentActivity({
+            agentPanel: { querySelector: selector => ({
+                '#rt-agent-nav-back': ui.back, '#rt-agent-nav-fwd': ui.forward, '#rt-agent-nav-label': ui.label,
+            }[selector] || null) },
+            captureRouterLoreState,
+            getChat: () => [],
+            getSettings: () => ({}),
+            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
+        });
+        listeners.rt_lore_history_changed();
+        await vi.waitFor(() => expect(ui.back.disabled).toBe(false));
+        resolveStartup({ history: [] });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(ui.back.disabled).toBe(false);
+    });
+
     it('disables both controls when the database has no history', async () => {
         const ui = wire([]);
         await vi.waitFor(() => expect(ui.captureRouterLoreState).toHaveBeenCalled());

@@ -283,4 +283,25 @@ describe('SQLite-only persistence architecture', () => {
         expect(controls).toContain("persistRngSettingsFields(['rngToolD100', 'diceD100Mode'])");
         expect(controls).toContain("persistRngSettingsFields(['rngQueueD100', 'diceD100Mode'])");
     });
+
+    it('saves General & Visuals controls by fields and externalizes panel media', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const visuals = source.slice(
+            source.indexOf("$('#rpg_tracker_debug').prop('checked'"),
+            source.indexOf("$('#rpg_tracker_pollinations_key').val('')", source.indexOf("$('#rpg_tracker_debug').prop('checked'")),
+        );
+        expect(visuals).not.toContain('saveSettings(');
+        expect(visuals).toContain('persistPanelBackgroundField(key)');
+        expect(visuals).toContain("persistVisualSettingsFields(['portraitStoryLookback'], 600)");
+        expect(visuals).toContain("'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt'");
+        const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
+        expect(store).toContain('externalizePanelBackgroundImages(runtimeSettings)');
+        const inventoryAndCombat = source.slice(
+            source.indexOf("$('#rpg_tracker_inventory_worth_mode').val("),
+            source.indexOf('// RNG Help Popup Trigger (Settings)', source.indexOf("$('#rpg_tracker_inventory_worth_mode').val(")),
+        );
+        expect(inventoryAndCombat).not.toContain('saveSettings(');
+        expect(inventoryAndCombat).toContain("persistVisualSettingsFields(['combatConnectionProfileId'])");
+        expect(inventoryAndCombat).toContain("persistVisualSettingsFields(['combatCompletionPresetId'])");
+    });
 });

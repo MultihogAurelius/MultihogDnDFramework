@@ -28,6 +28,11 @@ describe('tracker-only memo persistence', () => {
         vi.spyOn(appStateClient, 'onStartupReady').mockImplementation(() => () => {});
         vi.spyOn(appStateClient, 'post').mockImplementation(async (url, body) => {
             requests.push({ url, body });
+            if (url === '/api/multihog/media/store') {
+                return new Response(JSON.stringify({ reference: '/user/files/multihog-map-test.png' }), {
+                    status: 200, headers: { 'Content-Type': 'application/json' },
+                });
+            }
             if (url === '/api/multihog/bootstrap') {
                 return new Response(JSON.stringify({
                     global: { revision: 0, value: {} },
@@ -385,6 +390,43 @@ describe('tracker-only memo persistence', () => {
         expect(paths).toContain('diceD100Mode');
         expect(paths).not.toContain('currentMemo');
         expect(paths).not.toContain('routerSystemPromptTemplate');
+    });
+
+    it('stores panel background media before committing only its file reference', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const image = 'data:image/png;base64,dGVzdA==';
+        getRuntimeSettings().panelBgImage = image;
+        await saveSettingsFields(['panelBgImage']);
+        expect(requests.map(request => request.url)).toEqual([
+            '/api/multihog/bootstrap', '/api/worldinfo/history/list',
+            '/api/multihog/media/store', '/api/multihog/global/commit',
+        ]);
+        expect(globalDocument.panelBgImage).toBe('/user/files/multihog-map-test.png');
+        expect(getRuntimeSettings().panelBgImage).toBe('/user/files/multihog-map-test.png');
+        expect(requests.at(-1).body.operations).not.toContainEqual({
+            type: 'set', path: 'panelBgImage', value: image,
+        });
+    });
+
+    it('saves real-time location-image settings without unrelated portrait state', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.portraitAutoGenerateSceneView = true;
+        settings.portraitAutoGenerateLocations = false;
+        settings.portraitRegenerateVisitedLocations = true;
+        settings.locationImages = true;
+        settings.portraitLocationIncludePresentNpcs = true;
+        await saveSettingsFieldsDebounced([
+            'portraitAutoGenerateSceneView', 'portraitAutoGenerateLocations', 'portraitRegenerateVisitedLocations',
+            'locationImages', 'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt',
+        ], 0);
+        const commits = requests.filter(request => request.url === '/api/multihog/global/commit');
+        expect(commits).toHaveLength(1);
+        const paths = commits[0].body.operations.map(operation => operation.path);
+        expect(paths).toContain('portraitAutoGenerateSceneView');
+        expect(paths).toContain('portraitRegenerateVisitedLocations');
+        expect(paths).not.toContain('customPortraits');
+        expect(paths).not.toContain('currentMemo');
     });
 
     it('routes map control edits to global, map, and scheduler authorities without snapshots', async () => {

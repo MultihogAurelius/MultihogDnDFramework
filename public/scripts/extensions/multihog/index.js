@@ -61,6 +61,7 @@ import {
     initializeSqliteStateStore,
     markStateDirty,
     saveMemoDocument,
+    saveSettingsFields,
     saveSettingsFieldsDebounced,
     installDatabaseChatChangeGuard,
     ensureDatabaseCampaignLoaded,
@@ -285,6 +286,29 @@ async function persistRngSettingsFields(keys) {
     } catch (error) {
         console.error('[Multihog] RNG settings could not be saved:', error);
         toastr.error('RNG settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
+async function persistVisualSettingsFields(keys, delay = 0) {
+    try {
+        await saveSettingsFieldsDebounced(keys, delay);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] Visual settings could not be saved:', error);
+        toastr.error('Visual settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
+async function persistPanelBackgroundField(key) {
+    try {
+        // Media must be stored before the configuration reference is committed.
+        await saveSettingsFields([key]);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] Panel background could not be saved:', error);
+        toastr.error('Panel background was not saved. Reload before editing again.', 'Multihog');
         return false;
     }
 }
@@ -5744,12 +5768,12 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_debug').prop('checked', settings.debugMode).on('change', function () {
             settings.debugMode = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['debugMode']);
         });
 
         $('#rpg_tracker_daynight_cycle').prop('checked', !!settings.dayNightCycleEnabled).on('change', function () {
             settings.dayNightCycleEnabled = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['dayNightCycleEnabled']);
             const ta = document.getElementById('rpg-tracker-memo');
             refreshDayNightCycleFromMemo(ta ? ta.value : settings.currentMemo || '');
             applyPanelBackgroundToDom();
@@ -5758,7 +5782,7 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_xp_bar_bottom').prop('checked', !!settings.xpBarAtBottom).on('change', function () {
             settings.xpBarAtBottom = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['xpBarAtBottom']);
             refreshRenderedView();
         });
 
@@ -5789,16 +5813,18 @@ export const multihogReady = (async function init() {
                     } catch (err) {
                         console.error(err);
                         toastr['warning']('Could not process that image.', 'RPG Tracker');
-                        return;
+                        return false;
                     }
                 } else if (stored && !/^https?:\/\//i.test(stored) && !stored.startsWith('data:')) {
                     toastr['warning']('Use an https image URL or upload a file.', 'RPG Tracker');
-                    return;
+                    return false;
                 }
-                settings[which === 'day' ? keys.dayKey : keys.nightKey] = stored;
-                saveSettings();
+                const key = which === 'day' ? keys.dayKey : keys.nightKey;
+                settings[key] = stored;
+                const saved = await persistPanelBackgroundField(key);
                 syncUi();
                 applyPanelBackgroundToDom();
+                return saved;
             };
 
             const uploadBtn = document.getElementById(`${idPrefix}_upload`);
@@ -5810,8 +5836,9 @@ export const multihogReady = (async function init() {
                     fileInp.value = '';
                     if (!file) return;
                     try {
-                        await persist('day', String(await fileToDataUrl(file)));
-                        toastr['success'](dayToast, 'RPG Tracker');
+                        if (await persist('day', String(await fileToDataUrl(file)))) {
+                            toastr['success'](dayToast, 'RPG Tracker');
+                        }
                     } catch (err) {
                         console.error(err);
                         toastr['warning']('Could not read that file.', 'RPG Tracker');
@@ -5828,8 +5855,9 @@ export const multihogReady = (async function init() {
                     nightFileInp.value = '';
                     if (!file) return;
                     try {
-                        await persist('night', String(await fileToDataUrl(file)));
-                        toastr['success'](nightToast, 'RPG Tracker');
+                        if (await persist('night', String(await fileToDataUrl(file)))) {
+                            toastr['success'](nightToast, 'RPG Tracker');
+                        }
                     } catch (err) {
                         console.error(err);
                         toastr['warning']('Could not read that file.', 'RPG Tracker');
@@ -5839,13 +5867,13 @@ export const multihogReady = (async function init() {
 
             document.getElementById(`${idPrefix}_clear`)?.addEventListener('click', () => {
                 settings[keys.dayKey] = '';
-                saveSettings();
+                void persistPanelBackgroundField(keys.dayKey);
                 syncUi();
                 applyPanelBackgroundToDom();
             });
             document.getElementById(`${idPrefix}_night_clear`)?.addEventListener('click', () => {
                 settings[keys.nightKey] = '';
-                saveSettings();
+                void persistPanelBackgroundField(keys.nightKey);
                 syncUi();
                 applyPanelBackgroundToDom();
             });
@@ -5855,7 +5883,7 @@ export const multihogReady = (async function init() {
                 const url = urlInp.value.trim();
                 if (!url) {
                     settings[keys.dayKey] = '';
-                    saveSettings();
+                    void persistPanelBackgroundField(keys.dayKey);
                     syncUi();
                     applyPanelBackgroundToDom();
                     return;
@@ -5871,7 +5899,7 @@ export const multihogReady = (async function init() {
                 if (overlayVal) overlayVal.textContent = `${val}%`;
                 applyPanelBackgroundToDom();
             });
-            overlayInp?.addEventListener('change', () => saveSettings());
+            overlayInp?.addEventListener('change', () => { void persistVisualSettingsFields([keys.strengthKey]); });
 
             return syncUi;
         };
@@ -5895,31 +5923,31 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_auto_reset_prompts').prop('checked', !!settings.autoResetPromptsOnUpdate).on('change', function () {
             settings.autoResetPromptsOnUpdate = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['autoResetPromptsOnUpdate']);
         });
 
         $('#rpg_tracker_enable_portraits').prop('checked', settings.enablePortraits !== false).on('change', async function () {
             settings.enablePortraits = !!$(this).prop('checked');
-            saveSettings();
+            await persistVisualSettingsFields(['enablePortraits']);
             refreshRenderedView();
             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
         });
 
         $('#rpg_portrait_generator_source').val(settings.portraitGeneratorSource || 'native').on('change', function () {
             settings.portraitGeneratorSource = String($(this).val());
-            saveSettings();
+            void persistVisualSettingsFields(['portraitGeneratorSource']);
             $('#rpg_tracker_pollinations_group').toggle(settings.portraitGeneratorSource === 'pollinations');
         });
         $('#rpg_tracker_pollinations_group').toggle((settings.portraitGeneratorSource || 'native') === 'pollinations');
 
         $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!settings.portraitSkipPromptDialog).on('change', function () {
             settings.portraitSkipPromptDialog = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['portraitSkipPromptDialog']);
         });
 
         $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!settings.hideImageGenToasts).on('change', function () {
             settings.hideImageGenToasts = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['hideImageGenToasts']);
         });
 
         const portraitStoryLookbackRow = $('#rpg_tracker_portrait_story_lookback_row');
@@ -5932,18 +5960,18 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_portrait_use_story_lookback').prop('checked', !!settings.portraitUseStoryLookback).on('change', function () {
             settings.portraitUseStoryLookback = !!$(this).prop('checked');
             applyPortraitStoryLookbackUI(settings.portraitUseStoryLookback);
-            saveSettings();
+            void persistVisualSettingsFields(['portraitUseStoryLookback']);
         });
         applyPortraitStoryLookbackUI(!!settings.portraitUseStoryLookback);
         $('#rpg_tracker_portrait_story_lookback').val(settings.portraitStoryLookback ?? 5).on('input', function () {
             settings.portraitStoryLookback = Math.max(0, Math.min(100, parseInt(String($(this).val() || ''), 10) || 0));
             $(this).val(settings.portraitStoryLookback);
-            saveSettings();
+            void persistVisualSettingsFields(['portraitStoryLookback'], 600);
         });
 
         $('#rpg_tracker_portrait_auto_player').prop('checked', !!settings.portraitAutoGeneratePlayer).on('change', function () {
             settings.portraitAutoGeneratePlayer = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['portraitAutoGeneratePlayer']);
             if (settings.portraitAutoGeneratePlayer) {
                 forceCheckAutoGenerations(refreshAll);
             }
@@ -5951,7 +5979,7 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_portrait_auto_party').prop('checked', !!settings.portraitAutoGenerateParty).on('change', function () {
             settings.portraitAutoGenerateParty = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['portraitAutoGenerateParty']);
             if (settings.portraitAutoGenerateParty) {
                 forceCheckAutoGenerations(refreshAll);
             }
@@ -5959,7 +5987,7 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_portrait_auto_enemies').prop('checked', !!settings.portraitAutoGenerateEnemies).on('change', function () {
             settings.portraitAutoGenerateEnemies = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['portraitAutoGenerateEnemies']);
             if (settings.portraitAutoGenerateEnemies) {
                 forceCheckAutoGenerations(refreshAll);
             }
@@ -5968,7 +5996,7 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_portrait_auto_npcs').prop('checked', !!settings.portraitAutoGenerateNpcs).on('change', function () {
             if (settings.npcPortraits === false) return;
             settings.portraitAutoGenerateNpcs = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['portraitAutoGenerateNpcs']);
             if (settings.portraitAutoGenerateNpcs) {
                 forceCheckAutoGenerations(refreshAll);
             }
@@ -5977,7 +6005,10 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_portrait_auto_locations').prop('checked', !!settings.portraitAutoGenerateLocations).on('change', function () {
             if (settings.portraitAutoGenerateSceneView) return;
             applyLocationImageAutoMode(settings, { lorebookLocations: !!$(this).prop('checked') });
-            saveSettings();
+            void persistVisualSettingsFields([
+                'portraitAutoGenerateLocations', 'locationImages', 'portraitAutoGenerateSceneView',
+                'portraitRegenerateVisitedLocations',
+            ]);
             if (settings.portraitAutoGenerateLocations) {
                 forceCheckAutoGenerations(refreshAll);
             }
@@ -5988,7 +6019,10 @@ export const multihogReady = (async function init() {
             if (enabled) resetRealtimeLocationGenerationFailure();
             else stopRealtimeLocationGeneration();
             applyLocationImageAutoMode(settings, { realTimeMode: enabled });
-            await saveSettings(true);
+            await persistVisualSettingsFields([
+                'portraitAutoGenerateSceneView', 'portraitAutoGenerateLocations', 'portraitRegenerateVisitedLocations',
+                'locationImages', 'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt',
+            ]);
             void refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
         });
 
@@ -5998,14 +6032,14 @@ export const multihogReady = (async function init() {
                 ? mode
                 : 'location_change';
             syncLocationImageDependentUi(settings);
-            saveSettings();
+            void persistVisualSettingsFields(['portraitRealtimeTriggerMode']);
         });
 
         $('#rpg_tracker_portrait_realtime_every_n').val(Math.max(1, Number(settings.portraitRealtimeEveryNOutputs) || 1)).on('change input', function () {
             settings.portraitRealtimeEveryNOutputs = Math.max(1, Math.floor(Number($(this).val()) || 1));
             $(this).val(String(settings.portraitRealtimeEveryNOutputs));
             syncLocationImageDependentUi(settings);
-            saveSettings();
+            void persistVisualSettingsFields(['portraitRealtimeEveryNOutputs'], 600);
         });
 
         syncLocationImageDependentUi(settings);
@@ -6020,13 +6054,13 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_inventory_worth_mode').val(settings.inventoryWorthMode || 'hover').on('change', function () {
             settings.inventoryWorthMode = String($(this).val());
-            saveSettings();
+            void persistVisualSettingsFields(['inventoryWorthMode']);
             refreshRenderedView();
         });
 
         $('#rpg_tracker_show_total_value').prop('checked', settings.showTotalInventoryValue !== false).on('change', function () {
             settings.showTotalInventoryValue = !!$(this).prop('checked');
-            saveSettings();
+            void persistVisualSettingsFields(['showTotalInventoryValue']);
             refreshRenderedView();
         });
 
@@ -6040,13 +6074,13 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_combat_profile_auto_switch').prop('checked', !!settings.combatProfileAutoSwitch).on('change', function () {
             settings.combatProfileAutoSwitch = !!$(this).prop('checked');
             updateCombatProfilePanel();
-            saveSettings();
+            void persistVisualSettingsFields(['combatProfileAutoSwitch']);
         });
         updateCombatProfilePanel();
 
         if (!tryBindConnectionProfileDropdown('#rpg_combat_connection_profile', settings.combatConnectionProfileId, (id) => {
             settings.combatConnectionProfileId = id;
-            saveSettings();
+            void persistVisualSettingsFields(['combatConnectionProfileId']);
         })) {
             getConnectionProfiles().then(profiles => {
                 combatProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
@@ -6055,14 +6089,14 @@ export const multihogReady = (async function init() {
             });
             combatProfileSelect.on('change', function () {
                 settings.combatConnectionProfileId = $(this).val();
-                saveSettings();
+                void persistVisualSettingsFields(['combatConnectionProfileId']);
             });
         }
 
         const combatPresetSelect = $('#rpg_combat_completion_preset');
         bindCompletionPresetDropdown(combatPresetSelect, settings.combatCompletionPresetId, preset => {
             settings.combatCompletionPresetId = preset;
-            saveSettings();
+            void persistVisualSettingsFields(['combatCompletionPresetId']);
         }, '-- Use Profile Preset --');
 
         // RNG Help Popup Trigger (Settings)

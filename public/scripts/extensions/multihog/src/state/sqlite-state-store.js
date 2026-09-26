@@ -227,6 +227,20 @@ async function externalizeMapThemeImages(settings) {
     }
 }
 
+const PANEL_BACKGROUND_FIELDS = Object.freeze([
+    'panelBgImage', 'panelBgImageNight', 'agentPanelBgImage', 'agentPanelBgImageNight',
+]);
+
+async function externalizePanelBackgroundImages(settings) {
+    for (const key of PANEL_BACKGROUND_FIELDS) {
+        const original = settings[key];
+        if (!String(original || '').startsWith('data:image/')) continue;
+        const reference = await storeManagedImage(original);
+        settings[key] = reference;
+        if (runtimeSettings[key] === original) runtimeSettings[key] = reference;
+    }
+}
+
 async function postOperations(url, operations, expectedRevision, extra = {}) {
     appStateClient.beginWrite();
     try {
@@ -417,6 +431,7 @@ function ensureDraftDrain() {
 
 async function persistSnapshot(settings) {
     await externalizeMapThemeImages(settings);
+    await externalizePanelBackgroundImages(settings);
     const { global, campaign } = splitRuntimeState(settings);
     const saves = [enqueueGlobal(global)];
     if (activeCampaignId) {
@@ -726,6 +741,9 @@ export async function saveGlobalFields(keys) {
         await externalizeMapThemeImages(runtimeSettings);
         if (!requested.includes('mapTheme')) requested.push('mapTheme');
         if (!requested.includes('savedMapThemePresets')) requested.push('savedMapThemePresets');
+    }
+    if (requested.some(key => PANEL_BACKGROUND_FIELDS.includes(key))) {
+        await externalizePanelBackgroundImages(runtimeSettings);
     }
     const snapshot = {};
     for (const key of requested) {

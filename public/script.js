@@ -208,7 +208,7 @@ import {
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
-import { getFirstPartyMultihogSettings, initFirstPartyMultihog, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
+import { flushFirstPartyMultihogState, getFirstPartyMultihogSettings, initFirstPartyMultihog, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -2002,6 +2002,7 @@ async function submitThroughServerGeneration({ text, source }) {
     let profileId;
     let agentProfileIds;
     try {
+        await flushFirstPartyMultihogState();
         const multihogSettings = await getFirstPartyMultihogSettings();
         const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
             .map(([name, index]) => [name, openai_settings?.[index]])

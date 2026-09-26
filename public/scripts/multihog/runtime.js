@@ -35,3 +35,10 @@ export async function getFirstPartyMultihogSettings() {
     const state = await import('../extensions/multihog/state-manager.js');
     return state.getSettings();
 }
+
+/** Commit pending first-party edits before a server-owned turn snapshots profiles. */
+export async function flushFirstPartyMultihogState() {
+    await initFirstPartyMultihog();
+    const store = await import('../extensions/multihog/src/state/sqlite-state-store.js');
+    await store.flushStateSaves();
+}

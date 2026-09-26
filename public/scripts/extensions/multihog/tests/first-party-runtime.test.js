@@ -98,6 +98,21 @@ describe('first-party runtime', () => {
         expect(submitter).not.toContain('userInputGenerateMutex.update');
     });
 
+    it('flushes pending Multihog edits before snapshotting generation profiles', () => {
+        const runtime = readFileSync(new URL('../../../multihog/runtime.js', import.meta.url), 'utf8');
+        const core = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
+        expect(runtime).toContain('export async function flushFirstPartyMultihogState()');
+        expect(runtime).toContain('await store.flushStateSaves();');
+        const submission = core.slice(
+            core.indexOf('async function submitThroughServerGeneration'),
+            core.indexOf('registerUserMessageSubmitter(async'),
+        );
+        expect(submission.indexOf('await flushFirstPartyMultihogState();'))
+            .toBeLessThan(submission.indexOf('await getFirstPartyMultihogSettings();'));
+        expect(submission.indexOf('await flushFirstPartyMultihogState();'))
+            .toBeLessThan(submission.indexOf('await runServerGenerationTurn({'));
+    });
+
     it('uses immutable lore scopes without slash-command activation', () => {
         const sources = runtimeJavaScriptFiles().map(file => readFileSync(file, 'utf8')).join('\n');
         expect(sources).not.toContain('disableManagedEntries');

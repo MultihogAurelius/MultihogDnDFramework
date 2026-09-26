@@ -30,7 +30,7 @@ function wire(history) {
             '#rt-agent-nav-label': ui.label,
         }[selector] || null) },
         captureRouterLoreState,
-        getRouterTick: () => 0,
+        getChat: () => [],
         getSettings: () => ({}),
         reapplyRouterPass,
         refreshManifest,
@@ -50,12 +50,31 @@ describe('database-owned Lorebook Agent history controls', () => {
         const activity = wireAgentActivity({
             agentPanel: { querySelector: () => null },
             captureRouterLoreState: vi.fn().mockResolvedValue({ history: [] }),
-            getRouterTick: () => 0,
+            getChat: () => [],
             getSettings: () => ({}),
             reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
         });
         expect(typeof activity.syncAgentNav).toBe('function');
         expect(globalThis.document.addEventListener).toHaveBeenCalledWith('rt_lore_agent_updated', expect.any(Function));
+    });
+
+    it('counts the Lorebook Agent countdown from the server watermark and redraws on refresh', () => {
+        const listeners = {};
+        globalThis.document = { addEventListener: (name, fn) => { listeners[name] = fn; } };
+        const lastRun = { textContent: '' };
+        const chat = [{ is_user: true }, { is_user: false }];
+        const settings = { routerRunEvery: 2, routerLastRunChatLength: 2, routerLastRunAt: Date.now(), mapUpdaterEnabled: false };
+        wireAgentActivity({
+            agentPanel: { querySelector: selector => (selector === '#rt-agent-last-run' ? lastRun : null) },
+            captureRouterLoreState: vi.fn().mockResolvedValue({ history: [] }),
+            getChat: () => chat,
+            getSettings: () => settings,
+            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
+        });
+        expect(lastRun.textContent).toBe('Last run: just now · Next in: 2 msgs');
+        chat.push({ is_user: true }, { is_user: false });
+        listeners.rt_generation_tick();
+        expect(lastRun.textContent).toBe('Last run: just now · Next in: 1 msg');
     });
 
     it('undoes and redoes through database history without snapshot arguments', async () => {

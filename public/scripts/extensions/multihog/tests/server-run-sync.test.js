@@ -77,6 +77,12 @@ describe('server run sync', () => {
         expect(calls.tracker).toEqual([true, false]);
     });
 
+    it('notifies the panels after a refresh with no changes so derived countdowns redraw', async () => {
+        const { apply, deps } = setup({ refreshResult: { refreshed: false, components: [], loreScopeChanged: false } });
+        await apply(run('finalized', [job('l', 'lorebook-agent', 'succeeded')]));
+        expect(deps.onCampaignRefreshed).toHaveBeenCalledWith({ refreshed: false, components: [], loreScopeChanged: false });
+    });
+
     it('does not apply a refresh that finished after the chat changed', async () => {
         const { apply, deps } = setup();
         deps.refreshCampaign.mockImplementation(async () => {

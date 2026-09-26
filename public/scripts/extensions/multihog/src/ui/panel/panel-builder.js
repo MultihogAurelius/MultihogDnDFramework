@@ -662,8 +662,6 @@ export function createPanel(dependencies) {
         getNpcRelationshipMax,
         getNpcRelationshipMaxDefault,
         getRequestHeaders,
-        getRouterTick,
-        getMapUpdaterTick,
         getSettings,
         handleTrackerEnabledChange,
         importNpcPackages,
@@ -6269,8 +6267,7 @@ ${namingRule}`;
     const agentActivity = wireAgentActivity({
         agentPanel,
         captureRouterLoreState,
-        getRouterTick,
-        getMapUpdaterTick,
+        getChat: () => SillyTavern.getContext().chat || [],
         getSettings,
         reapplyRouterPass,
         refreshManifest,

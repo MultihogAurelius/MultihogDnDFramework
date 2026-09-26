@@ -1,5 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
+import { lorebookAgentTurnsUntilDue, mapUpdaterMessagesUntilDue } from '../../features/generation/agent-cadence.js';
 
 function getActiveLoreHistoryScope(settings = {}) {
     const chatId = runtimeState.currentChatId
@@ -15,8 +16,7 @@ function getActiveLoreHistoryScope(settings = {}) {
 export function wireAgentActivity({
     agentPanel,
     captureRouterLoreState,
-    getRouterTick,
-    getMapUpdaterTick,
+    getChat,
     getSettings,
     reapplyRouterPass,
     refreshManifest,
@@ -139,19 +139,18 @@ export function wireAgentActivity({
     function syncLastRunDisplay() {
         if (!lastRunEl) return;
         const s = getSettings();
-        const runEvery = s.routerRunEvery || 3;
-        const tick = getRouterTick();
+        const chat = getChat();
+        const runEvery = Math.max(1, Number(s.routerRunEvery) || 1);
         const lastRunAt = s.routerLastRunAt || 0;
         const parts = [`Last run: ${formatLastRunRelative(lastRunAt)}`];
         if (runEvery > 1) {
-            const nextIn = Math.max(0, runEvery - tick);
+            const nextIn = lorebookAgentTurnsUntilDue(chat, s);
             parts.push(`Next in: ${nextIn} msg${nextIn !== 1 ? 's' : ''}`);
         }
         if (s.mapUpdaterEnabled !== false && isLocationMappingEnabled(s)) {
             const mapEvery = Math.max(1, Number(s.mapUpdaterRunEvery) || 1);
-            const mapTick = typeof getMapUpdaterTick === 'function' ? getMapUpdaterTick() : 0;
             if (mapEvery > 1) {
-                const mapNext = Math.max(0, mapEvery - mapTick);
+                const mapNext = mapUpdaterMessagesUntilDue(chat, s);
                 parts.push(`Map in: ${mapNext} msg${mapNext !== 1 ? 's' : ''}`);
             } else {
                 parts.push('Map: every turn');

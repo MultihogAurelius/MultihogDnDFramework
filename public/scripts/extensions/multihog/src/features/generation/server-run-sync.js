@@ -13,7 +13,9 @@ function hasActiveJob(jobs, kinds) {
 /**
  * Mirrors a server-owned turn into the panels. Busy indicators follow the
  * post-turn job statuses, and campaign state is re-read after every job that
- * can commit it, so the tracker updates without a page reload.
+ * can commit it, so the tracker updates without a page reload. Panels are
+ * notified after each refresh even when nothing changed, because countdowns
+ * derived from the chat still advance.
  */
 export function createServerRunSync({
     getActiveChatId,
@@ -48,7 +50,9 @@ export function createServerRunSync({
             refreshQueued = false;
             if (chatId !== String(getActiveChatId() || '')) return;
             const result = await refreshCampaign(chatId);
-            if (result?.refreshed && chatId === String(getActiveChatId() || '')) await onCampaignRefreshed(result);
+            if (chatId === String(getActiveChatId() || '')) {
+                await onCampaignRefreshed(result || { refreshed: false, components: [], loreScopeChanged: false });
+            }
         }).catch(onRefreshError);
         return refreshChain;
     };

@@ -78,6 +78,19 @@ function readEffectRow(database, variantId) {
         FROM multihog_variant_effect_sets WHERE variant_id = ?`).get(variantId) || null;
 }
 
+export function isSelectedVariantForChat(database, variantId, chatId) {
+    return Boolean(database.prepare(`SELECT 1 FROM multihog_message_variants v
+        JOIN multihog_variant_selection s ON s.message_id = v.message_id AND s.variant_id = v.id
+        WHERE v.id = ? AND v.chat_id = ?`).get(variantId, chatId));
+}
+
+function assertSelectedVariant(database, variantId, chatId) {
+    if (!isSelectedVariantForChat(database, variantId, chatId)) {
+        throw new ChatStateError('The owning swipe is no longer selected for this chat.',
+            'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
+    }
+}
+
 function parseEffect(row) {
     if (!row) return null;
     const text = textOf(row.effect_json);
@@ -174,6 +187,7 @@ function stampSiblings(database, { variantId, chatId, now, applyStamp }) {
 /** Record component fields a post-turn write changed for the variant that owns the run. */
 export function recordComponentEffect(database, { variantId, chatId, component, before, after, paths, now = Date.now() }) {
     if (!variantId || !chatId || !component) return;
+    assertSelectedVariant(database, variantId, chatId);
     const effect = parseEffect(readEffectRow(database, variantId)) || emptyEffect();
     const fresh = [];
     let dirty = false;
@@ -226,6 +240,7 @@ export function recordLoreEffect(database, {
     variantId, chatId, scopeId, scopeBefore = {}, scopeAfter = {}, entriesBefore = {}, entriesAfter = {}, now = Date.now(),
 }) {
     if (!variantId || !chatId || !scopeId) return;
+    assertSelectedVariant(database, variantId, chatId);
     const effect = parseEffect(readEffectRow(database, variantId)) || emptyEffect();
     const lore = rememberLore(effect, scopeId);
     const freshScope = [];
@@ -368,8 +383,8 @@ function writeComponent(database, chatId, component, value, now) {
  */
 export function applyVariantDerivedState(database, { chatId, outgoingVariantId, incomingVariantId, now = Date.now() }) {
     const outgoing = parseEffect(readEffectRow(database, outgoingVariantId));
-    const incoming = parseEffect(readEffectRow(database, incomingVariantId));
-    if (!outgoing && !incoming) return { componentRevisions: {}, loreChanged: false };
+    const incoming = incomingVariantId ? parseEffect(readEffectRow(database, incomingVariantId)) : emptyEffect();
+    if (!outgoing && !incomingVariantId) return { componentRevisions: {}, loreChanged: false };
     if (!incoming) {
         throw new ChatStateError('This swipe has no derived-state record, so it cannot be selected safely.',
             'VARIANT_EFFECTS_MISSING', 409, { variantId: incomingVariantId });

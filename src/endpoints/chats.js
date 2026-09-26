@@ -559,7 +559,12 @@ router.post('/create', (request, response) => {
 });
 
 router.post('/commit', (request, response) => {
-    try { return response.json(sqliteChats(request).commitChat(request.body || {})); }
+    try {
+        const result = sqliteChats(request).commitChat(request.body || {});
+        if (result.loreChanged) getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .reconcileProjections();
+        return response.json(result);
+    }
     catch (error) { return sendChatStateError(response, error); }
 });
 
@@ -574,7 +579,12 @@ router.post('/mutation/status', (request, response) => {
 });
 
 router.post('/variants/select', (request, response) => {
-    try { return response.json(sqliteChats(request).selectMessageVariant(request.body || {})); }
+    try {
+        const result = sqliteChats(request).selectMessageVariant(request.body || {});
+        if (result.loreChanged) getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .reconcileProjections();
+        return response.json(result);
+    }
     catch (error) { return sendChatStateError(response, error); }
 });
 

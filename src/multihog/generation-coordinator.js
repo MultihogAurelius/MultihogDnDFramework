@@ -178,9 +178,12 @@ export class GenerationCoordinator {
 
     async waitForIdle() {
         while (true) {
-            this.runOnce();
-            if (!this.inFlight.size) break;
-            await Promise.allSettled([...this.inFlight.values()].map(value => value?.execution || value));
+            const started = this.runOnce();
+            if (this.inFlight.size) {
+                await Promise.allSettled([...this.inFlight.values()].map(value => value?.execution || value));
+            } else if (!started) {
+                break;
+            }
         }
     }
 

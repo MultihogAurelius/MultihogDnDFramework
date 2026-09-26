@@ -727,6 +727,27 @@ export class ChatStateRepository {
         orderedIds.forEach((id, ordinal) => update.run(ordinal, chatId, id));
     }
 
+    #hasVariantEffects(chatId) {
+        return Boolean(this.database.prepare('SELECT 1 FROM multihog_variant_effect_sets WHERE chat_id = ? LIMIT 1')
+            .get(chatId));
+    }
+
+    #rejectHistoricalMutation() {
+        throw new ChatStateError(
+            'Changing this transcript would invalidate derived state. A forward rebuild is not available yet.',
+            'VARIANT_REBUILD_UNAVAILABLE', 409,
+        );
+    }
+
+    #revertTailEffects(chatId, messageId, now) {
+        const selected = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(messageId);
+        if (!selected) return { componentRevisions: {}, loreChanged: false };
+        return applyVariantDerivedState(this.database, {
+            chatId, outgoingVariantId: selected.variant_id, incomingVariantId: null, now,
+        });
+    }
+
     commitChat({ chatId, expectedRevision, mutationId, loadToken, operations }) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !Array.isArray(operations) || !operations.length) {
@@ -740,6 +761,8 @@ export class ChatStateRepository {
             this.#assertNoUnresolvedGeneration(id);
             const now = Date.now();
             const createdMessageIds = {};
+            const hasEffects = this.#hasVariantEffects(id);
+            const derived = { componentRevisions: {}, loreChanged: false };
             for (const operation of operations) {
                 switch (operation?.type) {
                     case 'metadata.replace': {
@@ -763,10 +786,29 @@ export class ChatStateRepository {
                         break;
                     }
                     case 'message.replace':
+                        if (hasEffects) {
+                            const row = this.database.prepare('SELECT payload_checksum FROM chat_messages WHERE chat_id = ? AND message_id = ?')
+                                .get(id, String(operation.messageId || ''));
+                            const clean = { ...(operation.payload || {}) };
+                            delete clean.message_id;
+                            const tail = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC LIMIT 1')
+                                .get(id)?.message_id;
+                            if (row && row.payload_checksum !== checksum(json(clean)) && operation.messageId !== tail) {
+                                this.#rejectHistoricalMutation();
+                            }
+                        }
                         this.#replaceMessage(id, String(operation.messageId || ''), operation.payload || {}, now);
                         break;
                     case 'message.delete': {
                         const messageId = String(operation.messageId || '');
+                        if (hasEffects) {
+                            const tail = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC LIMIT 1')
+                                .get(id)?.message_id;
+                            if (messageId !== tail) this.#rejectHistoricalMutation();
+                            const reverted = this.#revertTailEffects(id, messageId, now);
+                            Object.assign(derived.componentRevisions, reverted.componentRevisions);
+                            derived.loreChanged ||= reverted.loreChanged;
+                        }
                         this.#detachMessageReferences(id, [messageId]);
                         const result = this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?')
                             .run(id, messageId);
@@ -777,15 +819,45 @@ export class ChatStateRepository {
                         break;
                     }
                     case 'messages.reorder':
+                        if (hasEffects) {
+                            const current = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
+                                .all(id).map(row => row.message_id);
+                            if (json(current) !== json(operation.messageIds)) this.#rejectHistoricalMutation();
+                        }
                         this.#reorder(id, Array.isArray(operation.messageIds) ? operation.messageIds.map(String) : []);
                         break;
                     case 'messages.clear':
                         if (operation.confirm !== 'CLEAR_CHAT') throw new ChatStateError('Explicit chat clear confirmation is required.', 'CLEAR_CONFIRMATION_REQUIRED', 400);
+                        if (hasEffects) this.#rejectHistoricalMutation();
                         this.#detachMessageReferences(id, this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ?')
                             .all(id).map(row => row.message_id));
                         this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ?').run(id);
                         break;
                     case 'snapshot.replace':
+                        if (hasEffects) {
+                            const existing = this.database.prepare('SELECT message_id, payload_checksum FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
+                                .all(id);
+                            const incoming = Array.isArray(operation.messages) ? operation.messages : [];
+                            let common = 0;
+                            while (common < existing.length && common < incoming.length) {
+                                const clean = { ...(incoming[common] || {}) };
+                                delete clean.message_id;
+                                if (existing[common].message_id !== incoming[common]?.message_id
+                                    || existing[common].payload_checksum !== checksum(json(clean))) break;
+                                common++;
+                            }
+                            const removesOnlyTail = common === incoming.length && existing.length === incoming.length + 1;
+                            const replacesOnlyTail = common === existing.length - 1 && incoming.length === existing.length
+                                && incoming.at(-1)?.message_id === existing.at(-1).message_id;
+                            if (common < existing.length && !removesOnlyTail && !replacesOnlyTail) {
+                                this.#rejectHistoricalMutation();
+                            }
+                            if (removesOnlyTail) {
+                                const reverted = this.#revertTailEffects(id, existing.at(-1).message_id, now);
+                                Object.assign(derived.componentRevisions, reverted.componentRevisions);
+                                derived.loreChanged ||= reverted.loreChanged;
+                            }
+                        }
                         this.#replaceSnapshot(id, operation.messages, operation.metadata, now, operation.allowClear === true);
                         break;
                     default:
@@ -795,7 +867,9 @@ export class ChatStateRepository {
             const nextRevision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
-            return { chatId: id, revision: nextRevision, createdMessageIds, projection: { pending: true } };
+            return { chatId: id, revision: nextRevision, createdMessageIds,
+                componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged,
+                projection: { pending: true } };
         } });
         this.#projectSafely(id);
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };

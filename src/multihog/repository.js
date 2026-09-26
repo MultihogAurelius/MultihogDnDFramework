@@ -13,7 +13,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { commitGenerationMutation } from './generation-transaction.js';
-import { recordComponentEffect } from './variant-effects.js';
+import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
 import { composePromptContributions } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { loadPromptSources } from './prompt-sources.js';
 import { SECRET_KEYS } from '../secret-keys.js';
@@ -348,10 +348,15 @@ export class MultihogRepository {
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
+        if (variantId && scope !== CAMPAIGN_SCOPE) {
+            throw new MultihogStateError('A message variant can own only campaign state.',
+                'VARIANT_TARGET_CONFLICT', 409, { variantId, scope });
+        }
         if (!mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0 || !Array.isArray(operations) || !operations.length) {
             throw new MultihogStateError('A mutationId, expectedRevision, and operations are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        const request = { scope, scopeId, component, expectedRevision, operations };
+        const request = { scope, scopeId, component, expectedRevision, operations,
+            ...(variantId ? { variantId } : {}) };
         const requestChecksum = checksum(request);
         const now = Date.now();
         const recovery = getRegisteredRecoveryLog(this.userRoot);
@@ -378,6 +383,10 @@ export class MultihogRepository {
                 WHERE scope_type = ? AND scope_id = ? AND component_name = ?`).get(scope, scopeId, component);
             const actualRevision = Number(current?.revision || 0);
             if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
+            if (variantId && scope === CAMPAIGN_SCOPE && !isSelectedVariantForChat(this.database, variantId, scopeId)) {
+                throw new MultihogStateError('The owning swipe is no longer selected for this chat.',
+                    'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId: scopeId });
+            }
             const value = applyOperations(parse(current?.payload, {}), operations);
             const payload = serialize(value);
             const bytes = Buffer.byteLength(payload);

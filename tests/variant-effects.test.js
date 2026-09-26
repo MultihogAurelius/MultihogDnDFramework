@@ -240,4 +240,139 @@ describe('variant-owned derived state', () => {
         expect(stored.effect.lore.scopeFields.keywordActivatedKeys.after.value).toEqual([miraId]);
         expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([miraId]);
     });
+
+    test('rejects every ordinary edit path that would stale effects on an earlier message', () => {
+        const first = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'append-first',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'First.' } }],
+        });
+        const firstId = chats.getChat(chat.chatId).messages[0].message_id;
+        const firstVariantId = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(firstId).variant_id;
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'Derived from first', {
+            variantId: firstVariantId, mutationId: 'first-effect', revision: 0,
+        });
+        const second = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: first.revision, loadToken: first.loadToken,
+            mutationId: 'append-second',
+            operations: [{ type: 'message.append', payload: { name: 'Player', mes: 'Second.' } }],
+        });
+        const messages = chats.getChat(chat.chatId).messages;
+        const attempt = (mutationId, operations) => chats.commitChat({
+            chatId: chat.chatId, expectedRevision: second.revision, loadToken: second.loadToken,
+            mutationId, operations,
+        });
+        const unsafe = [
+            ['edit-first', [{ type: 'message.replace', messageId: firstId, payload: { name: 'Narrator', mes: 'Changed.' } }]],
+            ['delete-first', [{ type: 'message.delete', messageId: firstId }]],
+            ['reorder', [{ type: 'messages.reorder', messageIds: messages.map(row => row.message_id).reverse() }]],
+            ['snapshot-edit', [{ type: 'snapshot.replace', messages: [
+                { ...messages[0], mes: 'Changed.' }, messages[1],
+            ] }]],
+            ['snapshot-remove-first', [{ type: 'snapshot.replace', messages: [messages[1]] }]],
+            ['clear', [{ type: 'messages.clear', confirm: 'CLEAR_CHAT' }]],
+        ];
+        for (const [mutationId, operations] of unsafe) {
+            expect(() => attempt(mutationId, operations))
+                .toThrow(expect.objectContaining({ code: 'VARIANT_REBUILD_UNAVAILABLE' }));
+        }
+        expect(chats.getChat(chat.chatId).messages).toEqual(messages);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toBe('Derived from first');
+    });
+
+    test('deleting the latest message reverses its effects atomically, including snapshot omission', () => {
+        const first = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'append-tail-a',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'First.' } }],
+        });
+        const firstMessage = chats.getChat(chat.chatId).messages[0];
+        const firstVariantId = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(firstMessage.message_id).variant_id;
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'First memo', {
+            variantId: firstVariantId, mutationId: 'tail-first-effect', revision: 0,
+        });
+        const second = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: first.revision, loadToken: first.loadToken,
+            mutationId: 'append-tail-b',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Second.' } }],
+        });
+        const secondMessage = chats.getChat(chat.chatId).messages[1];
+        const secondVariantId = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(secondMessage.message_id).variant_id;
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'Second memo', {
+            variantId: secondVariantId, mutationId: 'tail-second-effect', revision: 1,
+        });
+
+        chats.testHooks.beforeCommit = () => { throw new Error('injected failure'); };
+        expect(() => chats.commitChat({
+            chatId: chat.chatId, expectedRevision: second.revision, loadToken: second.loadToken,
+            mutationId: 'delete-tail-failed', operations: [{ type: 'message.delete', messageId: secondMessage.message_id }],
+        })).toThrow('injected failure');
+        delete chats.testHooks.beforeCommit;
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(2);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toBe('Second memo');
+
+        const removed = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: second.revision, loadToken: second.loadToken,
+            mutationId: 'delete-tail', operations: [{ type: 'message.delete', messageId: secondMessage.message_id }],
+        });
+        expect(removed.componentRevisions.tracker).toBe(3);
+        expect(chats.getChat(chat.chatId).messages).toEqual([firstMessage]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toBe('First memo');
+        expect(chats.commitChat({
+            chatId: chat.chatId, expectedRevision: removed.revision, loadToken: removed.loadToken,
+            mutationId: 'snapshot-remove-tail',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        }).componentRevisions.tracker).toBe(4);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toBeUndefined();
+    });
+
+    test('rejects effect writes from an unselected or foreign variant before changing state', () => {
+        const appended = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'append-owner-test',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'First.' } }],
+        });
+        const messageId = chats.getChat(chat.chatId).messages[0].message_id;
+        const oldVariant = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(messageId).variant_id;
+        const replaced = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: appended.revision, loadToken: appended.loadToken,
+            mutationId: 'replace-owner-test',
+            operations: [{ type: 'message.replace', messageId, payload: { name: 'Narrator', mes: 'Second.' } }],
+        });
+        const selectedVariant = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(messageId).variant_id;
+        expect(selectedVariant).not.toBe(oldVariant);
+        const other = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Other', messages: [
+            { name: 'Narrator', mes: 'Foreign.' },
+        ], mutationId: 'other-chat' });
+        const foreignMessage = chats.getChat(other.chatId).messages[0].message_id;
+        const foreignVariant = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(foreignMessage).variant_id;
+
+        for (const variantId of [oldVariant, foreignVariant]) {
+            expect(() => commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'Should not land', {
+                variantId, mutationId: `wrong-component:${variantId}`, revision: 0,
+            })).toThrow(expect.objectContaining({ code: 'VARIANT_TARGET_CONFLICT' }));
+            expect(() => lorebooks.saveScopeState({
+                scopeId: chat.chatId, chatId: chat.chatId, variantId,
+                mutationId: `wrong-lore:${variantId}`, expectedRevision: lorebooks.getScopeState(chat.chatId).revision,
+                state: { keywordActivatedKeys: ['NPC:999'] },
+            })).toThrow(expect.objectContaining({ code: 'VARIANT_TARGET_CONFLICT' }));
+        }
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).revision).toBe(0);
+        expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toBeUndefined();
+        expect(chats.getChat(chat.chatId).revision).toBe(replaced.revision);
+        expect(commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'Selected', {
+            variantId: selectedVariant, mutationId: 'selected-component', revision: 0,
+        }).value.currentMemo).toBe('Selected');
+    });
 });

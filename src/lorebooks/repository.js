@@ -5,12 +5,13 @@ import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
-import { recordLoreEffect } from '../multihog/variant-effects.js';
+import { isSelectedVariantForChat, recordLoreEffect } from '../multihog/variant-effects.js';
 
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import {
+    LorebookError,
     LorebookMutationReuseError,
     LorebookNotFoundError,
     LorebookProjectionError,
@@ -386,6 +387,13 @@ export class LorebookRepository {
         }
     }
 
+    #assertVariantTarget(variantId, chatId) {
+        if (variantId && !isSelectedVariantForChat(this.database, variantId, chatId)) {
+            throw new LorebookError('The owning swipe is no longer selected for this chat.',
+                'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
+        }
+    }
+
     listBooks() {
         return this.database.prepare(`SELECT id, name, metadata_json AS metadataJson, revision, projected_revision AS projectedRevision,
             projection_dirty AS projectionDirty, projection_checksum AS projectionChecksum, updated_at AS updatedAt
@@ -648,7 +656,9 @@ export class LorebookRepository {
         this.#assertWritable();
         if (!mutationId || !Array.isArray(operations)) throw new TypeError('mutationId and operations are required.');
         const scope = String(scopeId || 'global');
-        const requestChecksum = checksum(json({ operations, scopeState }));
+        const requestChecksum = checksum(json(variantId
+            ? { operations, scopeState, expectedScopeRevision, variantId, chatId }
+            : { operations, scopeState }));
         const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (receipt) {
@@ -660,6 +670,7 @@ export class LorebookRepository {
         const affected = new Set();
         const now = Date.now();
         const response = this.#projectedTransaction(() => {
+            this.#assertVariantTarget(variantId, chatId || scope);
             const created = [];
             const updated = [];
             const deleted = [];
@@ -828,7 +839,9 @@ export class LorebookRepository {
             throw new TypeError('scopeId, mutationId, and a non-negative expectedRevision are required.');
         }
         const cleanState = sanitizeScopeState(state);
-        const requestChecksum = checksum(json(cleanState));
+        const requestChecksum = checksum(json(variantId
+            ? { state: cleanState, expectedRevision, variantId, chatId }
+            : cleanState));
         const existingReceipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (existingReceipt) {
@@ -838,6 +851,7 @@ export class LorebookRepository {
         }
         const now = Date.now();
         return this.#recoveryTransaction(() => {
+            this.#assertVariantTarget(variantId, chatId || scope);
             const beforeState = this.getScopeState(scope);
             if (beforeState.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, beforeState.revision);
             this.#writeScopeStateWithinTransaction(scope, cleanState, now);

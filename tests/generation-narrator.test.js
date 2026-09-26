@@ -77,7 +77,7 @@ describe('server-owned Narrator execution', () => {
 
     function coordinator(provider, extras = {}) {
         return new GenerationCoordinator(multihog, {
-            chats, provider, directories, readSecret, tools: extras.tools, testHooks: extras.testHooks,
+            chats, lore, provider, directories, readSecret, tools: extras.tools, testHooks: extras.testHooks,
         });
     }
 

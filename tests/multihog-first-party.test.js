@@ -272,7 +272,7 @@ describe('first-party Multihog state', () => {
         expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');
     });
 
-    test('does not snapshot edited chat text or bypass snapshot validation with generic completion', () => {
+    test('rejects queued chat edits and does not bypass snapshot validation with generic completion', () => {
         const queued = chats.queueGeneration({
             chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
             mutationId: 'queue-edited-turn', userMessage: { name: 'Player', is_user: true, mes: 'Original.' },
@@ -282,17 +282,16 @@ describe('first-party Multihog state', () => {
         const snapshotJob = multihog.claimNextJob({ kinds: ['prompt-snapshot'] });
         expect(() => multihog.completeJob({ jobId: snapshotJob.id, leaseToken: snapshotJob.leaseToken }))
             .toThrow(expect.objectContaining({ code: 'PROMPT_SNAPSHOT_REQUIRED' }));
-        chats.commitChat({
+        expect(() => chats.commitChat({
             chatId: chat.chatId, expectedRevision: queued.revision, loadToken: queued.loadToken,
             mutationId: 'edit-queued-turn', operations: [{ type: 'message.replace', messageId: queued.userMessageId,
                 payload: { name: 'Player', is_user: true, mes: 'Edited after queueing.' } }],
-        });
-        expect(() => multihog.completePromptSnapshotJob({ jobId: snapshotJob.id, leaseToken: snapshotJob.leaseToken }))
-            .toThrow(expect.objectContaining({ code: 'GENERATION_INPUT_REVISION_CONFLICT' }));
+        })).toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
+        multihog.completePromptSnapshotJob({ jobId: snapshotJob.id, leaseToken: snapshotJob.leaseToken });
         const run = multihog.getGenerationRun(queued.runId);
-        expect(run.promptSnapshot.status).toBe('pending');
+        expect(run.promptSnapshot.checksum).toMatch(/^[a-f0-9]{64}$/);
         expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');
-        expect(multihog.claimNextJob({ kinds: ['narrator'] })).toBeNull();
+        expect(multihog.claimNextJob({ kinds: ['narrator'] })).toBeTruthy();
     });
 
     test('retries required jobs four times and then closes the turn barrier', () => {

@@ -301,6 +301,17 @@ async function persistVisualSettingsFields(keys, delay = 0) {
     }
 }
 
+async function persistPromptSettingsFields(keys, delay = 0) {
+    try {
+        await saveSettingsFieldsDebounced(keys, delay);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] Prompt settings could not be saved:', error);
+        toastr.error('Prompt settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
 async function persistPanelBackgroundField(key) {
     try {
         // Media must be stored before the configuration reference is committed.
@@ -3048,6 +3059,11 @@ function applyPortraitPromptPresetBundle(settings, bundle, meta = {}) {
     syncLocationImageDependentUi(settings);
 }
 
+const PORTRAIT_PROMPT_BUNDLE_FIELDS = Object.freeze([
+    'portraitNpcSystemPrompt', 'portraitCharacterSystemPrompt', 'portraitLocationSystemPrompt',
+    'portraitLocationIncludePresentNpcs', 'portraitPromptWordTarget', 'activePortraitPromptPresetId',
+]);
+
 function refreshPortraitPromptPresetsList() {
     const settings = getSettings();
     const container = document.getElementById('rpg_portrait_prompt_presets_container');
@@ -3102,7 +3118,7 @@ function refreshPortraitPromptPresetsList() {
             name: preset.name,
             title: preset.description || `Load factory style: ${preset.name}`,
             active: settings.activePortraitPromptPresetId === preset.id,
-            onLoad: () => {
+            onLoad: async () => {
                 const includeNpcs = !!settings.portraitLocationIncludePresentNpcs;
                 const bundle = resolveFactoryPortraitPromptBundle(preset.id, includeNpcs);
                 applyPortraitPromptPresetBundle(settings, {
@@ -3111,7 +3127,7 @@ function refreshPortraitPromptPresetsList() {
                     locationSystemPrompt: bundle.locationSystemPrompt,
                     wordTarget: bundle.wordTarget,
                 }, { activeId: preset.id });
-                saveSettings();
+                if (!await persistPromptSettingsFields(PORTRAIT_PROMPT_BUNDLE_FIELDS)) return;
                 refreshPortraitPromptPresetsList();
                 toastr['success'](`Loaded factory style: ${preset.name}`, 'Portrait Prompt Library');
             },
@@ -3124,19 +3140,19 @@ function refreshPortraitPromptPresetsList() {
         appendRow({
             name,
             active: settings.activePortraitPromptPresetId === `user:${name}`,
-            onLoad: () => {
+            onLoad: async () => {
                 applyPortraitPromptPresetBundle(settings, preset, { activeId: `user:${name}` });
-                saveSettings();
+                if (!await persistPromptSettingsFields(PORTRAIT_PROMPT_BUNDLE_FIELDS)) return;
                 refreshPortraitPromptPresetsList();
                 toastr['success'](`Loaded portrait prompt setup: ${name}`, 'Portrait Prompt Library');
             },
-            onDelete: () => {
+            onDelete: async () => {
                 if (confirm(`Are you sure you want to delete the portrait prompt setup "${name}"?`)) {
                     delete settings.savedPortraitPromptPresets[name];
                     if (settings.activePortraitPromptPresetId === `user:${name}`) {
                         settings.activePortraitPromptPresetId = '';
                     }
-                    saveSettings();
+                    if (!await persistPromptSettingsFields(['savedPortraitPromptPresets', 'activePortraitPromptPresetId'])) return;
                     refreshPortraitPromptPresetsList();
                     toastr['info'](`Deleted setup: ${name}`, 'Portrait Prompt Library');
                 }
@@ -6579,31 +6595,31 @@ export const multihogReady = (async function init() {
         $('#rpg_portrait_prompt_word_target').val(settings.portraitPromptWordTarget ?? 200).on('input', function () {
             const raw = parseInt(String($(this).val() || ''), 10);
             settings.portraitPromptWordTarget = isNaN(raw) ? 200 : Math.max(1, Math.min(2000, raw));
-            saveSettings();
+            void persistPromptSettingsFields(['portraitPromptWordTarget'], 600);
         });
 
         $('#rpg_portrait_npc_system_prompt').val(settings.portraitNpcSystemPrompt).on('input', function () {
             settings.portraitNpcSystemPrompt = String($(this).val() || '');
             settings.activePortraitPromptPresetId = '';
-            saveSettings();
+            void persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'], 600);
             refreshPortraitPromptPresetsList();
         });
 
         $('#rpg_portrait_character_system_prompt').val(settings.portraitCharacterSystemPrompt).on('input', function () {
             settings.portraitCharacterSystemPrompt = String($(this).val() || '');
             settings.activePortraitPromptPresetId = '';
-            saveSettings();
+            void persistPromptSettingsFields(['portraitCharacterSystemPrompt', 'activePortraitPromptPresetId'], 600);
             refreshPortraitPromptPresetsList();
         });
 
         $('#rpg_portrait_location_system_prompt').val(settings.portraitLocationSystemPrompt || '').on('input', function () {
             settings.portraitLocationSystemPrompt = String($(this).val() || '');
             settings.activePortraitPromptPresetId = '';
-            saveSettings();
+            void persistPromptSettingsFields(['portraitLocationSystemPrompt', 'activePortraitPromptPresetId'], 600);
             refreshPortraitPromptPresetsList();
         });
 
-        $('#rpg_portrait_location_include_present_npcs').prop('checked', !!settings.portraitLocationIncludePresentNpcs).on('change', function () {
+        $('#rpg_portrait_location_include_present_npcs').prop('checked', !!settings.portraitLocationIncludePresentNpcs).on('change', async function () {
             const s = getSettings();
             if (s.portraitAutoGenerateSceneView) {
                 syncLocationImageDependentUi(s);
@@ -6614,12 +6630,12 @@ export const multihogReady = (async function init() {
             // Swap only when the current text is still a shipped factory default —
             // never overwrite a custom Location Scene Prompt.
             syncPortraitLocationPromptForNpcToggle(s, enabled);
-            saveSettings(true);
+            await persistPromptSettingsFields(['portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt']);
         });
         // Align any leftover legacy factory prompt with the current toggle on load.
         syncPortraitLocationPromptForNpcToggle(settings, !!settings.portraitLocationIncludePresentNpcs);
 
-        $('#rpg_portrait_npc_btn_reset_prompt').on('click', function () {
+        $('#rpg_portrait_npc_btn_reset_prompt').on('click', async function () {
             if (!confirm('Reset NPC/PC Portrait Prompt to default?')) return;
 
             delete getSettings().portraitNpcSystemPrompt;
@@ -6630,12 +6646,12 @@ export const multihogReady = (async function init() {
             s.activePortraitPromptPresetId = '';
 
             $('#rpg_portrait_npc_system_prompt').val(freshDefault);
-            saveSettings();
+            if (!await persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'])) return;
             refreshPortraitPromptPresetsList();
             toastr['success']('NPC/PC Portrait Prompt reset to default.', 'RPG Tracker');
         });
 
-        $('#rpg_portrait_character_btn_reset_prompt').on('click', function () {
+        $('#rpg_portrait_character_btn_reset_prompt').on('click', async function () {
             if (!confirm('Reset Character/Party/Combat Portrait Prompt to default?')) return;
 
             delete getSettings().portraitCharacterSystemPrompt;
@@ -6646,12 +6662,12 @@ export const multihogReady = (async function init() {
             s.activePortraitPromptPresetId = '';
 
             $('#rpg_portrait_character_system_prompt').val(freshDefault);
-            saveSettings();
+            if (!await persistPromptSettingsFields(['portraitCharacterSystemPrompt', 'activePortraitPromptPresetId'])) return;
             refreshPortraitPromptPresetsList();
             toastr['success']('Character/Party/Combat Portrait Prompt reset to default.', 'RPG Tracker');
         });
 
-        $('#rpg_portrait_location_btn_reset_prompt').on('click', function () {
+        $('#rpg_portrait_location_btn_reset_prompt').on('click', async function () {
             if (!confirm('Reset Location Scene Prompt to default?')) return;
 
             delete getSettings().portraitLocationSystemPrompt;
@@ -6662,12 +6678,12 @@ export const multihogReady = (async function init() {
             s.activePortraitPromptPresetId = '';
 
             setPortraitLocationPromptTextarea(freshDefault);
-            saveSettings();
+            if (!await persistPromptSettingsFields(['portraitLocationSystemPrompt', 'activePortraitPromptPresetId'])) return;
             refreshPortraitPromptPresetsList();
             toastr['success']('Location Scene Prompt reset to default.', 'RPG Tracker');
         });
 
-        $('#rpg_portrait_prompt_preset_save_btn').on('click', function () {
+        $('#rpg_portrait_prompt_preset_save_btn').on('click', async function () {
             const name = prompt('Enter a name for this portrait prompt setup:', 'My Portrait Prompts');
             if (!name || !name.trim()) return;
             const trimmedName = name.trim();
@@ -6687,7 +6703,7 @@ export const multihogReady = (async function init() {
                 wordTarget: settings.portraitPromptWordTarget,
             };
             settings.activePortraitPromptPresetId = `user:${trimmedName}`;
-            saveSettings();
+            if (!await persistPromptSettingsFields(['savedPortraitPromptPresets', 'activePortraitPromptPresetId'])) return;
             refreshPortraitPromptPresetsList();
             toastr['success'](`Saved "${trimmedName}" to library.`, 'Portrait Prompt Library');
         });
@@ -7554,7 +7570,7 @@ RULES:
             fullReviewChk.on('change', function () {
                 settings.fullReviewStateMode = !!$(this).prop('checked');
                 applyFullReviewUI(settings.fullReviewStateMode);
-                saveSettings();
+                void persistPromptSettingsFields(['fullReviewStateMode']);
             });
         } else {
             corePromptTextarea.val(settings.systemPromptTemplate || '');
@@ -7564,16 +7580,16 @@ RULES:
         corePromptTextarea.on('input', function () {
             if (settings.fullReviewStateMode) return;
             settings.systemPromptTemplate = $(this).val();
-            saveSettings();
+            void persistPromptSettingsFields(['systemPromptTemplate'], 600);
         });
 
         suffixPromptTextarea.on('input', function () {
             if (settings.fullReviewStateMode) return;
             settings.userPromptSuffix = $(this).val();
-            saveSettings();
+            void persistPromptSettingsFields(['userPromptSuffix'], 600);
         });
 
-        $('#rpg_tracker_btn_reset_prompt').on('click', function () {
+        $('#rpg_tracker_btn_reset_prompt').on('click', async function () {
             if (!confirm('Reset the State Model prompt and user prompt suffix to the built-in defaults?')) return;
             // Re-read the default from the defaults object by temporarily clearing the stored value
             delete getSettings().systemPromptTemplate;
@@ -7581,7 +7597,7 @@ RULES:
             const freshSettings = getSettings(); // re-merges defaults
             $('#rpg_tracker_core_prompt').val(freshSettings.systemPromptTemplate);
             $('#rpg_tracker_user_prompt_suffix').val(freshSettings.userPromptSuffix);
-            saveSettings();
+            if (!await persistPromptSettingsFields(['systemPromptTemplate', 'userPromptSuffix'])) return;
             toastr['success']('Core prompt and user prompt suffix reset to defaults.', 'RPG Tracker');
         });
 
@@ -7618,13 +7634,13 @@ RULES:
             }
         });
 
-        $('#rpg_tracker_btn_reset_all_prompts').on('click', function () {
+        $('#rpg_tracker_btn_reset_all_prompts').on('click', async function () {
             if (!confirm('This will reset the Module Prompts, Active Modules, and Module Order to their factory defaults. Custom modules will be moved to the bottom of the list. Your Core Prompt will not be affected. Proceed?')) return;
             delete getSettings().stockPrompts;
             delete getSettings().blockOrder;
             delete getSettings().modules;
             refreshOrderList();
-            saveSettings();
+            if (!await persistPromptSettingsFields(['stockPrompts', 'blockOrder', 'modules'])) return;
             toastr['success']('Stock modules, order, and prompts reset to factory defaults.', 'RPG Tracker');
         });
 

@@ -304,4 +304,28 @@ describe('SQLite-only persistence architecture', () => {
         expect(inventoryAndCombat).toContain("persistVisualSettingsFields(['combatConnectionProfileId'])");
         expect(inventoryAndCombat).toContain("persistVisualSettingsFields(['combatCompletionPresetId'])");
     });
+
+    it('saves portrait and State Tracker prompt editors by owning fields', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const portraitLibrary = source.slice(
+            source.indexOf('function refreshPortraitPromptPresetsList()'),
+            source.indexOf('async function showPortraitSettingsMenu('),
+        );
+        expect(portraitLibrary).not.toContain('saveSettings(');
+        expect(portraitLibrary).toContain('persistPromptSettingsFields(PORTRAIT_PROMPT_BUNDLE_FIELDS)');
+        const portraitPrompts = source.slice(
+            source.indexOf("$('#rpg_portrait_prompt_word_target').val(settings.portraitPromptWordTarget ?? 200).on('input'"),
+            source.indexOf('// ── World Progression Connection Settings UI Bindings ──'),
+        );
+        expect(portraitPrompts).not.toContain('saveSettings(');
+        expect(portraitPrompts).toContain("persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'], 600)");
+        expect(portraitPrompts).toContain("persistPromptSettingsFields(['savedPortraitPromptPresets', 'activePortraitPromptPresetId'])");
+        const trackerPrompts = source.slice(
+            source.indexOf('const fullReviewChk ='),
+            source.indexOf("$('#rpg_tracker_btn_update_sysprompt_general').on("),
+        );
+        expect(trackerPrompts).not.toContain('saveSettings(');
+        expect(trackerPrompts).toContain("persistPromptSettingsFields(['systemPromptTemplate'], 600)");
+        expect(trackerPrompts).toContain("persistPromptSettingsFields(['systemPromptTemplate', 'userPromptSuffix'])");
+    });
 });

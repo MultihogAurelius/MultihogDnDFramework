@@ -429,6 +429,45 @@ describe('tracker-only memo persistence', () => {
         expect(paths).not.toContain('currentMemo');
     });
 
+    it('commits only edited State Tracker prompt fields to campaign configuration', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.systemPromptTemplate = 'Custom state prompt';
+        settings.userPromptSuffix = 'Custom suffix';
+        await saveSettingsFieldsDebounced(['systemPromptTemplate', 'userPromptSuffix'], 0);
+        expect(requests.at(-1)).toMatchObject({
+            url: '/api/multihog/campaign/commit',
+            body: { chatId: 'chat-uuid', component: 'campaign-config', operations: [
+                { type: 'set', path: 'systemPromptTemplate', value: 'Custom state prompt' },
+                { type: 'set', path: 'userPromptSuffix', value: 'Custom suffix' },
+            ] },
+        });
+        expect(requests.filter(request => request.url === '/api/multihog/global/commit')).toHaveLength(0);
+    });
+
+    it('commits a portrait prompt preset as one field-owned global write', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.portraitNpcSystemPrompt = 'NPC art';
+        settings.portraitCharacterSystemPrompt = 'Party art';
+        settings.portraitLocationSystemPrompt = 'Location art';
+        settings.portraitLocationIncludePresentNpcs = true;
+        settings.portraitPromptWordTarget = 250;
+        settings.activePortraitPromptPresetId = 'user:Test';
+        await saveSettingsFieldsDebounced([
+            'portraitNpcSystemPrompt', 'portraitCharacterSystemPrompt', 'portraitLocationSystemPrompt',
+            'portraitLocationIncludePresentNpcs', 'portraitPromptWordTarget', 'activePortraitPromptPresetId',
+        ], 0);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        expect(commits[0].url).toBe('/api/multihog/global/commit');
+        expect(commits[0].body.operations.map(operation => operation.path)
+            .filter(path => !['customizedPaths', 'factoryVersion'].includes(path)).sort()).toEqual([
+            'portraitNpcSystemPrompt', 'portraitCharacterSystemPrompt', 'portraitLocationSystemPrompt',
+            'portraitLocationIncludePresentNpcs', 'portraitPromptWordTarget', 'activePortraitPromptPresetId',
+        ].sort());
+    });
+
     it('routes map control edits to global, map, and scheduler authorities without snapshots', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();

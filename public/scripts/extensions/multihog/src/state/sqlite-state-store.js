@@ -1,7 +1,7 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
-import { CYOA_VISUAL_CONFIG_KEYS } from './chat-setup.js';
+import { CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord } from './chat-setup.js';
 import {
     BROWSER_UI_STATE_KEYS as FIRST_PARTY_BROWSER_UI_STATE_KEYS,
     CAMPAIGN_STATE_KEYS as FIRST_PARTY_CAMPAIGN_STATE_KEYS,
@@ -560,9 +560,9 @@ export function saveDirectPromptDraft(key, value, delay = 600) {
  * before chat navigation can apply the write to a different campaign.
  */
 export function saveSettingsFieldsDebounced(keys, delay = 600) {
-    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])]
+    const requested = withChatSetupRecord([...new Set(Array.isArray(keys) ? keys : [keys])]
         .map(key => String(key || '').trim())
-        .filter(Boolean);
+        .filter(Boolean));
     const defaults = buildDefaultSettings();
     for (const key of requested) {
         if (['cyoaConfig', 'cyoaVisualConfig', 'gameCartridges', 'mapTheme', 'savedMapThemePresets'].includes(key)) {
@@ -769,8 +769,20 @@ export async function saveGlobalFields(keys) {
 }
 
 /** Route an explicit field list to its one persistent authority. */
+const CHAT_SETUP_ACTIVATION_FIELDS = Object.freeze(['customFields', 'gameSystems', 'customSyspromptLibrary']);
+
+/**
+ * The live catalog arrays carry this chat's activation flags; the campaign's
+ * `setup` record is what survives a reload, so it travels in the same save.
+ */
+function withChatSetupRecord(keys) {
+    if (!runtimeSettings || !keys.some(key => CHAT_SETUP_ACTIVATION_FIELDS.includes(key))) return keys;
+    if (!captureChatSetupRecord(runtimeSettings)) return keys;
+    return keys.includes('setup') ? keys : [...keys, 'setup'];
+}
+
 export function saveSettingsFields(keys, options = {}) {
-    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])];
+    const requested = withChatSetupRecord([...new Set(Array.isArray(keys) ? keys : [keys])]);
     const campaign = requested.filter(key => campaignComponentForKey(key));
     const global = requested.filter(key => !campaignComponentForKey(key));
     return Promise.all([

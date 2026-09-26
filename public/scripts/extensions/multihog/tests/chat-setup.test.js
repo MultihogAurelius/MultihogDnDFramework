@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
     applyChatSetup,
     buildDefaultSettings,
+    captureChatSetupRecord,
     clearChatBoundActivations,
     getChatSetupItemScope,
     getChatSetupScopeOwner,
     migrateChatSetupCatalogs,
     removeChatSetupCatalogEntries,
-    resetChatSetupToStock,
     setChatSetupItemEnabled,
     setChatSetupItemScope,
     snapshotChatSetup,
@@ -35,6 +35,7 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.customFields[0].enabled).toBe(true);
         expect(settings.modules.combat).toBe(false);
         expect(settings.stockPrompts.combat).toBe('Custom combat');
+        expect(Object.keys(chatA).sort()).toEqual(['customFieldStates', 'gameSystemStates', 'syspromptSnippetStates', 'version']);
 
         expect(applyChatSetup(settings, chatB)).toBe(true);
         expect(settings.customSyspromptLibrary[0].content).toBe('Grim');
@@ -42,50 +43,45 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.customFields[0].enabled).toBe(false);
     });
 
-    it('keeps CYOA choices per-chat while preserving one global visual theme', () => {
+    it('keeps campaign configuration when a legacy record carries a stale copy', () => {
         const settings = buildDefaultSettings();
         migrateChatSetupCatalogs(settings);
-        settings.cyoaConfig = {
-            ...settings.cyoaConfig,
-            slots: [{ type: 'custom', text: 'Chat A choice' }],
-            presets: { ChatA: [{ type: 'narrative' }] },
-            useEmojis: false,
-            useButtonTags: true,
-            buttonColor: '#123456',
-            mechBgOpacity: 0.42,
+        settings.rngEnabled = true;
+        settings.diceFunctionTool = true;
+        settings.narrativePacing = 'high_agency';
+        settings.cyoaConfig = { ...settings.cyoaConfig, slots: [{ type: 'custom', text: 'Saved choice' }] };
+        const legacy = {
+            version: 3,
+            customFieldStates: {},
+            syspromptSnippetStates: {},
+            gameSystemStates: {},
+            rngEnabled: true,
+            diceFunctionTool: false,
+            narrativePacing: 'normal',
+            cyoaConfig: { slots: [{ type: 'custom', text: 'Stale choice' }] },
         };
 
-        const chatA = snapshotChatSetup(settings);
-        expect(chatA.cyoaConfig.slots[0].text).toBe('Chat A choice');
-        expect(chatA.cyoaConfig.presets).toHaveProperty('ChatA');
-        expect(chatA.cyoaConfig.useEmojis).toBe(false);
-        expect(chatA.cyoaConfig.useButtonTags).toBe(true);
-        expect(chatA.cyoaConfig.buttonColor).toBeUndefined();
-        expect(chatA.cyoaConfig.mechBgOpacity).toBeUndefined();
+        expect(applyChatSetup(settings, legacy)).toBe(true);
+        expect(settings.diceFunctionTool).toBe(true);
+        expect(settings.narrativePacing).toBe('high_agency');
+        expect(settings.cyoaConfig.slots[0].text).toBe('Saved choice');
+        expect(legacy).not.toHaveProperty('diceFunctionTool');
+        expect(legacy).not.toHaveProperty('cyoaConfig');
+        expect(legacy.version).toBe(4);
+    });
 
-        settings.cyoaConfig.slots = [{ type: 'custom', text: 'Chat B choice' }];
-        settings.cyoaConfig.presets = { ChatB: [{ type: 'custom', text: 'B' }] };
-        settings.cyoaConfig.useEmojis = true;
-        settings.cyoaConfig.useButtonTags = false;
-        settings.cyoaConfig.buttonColor = '#abcdef';
-        settings.cyoaConfig.mechBgOpacity = 0.77;
-        const chatB = snapshotChatSetup(settings);
+    it('captures the activation record only while setup linking is on', () => {
+        const settings = buildDefaultSettings();
+        migrateChatSetupCatalogs(settings);
+        settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true }];
+        settings.chatSetupLinkEnabled = false;
+        settings.setup = { version: 4, customFieldStates: { SANITY: false } };
+        expect(captureChatSetupRecord(settings)).toBe(false);
+        expect(settings.setup.customFieldStates).toEqual({ SANITY: false });
 
-        expect(applyChatSetup(settings, chatA)).toBe(true);
-        expect(settings.cyoaConfig.slots[0].text).toBe('Chat A choice');
-        expect(settings.cyoaConfig.presets).toHaveProperty('ChatA');
-        expect(settings.cyoaConfig.useEmojis).toBe(false);
-        expect(settings.cyoaConfig.useButtonTags).toBe(true);
-        expect(settings.cyoaConfig.buttonColor).toBe('#abcdef');
-        expect(settings.cyoaConfig.mechBgOpacity).toBe(0.77);
-
-        expect(applyChatSetup(settings, chatB)).toBe(true);
-        expect(settings.cyoaConfig.slots[0].text).toBe('Chat B choice');
-        expect(settings.cyoaConfig.presets).toHaveProperty('ChatB');
-        expect(settings.cyoaConfig.useEmojis).toBe(true);
-        expect(settings.cyoaConfig.useButtonTags).toBe(false);
-        expect(settings.cyoaConfig.buttonColor).toBe('#abcdef');
-        expect(settings.cyoaConfig.mechBgOpacity).toBe(0.77);
+        settings.chatSetupLinkEnabled = true;
+        expect(captureChatSetupRecord(settings)).toBe(true);
+        expect(settings.setup.customFieldStates).toEqual({ SANITY: true });
     });
 
     it('does not use retired chatStates as a configuration source', () => {
@@ -124,7 +120,7 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.chatStates.beta.setup.cyoaConfig.buttonColor).toBe('#222222');
     });
 
-    it('resets setup fields to stock while keeping catalog items inactive', () => {
+    it('leaves chat-bound items inactive when a campaign has no activation record', () => {
         const settings = buildDefaultSettings();
         migrateChatSetupCatalogs(settings);
         settings.currentMemo = '[CHARACTER]Keep me[/CHARACTER]';
@@ -133,13 +129,12 @@ describe('per-chat Control Room and tracker setup', () => {
         settings.modules.combat = false;
         snapshotChatSetup(settings);
 
-        resetChatSetupToStock(settings);
+        expect(applyChatSetup(settings, undefined)).toBe(true);
 
-        const defaults = buildDefaultSettings();
         expect(settings.currentMemo).toBe('[CHARACTER]Keep me[/CHARACTER]');
         expect(settings.customFields.map(field => [field.tag, field.enabled])).toEqual([['SANITY', false]]);
         expect(settings.customSyspromptLibrary.map(item => [item.id, item.enabled])).toEqual([['grim', false]]);
-        expect(settings.modules).toEqual(defaults.modules);
+        expect(settings.modules.combat).toBe(false);
     });
 
     it('does not resurrect catalog definitions from retired chatStates', () => {
@@ -217,7 +212,7 @@ describe('per-chat Control Room and tracker setup', () => {
         setChatSetupItemEnabled(settings, 'customField', settings.customFields[0], true);
         setChatSetupItemEnabled(settings, 'syspromptSnippet', settings.customSyspromptLibrary[0], true);
         syncChatSetupCatalogs(settings);
-        resetChatSetupToStock(settings);
+        applyChatSetup(settings, null);
         expect(settings.customFields[0].enabled).toBe(true);
         expect(settings.customSyspromptLibrary[0].enabled).toBe(true);
     });

@@ -6246,7 +6246,9 @@ export const multihogReady = (async function init() {
             const enabled = !!$(this).prop('checked');
             settings.chatSetupLinkEnabled = enabled;
             if (enabled && settings.chatLinkEnabled && runtimeState.currentChatId) {
-                saveChatState(runtimeState.currentChatId);
+                void saveSettingsFields(['customFields', 'gameSystems', 'customSyspromptLibrary']).catch(error => {
+                    console.error('[Multihog] Could not save the chat-bound setup:', error);
+                });
                 toastr['success']('Per-item scopes active. Chat-bound setup saved to this chat; Global items remain shared.', 'RPG Tracker');
             } else if (enabled) {
                 toastr['info']('Setup lock is ready. Turn on Chat-Linked Mode to bind the current setup.', 'RPG Tracker');

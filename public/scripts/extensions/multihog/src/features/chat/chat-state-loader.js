@@ -1,6 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../../../adventure-companion.js';
-import { applyChatSetup, resetChatSetupToStock } from '../../state/chat-setup.js';
+import { applyChatSetup } from '../../state/chat-setup.js';
 import { ensureDungeonMapHistory } from '../../state/dungeon-map-history.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 import { isPortraitMigrationLocked } from '../../app/portrait-migration-state.js';
@@ -36,9 +36,7 @@ export function createChatStateLoader({
     // browser-side campaign copy.
     const saved = s;
 
-    if (s.chatSetupLinkEnabled) {
-        if (!applyChatSetup(s, saved.setup)) resetChatSetupToStock(s);
-    }
+    if (s.chatSetupLinkEnabled) applyChatSetup(s, saved.setup);
 
     s.currentMemo = saved.currentMemo ?? '';
     s.combatDefeatedUi = JSON.parse(JSON.stringify(saved.combatDefeatedUi || []));

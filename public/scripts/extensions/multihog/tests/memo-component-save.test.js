@@ -237,7 +237,10 @@ describe('tracker-only memo persistence', () => {
         expect(commits).toHaveLength(2);
         expect(commits.find(request => request.url.includes('/campaign/')).body).toMatchObject({
             chatId: 'chat-uuid', component: 'campaign-config',
-            operations: [{ type: 'set', path: 'syspromptModules', value: expect.objectContaining({ quests: false }) }],
+            operations: [
+                { type: 'set', path: 'syspromptModules', value: expect.objectContaining({ quests: false }) },
+                { type: 'set', path: 'setup', value: expect.objectContaining({ version: 4 }) },
+            ],
         });
         expect(commits.find(request => request.url.includes('/global/')).body.operations)
             .toContainEqual({ type: 'set', path: 'customSyspromptLibrary', value: [{ baseTag: 'quests', enabled: false }] });
@@ -650,5 +653,25 @@ describe('tracker-only memo persistence', () => {
         await expect(flushStateSaves()).rejects.toThrow('Writes are blocked until reload.');
         expect(globalDocument.enabled).toBeUndefined();
         expect(getStateStoreStatus().unsafe).toBe(true);
+    });
+
+    it('commits the chat activation record alongside the live catalog arrays', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.chatSetupLinkEnabled = true;
+        settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true, scope: 'chat' }];
+        await saveSettingsFields(['customFields']);
+        const setupCommit = requests.find(request => request.url === '/api/multihog/campaign/commit'
+            && request.body.component === 'campaign-config');
+        expect(setupCommit.body.operations).toEqual([{
+            type: 'set',
+            path: 'setup',
+            value: {
+                version: 4,
+                customFieldStates: { SANITY: true },
+                syspromptSnippetStates: {},
+                gameSystemStates: {},
+            },
+        }]);
     });
 });

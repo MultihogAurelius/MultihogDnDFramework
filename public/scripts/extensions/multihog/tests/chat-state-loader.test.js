@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../adventure-companion.js';
 import { createChatStateLoader } from '../src/features/chat/chat-state-loader.js';
+import { runtimeState } from '../src/app/runtime-state.js';
+
 vi.mock('../adventure-companion.js', () => ({
     applyAdventureCompanionSnapshot: vi.fn(),
     loadAdventureCompanionForChat: vi.fn(),
@@ -34,6 +36,40 @@ describe('chat state loader', () => {
         const source = readFileSync(new URL('../src/features/chat/chat-state-loader.js', import.meta.url), 'utf8');
         expect(source).toContain("s.mapUpdaterLastSiteRoot = saved.mapUpdaterLastSiteRoot || ''");
         expect(source).toContain("s.mapUpdaterPendingExitRoot = saved.mapUpdaterPendingExitRoot || ''");
+    });
+
+    it('keeps saved campaign configuration when setup linking is on and the campaign has no activation record', () => {
+        const ui = {};
+        for (const method of ['val', 'prop', 'toggle', 'css', 'find', 'show', 'hide', 'text']) {
+            ui[method] = vi.fn(() => ui);
+        }
+        vi.stubGlobal('$', vi.fn(() => ui));
+        vi.stubGlobal('document', { getElementById: vi.fn(() => null), dispatchEvent: vi.fn() });
+        const settings = {
+            enabled: true, chatSetupLinkEnabled: true, currentMemo: '',
+            rngEnabled: true, diceFunctionTool: true, rngToolD20: true,
+            syspromptSectionOrder: ['base:role', 'base:rng_system'],
+            customFields: [{ tag: 'SANITY', label: 'Sanity', enabled: true, scope: 'chat' }],
+            trackerModuleDatabase: [{ tag: 'SANITY', label: 'Sanity', scope: 'chat' }],
+        };
+        const load = createChatStateLoader({
+            applyChatNpcRelMaxSettings: vi.fn(), applyChatTimeFormatSettings: vi.fn(),
+            applyQuestSyncAndStripMemo: vi.fn(memo => memo),
+            extractCurrentTimeStr: vi.fn(() => ''), formatInWorldTime: vi.fn(String),
+            getSettings: () => settings, hydrateImmersionSceneArtPath: vi.fn(),
+            isAgentPanelVisible: () => false, normalizeStockPromptOverrides: vi.fn(value => value),
+            parseInWorldTime: vi.fn(() => null), refreshOrderList: vi.fn(),
+            resetAutoGenerationTracking: vi.fn(), sanitizeRouterState: vi.fn(),
+            scheduleAgentManifestRefresh: vi.fn(), scheduleAutoApply: vi.fn(), scheduleDeferred: vi.fn(),
+            syncLocationImageDependentUi: vi.fn(), syncMemoView: vi.fn(), syncNpcPortraitDependentUi: vi.fn(),
+        });
+        runtimeState.syncSettingsUi = vi.fn();
+
+        expect(load('chat-one')).toBe(true);
+        expect(settings.diceFunctionTool).toBe(true);
+        expect(settings.rngToolD20).toBe(true);
+        expect(settings.syspromptSectionOrder).toEqual(['base:role', 'base:rng_system']);
+        expect(settings.customFields.map(field => [field.tag, field.enabled])).toEqual([['SANITY', false]]);
     });
 
     it.each([true, false])('loads a campaign with Lorebook Agent enabled=%s without global book mutations', enabled => {

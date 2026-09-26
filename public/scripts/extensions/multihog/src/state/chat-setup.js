@@ -1,14 +1,15 @@
 /**
- * Optional per-chat System Prompt Control Room and State Tracker setup snapshots.
+ * Per-chat activation of catalog items (custom modules, prompt snippets, Game
+ * Systems).
  *
- * Definitions live in global catalogs. A chat snapshot stores only activation
- * state, ordering, and the stock setup. This keeps modules/snippets discoverable
- * outside the chat where they were created without activating them there.
+ * Definitions live in global catalogs. The campaign's `setup` record stores only
+ * which chat-bound items are members and whether each is on. This keeps
+ * modules/snippets discoverable outside the chat where they were created
+ * without activating them there.
  */
 
-import { buildDefaultSettings } from './defaults.js';
-
 export const CHAT_SETUP_CATALOG_VERSION = 3;
+export const CHAT_SETUP_RECORD_VERSION = 4;
 export const CHAT_SETUP_SCOPE_CHAT = 'chat';
 export const CHAT_SETUP_SCOPE_GLOBAL = 'global';
 
@@ -27,6 +28,10 @@ export const CYOA_VISUAL_CONFIG_KEYS = Object.freeze([
     'mechAccentColor',
 ]);
 
+/**
+ * Narrator and tracker configuration owned directly by campaign configuration.
+ * Legacy `setup` records duplicated these keys; they are stripped on read.
+ */
 export const CHAT_SETUP_KEYS = Object.freeze([
     // System Prompt Control Room (custom definitions live in the snippet catalog)
     'syspromptSectionOrder',
@@ -55,21 +60,6 @@ export const CHAT_SETUP_KEYS = Object.freeze([
 
 function clone(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-}
-
-function stripCyoaVisualConfig(config) {
-    const copy = clone(config || {});
-    for (const key of CYOA_VISUAL_CONFIG_KEYS) delete copy[key];
-    return copy;
-}
-
-function getCyoaVisualConfig(config, fallback = {}) {
-    const result = {};
-    for (const key of CYOA_VISUAL_CONFIG_KEYS) {
-        const source = Object.prototype.hasOwnProperty.call(config || {}, key) ? config : fallback;
-        if (Object.prototype.hasOwnProperty.call(source || {}, key)) result[key] = clone(source[key]);
-    }
-    return result;
 }
 
 function customFieldKey(item) {
@@ -307,12 +297,10 @@ function upgradeLegacySetup(setup) {
     delete setup.customFields;
     delete setup.customSyspromptLibrary;
     delete setup.gameSystems;
-    // Visual theme fields used to ride inside each per-chat CYOA snapshot.
-    // Choice composition remains in the partition; only its theme is stripped.
-    if (setup.cyoaConfig && typeof setup.cyoaConfig === 'object') {
-        setup.cyoaConfig = stripCyoaVisualConfig(setup.cyoaConfig);
-    }
-    setup.version = 3;
+    // Campaign configuration owns these keys directly. Older records carried a
+    // copy that is stale after any field-level save.
+    for (const key of CHAT_SETUP_KEYS) delete setup[key];
+    setup.version = CHAT_SETUP_RECORD_VERSION;
 }
 
 /**
@@ -386,68 +374,60 @@ export function syncChatSetupCatalogs(settings) {
     return true;
 }
 
-/** Capture the complete chat-lockable setup from live settings. */
+/**
+ * Capture this chat's activation record: which chat-bound catalog items are
+ * members of the campaign and whether each is on.
+ */
 export function snapshotChatSetup(settings) {
     syncChatSetupCatalogs(settings);
-    const setup = {
-        version: 3,
+    return activationRecord(settings);
+}
+
+function activationRecord(settings) {
+    return {
+        version: CHAT_SETUP_RECORD_VERSION,
         customFieldStates: stateMap(settings?.customFields, customFieldKey),
         syspromptSnippetStates: stateMap(settings?.customSyspromptLibrary, snippetKey),
         gameSystemStates: stateMap(settings?.gameSystems, gameSystemKey),
     };
-    for (const key of CHAT_SETUP_KEYS) {
-        setup[key] = key === 'cyoaConfig'
-            ? stripCyoaVisualConfig(settings?.cyoaConfig)
-            : clone(settings?.[key]);
-    }
-    return setup;
 }
 
 /**
- * Apply a saved setup. Missing fields are filled from factory defaults so old or
- * partial partitions cannot inherit stock configuration from the previous chat.
- * Catalog definitions absent from this chat remain visible but inactive.
+ * Apply a chat's activation record to the live catalog arrays. A missing record
+ * leaves every chat-bound item visible but inactive; Global items keep their
+ * shared state.
  */
 export function applyChatSetup(settings, setup) {
-    if (!settings || !setup || typeof setup !== 'object') return false;
+    if (!settings) return false;
     if (Number(settings.chatSetupCatalogVersion) < CHAT_SETUP_CATALOG_VERSION) migrateChatSetupCatalogs(settings);
-    upgradeLegacySetup(setup);
-
-    const defaults = buildDefaultSettings();
-    const globalCyoaVisuals = getCyoaVisualConfig(settings.cyoaConfig, defaults.cyoaConfig);
-    for (const key of CHAT_SETUP_KEYS) {
-        const value = Object.prototype.hasOwnProperty.call(setup, key) ? setup[key] : defaults[key];
-        settings[key] = key === 'cyoaConfig'
-            ? { ...stripCyoaVisualConfig(value), ...globalCyoaVisuals }
-            : clone(value);
-    }
-
-    settings.gameSystems = hydrateCatalog(settings.gameSystemDatabase, setup.gameSystemStates, gameSystemKey);
-    settings.customFields = hydrateCatalog(settings.trackerModuleDatabase, setup.customFieldStates, customFieldKey);
-    settings.customSyspromptLibrary = hydrateCatalog(settings.syspromptSnippetDatabase, setup.syspromptSnippetStates, snippetKey);
+    const record = setup && typeof setup === 'object' ? setup : {};
+    upgradeLegacySetup(record);
+    settings.gameSystems = hydrateCatalog(settings.gameSystemDatabase, record.gameSystemStates, gameSystemKey);
+    settings.customFields = hydrateCatalog(settings.trackerModuleDatabase, record.customFieldStates, customFieldKey);
+    settings.customSyspromptLibrary = hydrateCatalog(settings.syspromptSnippetDatabase, record.syspromptSnippetStates, snippetKey);
     alignWizardScopes(settings);
     return true;
 }
 
-/** Reset only the Control Room / tracker setup; catalog items stay visible and inactive. */
-export function resetChatSetupToStock(settings) {
-    const defaults = buildDefaultSettings();
-    const setup = { version: 3, customFieldStates: {}, syspromptSnippetStates: {}, gameSystemStates: {} };
-    for (const key of CHAT_SETUP_KEYS) setup[key] = clone(defaults[key]);
-    return applyChatSetup(settings, setup);
+/**
+ * Refresh the campaign's activation record from the live catalog arrays without
+ * touching them, since they are about to be saved as-is. Returns true when the
+ * record belongs in the same save as the arrays.
+ */
+export function captureChatSetupRecord(settings) {
+    if (!settings?.chatSetupLinkEnabled) return false;
+    settings.setup = activationRecord(settings);
+    return true;
 }
 
 /**
- * Deactivate chat-bound catalog items for an unseen chat while keeping inherited
- * Narrator / Control Room keys and GLOBAL enablement intact.
+ * Deactivate chat-bound catalog items for an unseen chat while keeping
+ * campaign configuration and GLOBAL enablement intact.
  */
 export function clearChatBoundActivations(settings) {
     if (!settings) return false;
-    const setup = snapshotChatSetup(settings);
-    setup.customFieldStates = {};
-    setup.syspromptSnippetStates = {};
-    setup.gameSystemStates = {};
-    return applyChatSetup(settings, setup);
+    syncChatSetupCatalogs(settings);
+    return applyChatSetup(settings, null);
 }
 
 /**
@@ -483,9 +463,4 @@ export function removeChatSetupCatalogEntries(settings, {
         }
         }
     }
-}
-
-/** Stable comparison used by the Chat Link conflict dialog. */
-export function chatSetupsMatch(left, right) {
-    return JSON.stringify(snapshotChatSetup(left)) === JSON.stringify(right || null);
 }

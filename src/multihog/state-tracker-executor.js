@@ -160,6 +160,7 @@ export async function executeStateTrackerJob({
             expectedRevision: tracker.revision,
             mutationId: `state-tracker:${job.id}`,
             operations,
+            variantId: run.selectedVariantId,
         });
     }
     return repository.completeJob({

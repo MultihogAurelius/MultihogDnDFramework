@@ -367,32 +367,27 @@ describe('first-party Multihog state', () => {
         })).toThrow(expect.objectContaining({ code: 'TURN_BARRIER_FAILED' }));
     });
 
-    test('selects immutable message variants and queues downstream rebuilds for old messages', () => {
-        const queued = chats.queueGeneration({
-            chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
-            mutationId: 'queue-variant-turn', userMessage: { name: 'Player', is_user: true, mes: 'First form.' },
+    test('rejects an older message variant until derived-state rebuild exists', () => {
+        const user = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'append-older-user',
+            operations: [{ type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Earlier turn.' } }],
         });
-        const replaced = chats.commitChat({
-            chatId: chat.chatId, expectedRevision: 2, loadToken: queued.loadToken, mutationId: 'edit-variant',
-            operations: [{ type: 'message.replace', messageId: queued.userMessageId,
-                payload: { name: 'Player', is_user: true, mes: 'Second form.' } }],
+        const narrator = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: user.revision, loadToken: user.loadToken,
+            mutationId: 'append-latest-narrator',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Latest reply.' } }],
         });
-        const appended = chats.commitChat({
-            chatId: chat.chatId, expectedRevision: 3, loadToken: replaced.loadToken, mutationId: 'append-after-variant',
-            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Downstream.' } }],
-        });
-        const variants = multihog.database.prepare(`SELECT id, payload_json FROM multihog_message_variants
-            WHERE message_id = ? ORDER BY created_at, id`).all(queued.userMessageId);
-        expect(variants).toHaveLength(2);
-        const first = variants.find(row => JSON.parse(row.payload_json).mes === 'First form.');
-        const selected = chats.selectMessageVariant({
-            chatId: chat.chatId, messageId: queued.userMessageId, variantId: first.id,
-            expectedRevision: 4, loadToken: appended.loadToken, mutationId: 'select-old-variant',
-        });
-        expect(selected).toMatchObject({ revision: 5, rebuildRequired: true });
-        expect(chats.getChat(chat.chatId).messages[0].mes).toBe('First form.');
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).jobs)
-            .toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'derived-state-rebuild', status: 'queued' })]));
+        const older = chats.getChat(chat.chatId).messages[0];
+        const variantId = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(older.message_id).variant_id;
+        expect(() => chats.selectMessageVariant({
+            chatId: chat.chatId, messageId: older.message_id, variantId,
+            expectedRevision: narrator.revision, loadToken: narrator.loadToken, mutationId: 'select-old-variant',
+        })).toThrow(expect.objectContaining({ code: 'VARIANT_REBUILD_UNAVAILABLE' }));
+        expect(chats.getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Earlier turn.', 'Latest reply.']);
+        expect(Number(multihog.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
+            WHERE kind = 'derived-state-rebuild'`).get().count)).toBe(0);
     });
 
     test('promotes a Narrator draft and creates the complete required post-turn pipeline atomically', () => {

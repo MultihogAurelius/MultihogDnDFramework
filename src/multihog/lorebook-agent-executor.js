@@ -201,6 +201,7 @@ function applyCommit(lore, run, job, args, settings, catalog) {
     return lore.commitEntries({
         scopeId, mutationId: `lorebook-agent:${job.id}`, operations,
         scopeState: nextState, expectedScopeRevision: scope.revision,
+        variantId: run.selectedVariantId, chatId: run.chatId,
     });
 }
 
@@ -209,6 +210,7 @@ function stampWatermark(repository, run, job, messages) {
     repository.commitComponent({
         scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.SCHEDULER,
         expectedRevision: scheduler.revision, mutationId: `lorebook-agent-watermark:${job.id}`,
+        variantId: run.selectedVariantId,
         operations: [
             { type: 'set', path: 'routerLastRunChatLength', value: messages.length },
             { type: 'set', path: 'routerLastRunAt', value: Date.now() },

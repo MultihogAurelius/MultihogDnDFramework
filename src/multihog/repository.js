@@ -13,6 +13,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { commitGenerationMutation } from './generation-transaction.js';
+import { recordComponentEffect } from './variant-effects.js';
 import { composePromptContributions } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { loadPromptSources } from './prompt-sources.js';
 import { SECRET_KEYS } from '../secret-keys.js';
@@ -31,6 +32,7 @@ const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
 const RECOVERY_TABLES = Object.freeze([
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
+    'multihog_variant_effect_sets',
     'campaign_history', 'campaign_redo', 'history_blobs', 'user_commit_ledger',
 ]);
 
@@ -344,7 +346,7 @@ export class MultihogRepository {
         )`);
     }
 
-    commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations }) {
+    commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
         if (!mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0 || !Array.isArray(operations) || !operations.length) {
             throw new MultihogStateError('A mutationId, expectedRevision, and operations are required.', 'REVISION_CONTRACT_REQUIRED', 428);
@@ -404,6 +406,12 @@ export class MultihogRepository {
             ) VALUES (?, ?, ?, ?, ?, ?)`)
                 .run(eventType, scope === CAMPAIGN_SCOPE ? scopeId : null, serialize(revisions), mutationId,
                     serialize({ component, operations: operations.map(operation => operation.type) }), now);
+            if (variantId && scope === CAMPAIGN_SCOPE) {
+                recordComponentEffect(this.database, {
+                    variantId, chatId: scopeId, component, before: priorValue, after: value,
+                    paths: operations.map(operation => operation.path), now,
+                });
+            }
             const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false };
             const responseJson = serialize(response);
             this.database.prepare(`INSERT INTO multihog_mutation_receipts(

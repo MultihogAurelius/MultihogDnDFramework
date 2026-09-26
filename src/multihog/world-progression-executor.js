@@ -41,6 +41,7 @@ function stamp(repository, run, job, periodLabel, selectedLocations) {
     repository.commitComponent({
         scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.SCHEDULER,
         expectedRevision: scheduler.revision, mutationId: `world-progression-watermark:${job.id}`,
+        variantId: run.selectedVariantId,
         operations: [
             { type: 'set', path: 'worldProgressionLastFiredPeriodLabel', value: periodLabel },
             { type: 'set', path: 'worldProgressionLastFiredAtMinutes', value: parseInWorldTime(periodLabel) },
@@ -133,6 +134,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const activeWorldKeys = [...(keep > 1 ? prior.slice(-(keep - 1)) : []), '$created:0'];
     const result = lore.commitEntries({
         scopeId, mutationId: `world-progression:${job.id}`, expectedScopeRevision: scope.revision,
+        variantId: run.selectedVariantId, chatId: run.chatId,
         operations: [{ op: 'create', book, category: 'WORLD', label: periodLabel,
             keys: ['world progression', 'world report', periodLabel.toLowerCase()], content: report.trim(),
             extensions: { rpgWorldProgression: { periodLabel, selectedLocations: locations } } }],

@@ -16,6 +16,7 @@ import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { ensureMultihogSchema } from '../multihog/schema.js';
+import { applyVariantDerivedState, inheritVariantEffect } from '../multihog/variant-effects.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
 
@@ -676,6 +677,8 @@ export class ChatStateRepository {
         const existing = this.database.prepare(`SELECT id FROM multihog_message_variants
             WHERE message_id = ? AND checksum = ?`).get(messageId, payloadChecksum);
         const variantId = existing?.id || crypto.randomUUID();
+        const previousVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(messageId)?.variant_id || null;
         if (!existing) {
             this.database.prepare(`INSERT INTO multihog_message_variants(
                 id, chat_id, message_id, source_run_id, payload_json, checksum, created_at
@@ -686,6 +689,9 @@ export class ChatStateRepository {
             VALUES (?, ?, 1, ?) ON CONFLICT(message_id) DO UPDATE SET variant_id = excluded.variant_id,
                 revision = multihog_variant_selection.revision + 1, selected_at = excluded.selected_at`)
             .run(messageId, variantId, now);
+        if (previousVariantId && previousVariantId !== variantId) {
+            inheritVariantEffect(this.database, { fromVariantId: previousVariantId, toVariantId: variantId, chatId, now });
+        }
         return variantId;
     }
 
@@ -1172,7 +1178,22 @@ export class ChatStateRepository {
                 JOIN chat_messages m ON m.message_id = v.message_id
                 WHERE v.id = ? AND v.message_id = ? AND v.chat_id = ?`).get(String(variantId || ''), String(messageId || ''), id);
             if (!variant) throw new ChatStateError('Message variant not found.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
+            const maxOrdinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) AS ordinal
+                FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
+            if (Number(variant.ordinal) < maxOrdinal) {
+                throw new ChatStateError(
+                    'Selecting an older message needs a derived-state rebuild, which is not available yet.',
+                    'VARIANT_REBUILD_UNAVAILABLE', 409, { messageId, variantId },
+                );
+            }
             const now = Date.now();
+            const outgoingVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+                .get(messageId)?.variant_id || null;
+            const derived = outgoingVariantId && outgoingVariantId !== variantId
+                ? applyVariantDerivedState(this.database, {
+                    chatId: id, outgoingVariantId, incomingVariantId: variantId, now,
+                })
+                : { componentRevisions: {}, loreChanged: false };
             const messagePayload = parse(variant.payload_json, {});
             this.database.prepare(`UPDATE chat_messages SET payload_json = ?, payload_checksum = ?, search_text = ?,
                 speaker = ?, revision = revision + 1, updated_at = ? WHERE message_id = ? AND chat_id = ?`)
@@ -1185,39 +1206,17 @@ export class ChatStateRepository {
             this.database.prepare(`UPDATE multihog_variant_effect_sets SET selected = CASE WHEN variant_id = ? THEN 1 ELSE 0 END,
                 updated_at = ? WHERE variant_id IN (SELECT id FROM multihog_message_variants WHERE message_id = ?)`)
                 .run(variantId, now, messageId);
-            const maxOrdinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) AS ordinal
-                FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
-            let rebuildJobId = null;
-            if (Number(variant.ordinal) < maxOrdinal) {
-                this.database.prepare(`UPDATE multihog_variant_effect_sets SET invalidated_at = ?, updated_at = ?
-                    WHERE variant_id IN (
-                        SELECT v.id FROM multihog_message_variants v JOIN chat_messages m ON m.message_id = v.message_id
-                        WHERE v.chat_id = ? AND m.ordinal > ?
-                    )`).run(now, now, id, variant.ordinal);
-                const runId = crypto.randomUUID();
-                rebuildJobId = crypto.randomUUID();
-                this.database.prepare(`INSERT INTO multihog_generation_runs(
-                    id, chat_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json,
-                    mutation_id, created_at, updated_at
-                ) VALUES (?, ?, 'queued', '{}', '{}', ?, ?, ?, ?)`)
-                    .run(runId, id, json({ chatRevision: expectedRevision + 1 }), `variant-rebuild:${mutationId}`, now, now);
-                this.database.prepare(`INSERT INTO multihog_generation_jobs(
-                    id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
-                    payload_json, attempt_count, created_at, updated_at
-                ) VALUES (?, ?, ?, 'derived-state-rebuild', 1, 'queued', '[]', ?, ?, 0, ?, ?)`)
-                    .run(rebuildJobId, runId, id, json({ chatRevision: expectedRevision + 1 }),
-                        json({ fromOrdinal: Number(variant.ordinal) }), now, now);
-            }
             const nextRevision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
             this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                 event_type, chat_id, message_id, variant_id, chat_revision,
                 component_revisions_json, mutation_id, payload_json, committed_at
-            ) VALUES ('message:variant-selected', ?, ?, ?, ?, '{}', ?, ?, ?)`)
-                .run(id, messageId, variantId, nextRevision, mutationId, json({ rebuildJobId }), now);
+            ) VALUES ('message:variant-selected', ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(id, messageId, variantId, nextRevision, json(derived.componentRevisions), mutationId,
+                    json({ loreChanged: derived.loreChanged }), now);
             return { chatId: id, messageId, variantId, revision: nextRevision,
-                rebuildRequired: Boolean(rebuildJobId), rebuildJobId };
+                componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged };
         } });
         this.#projectSafely(id);
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };

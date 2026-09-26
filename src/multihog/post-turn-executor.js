@@ -75,6 +75,7 @@ function executeMapAndRelationships({ repository, chats, lore, job, run }) {
         repository.commitComponent({
             scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.MAP,
             expectedRevision: map.revision, mutationId: `post-turn-map:${job.id}`, operations,
+            variantId: run.selectedVariantId,
         });
     }
 
@@ -90,6 +91,7 @@ function executeMapAndRelationships({ repository, chats, lore, job, run }) {
                 scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.TRACKER,
                 expectedRevision: tracker.revision, mutationId: `post-turn-rel:${job.id}`,
                 operations: [{ type: 'set', path: 'npcRelationshipValues', value: applied.values }],
+                variantId: run.selectedVariantId,
             });
         }
     }
@@ -125,6 +127,8 @@ function executeKeywordActivation({ lore, chats, run, job }) {
         mutationId: `keyword-activation:${job.id}`,
         expectedRevision: current.revision,
         state: { ...current.value, keywordActivatedKeys },
+        variantId: run.selectedVariantId,
+        chatId: run.chatId,
     });
     return { matched, scopeId, keywordActivatedKeys };
 }

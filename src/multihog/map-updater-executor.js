@@ -226,12 +226,13 @@ function completeSkip(repository, job, skipped, extra = {}) {
 
 const NO_STAMP_SKIPS = new Set(['no_active_map', 'no_such_map', 'location_mapping_off', 'disabled', 'not_due']);
 
-function persistWatermarks(repository, chatId, job, chatLength, { stamp = true, mapOps = [] } = {}) {
+function persistWatermarks(repository, chatId, job, chatLength, { stamp = true, mapOps = [], variantId = null } = {}) {
     if (stamp) {
         const scheduler = repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER);
         repository.commitComponent({
             scope: 'campaign', scopeId: chatId, component: MULTIHOG_COMPONENTS.SCHEDULER,
             expectedRevision: scheduler.revision, mutationId: `map-updater-watermark:${job.id}`,
+            variantId,
             operations: [
                 { type: 'set', path: 'mapUpdaterLastRunChatLength', value: Number(chatLength) || 0 },
                 { type: 'set', path: 'mapUpdaterLastRunAt', value: Date.now() },
@@ -243,6 +244,7 @@ function persistWatermarks(repository, chatId, job, chatLength, { stamp = true, 
     repository.commitComponent({
         scope: 'campaign', scopeId: chatId, component: MULTIHOG_COMPONENTS.MAP,
         expectedRevision: map.revision, mutationId: `map-updater-site:${job.id}`,
+        variantId,
         operations: mapOps,
     });
 }
@@ -408,7 +410,7 @@ export async function executeMapUpdaterJob({
         const stamp = occupancy
             ? occupancy.stamp !== false && !NO_STAMP_SKIPS.has(String(occupancy.skipped || ''))
             : Boolean(exitResult) && !NO_STAMP_SKIPS.has(String(exitResult.skipped || ''));
-        persistWatermarks(repository, run.chatId, job, chatLength, { stamp, mapOps });
+        persistWatermarks(repository, run.chatId, job, chatLength, { stamp, mapOps, variantId: run.selectedVariantId });
         if (skipped && !exitResult) return completeSkip(repository, job, skipped);
         return repository.completeJob({
             jobId: job.id, leaseToken: job.leaseToken,

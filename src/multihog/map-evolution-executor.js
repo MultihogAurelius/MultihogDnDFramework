@@ -81,6 +81,7 @@ function persistMapState(repository, run, job, operations, suffix) {
     repository.commitComponent({
         scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.MAP,
         expectedRevision: component.revision, mutationId: `map-evolution-${suffix}:${job.id}`,
+        variantId: run.selectedVariantId,
         operations,
     });
 }

@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
+import { recordLoreEffect } from '../multihog/variant-effects.js';
 
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -35,6 +36,14 @@ const LORE_RECOVERY_TABLES = Object.freeze([
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
     'lorebooks', 'projection_tombstones', 'user_commit_ledger',
 ]);
+
+function loreRecoveryTables(database) {
+    const tables = [...LORE_RECOVERY_TABLES];
+    const effects = database.prepare(`SELECT 1 AS ok FROM sqlite_master
+        WHERE type = 'table' AND name = 'multihog_variant_effect_sets'`).get();
+    if (effects) tables.push('multihog_variant_effect_sets');
+    return tables;
+}
 
 function json(value) {
     return JSON.stringify(value ?? null);
@@ -635,7 +644,7 @@ export class LorebookRepository {
         )`).run(RECEIPT_GLOBAL_RETENTION);
     }
 
-    commitEntries({ scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision }) {
+    commitEntries({ scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision, variantId = null, chatId = null }) {
         this.#assertWritable();
         if (!mutationId || !Array.isArray(operations)) throw new TypeError('mutationId and operations are required.');
         const scope = String(scopeId || 'global');
@@ -793,6 +802,13 @@ export class LorebookRepository {
                 after: { entries: afterEntries, books: afterBooks, scopeState: this.getScopeState(scope).value,
                     scopeBooks: this.#scopeBookNames(scope) },
             };
+            if (variantId) {
+                recordLoreEffect(this.database, {
+                    variantId, chatId: chatId || scope, scopeId: scope,
+                    scopeBefore, scopeAfter: changeSet.after.scopeState,
+                    entriesBefore: beforeEntries, entriesAfter: afterEntries, now,
+                });
+            }
             const history = this.#storeHistoryWithinTransaction(scope, mutationId, changeSet, now);
             const affectedIds = [...new Set([...created.map(item => item.id), ...updated, ...deleted])];
             const result = { ok: true, created, updated: [...new Set(updated)], deleted: [...new Set(deleted)],
@@ -805,7 +821,7 @@ export class LorebookRepository {
         return { ...response, idempotent: false };
     }
 
-    saveScopeState({ scopeId, mutationId, expectedRevision, state }) {
+    saveScopeState({ scopeId, mutationId, expectedRevision, state, variantId = null, chatId = null }) {
         this.#assertWritable();
         const scope = String(scopeId || '').trim();
         if (!scope || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
@@ -822,9 +838,15 @@ export class LorebookRepository {
         }
         const now = Date.now();
         return this.#recoveryTransaction(() => {
-            const actualRevision = this.getScopeState(scope).revision;
-            if (actualRevision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, actualRevision);
+            const beforeState = this.getScopeState(scope);
+            if (beforeState.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, beforeState.revision);
             this.#writeScopeStateWithinTransaction(scope, cleanState, now);
+            if (variantId) {
+                recordLoreEffect(this.database, {
+                    variantId, chatId: chatId || scope, scopeId: scope,
+                    scopeBefore: beforeState.value, scopeAfter: this.getScopeState(scope).value, now,
+                });
+            }
             const result = { ok: true, scopeState: this.getScopeState(scope) };
             this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
                 response_json, committed_at) VALUES (?, ?, ?, ?, ?)`)
@@ -1068,7 +1090,7 @@ export class LorebookRepository {
         const mutationId = requestedMutationId || `lore:${crypto.randomUUID()}`;
         const requestChecksum = checksum(json({ mutationId }));
         this.database.exec('BEGIN IMMEDIATE');
-        const sessions = LORE_RECOVERY_TABLES.map(table => ({ table, session: this.database.createSession({ table }) }));
+        const sessions = loreRecoveryTables(this.database).map(table => ({ table, session: this.database.createSession({ table }) }));
         try {
             const result = callback();
             const resultChecksum = checksum(json(result));
@@ -1098,7 +1120,7 @@ export class LorebookRepository {
         const recoveryMutationId = requestedMutationId || `lore:${crypto.randomUUID()}`;
         const requestChecksum = checksum(json({ mutationId: recoveryMutationId }));
         this.database.exec('BEGIN IMMEDIATE');
-        const sessions = recovery ? LORE_RECOVERY_TABLES.map(table => ({ table,
+        const sessions = recovery ? loreRecoveryTables(this.database).map(table => ({ table,
             session: this.database.createSession({ table }) })) : [];
         try {
             result = callback();

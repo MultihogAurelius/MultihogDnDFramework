@@ -149,6 +149,50 @@ describe('browser generation subscriber', () => {
         expect(messages[0].swipes.every(item => typeof item === 'string')).toBe(true);
     });
 
+    test('queues a swipe without a user message and keeps the prior reply until the new variant commits', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
+        let requestBody;
+        const started = await startServerGeneration({ mode: 'swipe', targetMessageId: 'asst-1',
+            mutationId: 'swipe-mutation', fetchImpl: async (_url, init) => {
+                requestBody = JSON.parse(init.body);
+                return jsonResponse(202, { chatId: 'chat-1', revision: 3, loadToken: 'token-3',
+                    runId: 'swipe-run', assistantMessageId: 'asst-1', mode: 'swipe' });
+            }, eventSourceFactory: fakeEventSource, pollIntervalMs: 0 });
+        expect(requestBody).toMatchObject({ chatId: 'chat-1', mode: 'swipe',
+            targetMessageId: 'asst-1', expectedRevision: 2 });
+        expect(requestBody).not.toHaveProperty('userMessage');
+        const messages = [{ message_id: 'asst-1', name: 'Narrator', mes: 'Original.',
+            swipe_id: 0, swipes: ['Original.'], swipe_info: [{ extra: {} }], extra: {} }];
+        applyRunSnapshotToMessages(messages, { mode: 'swipe', assistantMessageId: 'asst-1',
+            assistantMessage: { payload: { mes: 'Original.' } },
+            draft: { payload: { mes: 'New partial' } } });
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toMatchObject({ mes: 'New partial', swipe_id: 1,
+            swipes: ['Original.', 'New partial'] });
+        applyRunSnapshotToMessages(messages, { mode: 'swipe', assistantMessageId: 'asst-1',
+            assistantMessage: { payload: { mes: 'Original.' } },
+            draft: { payload: { mes: 'New complete' } } });
+        expect(messages[0].swipes).toEqual(['Original.', 'New complete']);
+        applyRunSnapshotToMessages(messages, { mode: 'swipe', assistantMessageId: 'asst-1',
+            selectedVariantId: 'variant-new', assistantMessage: { payload: { name: 'Narrator',
+                mes: 'New complete', swipe_id: 1, swipes: ['Original.', 'New complete'],
+                swipe_info: [{ extra: {} }, { extra: {} }], extra: {} } } });
+        expect(messages[0]).toMatchObject({ mes: 'New complete', swipe_id: 1,
+            swipes: ['Original.', 'New complete'], extra: { streaming: false } });
+        started.close();
+    });
+
+    test('a late queue acknowledgement cannot replace the identity of a newly opened chat', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', name: 'First', revision: 2, loadToken: 'first-token' });
+        const started = await startServerGeneration({ text: 'Wait.', fetchImpl: async () => {
+            setLoadedChatIdentity({ chatId: 'chat-2', name: 'Second', revision: 7, loadToken: 'second-token' });
+            return jsonResponse(202, { chatId: 'chat-1', revision: 3, loadToken: 'first-next',
+                runId: 'old-run', assistantMessageId: 'old-assistant' });
+        }, eventSourceFactory: fakeEventSource, pollIntervalMs: 0 });
+        expect(getChatIdentity()).toMatchObject({ chatId: 'chat-2', revision: 7, loadToken: 'second-token' });
+        started.close();
+    });
+
     test('adopts the authoritative chat revision committed by Narrator finalization', () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
         applyRunSnapshotToChatIdentity({

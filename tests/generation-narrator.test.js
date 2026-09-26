@@ -156,6 +156,88 @@ describe('server-owned Narrator execution', () => {
         expect(serializedAuthority()).not.toContain(SECRET);
     });
 
+    test('a swipe run keeps the committed reply until its draft is finalized as a new variant', async () => {
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'seed-swipe-context', operations: [
+                { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Enter the mine.' } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'The gate is closed.',
+                    swipe_id: 0, swipes: ['The gate is closed.'], swipe_info: [{ extra: {} }] } },
+            ] });
+        const original = chats.getChat(chat.chatId).messages.at(-1);
+        const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter',
+            config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' },
+            expectedRevision: 0, mutationId: 'swipe-profile' });
+        const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: seeded.revision,
+            loadToken: seeded.loadToken, mutationId: 'queue-swipe', mode: 'swipe',
+            targetMessageId: original.message_id, profileId: profile.id });
+        expect(queued.mode).toBe('swipe');
+        expect(queued.assistantMessageId).toBe(original.message_id);
+        expect(chats.getChat(chat.chatId).messages.at(-1)).toEqual(original);
+        expect(chats.getChat(chat.chatId).drafts[0].mode).toBe('swipe');
+        const capture = {};
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'The gate opens.' }], capture)).waitForIdle();
+        expect(capture.last.messages.some(message => message.content === 'The gate is closed.')).toBe(false);
+        expect(capture.last.messages.some(message => message.content.includes('Enter the mine.'))).toBe(true);
+        const completed = chats.getChat(chat.chatId);
+        expect(completed.messages).toHaveLength(2);
+        expect(completed.messages.at(-1)).toMatchObject({ message_id: original.message_id,
+            mes: 'The gate opens.', swipe_id: 1, swipes: ['The gate is closed.', 'The gate opens.'] });
+        expect(chats.listMessageVariants({ chatId: chat.chatId, messageId: original.message_id }).variants)
+            .toHaveLength(2);
+        expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
+    });
+
+    test('a failed or aborted swipe leaves the original assistant variant untouched', () => {
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'seed-abort-swipe', operations: [
+                { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Wait.' } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Original.' } },
+            ] });
+        const original = chats.getChat(chat.chatId).messages.at(-1);
+        expect(() => chats.queueGeneration({ chatId: chat.chatId, expectedRevision: seeded.revision,
+            loadToken: seeded.loadToken, mutationId: 'bad-swipe', mode: 'swipe',
+            targetMessageId: chats.getChat(chat.chatId).messages[0].message_id }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_SWIPE_TARGET' }));
+        const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: seeded.revision,
+            loadToken: seeded.loadToken, mutationId: 'abort-swipe', mode: 'swipe',
+            targetMessageId: original.message_id });
+        expect(chats.getChat(chat.chatId).messages.at(-1)).toEqual(original);
+        multihog.abortGeneration(queued.runId);
+        expect(chats.getChat(chat.chatId).messages.at(-1)).toEqual(original);
+        expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
+    });
+
+    test('a swipe checkpoint failure retries without losing or duplicating the committed reply', async () => {
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'seed-retry-swipe', operations: [
+                { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Wait.' } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Original.' } },
+            ] });
+        const original = chats.getChat(chat.chatId).messages.at(-1);
+        const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter',
+            config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' },
+            expectedRevision: 0, mutationId: 'retry-swipe-profile' });
+        const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: seeded.revision,
+            loadToken: seeded.loadToken, mutationId: 'queue-retry-swipe', mode: 'swipe',
+            targetMessageId: original.message_id, profileId: profile.id });
+        let failOnce = true;
+        const worker = coordinator(scriptedProvider([{ type: 'delta', text: 'Replacement.' }]), {
+            testHooks: { afterCheckpoint() {
+                if (failOnce) { failOnce = false; throw new Error('injected swipe checkpoint fault'); }
+            } },
+        });
+        await worker.waitForIdle();
+        expect(chats.getChat(chat.chatId).messages.at(-1)).toEqual(original);
+        expect(multihog.getGenerationRun(queued.runId).draft.payload.mes).toBe('Replacement.');
+        const narrator = multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator');
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(narrator.id);
+        await worker.waitForIdle();
+        const messages = chats.getChat(chat.chatId).messages;
+        expect(messages).toHaveLength(2);
+        expect(messages.at(-1)).toMatchObject({ message_id: original.message_id, swipe_id: 1,
+            swipes: ['Original.', 'Replacement.'] });
+    });
+
     test('a client can delete the generated message with the published post-finalization identity', async () => {
         const queued = queue();
         queuedRunId = queued.runId;

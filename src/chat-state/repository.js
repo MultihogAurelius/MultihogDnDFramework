@@ -1224,16 +1224,20 @@ export class ChatStateRepository {
     }
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
-        userMessageId: requestedUserMessageId, profileId = null, agentProfileIds = {} }) {
+        userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
+        profileId = null, agentProfileIds = {} }) {
         const id = String(chatId || '');
-        if (!Number.isInteger(expectedRevision) || !userMessage || typeof userMessage !== 'object') {
-            throw new ChatStateError('A chat revision and user message are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        if (!Number.isInteger(expectedRevision) || !['append', 'swipe'].includes(mode)
+            || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
+            || (mode === 'swipe' && !UUID_PATTERN.test(String(targetMessageId || '')))) {
+            throw new ChatStateError('A revision and valid generation target are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         if (!agentProfileIds || typeof agentProfileIds !== 'object' || Array.isArray(agentProfileIds)
             || Object.keys(agentProfileIds).some(kind => !isGenerationAgentKind(kind))) {
             throw new ChatStateError('Agent profile bindings contain an unsupported job kind.', 'INVALID_AGENT_PROFILES', 400);
         }
-        const payload = { action: 'generation.queue', chatId: id, expectedRevision, userMessage,
+        const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
+            userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
             // Receipts are checked before this transaction: a retry must not be
@@ -1261,8 +1265,23 @@ export class ChatStateRepository {
             const prePromptJobId = crypto.randomUUID();
             const promptSnapshotJobId = crypto.randomUUID();
             const narratorJobId = crypto.randomUUID();
-            const userMessageId = UUID_PATTERN.test(requestedUserMessageId) ? requestedUserMessageId : crypto.randomUUID();
-            const assistantMessageId = crypto.randomUUID();
+            let userMessageId = UUID_PATTERN.test(requestedUserMessageId) ? requestedUserMessageId : crypto.randomUUID();
+            let assistantMessageId = crypto.randomUUID();
+            if (mode === 'swipe') {
+                const target = this.database.prepare(`SELECT message_id, ordinal, payload_json FROM chat_messages
+                    WHERE chat_id = ? AND message_id = ?`).get(id, targetMessageId);
+                const tail = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC LIMIT 1')
+                    .get(id)?.message_id;
+                const targetPayload = parse(target?.payload_json, {});
+                if (!target || target.message_id !== tail || targetPayload.is_user || targetPayload.is_system) {
+                    throw new ChatStateError('Only the latest assistant message can receive a new swipe.',
+                        'INVALID_SWIPE_TARGET', 409);
+                }
+                assistantMessageId = target.message_id;
+                userMessageId = this.database.prepare(`SELECT message_id FROM chat_messages
+                    WHERE chat_id = ? AND ordinal < ? AND json_extract(payload_json, '$.is_user') = 1
+                    ORDER BY ordinal DESC LIMIT 1`).get(id, target.ordinal)?.message_id || null;
+            }
             const draftId = crypto.randomUUID();
             const profile = profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
             if (profileId && !profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
@@ -1283,18 +1302,21 @@ export class ChatStateRepository {
                     'GENERATION_PROFILE_NOT_FOUND', 404, { kind, profileId: boundId });
                 profileSnapshot.agentProfiles[kind] = snapshotProfile(row);
             }
-            const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
-                FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
-            this.#insertMessage(id, userMessageId, ordinal, userMessage, now);
+            if (mode === 'append') {
+                const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
+                    FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
+                this.#insertMessage(id, userMessageId, ordinal, userMessage, now);
+            }
             const nextRevision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
             this.database.prepare(`INSERT INTO chat_stream_drafts(
                 draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
-            ) VALUES (?, ?, ?, 'append', ?, 1, ?, ?)`)
-                .run(draftId, id, assistantMessageId, json({ name: 'Narrator', mes: '', extra: { streaming: true } }), nextRevision, now);
+            ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`)
+                .run(draftId, id, assistantMessageId, mode, json({ name: 'Narrator', mes: '', extra: { streaming: true } }), nextRevision, now);
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
-            const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision, inputRevisions };
+            const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
+                mode, targetMessageId: mode === 'swipe' ? targetMessageId : null, inputRevisions };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at
@@ -1323,7 +1345,7 @@ export class ChatStateRepository {
                 .run(id, userMessageId, runId, nextRevision, json(inputRevisions), mutationId,
                     json({ prePromptJobId, promptSnapshotJobId, narratorJobId, draftId }), now);
             return { chatId: id, revision: nextRevision, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
-                userMessageId, assistantMessageId, inputRevisions, status: 'queued' };
+                userMessageId, assistantMessageId, mode, inputRevisions, status: 'queued' };
         } });
         this.#projectSafely(id);
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
@@ -1419,9 +1441,25 @@ export class ChatStateRepository {
                     throw new ChatRevisionConflictError(Number(draft.base_chat_revision), Number(chat.revision));
                 }
                 const now = Date.now();
-                const existingAssistant = this.database.prepare('SELECT message_id FROM chat_messages WHERE message_id = ?')
-                    .get(run.assistant_message_id);
-                if (existingAssistant) this.#replaceMessage(chat.id, run.assistant_message_id, assistantPayload, now);
+                const existingAssistant = this.database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE message_id = ? AND chat_id = ?')
+                    .get(run.assistant_message_id, chat.id);
+                if (draft.mode === 'swipe' && !existingAssistant) {
+                    throw new ChatStateError('The original assistant message is missing.', 'INVALID_SWIPE_TARGET', 409);
+                }
+                if (existingAssistant) {
+                    let committedPayload = assistantPayload;
+                    if (draft.mode === 'swipe') {
+                        const previous = parse(existingAssistant.payload_json, {});
+                        const swipes = Array.isArray(previous.swipes) && previous.swipes.length
+                            ? previous.swipes.slice() : [String(previous.mes || '')];
+                        const swipeInfo = Array.isArray(previous.swipe_info) ? previous.swipe_info.slice() : [];
+                        while (swipeInfo.length < swipes.length) swipeInfo.push({ extra: {} });
+                        committedPayload = { ...previous, ...assistantPayload, swipe_id: swipes.length,
+                            swipes: [...swipes, String(assistantPayload.mes || '')],
+                            swipe_info: [...swipeInfo, { send_date: now, extra: assistantPayload.extra || {} }] };
+                    }
+                    this.#replaceMessage(chat.id, run.assistant_message_id, committedPayload, now);
+                }
                 else {
                     const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                         FROM chat_messages WHERE chat_id = ?`).get(chat.id).ordinal);

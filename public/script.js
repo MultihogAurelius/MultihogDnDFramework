@@ -1935,7 +1935,7 @@ function reportServerGenerationFailure(error, run = {}) {
     const status = String(run.status || error?.status || '');
     const code = error?.code || run.error?.code || run.payload?.code;
     if (status === 'aborted' || code === 'aborted') {
-        if (run.assistantMessageId) removeEmptyServerAssistant(run.assistantMessageId);
+        if (run.mode !== 'swipe' && run.assistantMessageId) removeEmptyServerAssistant(run.assistantMessageId);
         return;
     }
     const message = error?.message || error?.error || run.error?.message || 'Generation failed.';
@@ -1993,13 +1993,14 @@ async function reviewFailedTurnBarrier(error) {
     return turnBarrierReviewPromise;
 }
 
-async function submitThroughServerGeneration({ text, source }) {
+async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null }) {
     if (!canStartServerGeneration()) {
         const error = new Error('The chat does not have a valid SQLite load token. Reload it before generating.');
         error.code = 'LOAD_TOKEN_REQUIRED';
         reportServerGenerationFailure(error);
         throw error;
     }
+    const requestedChatId = getChatIdentity().chatId;
     let profileId;
     let agentProfileIds;
     try {
@@ -2037,6 +2038,12 @@ async function submitThroughServerGeneration({ text, source }) {
         reportServerGenerationFailure(error);
         throw error;
     }
+    if (getChatIdentity().chatId !== requestedChatId) {
+        const error = new Error('The chat changed while preparing generation. Reload before trying again.');
+        error.code = 'CHAT_CHANGED';
+        reportServerGenerationFailure(error, { mode });
+        throw error;
+    }
     hideSwipeButtons();
     is_send_press = true;
     let showedStop = false;
@@ -2057,20 +2064,22 @@ async function submitThroughServerGeneration({ text, source }) {
         is_send_press = false;
         if (showedStop) hideStopButton();
         if (!reportedFailure) {
-            await eventSource.emit(event_types.GENERATION_ENDED, 'normal', { serverOwned: true });
+            await eventSource.emit(event_types.GENERATION_ENDED, mode === 'swipe' ? 'swipe' : 'normal', { serverOwned: true });
         } else if (!showedStop) {
-            await eventSource.emit(event_types.GENERATION_ENDED, 'normal');
+            await eventSource.emit(event_types.GENERATION_ENDED, mode === 'swipe' ? 'swipe' : 'normal');
         }
         showSwipeButtons();
     };
     const runTurn = async () => {
         try {
-            await eventSource.emit(event_types.GENERATION_STARTED, 'normal');
+            await eventSource.emit(event_types.GENERATION_STARTED, mode === 'swipe' ? 'swipe' : 'normal');
             showStopButton();
             showedStop = true;
             const started = await runServerGenerationTurn({
                 text,
                 source,
+                mode,
+                targetMessageId,
                 name: name1,
                 profileId,
                 agentProfileIds,
@@ -2079,7 +2088,9 @@ async function submitThroughServerGeneration({ text, source }) {
                     onQueued(queued) {
                         turnRunId = queued.runId;
                         turnAssistantId = queued.assistantMessageId;
+                        if (getChatIdentity().chatId !== queued.chatId) return;
                         activeServerRunId = queued.runId;
+                        if (mode === 'swipe') return;
                         if (source === 'send') clearSendTextarea();
                         const userMessage = {
                             name: name1,
@@ -2106,13 +2117,14 @@ async function submitThroughServerGeneration({ text, source }) {
                     },
                     onSnapshot(run) {
                         syncFirstPartyServerRun(run);
+                        if (getChatIdentity().chatId !== run.chatId) return;
                         // Once committed, the local message belongs to the user; later
                         // post-turn snapshots must not overwrite edits made meanwhile.
                         if (replyCommitted) return;
                         applyRunSnapshotToMessages(chat, run);
                         const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
                         if (index >= 0) updateMessageBlock(index, chat[index]);
-                        if (isTerminalGenerationStatus(run.status) && !String(chat[index]?.mes || '').trim()) {
+                        if (mode !== 'swipe' && isTerminalGenerationStatus(run.status) && !String(chat[index]?.mes || '').trim()) {
                             removeEmptyServerAssistant(run.assistantMessageId);
                         }
                     },
@@ -2123,7 +2135,7 @@ async function submitThroughServerGeneration({ text, source }) {
                     onFailed(event) {
                         reportedFailure = true;
                         terminalFailure = event;
-                        reportServerGenerationFailure(event, event);
+                        reportServerGenerationFailure(event, { ...event, mode });
                     },
                     onTerminal(run) {
                         if (!['failed', 'barrier_failed'].includes(run.status) || reportedFailure) return;
@@ -2134,7 +2146,7 @@ async function submitThroughServerGeneration({ text, source }) {
                             runId: run.id,
                             details: { runId: run.id, jobs: run.jobs || [] },
                         };
-                        reportServerGenerationFailure(terminalFailure, run);
+                        reportServerGenerationFailure(terminalFailure, { ...run, mode });
                     },
                 },
             });
@@ -2145,18 +2157,19 @@ async function submitThroughServerGeneration({ text, source }) {
                 error.details = terminalFailure.details || terminalFailure.payload?.details;
                 throw error;
             }
-            const assistant = chat.find(message => message.message_id === started.assistantMessageId);
+            const assistant = getChatIdentity().chatId === started.chatId
+                ? chat.find(message => message.message_id === started.assistantMessageId) : null;
             if (!reportedFailure && assistant && !String(assistant.mes || '').trim()) {
                 reportedFailure = true;
                 reportServerGenerationFailure({
                     message: 'The Narrator returned no text.',
                     code: 'NARRATOR_EMPTY_RESPONSE',
-                }, started);
+                }, { ...started, mode });
             }
             return started;
         } catch (error) {
             if (!reportedFailure) {
-                reportServerGenerationFailure(error, { assistantMessageId: turnAssistantId });
+                reportServerGenerationFailure(error, { assistantMessageId: turnAssistantId, mode });
             }
             if (error?.code === 'TURN_BARRIER_FAILED') {
                 try {
@@ -10532,6 +10545,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     swipeState = SWIPE_STATE.SWIPING;
     let generation;
     let committedVariantSelection = false;
+    let serverOwnedSwipeGeneration = false;
 
     const thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
     const thisMesText = thisMesDiv.find('.mes_block .mes_text');
@@ -10628,7 +10642,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 await reloadCurrentChat();
             }
             //Out of bounds swipes should not be saved.
-        } else if (source != SWIPE_SOURCE.BACK && !committedVariantSelection) {
+        } else if (source != SWIPE_SOURCE.BACK && !committedVariantSelection && !serverOwnedSwipeGeneration) {
             //Save the chat if swipe_id has changed.
             saveChatDebounced();
         }
@@ -10886,11 +10900,25 @@ export async function swipe(event, direction, { source, repeated, message = chat
             appendMediaToMessage(chat[mesId], thisMesDiv);
         }
 
-        await eventSource.emit(event_types.MESSAGE_SWIPED, mesId, { serverOwned: committedVariantSelection });
+        await eventSource.emit(event_types.MESSAGE_SWIPED, mesId,
+            { serverOwned: committedVariantSelection || run_generate });
 
         if (run_generate && !is_send_press) {
-            is_send_press = true;
-            generation = Generate('swipe');
+            serverOwnedSwipeGeneration = true;
+            const targetMessageId = chat[mesId]?.message_id;
+            const sourceChatId = getChatIdentity().chatId;
+            generation = submitThroughServerGeneration({ source: 'swipe', mode: 'swipe', targetMessageId })
+                .catch(error => {
+                    if (getChatIdentity().chatId === sourceChatId && chat[mesId]?.message_id === targetMessageId) {
+                        const failed = chat[mesId];
+                        failed.swipes?.splice(newSwipeId, 1);
+                        failed.swipe_info?.splice(newSwipeId, 1);
+                        failed.swipe_id = originalSwipeId;
+                        syncSwipeToMes(mesId, originalSwipeId);
+                        addOneMessage(failed, { type: 'swipe', forceId: mesId, scroll: false });
+                    }
+                    throw error;
+                });
         }
 
         //Swipe in from the opposite side.

@@ -779,6 +779,7 @@ export class MultihogRepository {
         }));
         return {
             id: run.id, chatId: run.chat_id, userMessageId: run.user_message_id,
+            mode: parse(run.prompt_snapshot_json, {}).mode || 'append',
             assistantMessageId: run.assistant_message_id, selectedVariantId: run.selected_variant_id,
             status: run.status, profile: parse(run.profile_snapshot_json, {}),
             promptSnapshot: parse(run.prompt_snapshot_json, {}), inputRevisions: parse(run.input_revisions_json, {}),
@@ -881,6 +882,7 @@ export class MultihogRepository {
                         });
                 }
 
+                const queuedPrompt = parse(run.prompt_snapshot_json, {});
                 const messages = this.database.prepare(`SELECT message_id, ordinal, payload_json, payload_checksum, revision
                 FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(chat.id).map(row => ({
                     id: row.message_id,
@@ -888,7 +890,7 @@ export class MultihogRepository {
                     revision: Number(row.revision),
                     checksum: row.payload_checksum,
                     payload: parse(row.payload_json, {}),
-                }));
+                })).filter(row => queuedPrompt.mode !== 'swipe' || row.id !== queuedPrompt.targetMessageId);
                 const componentRows = this.database.prepare(`SELECT scope_type, scope_id, component_name, revision,
                 payload, checksum FROM multihog_components
                 WHERE (scope_type = 'global' AND scope_id = 'current')
@@ -930,6 +932,8 @@ export class MultihogRepository {
                 const snapshotDraft = {
                     version: 1,
                     runId: run.id,
+                    mode: queuedPrompt.mode || 'append',
+                    targetMessageId: queuedPrompt.targetMessageId || null,
                     capturedAt: now,
                     inputRevisions: parse(run.input_revisions_json, {}),
                     profile: parse(run.profile_snapshot_json, {}),
@@ -1207,10 +1211,11 @@ export class MultihogRepository {
         }
         const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(run.chat_id);
         const draftId = crypto.randomUUID();
+        const mode = parse(run.prompt_snapshot_json, {}).mode === 'swipe' ? 'swipe' : 'append';
         this.database.prepare(`INSERT INTO chat_stream_drafts(
             draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
-        ) VALUES (?, ?, ?, 'append', ?, 1, ?, ?)`).run(
-            draftId, run.chat_id, run.assistant_message_id,
+        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`).run(
+            draftId, run.chat_id, run.assistant_message_id, mode,
             serialize({ name: 'Narrator', mes: '', extra: { streaming: true } }), Number(chat?.revision || 1), now);
         this.database.prepare('UPDATE multihog_generation_runs SET draft_id = ?, updated_at = ? WHERE id = ?')
             .run(draftId, now, runId);

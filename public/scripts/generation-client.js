@@ -279,6 +279,26 @@ export function applyRunSnapshotToMessages(messages, run) {
     const assistantId = run.assistantMessageId;
     const canonicalPayload = run.assistantMessage?.payload;
     const visiblePayload = canonicalPayload || run.draft?.payload;
+    if (run.mode === 'swipe' && assistantId) {
+        const assistant = messages.find(message => message.message_id === assistantId);
+        const swipePayload = run.selectedVariantId ? canonicalPayload : run.draft?.payload;
+        if (!assistant || !swipePayload) return messages;
+        if (canonicalPayload && run.selectedVariantId) {
+            Object.assign(assistant, canonicalPayload, { message_id: assistantId });
+            assistant.extra = { ...assistant.extra, streaming: false };
+            return messages;
+        }
+        assistant.swipes ||= [String(assistant.mes || '')];
+        assistant.swipe_info ||= assistant.swipes.map(() => ({ extra: {} }));
+        const draftIndex = assistant.extra?.streaming && Number(assistant.swipe_id) === assistant.swipes.length - 1
+            ? assistant.swipe_id : assistant.swipes.length;
+        assistant.swipe_id = draftIndex;
+        assistant.mes = asChatMessageText(swipePayload.mes);
+        assistant.swipes[draftIndex] = assistant.mes;
+        assistant.swipe_info[draftIndex] = { extra: { ...swipePayload.extra } };
+        assistant.extra = { ...swipePayload.extra, streaming: true };
+        return messages;
+    }
     if (assistantId && visiblePayload) {
         let assistant = messages.find(message => message.message_id === assistantId);
         if (!assistant) {
@@ -681,6 +701,8 @@ export function followGenerationEvents(runId, {
 export async function startServerGeneration({
     text,
     source = 'first-party',
+    mode = 'append',
+    targetMessageId = null,
     name = 'Player',
     profileId = null,
     agentProfileIds = {},
@@ -705,7 +727,9 @@ export async function startServerGeneration({
         mutationId,
         profileId,
         ...(Object.keys(asObject(agentProfileIds)).length ? { agentProfileIds } : {}),
-        userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
+        ...(mode === 'swipe' ? { mode, targetMessageId } : {
+            userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
+        }),
     };
     let queued;
     try {
@@ -713,7 +737,11 @@ export async function startServerGeneration({
     } catch (error) {
         queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl, barrierPollIntervalMs });
     }
-    if (queued.chatId === identity.chatId) setLoadedChatIdentity({ ...identity, ...queued });
+    const active = getChatIdentity();
+    if (queued.chatId === identity.chatId && active.chatId === identity.chatId
+        && active.state === 'loaded' && active.revision <= Number(queued.revision || 0)) {
+        setLoadedChatIdentity({ ...active, ...queued });
+    }
     const stream = followGenerationEvents(queued.runId, {
         eventSourceFactory, onEvent, fetchImpl, headers, pollIntervalMs,
     });

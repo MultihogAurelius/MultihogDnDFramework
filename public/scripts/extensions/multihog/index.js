@@ -4585,13 +4585,13 @@ async function bindFeatureConnectionSettings(options) {
     source.val(settings[key('ConnectionSource')] || 'default').on('change', function () {
         settings[key('ConnectionSource')] = String($(this).val() || 'default');
         updatePanels();
-        saveSettings();
+        void persistConnectionSettingsFields([key('ConnectionSource')]);
     });
     updatePanels();
 
     ollamaUrl.val(settings[key('OllamaUrl')] || 'http://localhost:11434').on('input', function () {
         settings[key('OllamaUrl')] = String($(this).val() || '');
-        saveSettings();
+        void persistConnectionSettingsFields([key('OllamaUrl')], 600);
     });
     const savedOllamaModel = String(settings[key('OllamaModel')] || '');
     ollamaModel.empty().append('<option value="">-- Select Model --</option>');
@@ -4600,7 +4600,7 @@ async function bindFeatureConnectionSettings(options) {
     }
     ollamaModel.val(savedOllamaModel).on('change', function () {
         settings[key('OllamaModel')] = String($(this).val() || '');
-        saveSettings();
+        void persistConnectionSettingsFields([key('OllamaModel')]);
     });
     $(`#${uiPrefix}_ollama_refresh`).on('click', async function () {
         const url = String(ollamaUrl.val() || '');
@@ -4622,24 +4622,24 @@ async function bindFeatureConnectionSettings(options) {
 
     openaiUrl.val(settings[key('OpenaiUrl')] || '').on('input', function () {
         settings[key('OpenaiUrl')] = String($(this).val() || '');
-        saveSettings();
+        void persistConnectionSettingsFields([key('OpenaiUrl')], 600);
     });
     openaiKey.val(settings[key('OpenaiKey')] || '').on('input', function () {
         settings[key('OpenaiKey')] = String($(this).val() || '');
-        saveSettings();
+        void persistConnectionSettingsFields([key('OpenaiKey')], 600);
     });
     openaiManual.val(settings[key('OpenaiModel')] || '');
     openaiModel.on('change', function () {
         const value = String($(this).val() || '');
         if (value) openaiManual.val('');
         settings[key('OpenaiModel')] = value || String(openaiManual.val() || '').trim();
-        saveSettings();
+        void persistConnectionSettingsFields([key('OpenaiModel')]);
     });
     openaiManual.on('input', function () {
         const value = String($(this).val() || '').trim();
         if (value) openaiModel.val('');
         settings[key('OpenaiModel')] = value || String(openaiModel.val() || '');
-        saveSettings();
+        void persistConnectionSettingsFields([key('OpenaiModel')], 600);
     });
     $(`#${uiPrefix}_openai_refresh`).on('click', async function () {
         const url = String(openaiUrl.val() || '');
@@ -4664,7 +4664,7 @@ async function bindFeatureConnectionSettings(options) {
     const profileKey = key('ConnectionProfileId');
     if (!tryBindConnectionProfileDropdown(profileSelector, settings[profileKey] || '', (id) => {
         settings[profileKey] = id;
-        saveSettings();
+        void persistConnectionSettingsFields([profileKey]);
     })) {
         let profiles = [];
         try {
@@ -4676,14 +4676,14 @@ async function bindFeatureConnectionSettings(options) {
         profiles.forEach((profile) => profileSelect.append($('<option></option>').val(profile).text(profile)));
         profileSelect.val(settings[profileKey] || '').on('change', function () {
             settings[profileKey] = String($(this).val() || '');
-            saveSettings();
+            void persistConnectionSettingsFields([profileKey]);
         });
     }
 
     const presetKey = key('CompletionPresetId');
     bindCompletionPresetDropdown(presetSelect, settings[presetKey], preset => {
         settings[presetKey] = preset;
-        saveSettings();
+        void persistConnectionSettingsFields([presetKey]);
     });
 }
 
@@ -7110,7 +7110,7 @@ export const multihogReady = (async function init() {
             layoutModeSeg.querySelectorAll('button').forEach(btn => {
                 btn.addEventListener('click', () => {
                     settings.panelLayoutMode = btn.dataset.value;
-                    saveSettings();
+                    void persistVisualSettingsFields(['panelLayoutMode']);
                     syncSegToggle(layoutModeSeg, settings.panelLayoutMode);
                     refreshRenderedView();
                 });
@@ -7146,12 +7146,12 @@ export const multihogReady = (async function init() {
         themeSelect.on('change', function () {
             const newTheme = String($(this).val());
             settings.trackerTheme = newTheme;
-            saveSettings();
+            void persistVisualSettingsFields(['trackerTheme']);
             showHideWizard(newTheme);
             applyTrackerThemeToDom(newTheme);
         });
 
-        document.getElementById('rpg_tracker_theme_save')?.addEventListener('click', () => {
+        document.getElementById('rpg_tracker_theme_save')?.addEventListener('click', async () => {
             if (!settings.customTheme) {
                 toastr['warning']('No custom theme to save. Generate one first!', 'Theme Wizard');
                 return;
@@ -7164,7 +7164,7 @@ export const multihogReady = (async function init() {
                 }
                 if (!settings.savedThemes) settings.savedThemes = {};
                 settings.savedThemes[trimmedName] = JSON.parse(JSON.stringify(settings.customTheme));
-                saveSettings();
+                if (!await persistVisualSettingsFields(['savedThemes'])) return;
                 refreshSavedThemesList();
                 toastr['success'](`Saved "${name}" to library.`, 'Theme Library');
             }
@@ -7185,7 +7185,7 @@ export const multihogReady = (async function init() {
             if (isNaN(val) || val < 8 || val > 32) return;
             if (fontSizeVal.length) fontSizeVal.text(val + 'px');
             settings.fontSize = val;
-            saveSettings();
+            void persistVisualSettingsFields(['fontSize'], 600);
             updateTrackerFontSize(val);
         });
 
@@ -7199,14 +7199,14 @@ export const multihogReady = (async function init() {
             if (isNaN(val) || val < 8 || val > 32) return;
             if (agentFontSizeVal.length) agentFontSizeVal.text(val + 'px');
             settings.agentFontSize = val;
-            saveSettings();
+            void persistVisualSettingsFields(['agentFontSize'], 600);
             updateAgentFontSize(val);
         });
 
         // Populate profiles using handleDropdown (fills real internal IDs, not names)
         if (!tryBindConnectionProfileDropdown('#rpg_tracker_connection_profile', settings.connectionProfileId, (id) => {
             settings.connectionProfileId = id;
-            saveSettings();
+            void persistConnectionSettingsFields(['connectionProfileId']);
         })) {
             // Fallback for older ST: /profile-list returns names only
             const profiles = await getConnectionProfiles();
@@ -7217,7 +7217,7 @@ export const multihogReady = (async function init() {
             profileSelect.val(settings.connectionProfileId);
             profileSelect.on('change', function () {
                 settings.connectionProfileId = $(this).val();
-                saveSettings();
+                void persistConnectionSettingsFields(['connectionProfileId']);
             });
         }
 
@@ -7225,7 +7225,7 @@ export const multihogReady = (async function init() {
         const presetSelect = $('#rpg_tracker_completion_preset');
         bindCompletionPresetDropdown(presetSelect, settings.completionPresetId, preset => {
             settings.completionPresetId = preset;
-            saveSettings();
+            void persistConnectionSettingsFields(['completionPresetId']);
         });
 
         // Initial order list refresh
@@ -9179,7 +9179,7 @@ RULES:
         routerSourceSelect.val(settings.routerConnectionSource || 'default').on('change', function () {
             settings.routerConnectionSource = $(this).val();
             updateRouterConnectionPanels();
-            saveSettings();
+            void persistConnectionSettingsFields(['routerConnectionSource']);
         });
         setTimeout(updateRouterConnectionPanels, 100); // Ensure DOM is ready for toggle
 
@@ -9368,12 +9368,12 @@ RULES:
         // Router Ollama
         $('#rpg_tracker_router_ollama_url').val(settings.routerOllamaUrl).on('input', function () {
             settings.routerOllamaUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['routerOllamaUrl'], 600);
         });
         const routerOllamaModelSelect = $('#rpg_tracker_router_ollama_model');
         routerOllamaModelSelect.val(settings.routerOllamaModel).on('change', function () {
             settings.routerOllamaModel = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['routerOllamaModel']);
         });
         $('#rpg_tracker_router_ollama_refresh').on('click', async function () {
             const url = $('#rpg_tracker_router_ollama_url').val();
@@ -9395,11 +9395,11 @@ RULES:
         // Router OpenAI
         $('#rpg_tracker_router_openai_url').val(settings.routerOpenaiUrl).on('input', function () {
             settings.routerOpenaiUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['routerOpenaiUrl'], 600);
         });
         $('#rpg_tracker_router_openai_key').val(settings.routerOpenaiKey).on('input', function () {
             settings.routerOpenaiKey = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['routerOpenaiKey'], 600);
         });
         const routerOpenaiModelSelect = $('#rpg_tracker_router_openai_model');
         const routerOpenaiModelManual = $('#rpg_tracker_router_openai_model_manual');
@@ -9412,13 +9412,13 @@ RULES:
             } else {
                 settings.routerOpenaiModel = String(routerOpenaiModelManual.val() || '').trim() || '';
             }
-            saveSettings();
+            void persistConnectionSettingsFields(['routerOpenaiModel']);
         });
         routerOpenaiModelManual.on('input', function () {
             const manual = String($(this).val() || '').trim();
             if (manual) routerOpenaiModelSelect.val('');
             settings.routerOpenaiModel = manual || String(routerOpenaiModelSelect.val() || '') || '';
-            saveSettings();
+            void persistConnectionSettingsFields(['routerOpenaiModel'], 600);
         });
         $('#rpg_tracker_router_openai_refresh').on('click', async function () {
             const url = $('#rpg_tracker_router_openai_url').val();
@@ -9443,7 +9443,7 @@ RULES:
         const routerPresetSelect = $('#rpg_tracker_router_completion_preset');
         if (!tryBindConnectionProfileDropdown('#rpg_tracker_router_connection_profile', settings.routerConnectionProfileId, (id) => {
             settings.routerConnectionProfileId = id;
-            saveSettings();
+            void persistConnectionSettingsFields(['routerConnectionProfileId']);
         })) {
             getConnectionProfiles().then(profiles => {
                 routerProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
@@ -9452,13 +9452,13 @@ RULES:
             });
             routerProfileSelect.on('change', function () {
                 settings.routerConnectionProfileId = $(this).val();
-                saveSettings();
+                void persistConnectionSettingsFields(['routerConnectionProfileId']);
             });
         }
 
         bindCompletionPresetDropdown(routerPresetSelect, settings.routerCompletionPresetId, preset => {
             settings.routerCompletionPresetId = preset;
-            saveSettings();
+            void persistConnectionSettingsFields(['routerCompletionPresetId']);
         });
 
 

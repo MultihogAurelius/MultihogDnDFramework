@@ -495,6 +495,71 @@ describe('tracker-only memo persistence', () => {
         expect(paths).not.toContain('portraitNpcSystemPrompt');
     });
 
+    it('commits shared Companion and map-agent connection fields without campaign state', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.adventureCompanionConnectionProfileId = 'companion-profile';
+        settings.mapArchitectOpenaiUrl = 'http://localhost:9090';
+        settings.mapRuntimeOpenaiModel = 'map-runtime-model';
+        settings.mapEvolutionCompletionPresetId = 'evolution-preset';
+        await saveSettingsFieldsDebounced([
+            'adventureCompanionConnectionProfileId', 'mapArchitectOpenaiUrl',
+            'mapRuntimeOpenaiModel', 'mapEvolutionCompletionPresetId',
+        ], 0);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        expect(commits[0].url).toBe('/api/multihog/global/commit');
+        const paths = commits[0].body.operations.map(operation => operation.path);
+        expect(paths).toEqual(expect.arrayContaining([
+            'adventureCompanionConnectionProfileId', 'mapArchitectOpenaiUrl',
+            'mapRuntimeOpenaiModel', 'mapEvolutionCompletionPresetId',
+        ]));
+        expect(paths).not.toContain('currentMemo');
+        expect(paths).not.toContain('mapArchitectDirectPrompt');
+    });
+
+    it('keeps Narrator and Lorebook Agent routing edits in global configuration', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.connectionProfileId = 'narrator-profile';
+        settings.completionPresetId = 'narrator-preset';
+        settings.routerConnectionSource = 'profile';
+        settings.routerConnectionProfileId = 'agent-profile';
+        settings.routerCompletionPresetId = 'agent-preset';
+        await saveSettingsFieldsDebounced([
+            'connectionProfileId', 'completionPresetId', 'routerConnectionSource',
+            'routerConnectionProfileId', 'routerCompletionPresetId',
+        ], 0);
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        expect(commits[0].url).toBe('/api/multihog/global/commit');
+        const paths = commits[0].body.operations.map(operation => operation.path);
+        expect(paths).toEqual(expect.arrayContaining([
+            'connectionProfileId', 'completionPresetId', 'routerConnectionSource',
+            'routerConnectionProfileId', 'routerCompletionPresetId',
+        ]));
+        expect(paths).not.toContain('currentMemo');
+        expect(paths).not.toContain('activeRouterKeys');
+    });
+
+    it('coalesces layout and font edits without rewriting campaign state or themes', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.panelLayoutMode = 'tabs';
+        settings.fontSize = 17;
+        settings.agentFontSize = 16;
+        const save = saveSettingsFieldsDebounced(['panelLayoutMode', 'fontSize', 'agentFontSize'], 600);
+        await flushStateSaves();
+        await save;
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        expect(commits[0].url).toBe('/api/multihog/global/commit');
+        const paths = commits[0].body.operations.map(operation => operation.path);
+        expect(paths).toEqual(expect.arrayContaining(['panelLayoutMode', 'fontSize', 'agentFontSize']));
+        expect(paths).not.toContain('currentMemo');
+        expect(paths).not.toContain('savedThemes');
+    });
+
     it('routes map control edits to global, map, and scheduler authorities without snapshots', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();

@@ -347,4 +347,51 @@ describe('SQLite-only persistence architecture', () => {
         expect(worldAndWizard).toContain("persistConnectionSettingsFields(['worldOpenaiUrl'], 600)");
         expect(worldAndWizard).toContain("persistConnectionSettingsFields(['gameSystemWizardCompletionPresetId'])");
     });
+
+    it('routes shared Companion and map-agent connection controls through owned fields', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const binder = source.slice(
+            source.indexOf('async function bindFeatureConnectionSettings('),
+            source.indexOf('let _portraitMigrationDone = false;'),
+        );
+        expect(binder).not.toContain('saveSettings(');
+        expect(binder).toContain("persistConnectionSettingsFields([key('OpenaiKey')], 600)");
+        expect(binder).toContain('persistConnectionSettingsFields([profileKey])');
+        expect(binder).toContain('persistConnectionSettingsFields([presetKey])');
+        for (const prefix of ['adventureCompanion', 'mapArchitect', 'mapRuntime', 'mapEvolution']) {
+            expect(source).toContain(`keyPrefix: '${prefix}'`);
+        }
+    });
+
+    it('saves Narrator and Lorebook Agent profile selectors without a full settings write', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const narratorSelectors = source.slice(
+            source.indexOf('        // Populate profiles using handleDropdown'),
+            source.indexOf('        // Initial order list refresh'),
+        );
+        expect(narratorSelectors).not.toContain('saveSettings(');
+        expect(narratorSelectors).toContain("persistConnectionSettingsFields(['connectionProfileId'])");
+        const agentConnections = source.slice(
+            source.indexOf('        // Router Ollama'),
+            source.indexOf("        $('#rpg_tracker_router_basic_mode').prop('checked'"),
+        );
+        expect(agentConnections).not.toContain('saveSettings(');
+        expect(agentConnections).toContain("persistConnectionSettingsFields(['routerOpenaiKey'], 600)");
+        expect(agentConnections).toContain("persistConnectionSettingsFields(['routerCompletionPresetId'])");
+        expect(source).toContain("persistConnectionSettingsFields(['routerConnectionSource'])");
+    });
+
+    it('persists layout, theme library, and font controls by visual field', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const appearance = source.slice(
+            source.indexOf('        // Panel Layout Mode (Stacked vs Tab Mode)'),
+            source.indexOf('        // Populate profiles using handleDropdown'),
+        );
+        expect(appearance).not.toContain('saveSettings(');
+        expect(appearance).toContain("persistVisualSettingsFields(['panelLayoutMode'])");
+        expect(appearance).toContain("persistVisualSettingsFields(['trackerTheme'])");
+        expect(appearance).toContain("persistVisualSettingsFields(['savedThemes'])");
+        expect(appearance).toContain("persistVisualSettingsFields(['fontSize'], 600)");
+        expect(appearance).toContain("persistVisualSettingsFields(['agentFontSize'], 600)");
+    });
 });

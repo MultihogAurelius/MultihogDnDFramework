@@ -468,6 +468,30 @@ describe('tracker-only memo persistence', () => {
         ].sort());
     });
 
+    it('coalesces connection edits across forms without a full settings snapshot', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.ollamaUrl = 'http://localhost:11435';
+        settings.portraitOllamaModel = 'portrait-model';
+        settings.worldCompletionPresetId = 'world-preset';
+        settings.gameSystemWizardOpenaiModel = 'wizard-model';
+        const save = saveSettingsFieldsDebounced([
+            'ollamaUrl', 'portraitOllamaModel', 'worldCompletionPresetId', 'gameSystemWizardOpenaiModel',
+        ], 600);
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
+        await flushStateSaves();
+        await save;
+        const commits = requests.filter(request => request.url.endsWith('/commit'));
+        expect(commits).toHaveLength(1);
+        expect(commits[0].url).toBe('/api/multihog/global/commit');
+        const paths = commits[0].body.operations.map(operation => operation.path);
+        expect(paths).toEqual(expect.arrayContaining([
+            'ollamaUrl', 'portraitOllamaModel', 'worldCompletionPresetId', 'gameSystemWizardOpenaiModel',
+        ]));
+        expect(paths).not.toContain('currentMemo');
+        expect(paths).not.toContain('portraitNpcSystemPrompt');
+    });
+
     it('routes map control edits to global, map, and scheduler authorities without snapshots', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();

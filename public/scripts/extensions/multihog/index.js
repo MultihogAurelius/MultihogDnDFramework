@@ -312,6 +312,17 @@ async function persistPromptSettingsFields(keys, delay = 0) {
     }
 }
 
+async function persistConnectionSettingsFields(keys, delay = 0) {
+    try {
+        await saveSettingsFieldsDebounced(keys, delay);
+        return true;
+    } catch (error) {
+        console.error('[Multihog] Connection settings could not be saved:', error);
+        toastr.error('Connection settings were not saved. Reload before editing again.', 'Multihog');
+        return false;
+    }
+}
+
 async function persistPanelBackgroundField(key) {
     try {
         // Media must be stored before the configuration reference is committed.
@@ -6349,19 +6360,19 @@ export const multihogReady = (async function init() {
         sourceSelect.val(settings.connectionSource).on('change', function () {
             settings.connectionSource = $(this).val();
             updateConnectionPanels();
-            saveSettings();
+            void persistConnectionSettingsFields(['connectionSource']);
         });
         updateConnectionPanels();
 
         // Ollama
         $('#rpg_tracker_ollama_url').val(settings.ollamaUrl).on('input', function () {
             settings.ollamaUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['ollamaUrl'], 600);
         });
         const ollamaModelSelect = $('#rpg_tracker_ollama_model');
         ollamaModelSelect.val(settings.ollamaModel).on('change', function () {
             settings.ollamaModel = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['ollamaModel']);
         });
 
         async function refreshOllamaModelsList() {
@@ -6386,11 +6397,11 @@ export const multihogReady = (async function init() {
         // OpenAI
         $('#rpg_tracker_openai_url').val(settings.openaiUrl).on('input', function () {
             settings.openaiUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['openaiUrl'], 600);
         });
         $('#rpg_tracker_openai_key').val(settings.openaiKey).on('input', function () {
             settings.openaiKey = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['openaiKey'], 600);
         });
 
         const openaiModelSelect = $('#rpg_tracker_openai_model');
@@ -6413,7 +6424,7 @@ export const multihogReady = (async function init() {
             } else {
                 settings.openaiModel = String(openaiModelManual.val() || '').trim() || '';
             }
-            saveSettings();
+            void persistConnectionSettingsFields(['openaiModel']);
         });
         openaiModelManual.on('input', function () {
             const manual = String($(this).val() || '').trim();
@@ -6422,7 +6433,7 @@ export const multihogReady = (async function init() {
                 openaiModelSelect.val('');
             }
             settings.openaiModel = manual || openaiModelSelect.val() || '';
-            saveSettings();
+            void persistConnectionSettingsFields(['openaiModel'], 600);
         });
 
         async function refreshOpenAIModelsList() {
@@ -6491,19 +6502,19 @@ export const multihogReady = (async function init() {
         portraitSourceSelect.val(settings.portraitConnectionSource || 'default').on('change', function () {
             settings.portraitConnectionSource = $(this).val();
             updatePortraitConnectionPanels();
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitConnectionSource']);
         });
         updatePortraitConnectionPanels();
 
         // Ollama URL / Model
         $('#rpg_portrait_ollama_url').val(settings.portraitOllamaUrl || 'http://localhost:11434').on('input', function () {
             settings.portraitOllamaUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitOllamaUrl'], 600);
         });
         const portraitOllamaModelSelect = $('#rpg_portrait_ollama_model');
         portraitOllamaModelSelect.val(settings.portraitOllamaModel).on('change', function () {
             settings.portraitOllamaModel = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitOllamaModel']);
         });
         $('#rpg_portrait_ollama_refresh').on('click', async function () {
             const url = $('#rpg_portrait_ollama_url').val();
@@ -6525,11 +6536,11 @@ export const multihogReady = (async function init() {
         // OpenAI URL / Key / Model
         $('#rpg_portrait_openai_url').val(settings.portraitOpenaiUrl).on('input', function () {
             settings.portraitOpenaiUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitOpenaiUrl'], 600);
         });
         $('#rpg_portrait_openai_key').val(settings.portraitOpenaiKey).on('input', function () {
             settings.portraitOpenaiKey = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitOpenaiKey'], 600);
         });
         const portraitOpenaiModelSelect = $('#rpg_portrait_openai_model');
         const portraitOpenaiModelManual = $('#rpg_portrait_openai_model_manual');
@@ -6542,13 +6553,13 @@ export const multihogReady = (async function init() {
             } else {
                 settings.portraitOpenaiModel = String(portraitOpenaiModelManual.val() || '').trim() || '';
             }
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitOpenaiModel']);
         });
         portraitOpenaiModelManual.on('input', function () {
             const manual = String($(this).val() || '').trim();
             if (manual) portraitOpenaiModelSelect.val('');
             settings.portraitOpenaiModel = manual || String(portraitOpenaiModelSelect.val() || '') || '';
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitOpenaiModel'], 600);
         });
         $('#rpg_portrait_openai_refresh').on('click', async function () {
             const url = $('#rpg_portrait_openai_url').val();
@@ -6573,7 +6584,7 @@ export const multihogReady = (async function init() {
         const portraitPresetSelect = $('#rpg_portrait_completion_preset');
         if (!tryBindConnectionProfileDropdown('#rpg_portrait_connection_profile', settings.portraitConnectionProfileId, (id) => {
             settings.portraitConnectionProfileId = id;
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitConnectionProfileId']);
         })) {
             getConnectionProfiles().then(profiles => {
                 portraitProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
@@ -6582,13 +6593,13 @@ export const multihogReady = (async function init() {
             });
             portraitProfileSelect.on('change', function () {
                 settings.portraitConnectionProfileId = $(this).val();
-                saveSettings();
+                void persistConnectionSettingsFields(['portraitConnectionProfileId']);
             });
         }
 
         bindCompletionPresetDropdown(portraitPresetSelect, settings.portraitCompletionPresetId, preset => {
             settings.portraitCompletionPresetId = preset;
-            saveSettings();
+            void persistConnectionSettingsFields(['portraitCompletionPresetId']);
         });
 
         // ── Portrait Prompt Templates ──
@@ -6727,19 +6738,19 @@ export const multihogReady = (async function init() {
         worldSourceSelect.val(settings.worldConnectionSource || 'default').on('change', function () {
             settings.worldConnectionSource = $(this).val();
             updateWorldConnectionPanels();
-            saveSettings();
+            void persistConnectionSettingsFields(['worldConnectionSource']);
         });
         updateWorldConnectionPanels();
 
         // Ollama URL / Model
         $('#rpg_world_ollama_url').val(settings.worldOllamaUrl || 'http://localhost:11434').on('input', function () {
             settings.worldOllamaUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['worldOllamaUrl'], 600);
         });
         const worldOllamaModelSelect = $('#rpg_world_ollama_model');
         worldOllamaModelSelect.val(settings.worldOllamaModel).on('change', function () {
             settings.worldOllamaModel = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['worldOllamaModel']);
         });
         $('#rpg_world_ollama_refresh').on('click', async function () {
             const url = $('#rpg_world_ollama_url').val();
@@ -6761,11 +6772,11 @@ export const multihogReady = (async function init() {
         // OpenAI URL / Key / Model
         $('#rpg_world_openai_url').val(settings.worldOpenaiUrl).on('input', function () {
             settings.worldOpenaiUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['worldOpenaiUrl'], 600);
         });
         $('#rpg_world_openai_key').val(settings.worldOpenaiKey).on('input', function () {
             settings.worldOpenaiKey = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['worldOpenaiKey'], 600);
         });
         const worldOpenaiModelSelect = $('#rpg_world_openai_model');
         const worldOpenaiModelManual = $('#rpg_world_openai_model_manual');
@@ -6778,13 +6789,13 @@ export const multihogReady = (async function init() {
             } else {
                 settings.worldOpenaiModel = String(worldOpenaiModelManual.val() || '').trim() || '';
             }
-            saveSettings();
+            void persistConnectionSettingsFields(['worldOpenaiModel']);
         });
         worldOpenaiModelManual.on('input', function () {
             const manual = String($(this).val() || '').trim();
             if (manual) worldOpenaiModelSelect.val('');
             settings.worldOpenaiModel = manual || String(worldOpenaiModelSelect.val() || '') || '';
-            saveSettings();
+            void persistConnectionSettingsFields(['worldOpenaiModel'], 600);
         });
         $('#rpg_world_openai_refresh').on('click', async function () {
             const url = $('#rpg_world_openai_url').val();
@@ -6809,7 +6820,7 @@ export const multihogReady = (async function init() {
         const worldPresetSelect = $('#rpg_world_completion_preset');
         if (!tryBindConnectionProfileDropdown('#rpg_world_connection_profile', settings.worldConnectionProfileId, (id) => {
             settings.worldConnectionProfileId = id;
-            saveSettings();
+            void persistConnectionSettingsFields(['worldConnectionProfileId']);
         })) {
             getConnectionProfiles().then(profiles => {
                 worldProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
@@ -6818,13 +6829,13 @@ export const multihogReady = (async function init() {
             });
             worldProfileSelect.on('change', function () {
                 settings.worldConnectionProfileId = $(this).val();
-                saveSettings();
+                void persistConnectionSettingsFields(['worldConnectionProfileId']);
             });
         }
 
         bindCompletionPresetDropdown(worldPresetSelect, settings.worldCompletionPresetId, preset => {
             settings.worldCompletionPresetId = preset;
-            saveSettings();
+            void persistConnectionSettingsFields(['worldCompletionPresetId']);
         });
 
         // ── Game System Wizard Connection Settings UI Bindings ──
@@ -6844,18 +6855,18 @@ export const multihogReady = (async function init() {
         gsWizardSourceSelect.val(settings.gameSystemWizardConnectionSource || 'default').on('change', function () {
             settings.gameSystemWizardConnectionSource = $(this).val();
             updateGsWizardConnectionPanels();
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardConnectionSource']);
         });
         updateGsWizardConnectionPanels();
 
         $('#rpg_gs_wizard_ollama_url').val(settings.gameSystemWizardOllamaUrl || 'http://localhost:11434').on('input', function () {
             settings.gameSystemWizardOllamaUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardOllamaUrl'], 600);
         });
         const gsWizardOllamaModelSelect = $('#rpg_gs_wizard_ollama_model');
         gsWizardOllamaModelSelect.val(settings.gameSystemWizardOllamaModel).on('change', function () {
             settings.gameSystemWizardOllamaModel = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardOllamaModel']);
         });
         $('#rpg_gs_wizard_ollama_refresh').on('click', async function () {
             const url = $('#rpg_gs_wizard_ollama_url').val();
@@ -6876,11 +6887,11 @@ export const multihogReady = (async function init() {
 
         $('#rpg_gs_wizard_openai_url').val(settings.gameSystemWizardOpenaiUrl).on('input', function () {
             settings.gameSystemWizardOpenaiUrl = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardOpenaiUrl'], 600);
         });
         $('#rpg_gs_wizard_openai_key').val(settings.gameSystemWizardOpenaiKey).on('input', function () {
             settings.gameSystemWizardOpenaiKey = $(this).val();
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardOpenaiKey'], 600);
         });
         const gsWizardOpenaiModelSelect = $('#rpg_gs_wizard_openai_model');
         const gsWizardOpenaiModelManual = $('#rpg_gs_wizard_openai_model_manual');
@@ -6893,13 +6904,13 @@ export const multihogReady = (async function init() {
             } else {
                 settings.gameSystemWizardOpenaiModel = String(gsWizardOpenaiModelManual.val() || '').trim() || '';
             }
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardOpenaiModel']);
         });
         gsWizardOpenaiModelManual.on('input', function () {
             const manual = String($(this).val() || '').trim();
             if (manual) gsWizardOpenaiModelSelect.val('');
             settings.gameSystemWizardOpenaiModel = manual || String(gsWizardOpenaiModelSelect.val() || '') || '';
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardOpenaiModel'], 600);
         });
         $('#rpg_gs_wizard_openai_refresh').on('click', async function () {
             const url = $('#rpg_gs_wizard_openai_url').val();
@@ -6923,7 +6934,7 @@ export const multihogReady = (async function init() {
         const gsWizardPresetSelect = $('#rpg_gs_wizard_completion_preset');
         if (!tryBindConnectionProfileDropdown('#rpg_gs_wizard_connection_profile', settings.gameSystemWizardConnectionProfileId, (id) => {
             settings.gameSystemWizardConnectionProfileId = id;
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardConnectionProfileId']);
         })) {
             getConnectionProfiles().then(profiles => {
                 gsWizardProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
@@ -6932,13 +6943,13 @@ export const multihogReady = (async function init() {
             });
             gsWizardProfileSelect.on('change', function () {
                 settings.gameSystemWizardConnectionProfileId = $(this).val();
-                saveSettings();
+                void persistConnectionSettingsFields(['gameSystemWizardConnectionProfileId']);
             });
         }
 
         bindCompletionPresetDropdown(gsWizardPresetSelect, settings.gameSystemWizardCompletionPresetId, preset => {
             settings.gameSystemWizardCompletionPresetId = preset;
-            saveSettings();
+            void persistConnectionSettingsFields(['gameSystemWizardCompletionPresetId']);
         });
 
         // Advanced Options

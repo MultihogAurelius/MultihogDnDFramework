@@ -328,4 +328,23 @@ describe('SQLite-only persistence architecture', () => {
         expect(trackerPrompts).toContain("persistPromptSettingsFields(['systemPromptTemplate'], 600)");
         expect(trackerPrompts).toContain("persistPromptSettingsFields(['systemPromptTemplate', 'userPromptSuffix'])");
     });
+
+    it('saves connection and model form edits by field with debounced text inputs', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const stateAndPortrait = source.slice(
+            source.indexOf('        // Connection Settings'),
+            source.indexOf('        // ── Portrait Prompt Templates ──'),
+        );
+        const worldAndWizard = source.slice(
+            source.indexOf('        // ── World Progression Connection Settings UI Bindings ──'),
+            source.indexOf('        // Advanced Options'),
+        );
+        for (const section of [stateAndPortrait, worldAndWizard]) {
+            expect(section).not.toContain('saveSettings(');
+        }
+        expect(stateAndPortrait).toContain("persistConnectionSettingsFields(['openaiKey'], 600)");
+        expect(stateAndPortrait).toContain("persistConnectionSettingsFields(['portraitOpenaiModel'], 600)");
+        expect(worldAndWizard).toContain("persistConnectionSettingsFields(['worldOpenaiUrl'], 600)");
+        expect(worldAndWizard).toContain("persistConnectionSettingsFields(['gameSystemWizardCompletionPresetId'])");
+    });
 });

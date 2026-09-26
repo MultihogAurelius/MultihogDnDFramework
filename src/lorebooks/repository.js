@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { isSelectedVariantForChat, recordLoreEffect } from '../multihog/variant-effects.js';
+import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -43,6 +44,9 @@ function loreRecoveryTables(database) {
     const effects = database.prepare(`SELECT 1 AS ok FROM sqlite_master
         WHERE type = 'table' AND name = 'multihog_variant_effect_sets'`).get();
     if (effects) tables.push('multihog_variant_effect_sets');
+    const events = database.prepare(`SELECT 1 AS ok FROM sqlite_master
+        WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
+    if (events) tables.push('multihog_lifecycle_events');
     return tables;
 }
 
@@ -392,6 +396,22 @@ export class LorebookRepository {
             throw new LorebookError('The owning swipe is no longer selected for this chat.',
                 'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
         }
+    }
+
+    #recordLoreChange({ scopeId, chatId, variantId = null, mutationId, affectedIds = [], action, now }) {
+        const events = this.database.prepare(`SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
+        if (!events) return;
+        const candidate = String(chatId || scopeId || '');
+        const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(candidate);
+        recordLifecycleEvent(this.database, {
+            type: 'lore:changed', chatId: chat ? candidate : null,
+            variantId, chatRevision: chat ? Number(chat.revision) : null,
+            mutationId, payload: {
+                action, scopeId, scopeRevision: this.getScopeState(scopeId).revision,
+                affectedIds: affectedIds.slice(0, 32), affectedIdsTruncated: affectedIds.length > 32,
+            }, now,
+        });
     }
 
     listBooks() {
@@ -824,6 +844,8 @@ export class LorebookRepository {
             const affectedIds = [...new Set([...created.map(item => item.id), ...updated, ...deleted])];
             const result = { ok: true, created, updated: [...new Set(updated)], deleted: [...new Set(deleted)],
                 affectedIds, scopeState: this.getScopeState(scope), ...history };
+            this.#recordLoreChange({ scopeId: scope, chatId, variantId, mutationId, affectedIds,
+                action: 'entries.commit', now });
             this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
                 response_json, committed_at) VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);
             this.#pruneReceiptsWithinTransaction(scope, now);
@@ -862,6 +884,8 @@ export class LorebookRepository {
                 });
             }
             const result = { ok: true, scopeState: this.getScopeState(scope) };
+            this.#recordLoreChange({ scopeId: scope, chatId, variantId, mutationId,
+                action: 'scope.save', now });
             this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
                 response_json, committed_at) VALUES (?, ?, ?, ?, ?)`)
                 .run(scope, mutationId, requestChecksum, json(result), now);
@@ -1138,6 +1162,22 @@ export class LorebookRepository {
             session: this.database.createSession({ table }) })) : [];
         try {
             result = callback();
+            const eventTable = this.database.prepare(`SELECT 1 FROM sqlite_master
+                WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
+            if (eventTable && !this.database.prepare(`SELECT 1 FROM multihog_lifecycle_events
+                WHERE event_type = 'lore:changed' AND mutation_id = ? LIMIT 1`).get(recoveryMutationId)) {
+                recordLifecycleEvent(this.database, {
+                    type: 'lore:changed', mutationId: recoveryMutationId,
+                    payload: {
+                        action: 'lore.mutation',
+                        affectedBookIds: [...affectedBookIds].slice(0, 32),
+                        affectedBookIdsTruncated: affectedBookIds.size > 32,
+                        affectedIds: (result?.affectedIds || []).slice(0, 32),
+                        affectedIdsTruncated: (result?.affectedIds || []).length > 32,
+                        deletedProjection: result?.deletedProjection || null,
+                    },
+                });
+            }
             for (const bookId of affectedBookIds) {
                 const book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(bookId);
                 if (!book) continue;

@@ -16,12 +16,17 @@ import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { ensureMultihogSchema } from '../multihog/schema.js';
+import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { applyVariantDerivedState, inheritVariantEffect } from '../multihog/variant-effects.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
+const CHAT_COMMIT_ACTIONS = new Set([
+    'chat.create', 'chat.commit', 'chat.rename', 'chat.delete', 'chat.restore', 'chat.branch',
+    'generation.queue', 'generation.finalize', 'message.variant.select',
+]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RECOVERY_TABLES = Object.freeze([
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
@@ -514,6 +519,29 @@ export class ChatStateRepository {
         let response;
         try {
             response = apply(sequence);
+            if (CHAT_COMMIT_ACTIONS.has(payload.action) && response?.chatId && Number.isInteger(response.revision)) {
+                const operationTypes = Array.isArray(payload.operations)
+                    ? [...new Set(payload.operations.map(operation => operation?.type).filter(Boolean))] : [];
+                const affectedMessageIds = Array.isArray(response.affectedMessageIds)
+                    ? response.affectedMessageIds : [];
+                const messageId = response.messageId || response.userMessageId
+                    || (affectedMessageIds.length === 1 ? affectedMessageIds[0] : null);
+                recordLifecycleEvent(this.database, {
+                    type: 'chat:committed', chatId: response.chatId, messageId,
+                    variantId: response.variantId || null, generationId: response.runId || null,
+                    chatRevision: response.revision, componentRevisions: response.componentRevisions || {},
+                    mutationId, payload: {
+                        action: payload.action, operationTypes,
+                        affectedMessageIds: affectedMessageIds.slice(0, 32),
+                        affectedMessageIdsTruncated: affectedMessageIds.length > 32,
+                    },
+                });
+                if (response.loreChanged) recordLifecycleEvent(this.database, {
+                    type: 'lore:changed', chatId: response.chatId, messageId,
+                    variantId: response.variantId || null, chatRevision: response.revision,
+                    mutationId, payload: { source: payload.action },
+                });
+            }
             const responseJson = json(response);
             const resultChecksum = checksum(responseJson);
             const now = Date.now();
@@ -761,6 +789,10 @@ export class ChatStateRepository {
             this.#assertNoUnresolvedGeneration(id);
             const now = Date.now();
             const createdMessageIds = {};
+            const affectedMessageIds = new Set();
+            const rememberMessage = messageId => {
+                if (messageId && affectedMessageIds.size < 33) affectedMessageIds.add(messageId);
+            };
             const hasEffects = this.#hasVariantEffects(id);
             const derived = { componentRevisions: {}, loreChanged: false };
             for (const operation of operations) {
@@ -782,6 +814,7 @@ export class ChatStateRepository {
                         const messageId = UUID_PATTERN.test(operation.messageId) ? operation.messageId : crypto.randomUUID();
                         const ordinal = Number(this.database.prepare('SELECT coalesce(max(ordinal), -1) + 1 AS ordinal FROM chat_messages WHERE chat_id = ?').get(id).ordinal);
                         this.#insertMessage(id, messageId, ordinal, operation.payload || {}, now);
+                        rememberMessage(messageId);
                         if (operation.clientId) createdMessageIds[operation.clientId] = messageId;
                         break;
                     }
@@ -798,6 +831,7 @@ export class ChatStateRepository {
                             }
                         }
                         this.#replaceMessage(id, String(operation.messageId || ''), operation.payload || {}, now);
+                        rememberMessage(String(operation.messageId || ''));
                         break;
                     case 'message.delete': {
                         const messageId = String(operation.messageId || '');
@@ -813,6 +847,7 @@ export class ChatStateRepository {
                         const result = this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?')
                             .run(id, messageId);
                         if (!result.changes) throw new ChatStateError('Message not found.', 'MESSAGE_NOT_FOUND', 404);
+                        rememberMessage(messageId);
                         const remaining = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
                             .all(id).map(item => item.message_id);
                         this.#reorder(id, remaining);
@@ -858,7 +893,8 @@ export class ChatStateRepository {
                                 derived.loreChanged ||= reverted.loreChanged;
                             }
                         }
-                        this.#replaceSnapshot(id, operation.messages, operation.metadata, now, operation.allowClear === true);
+                        for (const messageId of this.#replaceSnapshot(id, operation.messages, operation.metadata,
+                            now, operation.allowClear === true)) rememberMessage(messageId);
                         break;
                     default:
                         throw new ChatStateError(`Unsupported chat operation: ${operation?.type}`, 'INVALID_OPERATION', 400);
@@ -868,6 +904,7 @@ export class ChatStateRepository {
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
             return { chatId: id, revision: nextRevision, createdMessageIds,
+                affectedMessageIds: [...affectedMessageIds],
                 componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged,
                 projection: { pending: true } };
         } });
@@ -893,6 +930,7 @@ export class ChatStateRepository {
         const committedIds = committed.map(message => String(message.message_id));
         const keep = new Set(committedIds);
         const removed = [...existing.keys()].filter(currentId => !keep.has(currentId));
+        const affected = removed.slice(0, 33);
         this.#detachMessageReferences(chatId, removed);
         for (const currentId of removed) {
             this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND message_id = ?').run(chatId, currentId);
@@ -904,13 +942,20 @@ export class ChatStateRepository {
             delete clean.message_id;
             const serialized = json(clean);
             const messageId = committedIds[ordinal];
-            if (!existing.has(messageId)) this.#insertMessage(chatId, messageId, ordinal, clean, now);
+            if (!existing.has(messageId)) {
+                this.#insertMessage(chatId, messageId, ordinal, clean, now);
+                if (affected.length < 33) affected.push(messageId);
+            }
             else {
                 place.run(ordinal, chatId, messageId);
-                if (existing.get(messageId) !== checksum(serialized)) this.#replaceMessage(chatId, messageId, clean, now);
+                if (existing.get(messageId) !== checksum(serialized)) {
+                    this.#replaceMessage(chatId, messageId, clean, now);
+                    if (affected.length < 33) affected.push(messageId);
+                }
             }
         }
         if (metadata !== undefined) this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(metadata), chatId);
+        return affected;
     }
 
     renameChat({ chatId, name, expectedRevision, mutationId, loadToken }) {

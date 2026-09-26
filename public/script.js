@@ -204,11 +204,12 @@ import {
     saveSqliteChatSnapshot,
     saveSqliteChatMetadata,
     selectSqliteChat,
+    selectSqliteMessageSwipe,
     setLoadedChatIdentity,
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
-import { flushFirstPartyMultihogState, getFirstPartyMultihogSettings, initFirstPartyMultihog, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
+import { flushFirstPartyMultihogState, getFirstPartyMultihogSettings, initFirstPartyMultihog, refreshFirstPartyCampaign, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -10530,6 +10531,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
     swipeState = SWIPE_STATE.SWIPING;
     let generation;
+    let committedVariantSelection = false;
 
     const thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
     const thisMesText = thisMesDiv.find('.mes_block .mes_text');
@@ -10626,7 +10628,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 await reloadCurrentChat();
             }
             //Out of bounds swipes should not be saved.
-        } else if (source != SWIPE_SOURCE.BACK) {
+        } else if (source != SWIPE_SOURCE.BACK && !committedVariantSelection) {
             //Save the chat if swipe_id has changed.
             saveChatDebounced();
         }
@@ -10640,8 +10642,44 @@ export async function swipe(event, direction, { source, repeated, message = chat
     async function standardSwipe(newSwipeId) {
         //If swipe_id has changed, or the source is being deleted.
         if (newSwipeId !== originalSwipeId || source == SWIPE_SOURCE.DELETE || source == SWIPE_SOURCE.BACK) {
-            //Update the chat.
-            await loadFromSwipeId(mesId, newSwipeId);
+            if (source !== SWIPE_SOURCE.DELETE && source !== SWIPE_SOURCE.BACK
+                && chat[mesId]?.message_id) {
+                if (getChatIdentity().state !== 'loaded') {
+                    toastr.error(t`Reload this chat before selecting another swipe.`, t`Swipe not changed`);
+                    swipeState = SWIPE_STATE.NONE;
+                    showSwipeButtons();
+                    return;
+                }
+                let selectedChatId;
+                try {
+                    const sourceChatId = getChatIdentity().chatId;
+                    const selected = await selectSqliteMessageSwipe({
+                        messageId: chat[mesId].message_id, swipeId: newSwipeId, headers: getRequestHeaders(),
+                    });
+                    if (getChatIdentity().chatId !== sourceChatId) {
+                        swipeState = SWIPE_STATE.NONE;
+                        return;
+                    }
+                    chat[mesId] = selected.message;
+                    committedVariantSelection = true;
+                    selectedChatId = selected.chatId;
+                } catch (error) {
+                    console.error('Could not select the committed message variant.', error);
+                    toastr.error(error.message, t`Swipe not changed`);
+                    swipeState = SWIPE_STATE.NONE;
+                    showSwipeButtons();
+                    return;
+                }
+                try {
+                    await refreshFirstPartyCampaign(selectedChatId);
+                } catch (error) {
+                    console.warn('The committed swipe changed, but Multihog could not refresh its panels.', error);
+                    toastr.warning(t`The swipe changed, but its campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
+                }
+            } else {
+                //Update the chat.
+                await loadFromSwipeId(mesId, newSwipeId);
+            }
             //Transition to the new chat.
             await animateSwipe();
         }
@@ -10848,7 +10886,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             appendMediaToMessage(chat[mesId], thisMesDiv);
         }
 
-        await eventSource.emit(event_types.MESSAGE_SWIPED, (mesId));
+        await eventSource.emit(event_types.MESSAGE_SWIPED, mesId, { serverOwned: committedVariantSelection });
 
         if (run_generate && !is_send_press) {
             is_send_press = true;

@@ -36,6 +36,13 @@ export async function getFirstPartyMultihogSettings() {
     return state.getSettings();
 }
 
+/** Adopt campaign and lore revisions committed by a transactional swipe selection. */
+export async function refreshFirstPartyCampaign(chatId) {
+    await initFirstPartyMultihog();
+    const module = await import('../extensions/multihog/index.js');
+    return module.refreshCommittedCampaign(chatId);
+}
+
 /** Commit pending first-party edits before a server-owned turn snapshots profiles. */
 export async function flushFirstPartyMultihogState() {
     await initFirstPartyMultihog();

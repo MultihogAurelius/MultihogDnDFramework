@@ -64,6 +64,54 @@ describe('variant-owned derived state', () => {
         });
     }
 
+    test('full snapshots cannot switch a derived swipe behind the variant selector', () => {
+        const first = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'swipe-guard-append', operations: [{ type: 'message.append', payload: {
+                name: 'Narrator', mes: 'A', swipe_id: 0, swipes: ['A', 'B'],
+            } }],
+        });
+        const message = chats.getChat(chat.chatId).messages[0];
+        const variantId = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(message.message_id).variant_id;
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'Belongs to A', {
+            variantId, mutationId: 'swipe-guard-effect', revision: 0,
+        });
+        const switched = { ...message, mes: 'B', swipe_id: 1 };
+        for (const [mutationId, operations] of [
+            ['swipe-guard-replace', [{ type: 'message.replace', messageId: message.message_id, payload: switched }]],
+            ['swipe-guard-snapshot', [{ type: 'snapshot.replace', messages: [switched] }]],
+        ]) {
+            expect(() => chats.commitChat({ chatId: chat.chatId, expectedRevision: first.revision,
+                loadToken: first.loadToken, mutationId, operations }))
+                .toThrow(expect.objectContaining({ code: 'VARIANT_SELECTION_REQUIRED' }));
+        }
+        expect(chats.getChat(chat.chatId).messages[0].mes).toBe('A');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toBe('Belongs to A');
+    });
+
+    test('variant catalog supplies IDs for swipe slots and selecting an older slot retains the complete swipe list', () => {
+        const first = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'slot-a', operations: [{ type: 'message.append', payload: {
+                name: 'Narrator', mes: 'A', swipe_id: 0, swipes: ['A'], swipe_info: [{ extra: {} }],
+            } }] });
+        const message = chats.getChat(chat.chatId).messages[0];
+        const variantA = chats.listMessageVariants({ chatId: chat.chatId, messageId: message.message_id }).selectedVariantId;
+        const second = chats.commitChat({ chatId: chat.chatId, expectedRevision: first.revision,
+            loadToken: first.loadToken, mutationId: 'slot-b', operations: [{ type: 'message.replace',
+                messageId: message.message_id, payload: { ...message, mes: 'B', swipe_id: 1,
+                    swipes: ['A', 'B'], swipe_info: [{ extra: {} }, { extra: {} }] } }] });
+        const catalog = chats.listMessageVariants({ chatId: chat.chatId, messageId: message.message_id });
+        expect(catalog.variants.map(item => item.swipeId)).toEqual([0, 1]);
+        expect(catalog.variants[0].variantId).toBe(variantA);
+        const selected = chats.selectMessageVariant({ chatId: chat.chatId, messageId: message.message_id,
+            variantId: variantA, expectedRevision: second.revision, loadToken: second.loadToken,
+            mutationId: 'select-slot-a' });
+        expect(selected.message).toMatchObject({ mes: 'A', swipe_id: 0, swipes: ['A', 'B'] });
+        expect(chats.getChat(chat.chatId).messages[0].swipes).toEqual(['A', 'B']);
+    });
+
     test('swaps tracker, map, scheduler, and lore with the latest swipe, or fails closed', () => {
         lorebooks.replaceBook('Campaign_NPCs', { entries: {} }, { scopeId: chat.chatId });
         const appended = chats.commitChat({

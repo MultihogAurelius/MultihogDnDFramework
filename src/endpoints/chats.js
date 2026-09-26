@@ -588,6 +588,11 @@ router.post('/variants/select', (request, response) => {
     catch (error) { return sendChatStateError(response, error); }
 });
 
+router.post('/variants/list', (request, response) => {
+    try { return response.json(sqliteChats(request).listMessageVariants(request.body || {})); }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
 router.post('/branch', (request, response) => {
     try {
         const result = sqliteChats(request).branchChat(request.body || {});

@@ -2561,6 +2561,13 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
     document.dispatchEvent(new CustomEvent('rt_generation_tick'));
 }
 
+/** Refresh panels after a committed non-generation mutation, such as swipe selection. */
+export async function refreshCommittedCampaign(chatId) {
+    const result = await refreshDatabaseCampaign(chatId);
+    if (result.refreshed) applyServerCampaignRefresh(result);
+    return result;
+}
+
 runtimeState.applyServerRunSnapshot = createServerRunSync({
     getActiveChatId: getActiveDatabaseCampaignId,
     refreshCampaign: refreshDatabaseCampaign,

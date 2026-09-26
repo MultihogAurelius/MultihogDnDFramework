@@ -232,6 +232,45 @@ export async function selectSqliteChat({ headers, identity = getChatIdentity() }
     }
 }
 
+/** Resolve a UI swipe slot to an immutable server variant and select it atomically. */
+export async function selectSqliteMessageSwipe({ messageId, swipeId, headers }) {
+    const identity = getChatIdentity();
+    if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken) {
+        throw new Error('A loaded chat is required to select a message swipe.');
+    }
+    return enqueue(identity.chatId, async () => {
+        const live = getChatIdentity();
+        if (live.chatId !== identity.chatId || live.state !== 'loaded') {
+            throw new Error('The active chat changed before its swipe selection began.');
+        }
+        const catalog = await post('/api/chats/variants/list', { chatId: live.chatId, messageId }, headers);
+        const variant = catalog.variants?.find(item => item.swipeId === swipeId);
+        if (!variant) {
+            const error = new Error('The selected swipe has no committed server variant. Reload the chat before trying again.');
+            error.code = 'MESSAGE_VARIANT_NOT_FOUND';
+            throw error;
+        }
+        const mutationId = crypto.randomUUID();
+        const body = { chatId: live.chatId, messageId, variantId: variant.variantId,
+            expectedRevision: live.revision, loadToken: live.loadToken, mutationId };
+        await outboxWrite({ mutationId, url: '/api/chats/variants/select', body,
+            chatId: live.chatId, createdAt: Date.now() });
+        try {
+            const result = await post('/api/chats/variants/select', body, headers);
+            await outboxDelete(mutationId);
+            if (current.chatId === live.chatId && current.state === 'loaded') {
+                setLoadedChatIdentity({ ...live, ...result });
+            }
+            return result;
+        } catch (error) {
+            if (error.status === 409 && current.chatId === live.chatId) {
+                current = { ...current, state: 'conflict', conflict: error };
+            }
+            throw error;
+        }
+    });
+}
+
 export async function renameSqliteChat({ name, headers, identity = getChatIdentity() }) {
     const mutationId = crypto.randomUUID();
     const body = { chatId: identity.chatId, name, expectedRevision: identity.revision,

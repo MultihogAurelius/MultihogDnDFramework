@@ -1000,7 +1000,8 @@ function clearRouterSwipeMarkers(msg) {
 /**
  * Handles memo, relationship, and Lorebook Agent rollback when a message is edited or swiped.
  */
-export async function handleRelationshipSwipeChange() {
+export async function handleRelationshipSwipeChange(_messageId, { serverOwned = false } = {}) {
+    if (serverOwned) return;
     if (_rpgIsGenerating) {
         recordSchedulerEvent('rel_tags_skipped', { reason: 'is_generating' });
         return;

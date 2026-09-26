@@ -432,6 +432,28 @@ export class ChatStateRepository {
         return this.#resultForRow(this.#chatRow(String(chatId || ''), options.includeDeleted === true));
     }
 
+    listMessageVariants({ chatId, messageId }) {
+        const id = String(chatId || '');
+        this.#chatRow(id);
+        const message = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? AND message_id = ?')
+            .get(id, String(messageId || ''));
+        if (!message) throw new ChatStateError('Message not found.', 'MESSAGE_NOT_FOUND', 404);
+        const selectedVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+            .get(message.message_id)?.variant_id || null;
+        const rows = this.database.prepare(`SELECT id, payload_json FROM multihog_message_variants
+            WHERE chat_id = ? AND message_id = ? ORDER BY created_at DESC, rowid DESC`).all(id, message.message_id);
+        const slots = new Map();
+        for (const row of rows) {
+            const payload = parse(row.payload_json, {});
+            const swipeId = Number(payload.swipe_id ?? 0);
+            if (!Number.isSafeInteger(swipeId) || swipeId < 0) continue;
+            if (slots.has(swipeId) && row.id !== selectedVariantId) continue;
+            slots.set(swipeId, { variantId: row.id, swipeId, selected: row.id === selectedVariantId });
+        }
+        return { chatId: id, messageId: message.message_id, selectedVariantId,
+            variants: [...slots.values()].sort((left, right) => left.swipeId - right.swipeId) };
+    }
+
     findChat(kind, ownerKey, name) {
         const row = this.database.prepare(`SELECT c.*, o.kind AS owner_kind, o.external_key AS owner_key
             FROM chats c JOIN chat_owners o ON o.id = c.owner_id
@@ -767,6 +789,20 @@ export class ChatStateRepository {
         );
     }
 
+    #assertNoSnapshotSwipeSwitch(chatId, messageId, nextPayload) {
+        const selected = this.database.prepare(`SELECT m.payload_json, s.variant_id
+            FROM chat_messages m JOIN multihog_variant_selection s ON s.message_id = m.message_id
+            JOIN multihog_variant_effect_sets e ON e.variant_id = s.variant_id
+            WHERE m.chat_id = ? AND m.message_id = ?`).get(chatId, messageId);
+        if (!selected) return;
+        const previousSwipe = Number(parse(selected.payload_json, {})?.swipe_id ?? 0);
+        const nextSwipe = Number(nextPayload?.swipe_id ?? 0);
+        if (previousSwipe !== nextSwipe) {
+            throw new ChatStateError('This swipe owns derived state. Select its immutable variant instead of replacing the chat snapshot.',
+                'VARIANT_SELECTION_REQUIRED', 409, { messageId });
+        }
+    }
+
     #revertTailEffects(chatId, messageId, now) {
         const selected = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
             .get(messageId);
@@ -830,6 +866,7 @@ export class ChatStateRepository {
                                 this.#rejectHistoricalMutation();
                             }
                         }
+                        this.#assertNoSnapshotSwipeSwitch(id, String(operation.messageId || ''), operation.payload);
                         this.#replaceMessage(id, String(operation.messageId || ''), operation.payload || {}, now);
                         rememberMessage(String(operation.messageId || ''));
                         break;
@@ -891,6 +928,15 @@ export class ChatStateRepository {
                                 const reverted = this.#revertTailEffects(id, existing.at(-1).message_id, now);
                                 Object.assign(derived.componentRevisions, reverted.componentRevisions);
                                 derived.loreChanged ||= reverted.loreChanged;
+                            }
+                        }
+                        if (Array.isArray(operation.messages)) {
+                            const existingIds = new Set(this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ?')
+                                .all(id).map(row => row.message_id));
+                            for (const message of operation.messages) {
+                                if (existingIds.has(message?.message_id)) {
+                                    this.#assertNoSnapshotSwipeSwitch(id, message.message_id, message);
+                                }
                             }
                         }
                         for (const messageId of this.#replaceSnapshot(id, operation.messages, operation.metadata,
@@ -1314,9 +1360,18 @@ export class ChatStateRepository {
                 })
                 : { componentRevisions: {}, loreChanged: false };
             const messagePayload = parse(variant.payload_json, {});
+            const currentPayload = parse(this.database.prepare('SELECT payload_json FROM chat_messages WHERE chat_id = ? AND message_id = ?')
+                .get(id, messageId)?.payload_json, {});
+            // The immutable variant records the selected reply; swipe arrays are shared
+            // message UI data and can have grown since that variant was first created.
+            if (Array.isArray(currentPayload.swipes) && currentPayload.swipes.length > (messagePayload.swipes?.length || 0)) {
+                messagePayload.swipes = currentPayload.swipes;
+                messagePayload.swipe_info = currentPayload.swipe_info;
+            }
+            const serializedMessage = json(messagePayload);
             this.database.prepare(`UPDATE chat_messages SET payload_json = ?, payload_checksum = ?, search_text = ?,
                 speaker = ?, revision = revision + 1, updated_at = ? WHERE message_id = ? AND chat_id = ?`)
-                .run(variant.payload_json, variant.checksum, messageSearchText(messagePayload),
+                .run(serializedMessage, checksum(serializedMessage), messageSearchText(messagePayload),
                     String(messagePayload.name || ''), now, messageId, id);
             this.database.prepare(`INSERT INTO multihog_variant_selection(message_id, variant_id, revision, selected_at)
                 VALUES (?, ?, 1, ?) ON CONFLICT(message_id) DO UPDATE SET variant_id = excluded.variant_id,
@@ -1335,6 +1390,7 @@ export class ChatStateRepository {
                 .run(id, messageId, variantId, nextRevision, json(derived.componentRevisions), mutationId,
                     json({ loreChanged: derived.loreChanged }), now);
             return { chatId: id, messageId, variantId, revision: nextRevision,
+                message: { message_id: messageId, ...messagePayload },
                 componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged };
         } });
         this.#projectSafely(id);

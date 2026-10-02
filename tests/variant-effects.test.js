@@ -4,11 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
+import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
+import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
 function makeDirectories() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-variant-effects-'));
@@ -201,6 +203,33 @@ describe('variant-owned derived state', () => {
             variantId: variantA, expectedRevision: deleted.revision, loadToken: deleted.loadToken,
             mutationId: 'delete-final-variant' }))
             .toThrow(expect.objectContaining({ code: 'LAST_MESSAGE_VARIANT' }));
+    });
+
+    test('replays an acknowledged swipe deletion after database corruption', async () => {
+        const first = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'recovery-first', operations: [{ type: 'message.append',
+                payload: { name: 'Narrator', mes: 'A', swipe_id: 0, swipes: ['A'] } }] });
+        const messageId = chats.getChat(chat.chatId).messages[0].message_id;
+        const second = chats.commitChat({ chatId: chat.chatId, expectedRevision: first.revision,
+            loadToken: first.loadToken, mutationId: 'recovery-second', operations: [{ type: 'message.replace',
+                messageId, payload: { name: 'Narrator', mes: 'B', swipe_id: 1, swipes: ['A', 'B'] } }] });
+        await maintainRecoveryBases(chats);
+        const catalog = chats.listMessageVariants({ chatId: chat.chatId, messageId });
+        const deleted = chats.deleteMessageVariant({ chatId: chat.chatId, messageId,
+            variantId: catalog.variants[0].variantId, expectedRevision: second.revision,
+            loadToken: second.loadToken, mutationId: 'recovery-delete-a' });
+        expect(deleted.message).toMatchObject({ mes: 'B', swipe_id: 0, swipes: ['B'] });
+        multihog.close(); multihog = null;
+        lorebooks.close(); lorebooks = null;
+        chats.close(); chats = null;
+        app.close(); app = null;
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable test database');
+        recoverUserStateDatabase(directories);
+        chats = new ChatStateRepository(directories, { reconcileProjections: false });
+        expect(chats.getChat(chat.chatId).messages[0]).toMatchObject({ mes: 'B', swipe_id: 0, swipes: ['B'] });
+        expect(chats.listMessageVariants({ chatId: chat.chatId, messageId }).variants)
+            .toMatchObject([{ swipeId: 0, variantId: catalog.variants[1].variantId }]);
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
     test('swaps tracker, map, scheduler, and lore with the latest swipe, or fails closed', () => {

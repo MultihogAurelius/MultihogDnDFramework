@@ -25,7 +25,7 @@ const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
 const CHAT_COMMIT_ACTIONS = new Set([
     'chat.create', 'chat.commit', 'chat.rename', 'chat.delete', 'chat.restore', 'chat.branch',
-    'generation.queue', 'generation.finalize', 'message.variant.select',
+    'generation.queue', 'generation.finalize', 'message.variant.select', 'message.variant.delete',
 ]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RECOVERY_TABLES = Object.freeze([
@@ -37,7 +37,8 @@ const RECOVERY_TABLES = Object.freeze([
     'chat_mutation_receipts', 'user_commit_ledger',
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants',
     'multihog_utility_runs',
-    'multihog_variant_selection', 'multihog_variant_effect_sets', 'multihog_stale_waivers',
+    'multihog_variant_selection', 'multihog_variant_slots', 'multihog_variant_tombstones',
+    'multihog_variant_effect_sets', 'multihog_stale_waivers',
     'multihog_lifecycle_events', 'multihog_components', 'multihog_mutation_receipts',
 ]);
 
@@ -105,6 +106,7 @@ export class ChatStateRepository {
             this.database.exec('PRAGMA journal_size_limit = 33554432');
             this.#migrateSchema();
             this.#backfillMessageVariants();
+            this.#backfillVariantSlots();
             let tokenSecret = this.database.prepare("SELECT value FROM app_metadata WHERE key = 'chat-load-token-secret'").get()?.value;
             if (!/^[0-9a-f]{64}$/i.test(String(tokenSecret || ''))) {
                 tokenSecret = crypto.randomBytes(32).toString('hex');
@@ -262,6 +264,33 @@ export class ChatStateRepository {
                 this.database.prepare(`INSERT INTO multihog_variant_selection(message_id, variant_id, revision, selected_at)
                     VALUES (?, ?, 1, ?)`).run(row.message_id, variantId, Date.now());
             }
+            this.database.exec('COMMIT');
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    #backfillVariantSlots() {
+        if (this.database.prepare("SELECT 1 FROM app_metadata WHERE key = 'variant-slots-backfill-v1'").get()) return;
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            const rows = this.database.prepare(`SELECT v.id, v.message_id, v.payload_json,
+                CASE WHEN s.variant_id = v.id THEN 1 ELSE 0 END AS selected
+                FROM multihog_message_variants v
+                LEFT JOIN multihog_variant_selection s ON s.message_id = v.message_id
+                ORDER BY v.created_at, v.rowid`).all();
+            const slots = new Map();
+            for (const row of rows) {
+                const swipeId = Number(parse(row.payload_json, {})?.swipe_id ?? 0);
+                if (!Number.isSafeInteger(swipeId) || swipeId < 0) continue;
+                const key = `${row.message_id}:${swipeId}`;
+                if (!slots.has(key) || row.selected || !slots.get(key).selected) slots.set(key, row);
+            }
+            const insert = this.database.prepare(`INSERT INTO multihog_variant_slots(message_id, swipe_id, variant_id)
+                VALUES (?, ?, ?)`);
+            for (const [key, row] of slots) insert.run(row.message_id, Number(key.slice(row.message_id.length + 1)), row.id);
+            this.database.prepare("INSERT INTO app_metadata(key, value) VALUES ('variant-slots-backfill-v1', 'done')").run();
             this.database.exec('COMMIT');
         } catch (error) {
             this.database.exec('ROLLBACK');
@@ -440,18 +469,11 @@ export class ChatStateRepository {
         if (!message) throw new ChatStateError('Message not found.', 'MESSAGE_NOT_FOUND', 404);
         const selectedVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
             .get(message.message_id)?.variant_id || null;
-        const rows = this.database.prepare(`SELECT id, payload_json FROM multihog_message_variants
-            WHERE chat_id = ? AND message_id = ? ORDER BY created_at DESC, rowid DESC`).all(id, message.message_id);
-        const slots = new Map();
-        for (const row of rows) {
-            const payload = parse(row.payload_json, {});
-            const swipeId = Number(payload.swipe_id ?? 0);
-            if (!Number.isSafeInteger(swipeId) || swipeId < 0) continue;
-            if (slots.has(swipeId) && row.id !== selectedVariantId) continue;
-            slots.set(swipeId, { variantId: row.id, swipeId, selected: row.id === selectedVariantId });
-        }
+        const slots = this.database.prepare(`SELECT s.variant_id AS variantId, s.swipe_id AS swipeId
+            FROM multihog_variant_slots s JOIN multihog_message_variants v ON v.id = s.variant_id
+            WHERE v.chat_id = ? AND s.message_id = ? ORDER BY s.swipe_id`).all(id, message.message_id);
         return { chatId: id, messageId: message.message_id, selectedVariantId,
-            variants: [...slots.values()].sort((left, right) => left.swipeId - right.swipeId) };
+            variants: slots.map(slot => ({ ...slot, selected: slot.variantId === selectedVariantId })) };
     }
 
     findChat(kind, ownerKey, name) {
@@ -724,8 +746,19 @@ export class ChatStateRepository {
 
     #insertVariant(chatId, messageId, serializedPayload, now = Date.now(), sourceRunId = null) {
         const payloadChecksum = checksum(serializedPayload);
-        const existing = this.database.prepare(`SELECT id FROM multihog_message_variants
-            WHERE message_id = ? AND checksum = ?`).get(messageId, payloadChecksum);
+        const existing = this.database.prepare(`SELECT v.id FROM multihog_message_variants v
+            LEFT JOIN multihog_variant_tombstones t ON t.variant_id = v.id
+            WHERE v.message_id = ? AND v.checksum = ? AND t.variant_id IS NULL`).get(messageId, payloadChecksum);
+        if (!existing && this.database.prepare(`SELECT 1 FROM multihog_message_variants
+            WHERE message_id = ? AND checksum = ?`).get(messageId, payloadChecksum)) {
+            throw new ChatStateError('An identical deleted swipe cannot be reused. Change the reply before saving it.',
+                'VARIANT_PAYLOAD_REUSED', 409);
+        }
+        if (existing && this.database.prepare(`SELECT 1 FROM multihog_variant_slots
+            WHERE variant_id = ? AND swipe_id <> ?`).get(existing.id, Number(parse(serializedPayload, {})?.swipe_id ?? 0))) {
+            throw new ChatStateError('This reply belongs to a different swipe slot. Reload before saving.',
+                'VARIANT_SLOT_CONFLICT', 409);
+        }
         const variantId = existing?.id || crypto.randomUUID();
         const previousVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
             .get(messageId)?.variant_id || null;
@@ -734,6 +767,12 @@ export class ChatStateRepository {
                 id, chat_id, message_id, source_run_id, payload_json, checksum, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(variantId, chatId, messageId, sourceRunId,
                 serializedPayload, payloadChecksum, now);
+        }
+        const swipeId = Number(parse(serializedPayload, {})?.swipe_id ?? 0);
+        if (Number.isSafeInteger(swipeId) && swipeId >= 0) {
+            this.database.prepare(`INSERT INTO multihog_variant_slots(message_id, swipe_id, variant_id)
+                VALUES (?, ?, ?) ON CONFLICT(message_id, swipe_id) DO UPDATE SET variant_id = excluded.variant_id`)
+                .run(messageId, swipeId, variantId);
         }
         this.database.prepare(`INSERT INTO multihog_variant_selection(message_id, variant_id, revision, selected_at)
             VALUES (?, ?, 1, ?) ON CONFLICT(message_id) DO UPDATE SET variant_id = excluded.variant_id,
@@ -790,7 +829,7 @@ export class ChatStateRepository {
     }
 
     #assertNoSnapshotSwipeSwitch(chatId, messageId, nextPayload) {
-        const selected = this.database.prepare(`SELECT m.payload_json, s.variant_id
+        const selected = this.database.prepare(`SELECT m.payload_json, s.variant_id, e.effect_json
             FROM chat_messages m JOIN multihog_variant_selection s ON s.message_id = m.message_id
             JOIN multihog_variant_effect_sets e ON e.variant_id = s.variant_id
             WHERE m.chat_id = ? AND m.message_id = ?`).get(chatId, messageId);
@@ -798,6 +837,12 @@ export class ChatStateRepository {
         const previousSwipe = Number(parse(selected.payload_json, {})?.swipe_id ?? 0);
         const nextSwipe = Number(nextPayload?.swipe_id ?? 0);
         if (previousSwipe !== nextSwipe) {
+            const effects = parse(Buffer.from(selected.effect_json).toString('utf8'), {});
+            const hasEffects = Object.values(effects.components || {})
+                .some(component => Object.keys(component?.fields || {}).length > 0)
+                || Object.keys(effects.lore?.scopeFields || {}).length > 0
+                || Object.keys(effects.lore?.entries || {}).length > 0;
+            if (!hasEffects) return;
             throw new ChatStateError('This swipe owns derived state. Select its immutable variant instead of replacing the chat snapshot.',
                 'VARIANT_SELECTION_REQUIRED', 409, { messageId });
         }
@@ -1363,8 +1408,24 @@ export class ChatStateRepository {
             this.#assertNoUnresolvedGeneration(id);
             const variant = this.database.prepare(`SELECT v.*, m.ordinal FROM multihog_message_variants v
                 JOIN chat_messages m ON m.message_id = v.message_id
-                WHERE v.id = ? AND v.message_id = ? AND v.chat_id = ?`).get(String(variantId || ''), String(messageId || ''), id);
+                LEFT JOIN multihog_variant_tombstones t ON t.variant_id = v.id
+                WHERE v.id = ? AND v.message_id = ? AND v.chat_id = ? AND t.variant_id IS NULL`)
+                .get(String(variantId || ''), String(messageId || ''), id);
             if (!variant) throw new ChatStateError('Message variant not found.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
+            const mappedSlot = this.database.prepare(`SELECT swipe_id FROM multihog_variant_slots
+                WHERE variant_id = ?`).get(variantId);
+            if (!mappedSlot && this.database.prepare(`SELECT 1 FROM multihog_variant_tombstones t
+                JOIN multihog_message_variants v ON v.id = t.variant_id WHERE v.message_id = ? LIMIT 1`)
+                .get(messageId)) {
+                throw new ChatStateError('An archived swipe cannot be selected after swipe deletion.',
+                    'MESSAGE_VARIANT_NOT_FOUND', 404);
+            }
+            const targetSwipeId = mappedSlot?.swipe_id ?? Number(parse(variant.payload_json, {})?.swipe_id ?? 0);
+            if (!Number.isSafeInteger(targetSwipeId) || targetSwipeId < 0
+                || !this.database.prepare(`SELECT 1 FROM multihog_variant_slots
+                    WHERE message_id = ? AND swipe_id = ?`).get(messageId, targetSwipeId)) {
+                throw new ChatStateError('Message variant has no current swipe slot.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
+            }
             const maxOrdinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) AS ordinal
                 FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
             if (Number(variant.ordinal) < maxOrdinal) {
@@ -1384,12 +1445,13 @@ export class ChatStateRepository {
             const messagePayload = parse(variant.payload_json, {});
             const currentPayload = parse(this.database.prepare('SELECT payload_json FROM chat_messages WHERE chat_id = ? AND message_id = ?')
                 .get(id, messageId)?.payload_json, {});
-            // The immutable variant records the selected reply; swipe arrays are shared
-            // message UI data and can have grown since that variant was first created.
-            if (Array.isArray(currentPayload.swipes) && currentPayload.swipes.length > (messagePayload.swipes?.length || 0)) {
+            // The immutable variant records the reply. Swipe slots and shared UI arrays
+            // may have changed since its creation, including through deletion.
+            if (Array.isArray(currentPayload.swipes)) {
                 messagePayload.swipes = currentPayload.swipes;
                 messagePayload.swipe_info = currentPayload.swipe_info;
             }
+            messagePayload.swipe_id = targetSwipeId;
             const serializedMessage = json(messagePayload);
             this.database.prepare(`UPDATE chat_messages SET payload_json = ?, payload_checksum = ?, search_text = ?,
                 speaker = ?, revision = revision + 1, updated_at = ? WHERE message_id = ? AND chat_id = ?`)
@@ -1399,6 +1461,8 @@ export class ChatStateRepository {
                 VALUES (?, ?, 1, ?) ON CONFLICT(message_id) DO UPDATE SET variant_id = excluded.variant_id,
                     revision = multihog_variant_selection.revision + 1, selected_at = excluded.selected_at`)
                 .run(messageId, variantId, now);
+            this.database.prepare(`UPDATE multihog_variant_slots SET variant_id = ?
+                WHERE message_id = ? AND swipe_id = ?`).run(variantId, messageId, targetSwipeId);
             this.database.prepare(`UPDATE multihog_variant_effect_sets SET selected = CASE WHEN variant_id = ? THEN 1 ELSE 0 END,
                 updated_at = ? WHERE variant_id IN (SELECT id FROM multihog_message_variants WHERE message_id = ?)`)
                 .run(variantId, now, messageId);
@@ -1413,6 +1477,103 @@ export class ChatStateRepository {
                     json({ loreChanged: derived.loreChanged }), now);
             return { chatId: id, messageId, variantId, revision: nextRevision,
                 message: { message_id: messageId, ...messagePayload },
+                componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged };
+        } });
+        this.#projectSafely(id);
+        return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
+    }
+
+    deleteMessageVariant({ chatId, messageId, variantId, expectedRevision, loadToken, mutationId }) {
+        const id = String(chatId || '');
+        this.#verifyLoadToken(loadToken, id, expectedRevision);
+        const payload = { action: 'message.variant.delete', chatId: id, messageId, variantId, expectedRevision };
+        const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
+            const chat = this.#chatRow(id);
+            if (Number(chat.revision) !== expectedRevision) {
+                throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
+            }
+            this.#assertNoUnresolvedGeneration(id);
+            const message = this.database.prepare(`SELECT ordinal, payload_json FROM chat_messages
+                WHERE chat_id = ? AND message_id = ?`).get(id, String(messageId || ''));
+            if (!message) throw new ChatStateError('Message not found.', 'MESSAGE_NOT_FOUND', 404);
+            const current = parse(message.payload_json, {});
+            const slots = this.database.prepare(`SELECT s.swipe_id AS swipeId, s.variant_id AS variantId,
+                v.payload_json AS payloadJson FROM multihog_variant_slots s
+                JOIN multihog_message_variants v ON v.id = s.variant_id
+                WHERE s.message_id = ? AND v.chat_id = ? ORDER BY s.swipe_id`).all(messageId, id);
+            const deleted = slots.find(slot => slot.variantId === variantId);
+            if (!deleted) throw new ChatStateError('Message variant not found.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
+            if (slots.length <= 1) throw new ChatStateError('The final swipe cannot be deleted.', 'LAST_MESSAGE_VARIANT', 409);
+            if (!Array.isArray(current.swipes) || current.swipes.length !== slots.length
+                || slots.some((slot, index) => slot.swipeId !== index)) {
+                throw new ChatStateError('Swipe slots do not match the saved message. Reload before deleting.',
+                    'VARIANT_SLOT_CONFLICT', 409);
+            }
+            const selectedVariantId = this.database.prepare(`SELECT variant_id FROM multihog_variant_selection
+                WHERE message_id = ?`).get(messageId)?.variant_id;
+            const selectedIndex = slots.findIndex(slot => slot.variantId === selectedVariantId);
+            if (selectedIndex < 0) throw new ChatStateError('The selected swipe has no slot.', 'VARIANT_SLOT_CONFLICT', 409);
+            if (Number(message.ordinal) < Number(this.database.prepare(`SELECT max(ordinal) AS ordinal
+                FROM chat_messages WHERE chat_id = ?`).get(id).ordinal) && deleted.variantId === selectedVariantId) {
+                this.#rejectHistoricalMutation();
+            }
+            const remaining = slots.filter(slot => slot.variantId !== variantId);
+            const nextIndex = deleted.swipeId === selectedIndex
+                ? Math.min(deleted.swipeId, remaining.length - 1)
+                : selectedIndex - Number(deleted.swipeId < selectedIndex);
+            const nextVariantId = remaining[nextIndex].variantId;
+            const now = Date.now();
+            const derived = nextVariantId !== selectedVariantId
+                ? applyVariantDerivedState(this.database, {
+                    chatId: id, outgoingVariantId: selectedVariantId, incomingVariantId: nextVariantId, now,
+                }) : { componentRevisions: {}, loreChanged: false };
+            const nextPayload = nextVariantId === selectedVariantId ? { ...current }
+                : parse(remaining[nextIndex].payloadJson, {});
+            nextPayload.swipes = [...current.swipes];
+            nextPayload.swipes.splice(deleted.swipeId, 1);
+            if (Array.isArray(current.swipe_info)) {
+                nextPayload.swipe_info = [...current.swipe_info];
+                nextPayload.swipe_info.splice(deleted.swipeId, 1);
+            }
+            nextPayload.swipe_id = nextIndex;
+            const serialized = json(nextPayload);
+            this.database.prepare(`UPDATE chat_messages SET payload_json = ?, payload_checksum = ?, search_text = ?,
+                speaker = ?, revision = revision + 1, updated_at = ? WHERE chat_id = ? AND message_id = ?`)
+                .run(serialized, checksum(serialized), messageSearchText(nextPayload),
+                    String(nextPayload.name || ''), now, id, messageId);
+            this.database.prepare(`DELETE FROM multihog_variant_slots WHERE message_id = ? AND variant_id = ?`)
+                .run(messageId, variantId);
+            this.database.prepare(`INSERT INTO multihog_variant_tombstones(variant_id, deleted_at)
+                VALUES (?, ?)`).run(variantId, now);
+            // Deleted swipe effects are no longer selectable and need not consume
+            // the bounded non-selected effect budget.
+            this.database.prepare(`DELETE FROM multihog_variant_effect_sets WHERE variant_id = ?`)
+                .run(variantId);
+            const shift = this.database.prepare(`UPDATE multihog_variant_slots SET swipe_id = ?
+                WHERE message_id = ? AND variant_id = ?`);
+            for (let index = deleted.swipeId; index < remaining.length; index++) {
+                shift.run(index, messageId, remaining[index].variantId);
+            }
+            if (nextVariantId !== selectedVariantId) {
+                this.database.prepare(`UPDATE multihog_variant_selection SET variant_id = ?,
+                    revision = revision + 1, selected_at = ? WHERE message_id = ?`)
+                    .run(nextVariantId, now, messageId);
+                this.database.prepare(`UPDATE multihog_variant_effect_sets
+                    SET selected = CASE WHEN variant_id = ? THEN 1 ELSE 0 END, updated_at = ?
+                    WHERE variant_id IN (SELECT id FROM multihog_message_variants WHERE message_id = ?)`)
+                    .run(nextVariantId, now, messageId);
+            }
+            const revision = expectedRevision + 1;
+            this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
+                .run(revision, now, id);
+            if (nextVariantId !== selectedVariantId) {
+                recordLifecycleEvent(this.database, { type: 'message:variant-selected', chatId: id,
+                    messageId, variantId: nextVariantId, chatRevision: revision,
+                    componentRevisions: derived.componentRevisions, mutationId,
+                    payload: { deletedVariantId: variantId } });
+            }
+            return { chatId: id, messageId, variantId: nextVariantId, deletedVariantId: variantId,
+                revision, message: { message_id: messageId, ...nextPayload },
                 componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged };
         } });
         this.#projectSafely(id);

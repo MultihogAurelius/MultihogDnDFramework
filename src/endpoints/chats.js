@@ -588,6 +588,16 @@ router.post('/variants/select', (request, response) => {
     catch (error) { return sendChatStateError(response, error); }
 });
 
+router.post('/variants/delete', (request, response) => {
+    try {
+        const result = sqliteChats(request).deleteMessageVariant(request.body || {});
+        if (result.loreChanged) getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .reconcileProjections();
+        return response.json(result);
+    }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
 router.post('/variants/list', (request, response) => {
     try { return response.json(sqliteChats(request).listMessageVariants(request.body || {})); }
     catch (error) { return sendChatStateError(response, error); }

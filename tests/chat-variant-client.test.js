@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, jest } from '@jest/globals';
 
-import { clearChatIdentity, getChatIdentity, selectSqliteMessageSwipe, setLoadedChatIdentity }
+import { clearChatIdentity, deleteSqliteMessageSwipe, getChatIdentity, selectSqliteMessageSwipe, setLoadedChatIdentity }
     from '../public/scripts/chat-state-client.js';
 
 const CHAT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -49,6 +49,40 @@ describe('SQLite message-swipe client', () => {
                 .rejects.toMatchObject({ code: 'MESSAGE_VARIANT_NOT_FOUND' });
             expect(requests).toEqual(['/api/chats/variants/list']);
             expect(getChatIdentity().revision).toBe(3);
+        } finally { globalThis.fetch = originalFetch; }
+    });
+
+    test('deletion uses the immutable variant and adopts only an acknowledged revision', async () => {
+        setLoadedChatIdentity({ chatId: CHAT_ID, name: 'Campaign', revision: 3, loadToken: 'token' });
+        const requests = [];
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
+            requests.push({ url, body: JSON.parse(init.body) });
+            return url.endsWith('/variants/list')
+                ? response({ variants: [{ swipeId: 1, variantId: VARIANT_ID }] })
+                : response({ chatId: CHAT_ID, messageId: MESSAGE_ID, revision: 4, loadToken: 'next-token',
+                    message: { message_id: MESSAGE_ID, swipe_id: 0, swipes: ['A'] } });
+        };
+        try {
+            const result = await deleteSqliteMessageSwipe({ messageId: MESSAGE_ID, swipeId: 1, headers: {} });
+            expect(result.message.swipes).toEqual(['A']);
+            expect(requests.map(item => item.url)).toEqual(['/api/chats/variants/list', '/api/chats/variants/delete']);
+            expect(requests[1].body).toMatchObject({ chatId: CHAT_ID, messageId: MESSAGE_ID,
+                variantId: VARIANT_ID, expectedRevision: 3, loadToken: 'token' });
+            expect(getChatIdentity()).toMatchObject({ revision: 4, loadToken: 'next-token' });
+        } finally { globalThis.fetch = originalFetch; }
+    });
+
+    test('a failed deletion leaves the acknowledged revision unchanged and fails closed on conflict', async () => {
+        setLoadedChatIdentity({ chatId: CHAT_ID, name: 'Campaign', revision: 3, loadToken: 'token' });
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = async (url) => url.endsWith('/variants/list')
+            ? response({ variants: [{ swipeId: 0, variantId: VARIANT_ID }] })
+            : response({ error: 'The chat changed after it was loaded.', code: 'REVISION_CONFLICT' }, 409);
+        try {
+            await expect(deleteSqliteMessageSwipe({ messageId: MESSAGE_ID, swipeId: 0, headers: {} }))
+                .rejects.toMatchObject({ code: 'REVISION_CONFLICT', status: 409 });
+            expect(getChatIdentity()).toMatchObject({ revision: 3, state: 'conflict' });
         } finally { globalThis.fetch = originalFetch; }
     });
 });

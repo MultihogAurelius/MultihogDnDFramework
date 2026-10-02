@@ -194,6 +194,7 @@ import {
     beginChatLoad,
     clearChatIdentity,
     createSqliteChat,
+    deleteSqliteMessageSwipe,
     deleteSqliteChat,
     discardChatOutboxMutations,
     ensureStableMessageIds,
@@ -9896,51 +9897,42 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1) {
     }
 
     swipeId = Number(swipeId ?? message.swipe_id);
-    const currentSwipeId = clamp(Number(message.swipe_id ?? 0), 0, message.swipes.length - 1);
-
     if (swipeId < 0 || swipeId >= message.swipes.length) {
         toastr.warning(t`Invalid swipe ID: ${swipeId + 1}`);
         return;
     }
 
-    message.swipes.splice(swipeId, 1);
-
-    if (Array.isArray(message.swipe_info) && message.swipe_info.length) {
-        message.swipe_info.splice(swipeId, 1);
+    if (!message.message_id || getChatIdentity().state !== 'loaded') {
+        toastr.error(t`Reload this chat before deleting a swipe.`, t`Swipe not deleted`);
+        return;
     }
-
-    let newSwipeId;
-    if (swipeId < currentSwipeId) {
-        newSwipeId = currentSwipeId - 1;
-    } else if (swipeId > currentSwipeId) {
-        newSwipeId = currentSwipeId;
-    } else {
-        // Select the next swipe, or the one before if it was the last one.
-        newSwipeId = Math.min(swipeId, message.swipes.length - 1);
+    cancelDebouncedChatSave();
+    const sourceChatId = getChatIdentity().chatId;
+    let result;
+    try {
+        result = await deleteSqliteMessageSwipe({
+            messageId: message.message_id, swipeId, headers: getRequestHeaders(),
+        });
+    } catch (error) {
+        console.error('Could not delete the committed message variant.', error);
+        toastr.error(error.message, t`Swipe not deleted`);
+        return;
     }
-
+    // A navigation during the request must not apply the old chat's result to
+    // whichever chat is currently visible.
+    if (getChatIdentity().chatId !== sourceChatId) return;
+    const newSwipeId = Number(result.message.swipe_id);
+    chat[messageId] = result.message;
     chat_metadata.tainted = true;
-
-    messageId = Number(messageId);
-    swipeId = Number(swipeId);
-    message.swipe_id = newSwipeId;
-    await eventSource.emit(event_types.MESSAGE_SWIPE_DELETED, { messageId, swipeId, newSwipeId });
-
-    if (swipeId === currentSwipeId) {
-        const direction = (swipeId <= newSwipeId) ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
-        // Animate swipe and swap displayed message when the currently visible swipe was deleted.
-        await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId, forceSwipeId: newSwipeId });
-    } else {
-        await updateSwipeCounter(messageId);
-        if (messageId !== chat.length - 1) {
-            await updateSwipeCounter(chat.length - 1);
-        }
-        refreshSwipeButtons();
-        saveChatDebounced();
+    await redisplayChat({ startIndex: Number(messageId), fade: false });
+    await eventSource.emit(event_types.MESSAGE_SWIPE_DELETED, {
+        messageId: Number(messageId), swipeId, newSwipeId,
+    });
+    try { await refreshFirstPartyCampaign(sourceChatId); }
+    catch (error) {
+        console.warn('The swipe was deleted, but Multihog could not refresh its panels.', error);
+        toastr.warning(t`The swipe was deleted, but its campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
     }
-
-    await saveChatConditional();
-
     return newSwipeId;
 }
 

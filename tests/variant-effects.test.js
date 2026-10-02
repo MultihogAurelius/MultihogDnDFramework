@@ -112,6 +112,97 @@ describe('variant-owned derived state', () => {
         expect(chats.getChat(chat.chatId).messages[0].swipes).toEqual(['A', 'B']);
     });
 
+    test('deleting an unselected swipe compacts durable slots without changing derived state', () => {
+        let identity = chat;
+        for (const [index, text] of ['A', 'B', 'C'].entries()) {
+            const previous = chats.getChat(chat.chatId).messages[0];
+            identity = chats.commitChat({ chatId: chat.chatId, expectedRevision: identity.revision,
+                loadToken: identity.loadToken, mutationId: `delete-slot-build-${index}`,
+                operations: [{ type: previous ? 'message.replace' : 'message.append',
+                    ...(previous ? { messageId: previous.message_id } : {}),
+                    payload: { name: 'Narrator', mes: text, swipe_id: index,
+                        swipes: ['A', 'B', 'C'].slice(0, index + 1) } }] });
+        }
+        const messageId = chats.getChat(chat.chatId).messages[0].message_id;
+        const catalog = chats.listMessageVariants({ chatId: chat.chatId, messageId });
+        const selected = catalog.selectedVariantId;
+        const removed = chats.deleteMessageVariant({ chatId: chat.chatId, messageId,
+            variantId: catalog.variants[0].variantId, expectedRevision: identity.revision,
+            loadToken: identity.loadToken, mutationId: 'delete-unselected-a' });
+        expect(removed.message).toMatchObject({ mes: 'C', swipe_id: 1, swipes: ['B', 'C'] });
+        expect(chats.listMessageVariants({ chatId: chat.chatId, messageId }).variants)
+            .toMatchObject([{ swipeId: 0 }, { swipeId: 1, variantId: selected }]);
+        chats.close();
+        chats = new ChatStateRepository(directories, { reconcileProjections: false });
+        expect(chats.listMessageVariants({ chatId: chat.chatId, messageId }).variants)
+            .toMatchObject([{ swipeId: 0 }, { swipeId: 1, variantId: selected }]);
+        expect(chats.deleteMessageVariant({ chatId: chat.chatId, messageId,
+            variantId: catalog.variants[0].variantId, expectedRevision: identity.revision,
+            loadToken: identity.loadToken, mutationId: 'delete-unselected-a' })).toMatchObject(removed);
+        expect(() => chats.selectMessageVariant({ chatId: chat.chatId, messageId,
+            variantId: catalog.variants[0].variantId, expectedRevision: removed.revision,
+            loadToken: removed.loadToken, mutationId: 'select-deleted' }))
+            .toThrow(expect.objectContaining({ code: 'MESSAGE_VARIANT_NOT_FOUND' }));
+        const secondCatalog = chats.listMessageVariants({ chatId: chat.chatId, messageId });
+        const removedAgain = chats.deleteMessageVariant({ chatId: chat.chatId, messageId,
+            variantId: secondCatalog.variants[0].variantId, expectedRevision: removed.revision,
+            loadToken: removed.loadToken, mutationId: 'delete-unselected-b' });
+        expect(removedAgain.message).toMatchObject({ mes: 'C', swipe_id: 0, swipes: ['C'] });
+        expect(chats.listMessageVariants({ chatId: chat.chatId, messageId }).variants)
+            .toMatchObject([{ swipeId: 0, variantId: selected }]);
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        expect(chats.database.prepare('PRAGMA quick_check').all()[0].quick_check).toBe('ok');
+    });
+
+    test('deleting the selected swipe switches effects atomically and rolls back on conflict', () => {
+        const first = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'delete-selected-first',
+            operations: [{ type: 'message.append', payload: {
+                name: 'Narrator', mes: 'A', swipe_id: 0, swipes: ['A'],
+            } }] });
+        const messageId = chats.getChat(chat.chatId).messages[0].message_id;
+        const variantA = chats.listMessageVariants({ chatId: chat.chatId, messageId }).selectedVariantId;
+        const second = chats.commitChat({ chatId: chat.chatId, expectedRevision: first.revision,
+            loadToken: first.loadToken, mutationId: 'delete-selected-second',
+            operations: [{ type: 'message.replace', messageId, payload: {
+                name: 'Narrator', mes: 'B', swipe_id: 1, swipes: ['A', 'B'],
+            } }] });
+        const variantB = chats.listMessageVariants({ chatId: chat.chatId, messageId }).selectedVariantId;
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'Memo B', {
+            variantId: variantB, mutationId: 'delete-selected-effect-b', revision: 0,
+        });
+        const selectA = chats.selectMessageVariant({ chatId: chat.chatId, messageId, variantId: variantA,
+            expectedRevision: second.revision, loadToken: second.loadToken, mutationId: 'delete-selected-select-a' });
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'Memo A', {
+            variantId: variantA, mutationId: 'delete-selected-effect-a',
+            revision: multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).revision,
+        });
+        const selectB = chats.selectMessageVariant({ chatId: chat.chatId, messageId, variantId: variantB,
+            expectedRevision: selectA.revision, loadToken: selectA.loadToken, mutationId: 'delete-selected-select-b' });
+        const request = { chatId: chat.chatId, messageId, variantId: variantB,
+            expectedRevision: selectB.revision, loadToken: selectB.loadToken };
+        chats.testHooks.beforeCommit = () => { throw new Error('injected failure'); };
+        expect(() => chats.deleteMessageVariant({ ...request, mutationId: 'delete-selected-failure' }))
+            .toThrow('injected failure');
+        delete chats.testHooks.beforeCommit;
+        expect(chats.getChat(chat.chatId).messages[0].mes).toBe('B');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toBe('Memo B');
+        const deleted = chats.deleteMessageVariant({ ...request, mutationId: 'delete-selected-success' });
+        expect(deleted.message).toMatchObject({ mes: 'A', swipe_id: 0, swipes: ['A'] });
+        expect(deleted.componentRevisions.tracker).toBeGreaterThan(0);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toBe('Memo A');
+        expect(chats.database.prepare(`SELECT 1 FROM multihog_variant_effect_sets WHERE variant_id = ?`)
+            .get(variantB)).toBeUndefined();
+        expect(() => chats.deleteMessageVariant({ ...request, mutationId: 'delete-selected-stale' }))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => chats.deleteMessageVariant({ chatId: chat.chatId, messageId,
+            variantId: variantA, expectedRevision: deleted.revision, loadToken: deleted.loadToken,
+            mutationId: 'delete-final-variant' }))
+            .toThrow(expect.objectContaining({ code: 'LAST_MESSAGE_VARIANT' }));
+    });
+
     test('swaps tracker, map, scheduler, and lore with the latest swipe, or fails closed', () => {
         lorebooks.replaceBook('Campaign_NPCs', { entries: {} }, { scopeId: chat.chatId });
         const appended = chats.commitChat({

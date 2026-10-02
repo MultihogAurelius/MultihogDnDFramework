@@ -164,6 +164,17 @@ export function ensureMultihogSchema(database) {
             revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
             selected_at INTEGER NOT NULL
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_variant_slots (
+            message_id TEXT NOT NULL REFERENCES chat_messages(message_id) ON DELETE CASCADE,
+            swipe_id INTEGER NOT NULL CHECK (swipe_id >= 0),
+            variant_id TEXT NOT NULL REFERENCES multihog_message_variants(id) ON DELETE CASCADE,
+            PRIMARY KEY (message_id, swipe_id),
+            UNIQUE (variant_id)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_variant_tombstones (
+            variant_id TEXT PRIMARY KEY REFERENCES multihog_message_variants(id) ON DELETE CASCADE,
+            deleted_at INTEGER NOT NULL
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_variant_effect_sets (
             variant_id TEXT PRIMARY KEY REFERENCES multihog_message_variants(id) ON DELETE CASCADE,
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,

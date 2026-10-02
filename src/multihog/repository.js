@@ -26,6 +26,9 @@ const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 const EVENT_LIMIT = 2_000;
 const MAX_COMPONENT_BYTES = 16 * 1024 * 1024;
 const MAX_EFFECT_BYTES = 16 * 1024 * 1024;
+const FULL_GENERATION_RUN_LIMIT = 128;
+const GENERATION_RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
+const GENERATION_MAINTENANCE_BATCH = 64;
 const MAX_UTILITY_REQUEST_BYTES = 2 * 1024 * 1024;
 const MAX_UTILITY_RUNS = 1_000;
 const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -460,6 +463,48 @@ export class MultihogRepository {
         this.database.prepare(`DELETE FROM multihog_lifecycle_events WHERE sequence NOT IN (
             SELECT sequence FROM multihog_lifecycle_events ORDER BY sequence DESC LIMIT ?
         )`).run(EVENT_LIMIT);
+    }
+
+    /** Terminal runs retain identity and status while large prompt/job payloads age out. */
+    #maintainGenerationHistoryWithinTransaction(now, preserveRunId) {
+        const terminal = `r.status IN ('finalized', 'aborted') AND r.draft_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM multihog_generation_jobs pending
+                WHERE pending.run_id = r.id AND pending.status NOT IN ('succeeded', 'waived', 'cancelled'))`;
+        const removable = this.database.prepare(`SELECT r.id FROM multihog_generation_runs r
+            WHERE ${terminal} AND r.id <> ?
+              AND r.updated_at < ?
+              AND NOT EXISTS (SELECT 1 FROM chat_mutation_receipts receipt
+                  WHERE receipt.mutation_id = r.mutation_id
+                     OR json_extract(receipt.response_json, '$.runId') = r.id)
+              AND NOT EXISTS (SELECT 1 FROM multihog_generation_receipts receipt
+                  WHERE json_extract(receipt.response_json, '$.runId') = r.id)
+              AND NOT EXISTS (SELECT 1 FROM multihog_stale_waivers waiver
+                  JOIN multihog_generation_receipts receipt ON receipt.mutation_id = waiver.mutation_id
+                  WHERE waiver.run_id = r.id)
+            ORDER BY r.updated_at, r.id LIMIT ?`)
+            .all(preserveRunId, now - GENERATION_RUN_RETENTION_MS, GENERATION_MAINTENANCE_BATCH);
+        const remove = this.database.prepare('DELETE FROM multihog_generation_runs WHERE id = ?');
+        for (const row of removable) remove.run(row.id);
+        const compactable = this.database.prepare(`SELECT r.id FROM multihog_generation_runs r
+            WHERE ${terminal} AND r.id <> ?
+              AND r.id IN (SELECT id FROM multihog_generation_runs
+                  WHERE status IN ('finalized', 'aborted') ORDER BY updated_at DESC, id DESC
+                  LIMIT -1 OFFSET ?)
+              AND (r.profile_snapshot_json <> '{}' OR r.prompt_snapshot_json <> '{}'
+                  OR r.input_revisions_json <> '{}')
+            ORDER BY r.updated_at, r.id LIMIT ?`)
+            .all(preserveRunId, FULL_GENERATION_RUN_LIMIT, GENERATION_MAINTENANCE_BATCH);
+        const compactRun = this.database.prepare(`UPDATE multihog_generation_runs SET
+            profile_snapshot_json = '{}', prompt_snapshot_json = '{}', input_revisions_json = '{}',
+            error_json = NULL WHERE id = ?`);
+        const compactJobs = this.database.prepare(`UPDATE multihog_generation_jobs SET
+            dependencies_json = '[]', input_revisions_json = '{}', payload_json = '{}',
+            output_json = NULL, error_json = NULL WHERE run_id = ?`);
+        for (const row of compactable) {
+            compactRun.run(row.id);
+            compactJobs.run(row.id);
+        }
+        return { removed: removable.length, compacted: compactable.length };
     }
 
     listEvents({ chatId = null, after = 0, limit = 100 } = {}) {
@@ -1102,6 +1147,10 @@ export class MultihogRepository {
                             .run(job.chat_id, job.run_id, `job-complete:${job.id}`, serialize(error), now);
                     }
                 }
+                if (this.database.prepare(`SELECT status FROM multihog_generation_runs WHERE id = ?`)
+                    .get(job.run_id)?.status === 'finalized') {
+                    this.#maintainGenerationHistoryWithinTransaction(now, job.run_id);
+                }
                 return { runId: job.run_id };
             } });
         return this.getGenerationRun(result.runId);
@@ -1277,6 +1326,7 @@ export class MultihogRepository {
                 if (!remaining) {
                     this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', error_json = NULL,
                     updated_at = ?, finalized_at = coalesce(finalized_at, ?) WHERE id = ?`).run(now, now, runId);
+                    this.#maintainGenerationHistoryWithinTransaction(now, runId);
                 } else {
                     this.database.prepare(`UPDATE multihog_generation_runs SET
                     status = CASE WHEN selected_variant_id IS NULL THEN 'queued' ELSE 'streaming' END,
@@ -1309,6 +1359,7 @@ export class MultihogRepository {
                 if (draft?.draft_id) {
                     this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
                 }
+                this.#maintainGenerationHistoryWithinTransaction(now, runId);
                 return { aborted: Boolean(result.changes) };
             } });
         return { ...result, run: this.getGenerationRun(runId) };
@@ -1349,7 +1400,15 @@ export class MultihogRepository {
             generationReceiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_receipts').get().count),
             eventRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events').get().count),
             generationRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count),
+            generationRunBytes: Number(this.database.prepare(`SELECT coalesce(sum(
+                length(profile_snapshot_json) + length(prompt_snapshot_json) + length(input_revisions_json)
+                + coalesce(length(error_json), 0)
+            ), 0) AS bytes FROM multihog_generation_runs`).get().bytes),
             generationJobs: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_jobs').get().count),
+            generationJobBytes: Number(this.database.prepare(`SELECT coalesce(sum(
+                length(dependencies_json) + length(input_revisions_json) + length(payload_json)
+                + coalesce(length(output_json), 0) + coalesce(length(error_json), 0)
+            ), 0) AS bytes FROM multihog_generation_jobs`).get().bytes),
             utilityRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_utility_runs').get().count),
             utilityRunBytes: Number(this.database.prepare(`SELECT coalesce(sum(
                 length(profile_snapshot_json) + length(messages_json) + length(tools_json) + length(policy_json)

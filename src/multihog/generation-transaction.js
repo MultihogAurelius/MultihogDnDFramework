@@ -5,7 +5,7 @@ import { MultihogMutationReuseError, MultihogStateError } from './errors.js';
 
 const TABLES = Object.freeze([
     'multihog_generation_profiles', 'multihog_generation_runs', 'multihog_generation_jobs',
-    'multihog_utility_runs',
+    'multihog_utility_runs', 'multihog_message_variants',
     'multihog_stale_waivers', 'multihog_variant_effect_sets', 'multihog_lifecycle_events',
     'multihog_generation_receipts', 'user_commit_ledger',
 ]);

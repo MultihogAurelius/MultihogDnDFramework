@@ -431,7 +431,7 @@ describe('first-party Multihog state', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
     });
 
-    test('executes deterministic post-turn jobs before modeled agents', () => {
+    test('executes keyword activation first but holds combat and maps behind State Tracker', () => {
         const book = lorebooks.replaceBook('NPCs', {
             entries: { 0: { uid: 0, key: ['Mira'], comment: 'Mira', content: 'Ferry keeper.', extensions: { rpgCategory: 'NPC' } } },
         }, { scopeId: chat.chatId });
@@ -449,7 +449,11 @@ describe('first-party Multihog state', () => {
             mutationId: 'finalize-post-turn', payload: { name: 'Narrator', is_user: false, mes: 'Mira waves from the ford.' },
         });
         const worker = new GenerationCoordinator(multihog, { chats, lore: lorebooks });
-        expect(worker.runOnce()).toBe(3);
+        expect(worker.runOnce()).toBe(2);
+        const jobs = multihog.getGenerationRun(queued.runId).jobs;
+        const tracker = jobs.find(job => job.kind === 'state-tracker');
+        expect(jobs.find(job => job.kind === 'combat-rng').dependencies).toEqual([tracker.id]);
+        expect(multihog.claimNextJob({ kinds: ['combat-rng', 'map-updater', 'world-progression', 'map-evolution', 'lorebook-agent'] })).toBeNull();
         expect(multihog.getGenerationRun(queued.runId).status).toBe('streaming');
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
         expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([miraId]);

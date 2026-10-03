@@ -20,6 +20,7 @@ const STATE_TRACKER_JOB_KIND = 'state-tracker';
 const MAP_UPDATER_JOB_KIND = 'map-updater';
 const MAP_EVOLUTION_JOB_KIND = 'map-evolution';
 const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
+const JOB_HEARTBEAT_MS = 60_000;
 
 /**
  * Executes the complete first-party generation graph. Each modeled pass either
@@ -192,11 +193,24 @@ export class GenerationCoordinator {
     async #runModeledAgent(job, execute, label, fallbackCode, controller) {
         const upstream = this.provider;
         const signal = controller.signal;
+        const renewLease = () => this.repository.renewJobLease({
+            jobId: job.id, leaseToken: job.leaseToken, leaseMs: NARRATOR_LEASE_MS,
+        });
+        const heartbeat = setInterval(() => {
+            if (signal.aborted) return;
+            try { renewLease(); } catch {
+                // Stop a writer that no longer owns its lease. The durable
+                // expiry/retry path remains responsible for reclaiming work.
+                controller.abort();
+            }
+        }, JOB_HEARTBEAT_MS);
+        heartbeat.unref?.();
         // All nested model/tool requests inherit the owning job's cancellation.
         // Check after iteration as well: an aborted provider must not let a pass
         // commit a partial response even if it silently closes its iterator.
         const provider = { async *dispatch(request) {
             signal.throwIfAborted();
+            renewLease();
             const requestSignal = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
             for await (const event of upstream.dispatch({ ...request, signal: requestSignal })) {
                 signal.throwIfAborted();
@@ -234,6 +248,7 @@ export class GenerationCoordinator {
                 }
             }
         } finally {
+            clearInterval(heartbeat);
             this.inFlight.delete(job.id);
         }
     }

@@ -55,6 +55,49 @@ describe('durable generation bookkeeping', () => {
     }
 
     test.each(['beforeRedo', 'afterRedo', 'beforeCommit', 'afterCommit'])(
+        'queue retries across %s retain exactly one user message, run, and draft', boundary => {
+            chats.testHooks[boundary] = () => { throw new Error(`injected:${boundary}`); };
+            expect(() => queue()).toThrow(`injected:${boundary}`);
+            expect(chats.getChat(chat.chatId).messages).toHaveLength(boundary === 'afterCommit' ? 1 : 0);
+            chats.testHooks = {};
+            close(); open();
+            const result = queue();
+            expect(queue()).toEqual(result);
+            const current = chats.getChat(chat.chatId);
+            expect(current.messages).toHaveLength(1);
+            expect(current.messages[0].message_id).toBe(result.userMessageId);
+            expect(current.drafts).toHaveLength(1);
+            expect(multihog.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count).toBe(1);
+            expect(multihog.getGenerationRun(result.runId).jobs).toHaveLength(3);
+            const receipt = chats.database.prepare('SELECT * FROM chat_mutation_receipts WHERE mutation_id = ?').get('queue-turn');
+            expect(chats.redo.hasCommit(receipt.commit_sequence, 'queue-turn')).toBe(true);
+        });
+
+    test.each(['beforeRedo', 'afterRedo', 'beforeCommit', 'afterCommit'])(
+        'assistant promotion retries across %s retain one variant and one post-turn graph', boundary => {
+            const queued = queue();
+            new GenerationCoordinator(multihog).runOnce();
+            const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+            const request = { runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+                mutationId: 'fault-finalize', payload: { mes: 'Committed once.' } };
+            chats.testHooks[boundary] = () => { throw new Error(`injected:${boundary}`); };
+            expect(() => chats.finalizeGeneration(request)).toThrow(`injected:${boundary}`);
+            expect(chats.getChat(chat.chatId).messages).toHaveLength(boundary === 'afterCommit' ? 2 : 1);
+            chats.testHooks = {};
+            close(); open();
+            const result = chats.finalizeGeneration(request);
+            expect(chats.finalizeGeneration(request)).toEqual(result);
+            expect(chats.getChat(chat.chatId).messages).toHaveLength(2);
+            expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
+            expect(chats.listMessageVariants({ chatId: chat.chatId, messageId: queued.assistantMessageId }).variants).toHaveLength(1);
+            const jobs = multihog.getGenerationRun(queued.runId).jobs;
+            expect(new Set(jobs.map(job => job.kind)).size).toBe(jobs.length);
+            expect(jobs.some(job => job.kind === 'state-tracker')).toBe(true);
+            const receipt = chats.database.prepare('SELECT * FROM chat_mutation_receipts WHERE mutation_id = ?').get('fault-finalize');
+            expect(chats.redo.hasCommit(receipt.commit_sequence, 'fault-finalize')).toBe(true);
+        });
+
+    test.each(['beforeRedo', 'afterRedo', 'beforeCommit', 'afterCommit'])(
         'retries a job completion exactly once after a fault at %s', boundary => {
             const queued = queue();
             const job = multihog.claimNextJob();
@@ -144,10 +187,89 @@ describe('durable generation bookkeeping', () => {
         }
         expect(multihog.getGenerationRun(queued.runId).status).toBe('barrier_failed');
         expect(multihog.retryGeneration(queued.runId).run.status).toBe('streaming');
+        expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
         let job;
         while ((job = multihog.claimNextJob())) multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken });
         expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+        expect(() => multihog.retryGeneration(queued.runId))
+            .toThrow(expect.objectContaining({ code: 'GENERATION_RETRY_NOT_FAILED' }));
+        expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
+    });
+
+    test('post-turn retries use exactly 1s/5s/30s delays and stale waivers name only the failed jobs', () => {
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'barrier-finalize', payload: { mes: 'The acknowledged reply.' } });
+        const delays = [1_000, 5_000, 30_000];
+        let failedJob;
+        for (let index = 0; index < 4; index++) {
+            const job = multihog.claimNextJob();
+            expect(job.attempts).toBe(index + 1);
+            const before = Date.now();
+            const run = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: 'INJECTED' } });
+            failedJob = run.jobs.find(item => item.id === job.id);
+            if (index < 3) {
+                expect(failedJob.nextAttemptAt).toBeGreaterThanOrEqual(before + delays[index]);
+                expect(failedJob.nextAttemptAt).toBeLessThanOrEqual(Date.now() + delays[index]);
+                expect(multihog.claimNextJob()).toBeNull();
+                multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+            }
+        }
+        const waiver = { runId: queued.runId, jobIds: [failedJob.id], inputRevisions: queued.inputRevisions,
+            mutationId: 'waive-named-post-turn' };
+        expect(() => multihog.waiveFailedJobs({ ...waiver, inputRevisions: {}, mutationId: 'stale-waiver' }))
+            .toThrow(expect.objectContaining({ code: 'STALE_WAIVER_REVISION_CONFLICT' }));
+        expect(() => multihog.waiveFailedJobs({ ...waiver, jobIds: [queued.narratorJobId], mutationId: 'wrong-waiver' }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_STALE_WAIVER' }));
+        const first = multihog.waiveFailedJobs(waiver);
+        expect(multihog.waiveFailedJobs(waiver).waiverId).toBe(first.waiverId);
+        expect(first.run.jobs.find(job => job.id === failedJob.id).status).toBe('waived');
+        expect(first.run.jobs.filter(job => job.status === 'waived')).toHaveLength(1);
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
+        let job;
+        while ((job = multihog.claimNextJob())) multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken });
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The acknowledged reply.');
+    });
+
+    test('aborting a checkpointed run is included in corrupt-primary recovery', async () => {
+        const queued = queue();
+        chats.checkpointStream({ draftId: queued.draftId, expectedDraftRevision: 1,
+            mutationId: 'base-partial', payload: { mes: 'An interrupted reply.' } });
+        await maintainRecoveryBases(chats);
+        multihog.abortGeneration(queued.runId);
+        const before = multihog.getGenerationRun(queued.runId);
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable DB');
+        recoverUserStateDatabase(directories);
+        open();
+        expect(multihog.getGenerationRun(queued.runId)).toEqual(before);
+        expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
+    test('a recreated Narrator retry draft is included in corrupt-primary recovery', async () => {
+        const queued = queue();
+        multihog.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(queued.draftId);
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed', attempt_count = 4 WHERE id = ?")
+            .run(queued.narratorJobId);
+        multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(queued.runId);
+        await maintainRecoveryBases(chats);
+        const retried = multihog.retryGeneration(queued.runId);
+        const draftId = retried.run.draftId;
+        expect(draftId).toBeTruthy();
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable DB');
+        recoverUserStateDatabase(directories);
+        open();
+        expect(multihog.getGenerationRun(queued.runId).draftId).toBe(draftId);
+        expect(chats.getChat(chat.chatId).drafts[0].draftId).toBe(draftId);
+        expect(multihog.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
     test('a stale-state waiver cannot skip prompt validation and successful waivers are idempotent', () => {

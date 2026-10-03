@@ -117,9 +117,11 @@ test('tool argument fragments are assembled only after explicit completion', asy
     expect(events.at(-1)).toEqual({ type: 'done', finishReason: 'tool_calls' });
 });
 
-test.each(Object.entries(PROVIDER_CHAT_URLS))('supported %s endpoint preserves the immutable request contract', async (provider, endpoint) => {
+test.each(Object.entries(PROVIDER_CHAT_URLS).flatMap(([provider, endpoint]) =>
+    [false, true].map(stream => [provider, endpoint, stream])))(
+    'supported %s endpoint (%s, stream=%s) preserves the immutable request contract', async (provider, endpoint, stream) => {
     const input = requestInput();
-    input.profile = { provider, config: { model: 'test/model', stream: false,
+    input.profile = { provider, config: { model: 'test/model', stream,
         ...(provider === 'custom' ? { endpoint: 'https://custom.test/v1/chat/completions' } : {}),
         temperature: 0.3, max_tokens: 400, seed: 17, top_p: 0.8,
         ...(provider === 'openrouter' ? { provider: { order: ['test-provider'], allow_fallbacks: false },
@@ -131,13 +133,15 @@ test.each(Object.entries(PROVIDER_CHAT_URLS))('supported %s endpoint preserves t
     let received;
     const dispatcher = createProviderDispatcher({ fetchImpl: async (url, init) => {
         received = { url, headers: init.headers, body: JSON.parse(init.body) };
-        return Response.json({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] });
+        return stream
+            ? new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '{"ok":true}' }, finish_reason: 'stop' }] })}\n\n`)
+            : Response.json({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] });
     } });
     const events = [];
     for await (const event of dispatcher.dispatch(input)) events.push(event);
     expect(received.url).toBe(endpoint || 'https://custom.test/v1/chat/completions');
     expect(received.headers.Authorization).toBe('Bearer test-key');
-    expect(received.body).toMatchObject({ model: 'test/model', stream: false, messages: input.messages,
+    expect(received.body).toMatchObject({ model: 'test/model', stream, messages: input.messages,
         temperature: 0.3, max_tokens: 400, seed: 17, top_p: 0.8,
         tools: input.tools, response_format: input.responseFormat });
     if (provider === 'openrouter') expect(received.body).toMatchObject({ provider: input.profile.config.provider,

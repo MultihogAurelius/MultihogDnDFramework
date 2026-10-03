@@ -1278,9 +1278,14 @@ export class MultihogRepository {
         const result = commitGenerationMutation(this, {
             mutationId: `generation-retry:${crypto.randomUUID()}`,
             request: { action: 'generation.retry', runId }, apply: () => {
-                const run = this.database.prepare('SELECT id FROM multihog_generation_runs WHERE id = ?').get(runId);
+                const run = this.getGenerationRun(runId);
                 if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
-                this.#restoreNarratorDraft(runId, now);
+                if (run.status !== 'barrier_failed') {
+                    throw new MultihogStateError('Only a failed turn barrier can be retried.', 'GENERATION_RETRY_NOT_FAILED', 409);
+                }
+                if (run.jobs.some(job => job.kind === 'narrator' && job.status === 'failed')) {
+                    this.#restoreNarratorDraft(runId, now);
+                }
                 const result = this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,
                 next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
                 completed_at = NULL, updated_at = ? WHERE run_id = ? AND status = 'failed'`).run(now, runId);

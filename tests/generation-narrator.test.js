@@ -509,6 +509,37 @@ describe('server-owned Narrator execution', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('Next reply.');
     });
 
+    test('a live worker renews long-running jobs without consuming retries, then stops renewing after abort', async () => {
+        const queued = queue();
+        jest.useFakeTimers();
+        let dispatched;
+        const started = new Promise(resolve => { dispatched = resolve; });
+        const worker = coordinator({ async *dispatch(request) {
+            dispatched(request);
+            await new Promise(resolve => request.signal.addEventListener('abort', resolve, { once: true }));
+        } });
+        const renew = jest.spyOn(multihog, 'renewJobLease');
+        try {
+            worker.runOnce();
+            await started;
+            await jest.advanceTimersByTimeAsync(6 * 60_000);
+            const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'narrator');
+            expect(job).toMatchObject({ status: 'running', attempts: 1 });
+            const row = multihog.database.prepare('SELECT lease_expires_at FROM multihog_generation_jobs WHERE id = ?').get(job.id);
+            expect(row.lease_expires_at).toBeGreaterThan(Date.now());
+            expect(worker.runOnce()).toBe(0);
+            expect(renew).toHaveBeenCalledTimes(7); // Dispatch plus six heartbeats.
+            worker.abortGeneration(queued.runId);
+            await worker.waitForIdle();
+            await jest.advanceTimersByTimeAsync(2 * 60_000);
+            expect(renew).toHaveBeenCalledTimes(7);
+        } finally {
+            worker.stop();
+            renew.mockRestore();
+            jest.useRealTimers();
+        }
+    });
+
     test('shutdown cancels a Narrator without late database writes and restart retains its frozen input', async () => {
         const queued = queue();
         let dispatched;
@@ -549,6 +580,33 @@ describe('server-owned Narrator execution', () => {
         expect(completed.chatId).toBe(chat.chatId);
         expect(chats.getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Enter the mine.', 'Restarted reply.']);
         expect(chats.getChat(other.chatId).messages).toHaveLength(0);
+    });
+
+    test('a rejected post-turn abort does not cancel the required agent request', async () => {
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'finalize-before-required-agent', payload: { mes: 'A committed reply.' } });
+        let dispatched;
+        let release;
+        const started = new Promise(resolve => { dispatched = resolve; });
+        const blocked = new Promise(resolve => { release = resolve; });
+        const worker = coordinator({ async *dispatch(request) {
+            if (request.purpose === 'state-tracker') { dispatched(request); await blocked; }
+            yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+            yield { type: 'done' };
+        } });
+        worker.runOnce();
+        const request = await started;
+        try {
+            expect(() => worker.abortGeneration(queued.runId))
+                .toThrow(expect.objectContaining({ code: 'TURN_BARRIER_ABORT_REJECTED' }));
+            expect(request.signal.aborted).toBe(false);
+        } finally { release(); }
+        await worker.waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('A committed reply.');
     });
 
     test('an endless tool loop fails without publishing partial text or executing the over-limit call', async () => {

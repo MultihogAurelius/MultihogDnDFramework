@@ -561,6 +561,7 @@ export class ChatStateRepository {
         this.database.exec('BEGIN IMMEDIATE');
         const sessions = RECOVERY_TABLES.map(table => ({ table, session: this.database.createSession({ table }) }));
         let response;
+        let committed = false;
         try {
             response = apply(sequence);
             if (CHAT_COMMIT_ACTIONS.has(payload.action) && response?.chatId && Number.isInteger(response.revision)) {
@@ -603,9 +604,10 @@ export class ChatStateRepository {
             this.testHooks.afterRedo?.();
             this.testHooks.beforeCommit?.();
             this.database.exec('COMMIT');
+            committed = true;
             this.testHooks.afterCommit?.();
         } catch (error) {
-            this.database.exec('ROLLBACK');
+            if (!committed) this.database.exec('ROLLBACK');
             throw error;
         } finally {
             for (const item of sessions) item.session.close();
@@ -1660,7 +1662,7 @@ export class ChatStateRepository {
                     'map-and-relationships': [job.id],
                     'keyword-activation': [jobIds['map-and-relationships']],
                     'state-tracker': [jobIds['keyword-activation']],
-                    'combat-rng': [jobIds['keyword-activation']],
+                    'combat-rng': [jobIds['state-tracker']],
                     'map-updater': [jobIds['combat-rng']],
                     'world-progression': [jobIds['combat-rng']],
                     'map-evolution': [jobIds['combat-rng']],

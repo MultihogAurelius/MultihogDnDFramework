@@ -60,6 +60,34 @@ describe('browser generation subscriber', () => {
         expect(canStartServerGeneration()).toBe(false);
     });
 
+    test('a fresh subscriber reconnects from its durable cursor without queuing or duplicating a turn', async () => {
+        const messages = [{ message_id: 'user-1', is_user: true, mes: 'Wait.' }];
+        let url;
+        const options = { eventSourceFactory: value => { url = value; return fakeEventSource(); }, pollIntervalMs: 0 };
+        const original = followGenerationEvents('durable-run', options);
+        const oldIterator = original.events();
+        fakeEventSource.last.emit('generation:snapshot', { id: 'durable-run', status: 'streaming',
+            assistantMessageId: 'reply-1', draft: { payload: { mes: 'Partial.' } } }, '41');
+        const first = await oldIterator.next();
+        applyRunSnapshotToMessages(messages, first.value.data);
+        original.close();
+        await oldIterator.return();
+        const resumed = followGenerationEvents('durable-run', { ...options, lastEventId: 41 });
+        expect(url).toBe('/api/generation/durable-run/events?after=41');
+        const consuming = (async () => {
+            for await (const event of resumed.events()) applyRunSnapshotToMessages(messages, event.data);
+        })();
+        fakeEventSource.last.emit('generation:snapshot', { id: 'durable-run', status: 'streaming',
+            assistantMessageId: 'reply-1', draft: { payload: { mes: 'Partial. Finished.' } } }, '42');
+        fakeEventSource.last.emit('generation:snapshot', { id: 'durable-run', status: 'finalized',
+            selectedVariantId: 'variant-1', assistantMessageId: 'reply-1', draft: null,
+            assistantMessage: { payload: { mes: 'Partial. Finished.' } } }, '43');
+        await consuming;
+        expect(messages).toHaveLength(2);
+        expect(messages.at(-1)).toMatchObject({ message_id: 'reply-1', mes: 'Partial. Finished.', extra: { streaming: false } });
+        expect(fakeEventSource.last.closed).toBe(true);
+    });
+
     test('queues a turn, updates the chat identity, and applies durable drafts before the stream ends', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
         const requests = [];

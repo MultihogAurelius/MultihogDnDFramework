@@ -19,7 +19,13 @@ export function onManagedMainChanged(listener) {
 }
 
 export function notifyManagedMainChanged() {
-    slot = resolver();
+    try { slot = resolver(); }
+    catch (error) {
+        // A UI derivation failure cannot turn an acknowledged database save
+        // into a failed write or restore old native Main as a fallback.
+        slot = { content: '', readOnly: true, error: 'Managed Main preview is unavailable. Check the System Prompt Control Room.' };
+        console.error('[Multihog] Managed Main derivation failed:', error);
+    }
     for (const listener of listeners) {
         try { listener(); } catch (error) { console.error('[Multihog] Main preview refresh failed:', error); }
     }

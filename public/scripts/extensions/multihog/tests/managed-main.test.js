@@ -1,5 +1,5 @@
 import { readFileSync, existsSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildManagedMainPrompt, resolvePromptSettings } from '../../../multihog/managed-main.js';
 import { getMainPromptText, getManagedMainSlot, notifyManagedMainChanged,
     onManagedMainChanged, registerManagedMainResolver, registerManualMainResolver } from '../../../multihog/main-prompt-slot.js';
@@ -105,5 +105,16 @@ describe('derived managed Main', () => {
         const manager = readFileSync(new URL('../../../PromptManager.js', import.meta.url), 'utf8');
         expect(manager).toContain('textarea.readOnly = Boolean(derived)');
         expect(manager).toContain("if (promptId === 'main' && getManagedMainSlot()) return;");
+    });
+
+    it('cannot fail an acknowledged save or resurrect native Main after a preview error', () => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            registerManualMainResolver(() => 'Stale native prompt');
+            expect(() => registerManagedMainResolver(() => { throw new Error('Malformed preview'); })).not.toThrow();
+            expect(getManagedMainSlot()).toMatchObject({ content: '', readOnly: true, error: expect.any(String) });
+            expect(getMainPromptText()).toBe('');
+            expect(log).toHaveBeenCalledOnce();
+        } finally { log.mockRestore(); }
     });
 });

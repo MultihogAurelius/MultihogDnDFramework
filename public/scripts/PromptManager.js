@@ -1352,7 +1352,7 @@ class PromptManager {
         const derived = identifier === 'main' ? getManagedMainSlot() : null;
         textarea.value = derived ? derived.content : (prompt?.content || '');
         textarea.readOnly = Boolean(derived);
-        textarea.title = derived ? 'Derived from committed Multihog configuration. Use the System Prompt Control Room, or enable Custom System Prompt mode to edit Main manually.' : '';
+        textarea.title = derived?.error || (derived ? 'Derived from committed Multihog configuration. Use the System Prompt Control Room, or enable Custom System Prompt mode to edit Main manually.' : '');
 
         return elementId;
     }

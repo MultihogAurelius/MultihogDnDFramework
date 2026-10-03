@@ -20,6 +20,7 @@ import {
     uuidv4,
 } from './utils.js';
 import { appStateClient } from './app-state-client.js';
+import { notifyFirstPartyChatOpened } from './multihog/runtime.js';
 import { RA_CountCharTokens, humanizedDateTime, dragElement, favsToHotswap, getMessageTimeStamp } from './RossAscends-mods.js';
 import { power_user, loadMovingUIState, sortEntitiesList } from './power-user.js';
 import { debounce_timeout } from './constants.js';
@@ -338,6 +339,7 @@ export async function getGroupChat(groupId, reload = false) {
         select_group_chats(groupId, true);
     }
 
+    await notifyFirstPartyChatOpened(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, { chatId: getCurrentChatId(), name: getChatIdentity().name,
         revision: getChatIdentity().revision });
     await appStateClient.completeChatChange(getCurrentChatId());
@@ -2168,6 +2170,7 @@ export async function createNewGroupChat(groupId) {
     chatElement.find('.mes').remove();
     await printMessages();
     await eventSource.emit(event_types.GROUP_CHAT_CREATED, { chatId: created.chatId, name: newChatName });
+    await notifyFirstPartyChatOpened(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, { chatId: created.chatId, name: newChatName, revision: created.revision });
 }
 

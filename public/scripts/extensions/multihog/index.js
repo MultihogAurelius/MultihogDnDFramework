@@ -8,7 +8,7 @@ import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundAct
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
 import { sendStateRequest, fetchOllamaModels, fetchOpenAIModels, testOpenAIConnection, getConnectionProfiles, isCombatActive } from './llm-client.js';
-import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, handleRelationshipSwipeChange, applyStateTrackerRelationshipCommands, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
+import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, applyStateTrackerRelationshipCommands, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
 import { deduplicateMemo, mergeMemo, computeDelta, escapeHtml, escapeRegex, highlightParens, cleanToolCallMessage, cleanMessageContent, getLastUserAction, buildLorebookContext, buildModulesInstructionText, buildModuleFormatInstruction, parseQuestsFromMemo, syncQuestsFromMemo, syncQuestsToMemo, writeQuestsToMemo, getQuestMood, extractCurrentTimeStr, stripArchivedQuestsFromMemo, stripCompletedQuestsFromMemo, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForTrackerContext, memoForGmContext } from './memo-processor.js';
 import { renderSubFieldByRule, tryRenderMarker, renderCustomBlockLine, stripMemoHtml, escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, loadActiveTab, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { unregisterLogQuestTool, checkQuestDeadlines, renderQuestsAsPlainText } from './quests.js';
@@ -69,8 +69,10 @@ import {
     ensureDatabaseCampaignLoaded,
     getActiveDatabaseCampaignId,
     refreshDatabaseCampaign,
+    getBootstrapEventCursor,
 } from './src/state/sqlite-state-store.js';
 import { createServerRunSync } from './src/features/generation/server-run-sync.js';
+import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import {
     clearMemoAndMapHistory,
@@ -87,7 +89,6 @@ import { createChatStateLoader } from './src/features/chat/chat-state-loader.js'
 import { stripDungeonMapSection } from './dungeon-reality.js';
 import { cloneCampaignStackToPrefix } from './src/features/chat/clone-campaign-stack.js';
 import { branchCampaignChat, isBranchSeedInProgress } from './src/features/chat/branch-campaign.js';
-import { onChatRenamedMigrate } from './src/features/chat/chat-rename-migrate.js';
 import {
     initSettingsOverlay,
     openSettingsOverlay,
@@ -102,7 +103,6 @@ import { buildCombatDisplayMemo } from './src/state/combat-persistence.js';
 import { normalizeActivePersonaIdentity } from './src/state/player-identity.js';
 import { readLorebookEntryMap } from './src/state/lorebook-api.js';
 import { getEntryReference } from './src/state/lorebook-identifiers.js';
-import { replacePromptArray, stripSupersededChoicesFromChatPrompt, stripSupersededChoicesFromTextPromptMessages } from './src/features/cyoa-prompt-history.js';
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from './map-architect-prompt.js';
 import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from './map-updater-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from './map-evolution-prompt.js';
@@ -1986,100 +1986,29 @@ function syncRouterPrefixDisplays(raw) {
     if (agentEl) agentEl.textContent = label;
 }
 
-/**
- * Called on CHAT_CHANGED. Saves the departing chat's state,
- * then loads the arriving chat's state — or resets the memo if
- * this is a new/unseen chat (no saved state).
- * @param {string} newChatId
- */
-async function onChatChanged(newChatId) {
-    let s = getSettings();
-    const ctx = SillyTavern.getContext();
-    const eventChatId = newChatId && typeof newChatId === 'object' ? newChatId.chatId : newChatId;
-
-    // ST always emits CHAT_CHANGED(getCurrentChatId()). Some extensions (notably ST-Copilot
-    // after applying chat edits) emit bare CHAT_CHANGED() as a DOM-refresh signal.
-    // Treating a missing id as "switched to no chat" used to wipe currentMemo/memoHistory
-    // and World Progression timers, then a later save persisted the empty snapshot.
-    const emitHadId = eventChatId != null && String(eventChatId).length > 0;
-    const resolvedId = emitHadId
-        ? String(eventChatId)
-        : (ctx.chatId || ctx.getCurrentChatId?.() || runtimeState.currentChatId || null);
-
-    if (!resolvedId) {
-        updateChatLinkUI();
-        return;
-    }
-
+/** Adopt an explicitly opened core chat, never an extension refresh signal. */
+export async function openCommittedChat(identity) {
+    if (identity?.state !== 'loaded' && identity?.state !== 'unloaded') return;
+    const resolvedId = String(identity.chatId || '');
     const oldChatId = runtimeState.currentChatId;
-
-    // Same-chat refresh (bare emit, F5, Copilot apply, etc.): keep live tracker state.
-    if (!emitHadId || oldChatId === resolvedId) {
-        runtimeState.currentChatId = resolvedId;
-        updateChatLinkUI();
-        return;
-    }
-
-    // A later CHAT_RENAMED may prove this switch was a rename. Only the exact
-    // unseen-chat reset below is safe to replace; every other collision must be
-    // preserved as potentially real campaign data.
-    runtimeState.pendingUnseenChatReset = null;
-
-    // Drop in-flight State Tracker work for the departing chat. A late commit
-    // would write into the arriving chat's active campaign document.
+    if (oldChatId === resolvedId) { updateChatLinkUI(); return; }
     if (runtimeState.stateController) {
-        try { runtimeState.stateController.abort(); } catch (_) { /* ignore */ }
-    }
-
-    // Flush Adventure Companion into the departing SQLite campaign before switching.
-    if (oldChatId) flushAdventureCompanionForChat(oldChatId);
-    if (oldChatId) {
-        await Promise.resolve(saveSettings(true));
-        await flushStateSaves();
+        try { runtimeState.stateController.abort(); } catch { /* manual pass cancellation */ }
     }
     await ensureDatabaseCampaignLoaded(resolvedId);
-    s = getSettings();
-
+    if (getActiveDatabaseCampaignId() !== resolvedId) return;
+    const s = getSettings();
     runtimeState.currentChatId = resolvedId;
     runtimeState.hasActiveDungeonMap = false;
-
-    // Snapshot the departing chat's state BEFORE resetRouterTick mutates shared pools.
-    // resetRouterTick(true) zeroes keywordActivatedKeys in-place; if saveChatState ran
-    // after that, the yellow-pill keyword state for the departing chat would be lost.
-    // Guard matches the later chatLinkEnabled block so we only persist when linking is on.
-    // Reset the run-every tick so the agent fires promptly on the first generation of each chat.
-    // Only clear keyword-activated lore when actually switching to a different chat.
-    // Same-chat reloads (swipe, regenerate) must preserve the keyword pool.
-    void syncActivePersonaDescriptionFromAvatar();
+    runtimeState.applyServerRunSnapshot.reset();
     resetRouterTick(false);
-
-    // Scope ownership is immutable and independent of display names or global
-    // World Info activation. The prefix is retained only as a naming default.
-    if (!s.lorebookScopeId) s.lorebookScopeId = resolvedId;
-    if (!s.routerCampaignPrefix) s.routerCampaignPrefix = sanitizeCampaignPrefixString(resolvedId);
     syncRouterPrefixDisplays(s.routerCampaignPrefix || '');
-
-    // ── INSTANT UI REFRESH ──
-    // Now that runtimeState.currentChatId AND routerCampaignPrefix are both correct,
-    // fire an immediate manifest refresh. The PC card is already in the loaded campaign
-    // memory so it renders in <1ms. force=true bypasses isAgentPanelVisible().
-    scheduleAgentManifestRefresh(true);
-
-    if (isLorebookAgentRuntimeActive(s)) {
-        void syncCampaignPrefixAndWorldsForChat(resolvedId, 'CHAT_CHANGED').catch(error => {
-            console.warn('[Multihog] Could not refresh scoped lore associations:', error);
-        });
-    }
-
     loadChatState(resolvedId);
+    if (!resolvedId) runtimeState.updateUiMemo(s.currentMemo || '');
     if (s.chatSetupLinkEnabled) syncAllNarratorTogglesForUnlockState();
-    // Persist only after the arriving partition has been projected. Saving the
-    // departing partition above used to call ST directly while top-level state
-    // still belonged to the old chat, creating a destructive startup/switch race.
-    saveSettings();
-
-    scheduleAgentManifestRefresh();
+    scheduleAgentManifestRefresh(true);
     updateChatLinkUI();
+    void syncActivePersonaDescriptionFromAvatar();
     void syncDynamicRngPrompt(s.currentMemo, s);
 }
 
@@ -2588,10 +2517,55 @@ export async function refreshCommittedCampaign(chatId) {
     return result;
 }
 
+let handleCommittedGenerationEvents = () => {};
+
+function startCommittedLifecycleFeed() {
+    const refresh = async (force = false, loreChanged = false) => {
+        const chatId = getActiveDatabaseCampaignId();
+        const result = await refreshDatabaseCampaign(chatId, { includeGlobal: true, force });
+        if (chatId !== getActiveDatabaseCampaignId() || result.eventCursor == null) {
+            throw new Error('The active chat changed during committed refresh; retrying for the new identity.');
+        }
+        applyServerCampaignRefresh({ ...result, loreScopeChanged: result.loreScopeChanged || loreChanged });
+        if (result.globalChanged) syncSettingsUi();
+        return result.eventCursor;
+    };
+    const feed = createLifecycleFeed({
+        cursor: getBootstrapEventCursor(),
+        readPage: async (after, signal) => {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15_000);
+            const cancel = () => controller.abort();
+            signal.addEventListener('abort', cancel, { once: true });
+            try {
+                const response = await fetch(`/api/multihog/events?after=${after}&limit=100`, {
+                    headers: getRequestHeaders(), cache: 'no-store', signal: controller.signal,
+                });
+                if (!response.ok) throw new Error(`Committed lifecycle feed failed (${response.status}).`);
+                return await response.json();
+            } finally {
+                clearTimeout(timeout);
+                signal.removeEventListener('abort', cancel);
+            }
+        },
+        onEvents: async events => {
+            const summary = summarizeLifecycleBatch(events, getActiveDatabaseCampaignId());
+            if (summary.refresh) await refresh(false, summary.loreChanged);
+            handleCommittedGenerationEvents(summary.events);
+        },
+        onReset: () => refresh(true, true),
+        onError: error => {
+            console.error('[Multihog] Committed lifecycle refresh failed:', error);
+            toastr.error(error.message, 'Committed state refresh');
+        },
+    });
+    window.addEventListener('pagehide', () => feed.stop());
+    window.addEventListener('pageshow', () => feed.start());
+    feed.start();
+}
+
 runtimeState.applyServerRunSnapshot = createServerRunSync({
     getActiveChatId: getActiveDatabaseCampaignId,
-    refreshCampaign: refreshDatabaseCampaign,
-    onCampaignRefreshed: applyServerCampaignRefresh,
     setTrackerBusy: (busy) => {
         updateStatusIndicator(busy ? 'running' : 'active');
         if (!busy) updatePanelStatus();
@@ -2600,7 +2574,6 @@ runtimeState.applyServerRunSnapshot = createServerRunSync({
         runtimeState.serverAgentRunning = busy;
         updateAgentStatusIndicator(isRouterRunning());
     },
-    onRefreshError: error => console.warn('[Multihog] Could not adopt server turn state:', error),
 });
 runtimeState.runStateModelPass = runStateModelPass;
 runtimeState.resetRouterAutoTick = resetRouterAutoTick;
@@ -4833,7 +4806,7 @@ export const multihogReady = (async function init() {
     closeSettingsOverlay();
 
     const ctx = SillyTavern.getContext();
-    const { eventSource, event_types, renderExtensionTemplateAsync } = ctx;
+    const { renderExtensionTemplateAsync } = ctx;
     let _runPromptDefaultsDialog = null;
     let _runPromptDefaultsStartupAction = null;
 
@@ -4844,10 +4817,11 @@ export const multihogReady = (async function init() {
             chatId: ctx.chatId || ctx.getCurrentChatId?.() || null,
             onStatus: syncPersistenceSafetyWarning,
         });
-        installDatabaseChatChangeGuard(saveSettings);
+        installDatabaseChatChangeGuard(flushAdventureCompanionForChat);
     } catch (error) {
         console.error('[RPG Tracker] SQLite state initialization failed:', error);
         syncPersistenceSafetyWarning({ unsafe: true });
+        throw error;
     }
 
     configureRuntimeActions({
@@ -6292,41 +6266,10 @@ export const multihogReady = (async function init() {
             }
         });
 
-        // ─── Event Hooks ───
-        const shouldStripOldCyoaChoices = () => {
-            const fresh = getSettings();
-            // Strip superseded choice lists whenever CYOA Mode is configured on,
-            // even if the master power toggle is off — leftover choices in history
-            // should not keep steering the model after power-down.
-            return isEffectiveSectionEnabled('CYOA_mode', fresh)
-                && fresh.cyoaConfig?.stripOldChoicesFromPrompt !== false;
-        };
-        if (event_types.CHAT_COMPLETION_PROMPT_READY) {
-            eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, (eventData) => {
-                if (!shouldStripOldCyoaChoices() || !Array.isArray(eventData?.chat)) return;
-                replacePromptArray(eventData.chat, stripSupersededChoicesFromChatPrompt(eventData.chat));
-            });
-        }
-        if (event_types.GENERATE_BEFORE_COMBINE_PROMPTS) {
-            eventSource.on(event_types.GENERATE_BEFORE_COMBINE_PROMPTS, (eventData) => {
-                if (!shouldStripOldCyoaChoices() || !Array.isArray(eventData?.finalMesSend)) return;
-                replacePromptArray(eventData.finalMesSend, stripSupersededChoicesFromTextPromptMessages(eventData.finalMesSend));
-            });
-        }
-        if (event_types.MESSAGE_EDITED) eventSource.on(event_types.MESSAGE_EDITED, handleRelationshipSwipeChange);
-        if (event_types.MESSAGE_SWIPED) eventSource.on(event_types.MESSAGE_SWIPED, handleRelationshipSwipeChange);
-
-        // ─── Chat Link ───
-        // Bootstrap: restore state for whichever chat is already open (before CHAT_CHANGED can fire).
+        // Core navigation and committed SQLite events are the first-party lifecycle.
         sanitizeRouterState(settings);
-        const bootChatId = ctx.chatId || ctx.getCurrentChatId?.() || null;
+        const bootChatId = getActiveDatabaseCampaignId();
         runtimeState.currentChatId = bootChatId;
-        eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
-        if (event_types.CHAT_RENAMED) {
-            eventSource.on(event_types.CHAT_RENAMED, (detail) => {
-                onChatRenamedMigrate(detail || {});
-            });
-        }
         if (bootChatId && settings.chatLinkEnabled) {
             loadChatState(bootChatId);
             if (settings.chatSetupLinkEnabled) {
@@ -8253,7 +8196,7 @@ RULES:
             });
         }
 
-        function finalizeCyoaNarratorRender({ stopped = false } = {}) {
+        function finalizeCyoaNarratorRender() {
             setCyoaGenerating(false);
             updateCyoaStyle();
             const latest = document.querySelector('#chat .mes:last-child');
@@ -8262,21 +8205,17 @@ RULES:
         runtimeState.finalizeCyoaNarratorRender = finalizeCyoaNarratorRender;
 
         registerMessageRenderHandler(({ messageElement, streaming, generationUpdate }) => {
-            if (generationUpdate && !streaming) setCyoaGenerating(false);
+            if (generationUpdate) setCyoaGenerating(Boolean(streaming));
             updateCyoaStyle();
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
         });
 
-        if (event_types.GENERATION_STARTED) {
-            eventSource.on(event_types.GENERATION_STARTED, (...args) => {
-                // ST passes dryRun as the last arg — ignore prompt-build dry runs
-                const dryRun = args.length ? args[args.length - 1] : false;
-                if (dryRun === true) return;
-                setCyoaGenerating(true);
-            });
-        }
-        eventSource.on(event_types.GENERATION_ENDED, () => finalizeCyoaNarratorRender());
-        eventSource.on(event_types.GENERATION_STOPPED, () => finalizeCyoaNarratorRender({ stopped: true }));
+        handleCommittedGenerationEvents = events => {
+            for (const event of events) {
+                if (event.type === 'generation:queued' || event.type === 'generation:streaming') setCyoaGenerating(true);
+                if (event.type === 'generation:finalized' || event.type === 'generation:failed') finalizeCyoaNarratorRender();
+            }
+        };
         updateCyoaStyle();
         cyoaBindChoiceButtons();
 
@@ -10706,6 +10645,7 @@ RULES:
         return result;
     };
 
+    startCommittedLifecycleFeed();
 })();
 
 /**

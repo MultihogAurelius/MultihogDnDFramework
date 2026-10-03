@@ -49,3 +49,12 @@ export async function flushFirstPartyMultihogState() {
     const store = await import('../extensions/multihog/src/state/sqlite-state-store.js');
     await store.flushStateSaves();
 }
+
+/** Core navigation is a UI lifecycle, separate from durable content events. */
+export async function notifyFirstPartyChatOpened(identity) {
+    if (!initialization) return;
+    await initialization;
+    const module = await import('../extensions/multihog/index.js');
+    await module.openCommittedChat(Object.freeze({ chatId: identity.chatId, name: identity.name,
+        revision: identity.revision, state: identity.state }));
+}

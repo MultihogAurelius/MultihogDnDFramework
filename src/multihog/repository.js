@@ -1157,22 +1157,14 @@ export class MultihogRepository {
                     if (!remaining && runStatus === 'streaming') {
                         this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', updated_at = ?,
                         finalized_at = ? WHERE id = ?`).run(now, now, job.run_id);
-                        this.database.prepare(`INSERT INTO multihog_lifecycle_events(
-                        event_type, chat_id, generation_id, component_revisions_json,
-                        mutation_id, payload_json, committed_at
-                    ) VALUES ('turn:barrier-satisfied', ?, ?, '{}', ?, '{}', ?)`)
-                            .run(job.chat_id, job.run_id, `job-complete:${job.id}`, now);
+                        this.#recordRunLifecycle(job.run_id, 'turn:barrier-satisfied', `job-complete:${jobId}:${leaseToken}`, {}, now);
                     }
                 } else {
                     this.#failJobWithinTransaction(job, error, now);
                     const failed = this.database.prepare('SELECT status, kind FROM multihog_generation_jobs WHERE id = ?')
                         .get(job.id);
                     if (failed?.kind === 'narrator' && failed.status === 'failed') {
-                        this.database.prepare(`INSERT INTO multihog_lifecycle_events(
-                            event_type, chat_id, generation_id, component_revisions_json,
-                            mutation_id, payload_json, committed_at
-                        ) VALUES ('generation:failed', ?, ?, '{}', ?, ?, ?)`)
-                            .run(job.chat_id, job.run_id, `job-complete:${job.id}`, serialize(error), now);
+                        this.#recordRunLifecycle(job.run_id, 'generation:failed', `job-complete:${jobId}:${leaseToken}`, error, now);
                     }
                 }
                 if (this.database.prepare(`SELECT status FROM multihog_generation_runs WHERE id = ?`)
@@ -1201,6 +1193,21 @@ export class MultihogRepository {
             } });
     }
 
+    #recordRunLifecycle(runId, type, mutationId, payload, now) {
+        const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(runId);
+        if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+        recordLifecycleEvent(this.database, {
+            type, chatId: run.chat_id, generationId: run.id,
+            messageId: run.assistant_message_id || run.user_message_id || null,
+            variantId: run.selected_variant_id || null,
+            chatRevision: Number(this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(run.chat_id)?.revision || 0),
+            componentRevisions: Object.fromEntries(this.database.prepare(`SELECT component_name, revision
+                FROM multihog_components WHERE (scope_type = 'global' AND scope_id = 'current')
+                OR (scope_type = 'campaign' AND scope_id = ?)`).all(run.chat_id)
+                .map(row => [row.component_name, Number(row.revision)])), mutationId, payload, now,
+        });
+    }
+
     recordGenerationEvent({ runId, type, mutationId, payload = {} }) {
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         const eventType = String(type || '').trim();
@@ -1210,13 +1217,7 @@ export class MultihogRepository {
                 const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
                 if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
                 const now = Date.now();
-                this.database.prepare(`INSERT INTO multihog_lifecycle_events(
-                    event_type, chat_id, generation_id, chat_revision, component_revisions_json,
-                    mutation_id, payload_json, committed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-                    .run(eventType, run.chat_id, run.id, Number(this.database.prepare(
-                        'SELECT revision FROM chats WHERE id = ?').get(run.chat_id)?.revision || 0),
-                    run.input_revisions_json, mutationId, serialize(payload), now);
+                this.#recordRunLifecycle(run.id, eventType, mutationId, payload, now);
                 return { runId: run.id, type: eventType };
             } });
     }
@@ -1240,11 +1241,8 @@ export class MultihogRepository {
                     .run(serialize(payload), now, job.id);
                 this.database.prepare(`UPDATE multihog_generation_runs SET status = 'awaiting_client_tool', updated_at = ?
                     WHERE id = ?`).run(now, job.run_id);
-                this.database.prepare(`INSERT INTO multihog_lifecycle_events(
-                    event_type, chat_id, generation_id, component_revisions_json,
-                    mutation_id, payload_json, committed_at
-                ) VALUES ('generation:awaiting-client-tool', ?, ?, '{}', ?, ?, ?)`)
-                    .run(job.chat_id, job.run_id, `job-client-tool:${job.id}`, serialize({ toolCall: { name: toolCall.name } }), now);
+                this.#recordRunLifecycle(job.run_id, 'generation:awaiting-client-tool', `job-client-tool:${jobId}:${leaseToken}`,
+                    { toolCall: { name: toolCall.name } }, now);
                 return { runId: job.run_id, toolCall: { name: toolCall.name } };
             } });
         return { ...result, run: this.getGenerationRun(result.runId) };
@@ -1374,8 +1372,9 @@ export class MultihogRepository {
 
     abortGeneration(runId) {
         const now = Date.now();
+        const mutationId = `generation-abort:${crypto.randomUUID()}`;
         const result = commitGenerationMutation(this, {
-            mutationId: `generation-abort:${crypto.randomUUID()}`,
+            mutationId,
             request: { action: 'generation.abort', runId }, apply: () => {
                 const run = this.getGenerationRun(runId);
                 if (run.selectedVariantId && run.jobs.some(job => job.required
@@ -1392,6 +1391,7 @@ export class MultihogRepository {
                 if (draft?.draft_id) {
                     this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
                 }
+                if (result.changes) this.#recordRunLifecycle(runId, 'generation:failed', mutationId, { status: 'aborted' }, now);
                 this.#maintainGenerationHistoryWithinTransaction(now, runId);
                 return { aborted: Boolean(result.changes) };
             } });

@@ -9,7 +9,6 @@ export const runtimeState = {
     serverAgentRunning: false,
     applyServerRunSnapshot: null,
     currentChatId: null,
-    pendingUnseenChatReset: null,
     historyViewIndex: -1,
     dungeonMapHistoryOverlay: null,
     liveDungeonMapBackup: null,

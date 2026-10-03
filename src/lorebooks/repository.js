@@ -33,7 +33,6 @@ const SCOPE_STATE_KEYS = Object.freeze([
 ]);
 const SCOPE_ID_PATTERN = /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/;
 const PUBLIC_ID_PATTERN = /^([A-Z][A-Z0-9_]{0,31}):([1-9]\d*)$/;
-const STOCK_PREFIXES = new Set(['NPC', 'LOC', 'FAC', 'QUEST', 'EVENT', 'WORLD']);
 const LORE_RECOVERY_TABLES = Object.freeze([
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
     'lorebooks', 'projection_tombstones', 'user_commit_ledger',
@@ -936,10 +935,13 @@ export class LorebookRepository {
     }
 
     clearHistory(scopeId = 'global') {
+        const scope = String(scopeId || 'global');
+        const mutationId = `lore:history-clear:${crypto.randomUUID()}`;
         const response = this.#recoveryTransaction(() => {
-            const result = this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(String(scopeId || 'global'));
+            const result = this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scope);
+            if (Number(result.changes)) this.#recordLoreChange({ scopeId: scope, mutationId, action: 'history.clear', now: Date.now() });
             return { cleared: Number(result.changes) };
-        });
+        }, mutationId);
         this.database.exec('PRAGMA incremental_vacuum');
         return response;
     }
@@ -947,13 +949,19 @@ export class LorebookRepository {
     deleteScope(scopeId) {
         const scope = String(scopeId || '').trim();
         if (!scope) throw new TypeError('scopeId is required.');
+        const mutationId = `lore:scope-delete:${crypto.randomUUID()}`;
         return this.#recoveryTransaction(() => {
+            const bookIds = this.database.prepare('SELECT lorebook_id FROM scope_books WHERE scope_id = ?').all(scope)
+                .map(row => Number(row.lorebook_id));
             this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scope);
             this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id = ?').run(scope);
             this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scope);
             const state = this.database.prepare('DELETE FROM scope_state WHERE scope_id = ?').run(scope);
+            if (bookIds.length || Number(state.changes)) this.#recordLoreChange({
+                scopeId: scope, mutationId, bookIds, action: 'scope.delete', now: Date.now(),
+            });
             return { deleted: Number(state.changes) > 0 };
-        });
+        }, mutationId);
     }
 
     undoHistory(scopeId = 'global') {
@@ -978,6 +986,10 @@ export class LorebookRepository {
         const target = redo ? changeSet.after : changeSet.before;
         const affected = new Set();
         const now = Date.now();
+        const eventDetails = { action: redo ? 'history.redo' : 'history.undo', bookIds: new Set(),
+            scopeIds: new Set([scopeId]), entryIds: new Set([
+                ...Object.keys(changeSet.before.entries || {}), ...Object.keys(changeSet.after.entries || {}),
+            ]) };
         const result = this.#projectedTransaction(() => {
             const bookNames = new Set([
                 ...Object.keys(changeSet.before.books || {}), ...Object.keys(changeSet.after.books || {}),
@@ -1020,6 +1032,7 @@ export class LorebookRepository {
                 if (target.books?.[name]) continue;
                 const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
                 if (!book) continue;
+                this.#captureBookEvent(eventDetails, Number(book.id));
                 this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
                     ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(safeBookFilename(name), now);
                 this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
@@ -1038,7 +1051,7 @@ export class LorebookRepository {
                 affectedIds: [...entryIds], undoAvailable: true,
                 scopeState: this.getScopeState(scopeId),
             };
-        }, affected);
+        }, affected, '', eventDetails);
         return result;
     }
 

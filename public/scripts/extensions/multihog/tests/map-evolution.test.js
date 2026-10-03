@@ -1043,7 +1043,7 @@ describe('Map Evolution', () => {
         expect(hooks).not.toContain('await maybeRunWorldProgression()');
         expect(hooks).not.toContain('await maybeRunMapEvolution()');
         expect(hooks).not.toContain('groundMapsAfterWorldProgression');
-        expect(hooks).toContain('maybeRollbackMapEvolutionForSwipe');
+        expect(hooks).not.toContain('maybeRollbackMapEvolutionForSwipe');
         expect(hooks).toContain('stopMapEvolutionPass()');
 
         expect(settingsMarkup).toContain('<b>Map Evolution</b>');

@@ -54,6 +54,9 @@ let ownedFieldGeneration = null;
 let removeStartupReadyListener = null;
 let dirty = false;
 let failed = null;
+let revisionConflict = null;
+let bootstrapEventCursor = 0;
+let campaignLoadEpoch = 0;
 let statusListener = () => {};
 const managedMedia = new Map();
 
@@ -246,6 +249,7 @@ async function externalizePanelBackgroundImages(settings) {
 }
 
 async function postOperations(url, operations, expectedRevision, extra = {}) {
+    if (revisionConflict) throw revisionConflict;
     appStateClient.beginWrite();
     try {
         const response = await appStateClient.post(url, {
@@ -494,6 +498,20 @@ export async function initializeSqliteStateStore(options) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.global) throw new Error(data.error || 'Multihog database bootstrap failed.');
 
+    if (revisionConflict) {
+        // Explicit re-bootstrap after a conflict is a reload, not a rebase.
+        clearTimeout(memoTimer);
+        clearTimeout(draftTimer);
+        clearTimeout(ownedFieldTimer);
+        memoTimer = draftTimer = ownedFieldTimer = null;
+        pendingMemo = pendingSnapshot = null;
+        pendingOwnedFields.clear();
+        pendingDraftFields.clear();
+        campaignQueues.clear();
+        globalQueue = Promise.resolve();
+        dirty = false;
+    }
+
     const runtime = applyTopLevelOverrides(buildDefaultSettings(), data.global.value || {});
     delete runtime.chatStates;
     delete runtime.chatStateProjectionOwner;
@@ -502,6 +520,9 @@ export async function initializeSqliteStateStore(options) {
     if (!runtime.lorebookScopeId) runtime.lorebookScopeId = requestedChatId;
     await loadLoreScope(runtime);
     runtimeSettings = runtime;
+    revisionConflict = null;
+    failed = null;
+    bootstrapEventCursor = Number(data.eventCursor || 0);
     activeCampaignId = requestedChatId;
     globalRevision = Number(data.global.revision);
     globalValue = clone(data.global.value || {});
@@ -840,15 +861,19 @@ export async function flushStateSaves() {
 
 export async function ensureDatabaseCampaignLoaded(chatId) {
     const id = String(chatId || '');
-    if (!id) return false;
     if (id === activeCampaignId) return true;
+    const epoch = ++campaignLoadEpoch;
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign load failed.');
-    applyCampaignState(runtimeSettings, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) },
+    const next = {};
+    applyCampaignState(next, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) },
         globalValue.cyoaVisualConfig);
-    if (!runtimeSettings.lorebookScopeId) runtimeSettings.lorebookScopeId = id;
-    await loadLoreScope(runtimeSettings);
+    if (!next.lorebookScopeId) next.lorebookScopeId = id;
+    await loadLoreScope(next);
+    if (epoch !== campaignLoadEpoch) return false;
+    applyCampaignState(runtimeSettings, next, globalValue.cyoaVisualConfig);
+    applyLoreScope(runtimeSettings, { value: next, revision: next.__lorebookScopeRevision });
     activeCampaignId = id;
     campaignValues = Object.fromEntries(Object.entries(data.campaign || {})
         .map(([component, document]) => [component, clone(document?.value || {})]));
@@ -862,34 +887,66 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
 
 /**
  * Adopt campaign components, normalized history, and lore scope committed by
- * server-owned jobs. A field with an unsaved local edit keeps its live value;
- * its queued write then lands against the adopted revision.
+ * server-owned jobs. Overlapping unacknowledged edits fail closed; never
+ * silently rebase a pending write onto the server's newer revision.
  */
-export async function refreshDatabaseCampaign(chatId) {
+export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, force = false } = {}) {
     const id = String(chatId || '');
     const unchanged = { refreshed: false, components: [], loreScopeChanged: false };
-    if (!id || id !== activeCampaignId) return unchanged;
-    if (drainPromise) await drainPromise.catch(() => {});
-    await Promise.all([...campaignQueues.values()].map(queue => queue.catch(() => {})));
+    if (id !== activeCampaignId) return unchanged;
+    const epoch = campaignLoadEpoch;
+    if (revisionConflict) throw revisionConflict;
+    if (drainPromise) await drainPromise;
+    await Promise.all([...campaignQueues.values(), globalQueue]);
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign refresh failed.');
     const loreScope = await fetchLoreScope(runtimeSettings);
-    if (id !== activeCampaignId) return unchanged;
+    // An owned-field save may have started while these reads were in flight.
+    // Wait for its acknowledgement before comparing, never overwrite its newer revision.
+    await Promise.all([...campaignQueues.values(), globalQueue]);
+    if (id !== activeCampaignId || epoch !== campaignLoadEpoch) return unchanged;
 
     const pending = new Set([
-        ...[...pendingOwnedFields.entries()].filter(([, field]) => field.chatId === id).map(([key]) => key),
-        ...pendingDraftFields.keys(),
-        ...(pendingMemo || memoTimer ? ['currentMemo'] : []),
+        ...[...pendingOwnedFields.entries()].filter(([, field]) => !field.chatId || field.chatId === id).map(([key]) => key),
+        ...[...pendingDraftFields.entries()].filter(([, field]) => field.chatId === id).map(([key]) => key),
+        ...(pendingMemo?.chatId === id ? ['currentMemo'] : []),
     ]);
     const defaults = buildDefaultSettings();
+    const incomingGlobalRevision = Number(data.global?.revision || 0);
+    const globalChanged = includeGlobal && (force ? incomingGlobalRevision !== globalRevision : incomingGlobalRevision > globalRevision);
+    const changed = Object.entries(data.campaign || {}).filter(([component, document]) => force
+        || Number(document?.revision || 0) > Number(campaignRevisions.get(component) || 0));
+    const overlaps = pendingSnapshot || changed.some(([component]) => componentKeys(component).some(key => pending.has(key)))
+        || (globalChanged && [...pending].some(key => !campaignComponentForKey(key)));
+    if (overlaps && (changed.length || globalChanged)) {
+        revisionConflict = new Error('Committed state changed while local edits were pending. Reload before editing.');
+        revisionConflict.code = 'REVISION_CONFLICT';
+        failed = revisionConflict;
+        statusListener({ unsafe: true, error: failed.message });
+        // This is a read-side conflict, not a failed write: don't decrement the write counter.
+        appStateClient.blockWrites?.(revisionConflict);
+        throw revisionConflict;
+    }
+    if (globalChanged) {
+        const next = applyTopLevelOverrides(defaults, data.global.value || {});
+        const excluded = new Set([...CAMPAIGN_STATE_KEYS, ...LORE_SCOPE_STATE_KEYS, ...BROWSER_UI_STATE_KEYS,
+            ...NORMALIZED_HISTORY_STATE_KEYS, 'factoryVersion', 'customizedPaths']);
+        for (const key of new Set([...Object.keys(globalValue), ...Object.keys(next)])) {
+            if (excluded.has(key)) continue;
+            if (next[key] === undefined) delete runtimeSettings[key];
+            else runtimeSettings[key] = clone(next[key]);
+        }
+        globalValue = clone(data.global.value || {});
+        globalRevision = Number(data.global.revision || 0);
+        const visuals = globalValue.cyoaVisualConfig || defaults.cyoaConfig;
+        for (const key of CYOA_VISUAL_CONFIG_KEYS) runtimeSettings.cyoaConfig[key] = clone(visuals[key] ?? defaults.cyoaConfig[key]);
+    }
     const components = [];
-    for (const [component, document] of Object.entries(data.campaign || {})) {
+    for (const [component, document] of changed) {
         const revision = Number(document?.revision || 0);
-        if (revision <= Number(campaignRevisions.get(component) || 0)) continue;
         const value = document?.value || {};
         for (const key of componentKeys(component)) {
-            if (pending.has(key)) continue;
             const next = Object.hasOwn(value, key) ? value[key] : defaults[key];
             if (key === 'cyoaConfig') {
                 const visuals = Object.fromEntries(CYOA_VISUAL_CONFIG_KEYS
@@ -913,22 +970,27 @@ export async function refreshDatabaseCampaign(chatId) {
     }
     const loreScopeChanged = Number(loreScope.revision || 0) !== Number(runtimeSettings.__lorebookScopeRevision || 0);
     if (loreScopeChanged) applyLoreScope(runtimeSettings, loreScope);
-    if (components.length) notifyManagedMainChanged();
-    return { refreshed: Boolean(components.length || loreScopeChanged), components, loreScopeChanged };
+    if (components.length || globalChanged) notifyManagedMainChanged();
+    bootstrapEventCursor = Number(data.eventCursor || 0);
+    return { refreshed: Boolean(components.length || loreScopeChanged || globalChanged), components, loreScopeChanged,
+        ...(includeGlobal ? { globalChanged, eventCursor: bootstrapEventCursor } : {}) };
 }
+
+export function getBootstrapEventCursor() { return bootstrapEventCursor; }
 
 export function getActiveDatabaseCampaignId() { return activeCampaignId; }
 export function isDatabaseCampaignActive(chatId) { return String(chatId || '') === activeCampaignId; }
 
-export function installDatabaseChatChangeGuard(saveCurrent) {
+export function installDatabaseChatChangeGuard(beforeSwitch = async () => {}) {
     appStateClient.registerChatChangeGuard({
         before: async destinationId => {
             const currentId = activeCampaignId;
-            if (currentId && currentId !== destinationId) {
-                await Promise.resolve(saveCurrent(true));
+            if (currentId !== destinationId) {
+                if (currentId) await beforeSwitch(currentId);
                 await flushStateSaves();
             }
-            if (destinationId) await ensureDatabaseCampaignLoaded(destinationId);
+            // The arriving campaign is loaded only by the typed core notification
+            // after its chat load succeeds. A failed chat load cannot publish state.
         },
         after: async () => {},
     });

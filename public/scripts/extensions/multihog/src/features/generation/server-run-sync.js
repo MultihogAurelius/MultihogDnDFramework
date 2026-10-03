@@ -1,6 +1,5 @@
 const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
 const ACTIVE_JOB_STATUSES = new Set(['queued', 'running', 'waiting_retry', 'awaiting_client_tool']);
-const FOREGROUND_JOB_KINDS = new Set(['pre-prompt-context', 'prompt-snapshot', 'narrator']);
 const TRACKER_JOB_KINDS = new Set(['state-tracker']);
 const AGENT_JOB_KINDS = new Set([
     'lorebook-agent', 'map-updater', 'map-evolution', 'world-progression', 'world-progression-recheck',
@@ -10,77 +9,38 @@ function hasActiveJob(jobs, kinds) {
     return jobs.some(job => kinds.has(job?.kind) && ACTIVE_JOB_STATUSES.has(job?.status));
 }
 
-/**
- * Mirrors a server-owned turn into the panels. Busy indicators follow the
- * post-turn job statuses, and campaign state is re-read after every job that
- * can commit it, so the tracker updates without a page reload. Panels are
- * notified after each refresh even when nothing changed, because countdowns
- * derived from the chat still advance.
- */
-export function createServerRunSync({
-    getActiveChatId,
-    refreshCampaign,
-    onCampaignRefreshed,
-    setTrackerBusy,
-    setAgentBusy,
-    onRefreshError = () => {},
-}) {
-    const succeededByRun = new Map();
-    const finishedRuns = new Set();
+/** Status is not evidence of a state commit. Only the committed feed adopts state. */
+export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentBusy }) {
+    let activeChatId = String(getActiveChatId() || '');
     let trackerBusy = false;
     let agentBusy = false;
-    let refreshChain = Promise.resolve();
-    let refreshQueued = false;
-
+    const seen = new Map();
     const setBusy = (tracker, agent) => {
-        if (tracker !== trackerBusy) {
-            trackerBusy = tracker;
-            setTrackerBusy(tracker);
-        }
-        if (agent !== agentBusy) {
-            agentBusy = agent;
-            setAgentBusy(agent);
-        }
+        if (tracker !== trackerBusy) { trackerBusy = tracker; setTrackerBusy(tracker); }
+        if (agent !== agentBusy) { agentBusy = agent; setAgentBusy(agent); }
     };
-
-    const requestRefresh = (chatId) => {
-        if (refreshQueued) return refreshChain;
-        refreshQueued = true;
-        refreshChain = refreshChain.then(async () => {
-            refreshQueued = false;
-            if (chatId !== String(getActiveChatId() || '')) return;
-            const result = await refreshCampaign(chatId);
-            if (chatId === String(getActiveChatId() || '')) {
-                await onCampaignRefreshed(result || { refreshed: false, components: [], loreScopeChanged: false });
-            }
-        }).catch(onRefreshError);
-        return refreshChain;
+    const reset = () => {
+        activeChatId = String(getActiveChatId() || '');
+        seen.clear();
+        setBusy(false, false);
     };
-
-    return function applyServerRunSnapshot(run) {
-        const runId = String(run?.id || '');
-        const chatId = String(run?.chatId || '');
-        if (!runId || !chatId) return undefined;
-        if (chatId !== String(getActiveChatId() || '')) {
-            succeededByRun.delete(runId);
-            setBusy(false, false);
-            return undefined;
-        }
-        if (finishedRuns.has(runId)) return undefined;
+    function applyServerRunSnapshot(run) {
+        if (activeChatId !== String(getActiveChatId() || '')) reset();
+        if (!run?.id || !run?.chatId || run.chatId !== activeChatId) return;
+        const previous = seen.get(run.id);
+        const updatedAt = Number(run.updatedAt || 0);
+        if (previous && (updatedAt < previous.updatedAt
+            || (updatedAt === previous.updatedAt && previous.terminal))) return;
+        const terminal = TERMINAL_RUN_STATUSES.has(run.status);
         const jobs = Array.isArray(run.jobs) ? run.jobs : [];
-        const terminal = TERMINAL_RUN_STATUSES.has(String(run.status || ''));
-        setBusy(!terminal && hasActiveJob(jobs, TRACKER_JOB_KINDS), !terminal && hasActiveJob(jobs, AGENT_JOB_KINDS));
-
-        const succeeded = succeededByRun.get(runId) || new Set();
-        let committed = false;
-        for (const job of jobs) {
-            if (FOREGROUND_JOB_KINDS.has(job?.kind) || job?.status !== 'succeeded' || succeeded.has(job.id)) continue;
-            succeeded.add(job.id);
-            committed = true;
-        }
-        succeededByRun.delete(runId);
-        if (terminal) finishedRuns.add(runId);
-        else succeededByRun.set(runId, succeeded);
-        return committed || terminal ? requestRefresh(chatId) : undefined;
-    };
+        seen.delete(run.id);
+        seen.set(run.id, { updatedAt, terminal,
+            tracker: !terminal && hasActiveJob(jobs, TRACKER_JOB_KINDS),
+            agent: !terminal && hasActiveJob(jobs, AGENT_JOB_KINDS) });
+        while (seen.size > 128) seen.delete(seen.keys().next().value);
+        const states = [...seen.values()];
+        setBusy(states.some(state => state.tracker), states.some(state => state.agent));
+    }
+    applyServerRunSnapshot.reset = reset;
+    return applyServerRunSnapshot;
 }

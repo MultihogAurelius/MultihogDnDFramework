@@ -11,6 +11,8 @@ const { initializeAppStateRoot, closeAppStateRepository } = await import('../src
 const { initializeChatStateRoot, closeChatStateRepository } = await import('../src/chat-state/registry.js');
 const { initializeMultihogRoot, closeMultihogRepository } = await import('../src/multihog/registry.js');
 const { router } = await import('../src/endpoints/generation.js');
+const { router: multihogRouter } = await import('../src/endpoints/multihog.js');
+const { createLifecycleFeed } = await import('../public/scripts/multihog/lifecycle-client.js');
 
 /** Real HTTP routes, SQLite repositories, worker, and SSE; no production user data. */
 describe('generation HTTP restart and reconnect acceptance', () => {
@@ -73,6 +75,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         app.use(express.json());
         app.use((request, _response, next) => { request.user = { directories }; next(); });
         app.use('/api/generation', router);
+        app.use('/api/multihog', multihogRouter);
         server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
         url = `http://127.0.0.1:${server.address().port}/api/generation`;
     });
@@ -89,6 +92,50 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         return post('/start', { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
+
+    test('the real lifecycle route and browser subscriber adopt commits and reload on retention gaps', async () => {
+        const base = url.replace(/\/generation$/, '/multihog');
+        const bootstrap = async () => {
+            const response = await fetch(`${base}/bootstrap`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chatId: chat.chatId }) });
+            expect(response.status).toBe(200);
+            return response.json();
+        };
+        const initial = await bootstrap();
+        const adopted = [];
+        let reset = 0;
+        const subscriber = createLifecycleFeed({ cursor: initial.eventCursor, schedule: () => 0,
+            readPage: async after => {
+                const response = await fetch(`${base}/events?after=${after}`);
+                expect(response.headers.get('cache-control')).toBe('no-store');
+                return response.json();
+            },
+            onEvents: events => adopted.push(...events),
+            onReset: async () => { reset++; return (await bootstrap()).eventCursor; },
+            onError: error => { throw error; },
+        });
+        subscriber.start();
+        const committed = await fetch(`${base}/global/commit`, { method: 'POST',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: 0,
+                mutationId: 'http-config', operations: [{ type: 'set', path: 'enabled', value: false }] }) });
+        expect(committed.status).toBe(200);
+        await subscriber.poll();
+        await subscriber.poll();
+        expect(adopted.map(event => event.mutationId)).toEqual(['http-config']);
+        expect(adopted[0]).toMatchObject({ type: 'global:changed', componentRevisions: { 'global-config': 1 } });
+        const invalid = await fetch(`${base}/events?after=-1`);
+        expect(invalid.status).toBe(400);
+        const insert = multihog.database.prepare(`INSERT INTO multihog_lifecycle_events(event_type, mutation_id, committed_at)
+            VALUES ('fixture:older', ?, 1)`);
+        for (let index = 0; index < 2_005; index++) insert.run(`fixture:${index}`);
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 1,
+            mutationId: 'http-retention', operations: [{ type: 'set', path: 'enabled', value: true }] });
+        await subscriber.poll();
+        expect(reset).toBe(1);
+        expect(subscriber.cursor).toBe(multihog.eventCursor());
+        expect(adopted.map(event => event.mutationId)).toEqual(['http-config']);
+        subscriber.stop();
+    });
 
     test('disconnect, worker restart, and SSE reconnect publish one canonical reply and finish its barrier', async () => {
         const queued = await queue();

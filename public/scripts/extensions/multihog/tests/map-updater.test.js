@@ -371,7 +371,7 @@ describe('Map Updater', () => {
         expect(updaterLib).toContain('export function resolveMapUpdaterStoryWindow');
         expect(updaterLib).toContain('export const BUILDING_POPULATION_MIN_LOOKBACK_TURNS = 10');
         expect(updaterLib).toContain('PARTY_CREATURE_MUST_BE_REMOVED');
-        expect(hooks).toContain('maybeRollbackMapUpdaterForSwipe');
+        expect(hooks).not.toContain('maybeRollbackMapUpdaterForSwipe');
         expect(hooks).not.toContain('mapUpdaterLastSiteRoot');
         expect(hooks).not.toContain("trigger: 'site_exit'");
         expect(hooks).not.toContain('maybeRunMapEvolution');

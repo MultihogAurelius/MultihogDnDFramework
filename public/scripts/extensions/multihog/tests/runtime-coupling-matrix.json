@@ -3557,34 +3557,22 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:onchatchanged:currentChatId:reader:0",
+      "id": "runtime-state:index-js:opencommittedchat:currentChatId:reader:1",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || null);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:onchatchanged:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
+      "enclosingName": "openCommittedChat",
       "symbol": "currentChatId",
       "role": "reader",
       "feature": "Application entry: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId;",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:onchatchanged:currentChatId:writer:0",
+      "id": "runtime-state:index-js:opencommittedchat:currentChatId:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
+      "enclosingName": "openCommittedChat",
       "symbol": "currentChatId",
       "role": "writer",
       "feature": "Application entry: Loaded chat identity",
@@ -3593,22 +3581,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:onchatchanged:pendingUnseenChatReset:writer:0",
+      "id": "runtime-state:index-js:opencommittedchat:stateController:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
-      "symbol": "pendingUnseenChatReset",
-      "role": "writer",
-      "feature": "Application entry: Pending unseen-chat reset token",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.pendingUnseenChatReset = null;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:onchatchanged:stateController:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
+      "enclosingName": "openCommittedChat",
       "symbol": "stateController",
       "role": "reader",
       "feature": "Application entry: In-flight tracker AbortController",
@@ -3617,10 +3593,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:onchatchanged:stateController:reader:1",
+      "id": "runtime-state:index-js:opencommittedchat:stateController:reader:1",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
+      "enclosingName": "openCommittedChat",
       "symbol": "stateController",
       "role": "reader",
       "feature": "Application entry: In-flight tracker AbortController",
@@ -3629,22 +3605,10 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:index-js:onchatchanged:currentChatId:writer:1",
+      "id": "runtime-state:index-js:opencommittedchat:hasActiveDungeonMap:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
-      "symbol": "currentChatId",
-      "role": "writer",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId = resolvedId;",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:onchatchanged:hasActiveDungeonMap:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "onChatChanged",
+      "enclosingName": "openCommittedChat",
       "symbol": "hasActiveDungeonMap",
       "role": "writer",
       "feature": "Application entry: Whether the live scene has a dungeon map",
@@ -5369,18 +5333,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:narrative-hooks-js:applymemoswiperollback:updateUiMemo:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/narrative-hooks.js",
-      "enclosingName": "applyMemoSwipeRollback",
-      "symbol": "updateUiMemo",
-      "role": "reader",
-      "feature": "Narrative hooks: Write tracker memo into the UI",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.updateUiMemo(targetMemo)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:narrative-hooks-js:applystatetrackerrelationshipcommands:currentChatId:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/narrative-hooks.js",
@@ -5582,18 +5534,6 @@
       "feature": "Runtime state declarations: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "currentChatId:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:pendingUnseenChatReset:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "pendingUnseenChatReset",
-      "role": "writer",
-      "feature": "Runtime state declarations: Pending unseen-chat reset token",
-      "owningController": "chat-session",
-      "sourceMatch": "pendingUnseenChatReset:",
       "occurrenceIndex": 0
     },
     {
@@ -6098,18 +6038,6 @@
       "feature": "Campaign branching: Flush in-progress memo edits",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.flushRawMemoChanges()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-features-chat-chat-rename-migrate-js:onchatrenamedmigrate:currentChatId:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-rename-migrate.js",
-      "enclosingName": "onChatRenamedMigrate",
-      "symbol": "currentChatId",
-      "role": "writer",
-      "feature": "Chat rename migration: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId = stableId;",
       "occurrenceIndex": 0
     },
     {
@@ -8019,6 +7947,30 @@
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.applyServerRunSnapshot?.(run))",
       "occurrenceIndex": 0
+    },
+    {
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "openCommittedChat",
+      "symbol": "applyServerRunSnapshot",
+      "role": "reader",
+      "sourceMatch": "runtimeState.applyServerRunSnapshot.reset();",
+      "occurrenceIndex": 0,
+      "id": "runtime-state:index-js:opencommittedchat:applyServerRunSnapshot:reader:0",
+      "feature": "Core chat session: immutable navigation and status reset",
+      "owningController": "chat-session"
+    },
+    {
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "openCommittedChat",
+      "symbol": "updateUiMemo",
+      "role": "reader",
+      "sourceMatch": "runtimeState.updateUiMemo(s.currentMemo || '')",
+      "occurrenceIndex": 0,
+      "id": "runtime-state:index-js:opencommittedchat:updateUiMemo:reader:0",
+      "feature": "Core chat session: immutable navigation and status reset",
+      "owningController": "chat-session"
     }
   ]
 }

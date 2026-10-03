@@ -4,6 +4,8 @@ import {
     flushStateSaves,
     getRuntimeSettings,
     initializeSqliteStateStore,
+    ensureDatabaseCampaignLoaded,
+    installDatabaseChatChangeGuard,
     refreshDatabaseCampaign,
     saveCampaignFields,
     saveMemoDocument,
@@ -28,15 +30,16 @@ describe('server-committed campaign refresh', () => {
         vi.spyOn(appStateClient, 'beginWrite').mockImplementation(() => {});
         vi.spyOn(appStateClient, 'finishWrite').mockImplementation(() => {});
         vi.spyOn(appStateClient, 'failWrite').mockImplementation(() => {});
+        vi.spyOn(appStateClient, 'blockWrites').mockImplementation(() => {});
         vi.spyOn(appStateClient, 'markMultihogLoaded').mockImplementation(() => {});
         vi.spyOn(appStateClient, 'onStartupReady').mockImplementation(() => () => {});
         vi.spyOn(appStateClient, 'post').mockImplementation(async (url, body) => {
             requests.push({ url, body });
             if (url === '/api/multihog/bootstrap') {
                 return json({
-                    global: { revision: 0, value: {} },
-                    campaign: structuredClone(server.campaign),
-                    history: structuredClone(server.history),
+                    global: structuredClone(server.global || { revision: 0, value: {} }),
+                    campaign: body.chatId ? structuredClone(server.campaign) : {},
+                    history: body.chatId ? structuredClone(server.history) : { memoHistory: [], dungeonMapHistory: [] },
                     summary: { campaignCount: 1 },
                 });
             }
@@ -85,19 +88,20 @@ describe('server-committed campaign refresh', () => {
         expect(getRuntimeSettings().currentMemo).toBe('Before');
     });
 
-    it('keeps an unsaved local memo edit and lands it on the adopted revision', async () => {
+    it('keeps an unsaved edit but refuses to rebase it onto a newer committed revision', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-1' });
         getRuntimeSettings().currentMemo = 'Typed locally';
         const pending = saveMemoDocument('Typed locally', 60_000);
         server.campaign.tracker = { revision: 4, value: { currentMemo: 'Server memo', lastDelta: 'new delta' } };
 
-        await refreshDatabaseCampaign('chat-1');
+        await expect(refreshDatabaseCampaign('chat-1')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
 
         expect(getRuntimeSettings().currentMemo).toBe('Typed locally');
-        expect(getRuntimeSettings().lastDelta).toBe('new delta');
-        await flushStateSaves();
-        await pending;
-        expect(server.campaign.tracker).toMatchObject({ revision: 5, value: { currentMemo: 'Typed locally' } });
+        expect(getRuntimeSettings().lastDelta).toBe('old delta');
+        await expect(flushStateSaves()).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        await pending; // Debounce enqueue isn't a persistence acknowledgement; flush owns that boundary.
+        expect(server.campaign.tracker).toMatchObject({ revision: 4, value: { currentMemo: 'Server memo' } });
+        expect(requests.filter(request => request.url === '/api/multihog/campaign/commit')).toEqual([]);
     });
 
     it('adopts lore scope changes committed by the Lorebook Agent', async () => {
@@ -116,5 +120,64 @@ describe('server-committed campaign refresh', () => {
         await expect(refreshDatabaseCampaign('chat-2'))
             .resolves.toEqual({ refreshed: false, components: [], loreScopeChanged: false });
         expect(requests).toHaveLength(before);
+    });
+
+    it('adopts global configuration without replacing campaign or UI-local fields', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        const settings = getRuntimeSettings();
+        server.global = { revision: 1, value: { enabled: false } };
+        const result = await refreshDatabaseCampaign('chat-1', { includeGlobal: true });
+        expect(result.globalChanged).toBe(true);
+        expect(settings.enabled).toBe(false);
+        expect(settings.currentMemo).toBe('Before');
+        server.global = { revision: 2, value: {} };
+        await refreshDatabaseCampaign('chat-1', { includeGlobal: true });
+        expect(settings.enabled).toBe(true);
+    });
+
+    it('does not adopt a refresh response after core navigation, including its global revision', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        const post = appStateClient.post.getMockImplementation();
+        let release;
+        appStateClient.post.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        const refreshing = refreshDatabaseCampaign('chat-1', { includeGlobal: true });
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+        await ensureDatabaseCampaignLoaded('chat-2');
+        release(json({ global: { revision: 1, value: { enabled: false } },
+            campaign: { tracker: { revision: 100, value: { currentMemo: 'Wrong chat' } } } }));
+        await refreshing;
+        expect(getRuntimeSettings().enabled).toBe(true);
+        expect(getRuntimeSettings().currentMemo).toBe('Before');
+        appStateClient.post.mockImplementation(post);
+    });
+
+    it('publishes an arriving campaign only after scope load and rejects a superseded load', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        const post = appStateClient.post.getMockImplementation();
+        let release;
+        appStateClient.post.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        const old = ensureDatabaseCampaignLoaded('chat-2');
+        await ensureDatabaseCampaignLoaded('chat-3');
+        release(json({ global: { revision: 0, value: {} },
+            campaign: { tracker: { revision: 5, value: { currentMemo: 'Delayed wrong chat' } } } }));
+        await old;
+        expect(getRuntimeSettings().currentMemo).toBe('Before');
+        appStateClient.post.mockImplementation(post);
+        await ensureDatabaseCampaignLoaded('');
+        expect(getRuntimeSettings().currentMemo || '').toBe('');
+        expect(getRuntimeSettings().activeRouterKeys || []).toEqual([]);
+    });
+
+    it('the navigation guard flushes the departure but cannot publish a failed arrival', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        let guard;
+        vi.spyOn(appStateClient, 'registerChatChangeGuard').mockImplementation(value => { guard = value; });
+        const departing = vi.fn();
+        installDatabaseChatChangeGuard(departing);
+        const count = requests.length;
+        await guard.before('chat-that-will-fail-to-load');
+        expect(departing).toHaveBeenCalledWith('chat-1');
+        expect(requests).toHaveLength(count);
+        expect(getRuntimeSettings().currentMemo).toBe('Before');
     });
 });

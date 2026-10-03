@@ -7,6 +7,7 @@
  */
 
 import { buildCyoaModeBlock, STATE_MEMO_INJECT_PREAMBLE } from '../extensions/multihog/constants.js';
+import { stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
 import {
     buildDungeonRealityInjection,
     buildMappedSitesInjection,
@@ -16,6 +17,7 @@ import {
 import { buildNarrativeModeTags, hasInjectableNarrativePacing } from '../extensions/multihog/src/state/narrative-pacing.js';
 import {
     isCyoaEnabled,
+    isEffectiveSectionEnabled,
     isLocationMappingEnabled,
     isLorebookAgentRuntimeActive,
 } from '../extensions/multihog/src/state/section-enabled.js';
@@ -369,7 +371,10 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const postHistory = contributions.filter(item => POST_HISTORY_CONTRIBUTION_KINDS.includes(item.kind));
     const userCore = contributions.filter(item => USER_CORE_CONTRIBUTION_KINDS.includes(item.kind));
     if (system.length) messages.push({ role: 'system', content: joinContents(system) });
-    const history = chatMessages(snapshot);
+    const settings = mergeSnapshotSettings(snapshot);
+    const rawHistory = chatMessages(snapshot);
+    const history = isEffectiveSectionEnabled('CYOA_mode', settings) && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
+        ? stripSupersededChoicesFromChatPrompt(rawHistory) : rawHistory;
     const userIndex = lastUserIndex(history);
     if (userCore.length && userIndex >= 0) {
         const original = text(history[userIndex].content) || '[Continue the narrative]';

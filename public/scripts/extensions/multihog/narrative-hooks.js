@@ -7,13 +7,12 @@
  * Imported by: index.js (registration)
  */
 
-import { getSettings, persistRelationshipState, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, applyRelTierBadgeElement, showRelationshipFloatFeedback, getActiveChatId, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
+import { getSettings, persistRelationshipState, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, applyRelTierBadgeElement, showRelationshipFloatFeedback, getActiveChatId } from './state-manager.js';
 import { isCombatActive } from './llm-client.js';
 import { cleanMessageContent } from './memo-processor.js';
-import { runRouterPass, saveSceneToLorebook, getLorebookManifest, rollbackRouterPass, isRouterRunning } from './router.js';
-import { maybeRollbackMapUpdaterForSwipe, stopMapUpdaterPass } from './map-updater.js';
-import { maybeRollbackMapEvolutionForSwipe, stopMapEvolutionPass } from './map-evolution.js';
-import { shiftMemoAndMapHistory } from './src/state/dungeon-map-history.js';
+import { runRouterPass, saveSceneToLorebook, getLorebookManifest, isRouterRunning } from './router.js';
+import { stopMapUpdaterPass } from './map-updater.js';
+import { stopMapEvolutionPass } from './map-evolution.js';
 import { canCommitPassForChat } from './src/state/pass-affinity.js';
 import { recordSchedulerEvent } from './swipe-scheduler-debug.js';
 import { runtimeState } from './src/app/runtime-state.js';
@@ -731,8 +730,6 @@ export function registerDiceSlashCommand() {
 async function fuzzyResolveNpcName(name) {
     const query = name.toLowerCase().trim();
     if (!query) return null;
-
-    const settings = getSettings();
     const manifest = await getLorebookManifest(true); // skipUpdate=true to prevent massive hard drive scan
     if (!manifest || !manifest.length) return null;
 
@@ -790,55 +787,6 @@ async function fuzzyResolveNpcName(name) {
     return bestMatch;
 }
 
-/**
- * Restore the State Tracker memo when the user swipes to a different generation on the
- * last AI message. Uses rpgMemoActiveSwipe (not rpgActiveSwipe) so memo rollback stays
- * independent of the relationship swipe tracker.
- * @returns {{ anyChanged: boolean }}
- */
-function applyMemoSwipeRollback(lastAiMsg, settings) {
-    let anyChanged = false;
-    if (settings.stateTrackerSwipeRollback === false || !lastAiMsg) {
-        return { anyChanged };
-    }
-
-    lastAiMsg.extra = lastAiMsg.extra || {};
-    const swipeId = lastAiMsg.swipe_id ?? 0;
-    const prevSwipeId = lastAiMsg.extra.rpgMemoActiveSwipe ?? lastAiMsg.extra.rpgActiveSwipe;
-
-    if (prevSwipeId !== undefined && prevSwipeId !== swipeId) {
-        let targetMemo = lastAiMsg.extra.rpgMemoResult?.[swipeId];
-        if (typeof targetMemo !== 'string') {
-            targetMemo = lastAiMsg.extra.rpgMemoRollback?.[prevSwipeId] || lastAiMsg.extra.rpgMemoRollback?.[swipeId];
-        }
-
-        if (typeof targetMemo === 'string') {
-            console.log(`[RPG Tracker] State swipe detected (${prevSwipeId}→${swipeId}): restoring memo snapshot.`);
-            recordSchedulerEvent('memo_swipe_rollback', { prevSwipeId, swipeId, targetMemoLen: targetMemo.length });
-            settings.currentMemo = targetMemo;
-
-            if (Array.isArray(settings.memoHistory)) {
-                const baseMemo = lastAiMsg.extra.rpgMemoRollback?.[prevSwipeId] || lastAiMsg.extra.rpgMemoRollback?.[swipeId];
-                if (targetMemo === baseMemo) {
-                    if (settings.memoHistory[0] !== baseMemo) {
-                        shiftMemoAndMapHistory(settings);
-                        if (settings.historyIndex !== undefined && settings.historyIndex > 0) settings.historyIndex--;
-                    }
-                } else {
-                    settings.memoHistory[0] = targetMemo;
-                }
-            }
-
-            if (lastAiMsg.extra.rpgMemoRollback) delete lastAiMsg.extra.rpgMemoRollback[swipeId];
-
-            runtimeState.updateUiMemo(targetMemo);
-            anyChanged = true;
-        }
-    }
-
-    lastAiMsg.extra.rpgMemoActiveSwipe = swipeId;
-    return { anyChanged };
-}
 
 /**
  * Undo/re-apply friendship/affection deltas when the user swipes between generations
@@ -930,176 +878,6 @@ function applyRelationshipSwipeRollback(lastAiMsg, settings) {
     return { anyChanged, bailEarly: false };
 }
 
-/**
- * If the Lorebook Agent's most recent pass ran while `msg` was showing a swipe that is
- * no longer active (i.e. the user swiped away from it), undo that pass and prime the
- * run-every throttle so the agent fires again on the very next generation. This keeps
- * "Run every N msgs" swipe-safe: without it, a discarded swipe's content would still
- * count toward (and advance past) the "since last run" watermark, permanently skipping
- * that segment of the conversation from the agent's view.
- * @param {any} msg - The last AI message, as resolved by the caller.
- */
-async function maybeRollbackRouterPassForSwipe(msg) {
-    if (!msg?.extra || msg.extra.rpgRouterRanForSwipe === undefined) return;
-
-    const currentSwipeId = msg.swipe_id ?? 0;
-    if (msg.extra.rpgRouterRanForSwipe === currentSwipeId) return;
-
-    if (isRouterRunning()) return;
-
-    const settings = getSettings();
-    if (settings.routerSwipeRollback === false) {
-        recordSchedulerEvent('la_swipe_rollback_skipped', {
-            reason: 'setting_disabled',
-            fromSwipe: msg.extra.rpgRouterRanForSwipe,
-            toSwipe: currentSwipeId,
-        });
-        clearRouterSwipeMarkers(msg);
-        return;
-    }
-
-    const runId = msg.extra.rpgRouterRunId;
-    const postWm = msg.extra.rpgRouterPostPassWatermark;
-    const historyIndex = 0;
-
-    console.log(`[RPG Tracker] Lorebook Agent pass was based on abandoned swipe ${msg.extra.rpgRouterRanForSwipe}→${currentSwipeId}; rolling back and re-priming run-every.`);
-    recordSchedulerEvent('la_swipe_rollback_attempt', { historyIndex, runId, fromSwipe: msg.extra.rpgRouterRanForSwipe, toSwipe: currentSwipeId });
-    const ok = await rollbackRouterPass();
-    if (ok) {
-        clearRouterSwipeMarkers(msg);
-        const primeTo = Math.max(0, (settings.routerRunEvery || 1) - 1);
-        setRouterAutoTick(primeTo, 'swipe_la_rollback_prime', { runEvery: settings.routerRunEvery || 1 });
-        recordSchedulerEvent('la_swipe_rollback_ok', { primedTick: primeTo });
-    } else {
-        console.warn('[RPG Tracker] Auto-rollback of Lorebook Agent pass failed; markers kept for retry.');
-        recordSchedulerEvent('la_swipe_rollback_failed', { historyIndex, runId });
-    }
-}
-
-async function maybeRollbackAgentsForSwipe(msg, { lorebook = true } = {}) {
-    const mapRolled = await maybeRollbackMapUpdaterForSwipe(msg);
-    if (mapRolled) {
-        const primeTo = Math.max(0, (getSettings().mapUpdaterRunEvery || 1) - 1);
-        setMapUpdaterAutoTick(primeTo, 'swipe_map_updater_rollback_prime');
-    } else {
-        // Occupancy snapshots earlier in the same turn; restoring evolution after
-        // occupancy rollback would undo that occupancy restore.
-        await maybeRollbackMapEvolutionForSwipe(msg);
-    }
-    if (lorebook) await maybeRollbackRouterPassForSwipe(msg);
-}
-
-function clearRouterSwipeMarkers(msg) {
-    if (!msg?.extra) return;
-    delete msg.extra.rpgRouterRanForSwipe;
-    delete msg.extra.rpgRouterRunId;
-    delete msg.extra.rpgRouterPrePassWatermark;
-    delete msg.extra.rpgRouterPostPassWatermark;
-}
-
-/**
- * Handles memo, relationship, and Lorebook Agent rollback when a message is edited or swiped.
- */
-export async function handleRelationshipSwipeChange(_messageId, { serverOwned = false } = {}) {
-    if (serverOwned) return;
-    if (_rpgIsGenerating) {
-        recordSchedulerEvent('rel_tags_skipped', { reason: 'is_generating' });
-        return;
-    }
-    
-    const settings = getSettings();
-    const ctx = SillyTavern.getContext();
-    const chat = ctx.chat;
-    if (!chat || !chat.length) {
-        console.log('[RPG Tracker] Relationship swipe handler: ABORT - No chat found.');
-        return;
-    }
-
-    // Find the last AI message
-    let lastAiMsg = null;
-    for (let i = chat.length - 1; i >= 0; i--) {
-        if (!chat[i].is_user && !chat[i].is_system) {
-            lastAiMsg = chat[i];
-            break;
-        }
-    }
-    if (!lastAiMsg) {
-        console.log('[RPG Tracker] Relationship swipe handler: ABORT - No last AI message found.');
-        return;
-    }
-
-    if (getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.REGEX) {
-        await applyNarrativeRelationshipRegex(lastAiMsg, settings, ctx);
-        await maybeRollbackAgentsForSwipe(lastAiMsg);
-        return;
-    }
-    
-    // Relationship commands have their own swipe data.  Do not involve the
-    // State Tracker memo rollback here.
-    const relSwipeResult = settings.npcRelationshipBars
-        ? applyRelationshipSwipeRollback(lastAiMsg, settings)
-        : { anyChanged: false };
-    await maybeRollbackAgentsForSwipe(lastAiMsg);
-    if (relSwipeResult.anyChanged) persistRelationshipCommandChanges(ctx, settings);
-    return;
-}
-
-
-/**
- * Original narrator annotation path: parse relationship deltas directly from
- * the newest AI message and apply them to the code-owned NPC relationship data.
- */
-async function applyNarrativeRelationshipRegex(lastAiMsg, settings, ctx) {
-    const swipeResult = applyRelationshipSwipeRollback(lastAiMsg, settings);
-    if (swipeResult.bailEarly) {
-        if (swipeResult.anyChanged) persistRelationshipCommandChanges(ctx, settings);
-        return;
-    }
-
-    const text = cleanMessageContent(lastAiMsg);
-    if (!text) return;
-
-    const swipeId = lastAiMsg.swipe_id ?? 0;
-    const relMax = getNpcRelationshipMax(settings);
-    const relRegex = /\*?\(\s*(friendship|affection)\s*:\s*(.+?)\s+([+-]?\d+)[^)]*\)\*?/gi;
-    let match;
-    let anyChanged = swipeResult.anyChanged;
-
-    while ((match = relRegex.exec(text)) !== null) {
-        const field = match[1].toLowerCase();
-        const npc = match[2].trim();
-        const delta = parseInt(match[3], 10);
-        const rawTag = match[0];
-        if (!npc || !Number.isFinite(delta) || delta === 0) continue;
-        if (lastAiMsg.extra.rpgProcessedTags[swipeId].includes(rawTag)) continue;
-
-        const resolvedId = await fuzzyResolveNpcName(npc);
-        if (!resolvedId) continue;
-        if (!settings.npcRelationshipValues) settings.npcRelationshipValues = {};
-        if (!settings.npcRelationshipValues[resolvedId]) settings.npcRelationshipValues[resolvedId] = { friendship: 0, affection: 0 };
-
-        const previousValue = settings.npcRelationshipValues[resolvedId][field] ?? 0;
-        const newValue = clampRelationshipValue(previousValue + delta, relMax);
-        const actualAppliedDelta = newValue - previousValue;
-        settings.npcRelationshipValues[resolvedId][field] = newValue;
-
-        if (!settings.npcRelationshipLog) settings.npcRelationshipLog = {};
-        if (!Array.isArray(settings.npcRelationshipLog[resolvedId])) settings.npcRelationshipLog[resolvedId] = [];
-        const logTimestamp = Date.now();
-        settings.npcRelationshipLog[resolvedId].unshift({ timestamp: logTimestamp, field, delta, newValue, source: 'narrative' });
-        if (settings.npcRelationshipLog[resolvedId].length > 50) settings.npcRelationshipLog[resolvedId].length = 50;
-
-        lastAiMsg.extra.rpgRollbackData[swipeId].push({ npcId: resolvedId, field, actualAppliedDelta, expectedValue: newValue, logTimestamp });
-        lastAiMsg.extra.rpgProcessedTags[swipeId].push(rawTag);
-
-        if (settings.npcRelationshipToast !== false) {
-            showRelationshipFloatFeedback({ npc, field, delta });
-        }
-        anyChanged = true;
-    }
-
-    if (anyChanged) persistRelationshipCommandChanges(ctx, settings);
-}
 
 /**
  * Applies the temporary relationship commands emitted by the State Tracker.
@@ -1215,7 +993,6 @@ function refreshRelationshipBarsDOM(settings) {
 
     const relMax = getNpcRelationshipMax(settings);
     const relVals = settings.npcRelationshipValues || {};
-    const logData = settings.npcRelationshipLog || {};
 
     const updateCompactRelColor = (value, type) => {
         const clamped = clampRelationshipValue(value, relMax);
@@ -1285,19 +1062,8 @@ function refreshRelationshipBarsDOM(settings) {
                     ? (value > 0 ? 'val-positive' : value < 0 ? 'val-negative' : 'val-zero')
                     : (value > 0 ? 'val-affection-positive' : value < 0 ? 'val-affection-negative' : 'val-zero');
                 
-                // Rebuild badge from log
-                const log = (logData[entryId] || []).find(e => e.field === type);
-                // (User requested hiding the visual badge, so we comment this out while keeping log logic intact)
-                let badgeHtml = ''; /*
-                if (log) {
-                    const badgeColor = log.source === 'manual' ? 'rgba(180,180,180,0.7)' : (log.delta > 0 ? '#4ade80' : '#ef4444');
-                    const sign = log.delta > 0 ? '+' : '';
-                    const label = log.source === 'manual' ? '✋' : '🤖';
-                    badgeHtml = `<span style="font-size:9px;font-weight:bold;color:${badgeColor};margin-left:4px;opacity:0.85;" title="${label} last change: ${sign}${log.delta}">${sign}${log.delta}</span>`;
-                } */
-
                 valSpan.className = `rt-npc-bar-value ${valClass}`;
-                valSpan.innerHTML = `${value > 0 ? '+' : ''}${value}${badgeHtml}`;
+                valSpan.innerHTML = `${value > 0 ? '+' : ''}${value}`;
             }
 
             // Update tier badge (compact, intensity-scaled color) if present
@@ -1363,18 +1129,6 @@ export function getRouterSchedulerInternals() {
         pendingKeywordCount: _pendingKeywordTriggered.length,
         lastTickDecision: _lastTickDecision,
     };
-}
-
-function setRouterAutoTick(value, reason, meta = {}) {
-    const tickBefore = _routerAutoTick;
-    _routerAutoTick = value;
-    recordSchedulerEvent('router_tick_set', { tickBefore, tickAfter: value, reason, ...meta });
-}
-
-function setMapUpdaterAutoTick(value, reason, meta = {}) {
-    const tickBefore = _mapUpdaterAutoTick;
-    _mapUpdaterAutoTick = value;
-    recordSchedulerEvent('map_updater_tick_set', { tickBefore, tickAfter: value, reason, ...meta });
 }
 
 /** In-memory counter: how many generations have fired since the state tracker last ran. */

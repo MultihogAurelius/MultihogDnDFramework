@@ -159,6 +159,26 @@ describe('committed first-party lifecycle events', () => {
         expect(() => multihog.eventFeed({ after: 1.5 })).toThrow('cursor');
     });
 
+    test('abort and lore undo carry the committed chat identity, not the visible chat', () => {
+        const queued = chats.queueGeneration({ chatId: created.chatId, expectedRevision: created.revision,
+            loadToken: created.loadToken, mutationId: 'queue-abort', userMessage: { is_user: true, mes: 'Go.' } });
+        multihog.abortGeneration(queued.runId);
+        expect(multihog.listEvents({ chatId: created.chatId }).at(-1)).toMatchObject({
+            type: 'generation:failed', chatId: created.chatId, generationId: queued.runId,
+            chatRevision: chats.getChat(created.chatId).revision, payload: { status: 'aborted' },
+        });
+        const pass = lore.commitEntries({ scopeId: created.chatId, chatId: created.chatId, mutationId: 'undo-pass',
+            expectedScopeRevision: 0, operations: [{ op: 'create', book: 'Events', category: 'EVENT', label: 'Arrival', content: 'Arrived.' }] });
+        lore.undoHistory(created.chatId);
+        expect(multihog.listEvents({ chatId: created.chatId }).at(-1)).toMatchObject({
+            type: 'lore:changed', payload: { action: 'history.undo', affectedIds: [pass.created[0].id] },
+        });
+        lore.redoHistory(created.chatId);
+        expect(multihog.listEvents({ chatId: created.chatId }).at(-1)).toMatchObject({
+            type: 'lore:changed', payload: { action: 'history.redo', affectedIds: [pass.created[0].id] },
+        });
+    });
+
     test('the lifecycle feed remains bounded after repeated chat mutations', () => {
         const insert = chats.database.prepare(`INSERT INTO multihog_lifecycle_events(
             event_type, mutation_id, committed_at) VALUES ('test:older', ?, 1)`);

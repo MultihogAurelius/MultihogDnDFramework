@@ -22,6 +22,23 @@ function sequentialRandom() {
 }
 
 describe('first-party prompt composer', () => {
+    test('filters old assistant choice blocks from frozen history without a browser prompt hook', () => {
+        const messages = Array.from({ length: 6 }, (_, index) => ({ payload: {
+            is_user: false, mes: `Reply ${index}<choices>choice-${index}</choices>`,
+        } }));
+        const snapshot = { components: { 'global-config': { value: { enabled: true } },
+            'campaign-config': { value: { syspromptModules: { CYOA_mode: true },
+            cyoaConfig: { stripOldChoicesFromPrompt: true } } } }, chat: { messages } };
+        const before = JSON.stringify(snapshot);
+        const history = composeNarratorMessages(snapshot).filter(message => message.role === 'assistant');
+        expect(history).toHaveLength(6);
+        expect(history[0].content).toBe('Reply 0');
+        expect(history[1].content).toBe('Reply 1');
+        expect(history[2].content).toContain('<choices>');
+        expect(JSON.stringify(snapshot)).toBe(before);
+        snapshot.components['campaign-config'].value.cyoaConfig.stripOldChoicesFromPrompt = false;
+        expect(composeNarratorMessages(snapshot).filter(message => message.role === 'assistant')[0].content).toContain('<choices>');
+    });
     test('orders named contributions and prepends the user-core block', () => {
         const snapshot = {
             profile: { config: { systemPrompt: 'You are the GM.' } },

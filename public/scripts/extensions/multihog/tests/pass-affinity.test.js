@@ -23,7 +23,7 @@ describe('State Tracker chat-switch affinity', () => {
     it('aborts in-flight State Tracker work on a real chat switch', () => {
         expect(indexSource).toContain('runtimeState.stateController.abort()');
         expect(indexSource).toMatch(
-            /Drop in-flight State Tracker work for the departing chat[\s\S]*runtimeState\.stateController\.abort\(\)/,
+            /export async function openCommittedChat\(identity\)[\s\S]*runtimeState\.stateController\.abort\(\)/,
         );
     });
 

@@ -93,6 +93,11 @@ export class AppStateClient {
 
     failWrite(error) {
         this.#pendingWrites = Math.max(0, this.#pendingWrites - 1);
+        this.blockWrites(error);
+    }
+
+    /** Fail closed on a committed-state conflict discovered without attempting a write. */
+    blockWrites(error) {
         this.#failed = true;
         this.#renderStatus(`Save failed: ${error.message}`, 'error');
     }

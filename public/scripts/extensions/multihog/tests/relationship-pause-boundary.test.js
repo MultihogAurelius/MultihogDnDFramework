@@ -4,13 +4,10 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
 
 describe('relationship update pause boundary', () => {
-    it('keeps chat-regex awards on the swipe handler after the generation-ended scheduler is removed', () => {
+    it('never runs browser relationship rollback after committed server variant selection', () => {
         expect(source).not.toContain('export async function onGenerationEnded(');
-        const handlerStart = source.indexOf('export async function handleRelationshipSwipeChange(');
-        const handlerEnd = source.indexOf('async function applyNarrativeRelationshipRegex(');
-        const handler = source.slice(handlerStart, handlerEnd);
-        expect(handlerStart).toBeGreaterThanOrEqual(0);
-        expect(handler).toContain('RELATIONSHIP_UPDATE_MODES.REGEX');
-        expect(handler).toContain('await applyNarrativeRelationshipRegex(lastAiMsg, settings, ctx)');
+        expect(source).not.toContain('handleRelationshipSwipeChange');
+        expect(source).not.toContain('applyNarrativeRelationshipRegex');
+        expect(source).toContain('export async function applyStateTrackerRelationshipCommands(');
     });
 });

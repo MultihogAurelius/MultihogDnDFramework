@@ -210,7 +210,7 @@ import {
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
-import { flushFirstPartyMultihogState, getFirstPartyMultihogSettings, initFirstPartyMultihog, refreshFirstPartyCampaign, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
+import { flushFirstPartyMultihogState, getFirstPartyMultihogSettings, initFirstPartyMultihog, notifyFirstPartyChatOpened, refreshFirstPartyCampaign, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -1850,6 +1850,7 @@ export async function reloadCurrentChatUnsafe() {
         restoreNeutralChat();
         await getCharacters();
         await printMessages();
+        await notifyFirstPartyChatOpened(getChatIdentity());
         await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
     }
 
@@ -8194,6 +8195,7 @@ async function getChatResult() {
     await printMessages();
     select_selected_character(this_chid);
 
+    await notifyFirstPartyChatOpened(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, { chatId: getCurrentChatId(), name: getCurrentChatName(),
         revision: getChatIdentity().revision });
     await appStateClient.completeChatChange(getCurrentChatId());
@@ -11350,6 +11352,7 @@ export async function closeCurrentChat() {
         selected_button = 'characters';
         $('#rm_button_selected_ch').children('h2').text('');
         select_rm_characters();
+        await notifyFirstPartyChatOpened(getChatIdentity());
         await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
         await appStateClient.completeChatChange(getCurrentChatId());
         return true;
@@ -11504,6 +11507,7 @@ async function removeCharacterFromUI() {
     await getCharacters();
     await printMessages();
     saveSettingsDebounced();
+    await notifyFirstPartyChatOpened(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
 }
 

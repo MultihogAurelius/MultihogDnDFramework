@@ -1,5 +1,15 @@
 import { expect, test } from '@jest/globals';
-import { buildProviderRequest, createProviderDispatcher, providerRequestTrace } from '../src/multihog/provider-dispatch.js';
+import { buildProviderRequest, createProviderDispatcher, providerRequestTrace, PROVIDER_CHAT_URLS } from '../src/multihog/provider-dispatch.js';
+
+const requestInput = () => ({ profile: { provider: 'openai', config: { model: 'test' } },
+    secrets: { apiKey: 'test-key' }, messages: [{ role: 'user', content: 'Hello.' }] });
+
+async function collect(response, input = requestInput()) {
+    const events = [];
+    const dispatcher = createProviderDispatcher({ fetchImpl: async () => response });
+    for await (const event of dispatcher.dispatch(input)) events.push(event);
+    return events;
+}
 
 test('provider requests preserve snapshotted sampler policy', () => {
     const request = buildProviderRequest({
@@ -66,4 +76,74 @@ test.each(['\n', '\r\n'])('native fetch streams decode fragmented UTF-8 and %j f
         { type: 'delta', text: 'Hello, 世界 🐉' },
         { type: 'done', finishReason: 'stop' },
     ]);
+});
+
+test.each(['data: [DONE]', `data: ${JSON.stringify({ choices: [{ delta: { content: 'Complete.' }, finish_reason: 'stop' }] })}`])(
+    'accepts an explicit terminal frame without a final blank line: %s', async wire => {
+        const events = await collect(new Response(wire));
+        expect(events.at(-1)).toEqual({ type: 'done', finishReason: 'stop' });
+    });
+
+test.each(['', ': keepalive\n\n', 'data: {"choices":[{"delta":{"content":"Partial."}}]}\n\n'])(
+    'transport EOF without a terminal marker fails closed: %j', async wire => {
+        await expect(collect(new Response(wire))).rejects.toMatchObject({ code: 'PROVIDER_STREAM_INCOMPLETE' });
+    });
+
+test.each(['data: {broken}\n\n', 'data: {"choices":'])(
+    'malformed data is not mistaken for a heartbeat: %j', async wire => {
+        await expect(collect(new Response(wire))).rejects.toMatchObject({ code: 'PROVIDER_STREAM_INVALID' });
+    });
+
+test.each([true, false])('HTTP 200 provider errors are failures, not completions (stream=%s)', async stream => {
+    const input = requestInput();
+    input.stream = stream;
+    const payload = { error: { message: 'Rejected test-key' } };
+    const wire = stream ? `data: ${JSON.stringify(payload)}\n\ndata: [DONE]\n\n` : JSON.stringify(payload);
+    await expect(collect(new Response(wire), input)).rejects.toMatchObject({
+        code: 'PROVIDER_DISPATCH_FAILED', message: 'Rejected [redacted]',
+    });
+});
+
+test('tool argument fragments are assembled only after explicit completion', async () => {
+    const frames = [
+        { choices: [{ delta: { reasoning_content: 'Thinking.', tool_calls: [
+            { index: 0, id: 'call-1', function: { name: 'CreateAreaMap', arguments: '{"name":' } },
+        ] } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"Hall"}' } }] }, finish_reason: 'tool_calls' }] },
+    ];
+    const events = await collect(new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
+    expect(events).toContainEqual({ type: 'reasoning', text: 'Thinking.' });
+    expect(events).toContainEqual({ type: 'tool_call', id: 'call-1', name: 'CreateAreaMap', arguments: '{"name":"Hall"}' });
+    expect(events.at(-1)).toEqual({ type: 'done', finishReason: 'tool_calls' });
+});
+
+test.each(Object.entries(PROVIDER_CHAT_URLS))('supported %s endpoint preserves the immutable request contract', async (provider, endpoint) => {
+    const input = requestInput();
+    input.profile = { provider, config: { model: 'test/model', stream: false,
+        ...(provider === 'custom' ? { endpoint: 'https://custom.test/v1/chat/completions' } : {}),
+        temperature: 0.3, max_tokens: 400, seed: 17, top_p: 0.8,
+        ...(provider === 'openrouter' ? { provider: { order: ['test-provider'], allow_fallbacks: false },
+            reasoning: { effort: 'medium', exclude: false } } : {}),
+    } };
+    input.tools = [{ type: 'function', function: { name: 'test_tool', parameters: { type: 'object' } } }];
+    input.responseFormat = { type: 'json_object' };
+    const original = JSON.stringify(input);
+    let received;
+    const dispatcher = createProviderDispatcher({ fetchImpl: async (url, init) => {
+        received = { url, headers: init.headers, body: JSON.parse(init.body) };
+        return Response.json({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] });
+    } });
+    const events = [];
+    for await (const event of dispatcher.dispatch(input)) events.push(event);
+    expect(received.url).toBe(endpoint || 'https://custom.test/v1/chat/completions');
+    expect(received.headers.Authorization).toBe('Bearer test-key');
+    expect(received.body).toMatchObject({ model: 'test/model', stream: false, messages: input.messages,
+        temperature: 0.3, max_tokens: 400, seed: 17, top_p: 0.8,
+        tools: input.tools, response_format: input.responseFormat });
+    if (provider === 'openrouter') expect(received.body).toMatchObject({ provider: input.profile.config.provider,
+        reasoning: { effort: 'medium', exclude: false } });
+    expect(events).toEqual([{ type: 'delta', text: '{"ok":true}' }, { type: 'done', finishReason: 'stop' }]);
+    const { publicRequest, ...unchanged } = input;
+    expect(JSON.stringify(unchanged)).toBe(original);
+    expect(JSON.stringify(publicRequest)).not.toContain('test-key');
 });

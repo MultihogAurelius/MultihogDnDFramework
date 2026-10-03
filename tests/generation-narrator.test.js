@@ -464,6 +464,22 @@ describe('server-owned Narrator execution', () => {
         expect(serializedAuthority()).not.toContain(SECRET);
     });
 
+    test('a truncated HTTP stream cannot promote a partial reply or queue post-turn agents', async () => {
+        const queued = queue();
+        const partial = 'Unfinished reply. '.repeat(200);
+        const dispatcher = createProviderDispatcher({ directories, readSecret,
+            fetchImpl: async () => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: partial } }] })}\n\n`),
+        });
+        await coordinator(dispatcher).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({
+            status: 'waiting_retry', error: { code: 'PROVIDER_STREAM_INCOMPLETE' },
+        });
+        expect(run.draft.payload.mes).toBe(partial);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        expect(run.jobs.some(job => job.kind === 'state-tracker')).toBe(false);
+    });
+
     test('HTTP dispatch streams OpenAI-compatible chunks without exposing secrets', async () => {
         const seen = [];
         const dispatcher = createProviderDispatcher({

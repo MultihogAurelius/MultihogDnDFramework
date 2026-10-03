@@ -25,6 +25,7 @@ const PROVIDER_CHAT_URLS = Object.freeze({
 const SENSITIVE_HEADER_NAMES = Object.freeze(['authorization', 'x-api-key', 'api-key', 'cookie']);
 const MAX_COMPLETION_TOKENS = 131_072;
 const PROVIDER_TIMEOUT_MS = 180_000;
+const SSE_DONE = Symbol('provider stream completed');
 const LOG_PROVIDER_REQUESTS = process.env.NODE_ENV !== 'test'
     && getConfigValue('logging.multihogProviderRequests', true, 'boolean') !== false;
 
@@ -204,9 +205,28 @@ function completionEvents(message, finishReason) {
     return events;
 }
 
+function parseSseFrame(frame) {
+    const data = frame.split(/\r?\n/)
+        .filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trim())
+        .join('\n');
+    if (!data) return null; // Comments and heartbeat events have no data.
+    if (data === '[DONE]') return SSE_DONE;
+    try { return JSON.parse(data); } catch {
+        throw new MultihogStateError('Provider sent invalid stream data.', 'PROVIDER_STREAM_INVALID', 502);
+    }
+}
+
+function verifyCompletionPayload(payload, secrets) {
+    if (payload?.error) {
+        throw new MultihogStateError(redactSecrets(String(payload.error.message || 'Provider rejected the request.'), secrets),
+            'PROVIDER_DISPATCH_FAILED', 502);
+    }
+}
+
 async function* readSse(response) {
     const stream = response.body;
-    if (!stream) return;
+    if (!stream) throw new MultihogStateError('Provider stream has no body.', 'PROVIDER_STREAM_INCOMPLETE', 502);
     // Native fetch yields Uint8Array, not Buffer. Keep decoder state across
     // chunks so a network boundary cannot corrupt a multibyte character.
     const decoder = new TextDecoder();
@@ -216,15 +236,16 @@ async function* readSse(response) {
         const parts = buffer.split(/\r?\n\r?\n/);
         buffer = parts.pop() ?? '';
         for (const part of parts) {
-            const data = part.split('\n')
-                .filter(line => line.startsWith('data:'))
-                .map(line => line.slice(5).trim())
-                .join('\n');
-            if (!data) continue;
-            if (data === '[DONE]') return;
-            try { yield JSON.parse(data); } catch { /* ignore keep-alives and comments */ }
+            const payload = parseSseFrame(part);
+            if (payload != null) yield payload;
+            if (payload === SSE_DONE) return;
         }
     }
+    // Some compatible endpoints omit the last blank line. Do not drop a valid
+    // terminal frame, but never infer completion from transport EOF alone.
+    buffer += decoder.decode();
+    const payload = parseSseFrame(buffer);
+    if (payload != null) yield payload;
 }
 
 function publicHeaders(headers) {
@@ -314,6 +335,10 @@ export function createProviderDispatcher({
             }
             if (prepared.body.stream === false) {
                 const payload = await response.json();
+                verifyCompletionPayload(payload, secrets);
+                if (!payload?.choices?.[0]?.message) {
+                    throw new MultihogStateError('Provider response has no assistant message.', 'PROVIDER_RESPONSE_INVALID', 502);
+                }
                 const message = payload?.choices?.[0]?.message || {};
                 for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield event;
                 return;
@@ -321,6 +346,14 @@ export function createProviderDispatcher({
             let toolCalls = [];
             let streamedText = false;
             for await (const payload of readSse(response)) {
+                if (payload === SSE_DONE) {
+                    for (const call of toolCalls.filter(item => item.name)) {
+                        yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
+                    }
+                    yield { type: 'done', finishReason: 'stop' };
+                    return;
+                }
+                verifyCompletionPayload(payload, secrets);
                 const delta = payload?.choices?.[0]?.delta || {};
                 const deltaText = extractCompletionText(delta.content);
                 if (deltaText) {
@@ -351,10 +384,7 @@ export function createProviderDispatcher({
                     return;
                 }
             }
-            for (const call of toolCalls.filter(item => item.name)) {
-                yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
-            }
-            yield { type: 'done', finishReason: 'stop' };
+            throw new MultihogStateError('Provider disconnected before completing the reply.', 'PROVIDER_STREAM_INCOMPLETE', 502);
         },
     };
 }

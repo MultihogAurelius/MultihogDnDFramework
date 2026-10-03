@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
@@ -478,6 +478,92 @@ describe('server-owned Narrator execution', () => {
         expect(run.draft.payload.mes).toBe(partial);
         expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
         expect(run.jobs.some(job => job.kind === 'state-tracker')).toBe(false);
+    });
+
+    test('an accepted abort cancels the upstream request and releases the writer for a new turn', async () => {
+        const queued = queue();
+        let dispatched;
+        const started = new Promise(resolve => { dispatched = resolve; });
+        let canceled = false;
+        const worker = coordinator({ async *dispatch(request) {
+            dispatched(request);
+            await new Promise(resolve => request.signal.addEventListener('abort', () => { canceled = true; resolve(); }, { once: true }));
+            // Even an endpoint that closes without throwing cannot finalize.
+        } });
+        worker.runOnce();
+        const request = await started;
+        expect(request.signal.aborted).toBe(false);
+        worker.abortGeneration(queued.runId);
+        await worker.waitForIdle();
+        expect(canceled).toBe(true);
+        expect(worker.inFlight.size).toBe(0);
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('aborted');
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        const identity = chats.getLoadIdentity(chat.chatId);
+        const next = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: identity.revision,
+            loadToken: identity.loadToken, mutationId: 'turn-after-abort',
+            profileId: multihog.getGenerationRun(queued.runId).profile.id,
+            userMessage: { is_user: true, mes: 'Try again.' } });
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'Next reply.' }, { type: 'done' }])).waitForIdle();
+        expect(multihog.getGenerationRun(next.runId).status).toBe('finalized');
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('Next reply.');
+    });
+
+    test('shutdown cancels a Narrator without late database writes and restart retains its frozen input', async () => {
+        const queued = queue();
+        let dispatched;
+        const started = new Promise(resolve => { dispatched = resolve; });
+        const worker = coordinator({ async *dispatch(request) {
+            dispatched(request);
+            await new Promise(resolve => request.signal.addEventListener('abort', resolve, { once: true }));
+            yield { type: 'delta', text: 'Late output that must not commit.' };
+        } });
+        worker.runOnce();
+        const originalRequest = await started;
+        const originalRun = multihog.getGenerationRun(queued.runId);
+        const pending = [...worker.inFlight.values()].map(value => value.execution);
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            worker.stop();
+            close();
+            await Promise.all(pending);
+            expect(errors).not.toHaveBeenCalled();
+        } finally { errors.mockRestore(); }
+        open();
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
+            .toMatchObject({ status: 'running', attempts: 1 });
+        // Model a process restart once its old writer lease has expired.
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET lease_expires_at = 0 WHERE id = ?').run(queued.narratorJobId);
+        // Expiry schedules the defensive retry delay; advance that delay too.
+        multihog.claimNextJob({ kinds: ['narrator'] });
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(queued.narratorJobId);
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other-owner', name: 'Other campaign', mutationId: 'restart-other-chat' });
+        multihog.saveGenerationProfile({ ...originalRun.profile, config: { model: 'changed-after-queue' },
+            expectedRevision: originalRun.profile.revision, mutationId: 'change-profile-during-restart' });
+        const capture = {};
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'Restarted reply.' }, { type: 'done' }], capture)).waitForIdle();
+        expect(capture.requests[0].profile.config.model).toBe(originalRequest.profile.config.model);
+        expect(capture.requests[0].messages).toEqual(originalRequest.messages);
+        const completed = multihog.getGenerationRun(queued.runId);
+        expect(completed.status).toBe('finalized');
+        expect(completed.chatId).toBe(chat.chatId);
+        expect(chats.getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Enter the mine.', 'Restarted reply.']);
+        expect(chats.getChat(other.chatId).messages).toHaveLength(0);
+    });
+
+    test('an endless tool loop fails without publishing partial text or executing the over-limit call', async () => {
+        const queued = queue();
+        const execute = jest.fn(async () => ({ ok: true }));
+        const capture = {};
+        await coordinator(scriptedProvider((_request, round) => [
+            { type: 'delta', text: 'Still thinking.' },
+            { type: 'tool_call', id: `call-${round}`, name: 'test_tool', arguments: '{}' }, { type: 'done' },
+        ], capture), { tools: { test_tool: { execute } } }).waitForIdle();
+        expect(capture.requests).toHaveLength(9);
+        expect(execute).toHaveBeenCalledTimes(8);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
+            .toMatchObject({ status: 'waiting_retry', error: { code: 'NARRATOR_TOOL_LIMIT' } });
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
     });
 
     test('HTTP dispatch streams OpenAI-compatible chunks without exposing secrets', async () => {

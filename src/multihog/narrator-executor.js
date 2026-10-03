@@ -77,7 +77,9 @@ export async function executeNarratorJob({
     tools = {},
     testHooks = {},
     readSecret,
+    signal,
 }) {
+    signal?.throwIfAborted();
     const run = repository.getGenerationRun(job.runId);
     if (run.status === 'aborted') return { status: 'aborted' };
     if (!run.promptSnapshot || run.promptSnapshot.status === 'pending' || !run.promptSnapshot.checksum) {
@@ -112,6 +114,7 @@ export async function executeNarratorJob({
     let lastCheckpointAt = Date.now();
 
     const persist = async (nextPayload) => {
+        signal?.throwIfAborted();
         invoke('beforeCheckpoint');
         const expectedDraftRevision = Number(draft.revision);
         const result = chats.checkpointStream({
@@ -160,6 +163,7 @@ export async function executeNarratorJob({
             secrets,
             messages,
             tools: registeredTools,
+            signal,
         };
         const pendingTools = [];
         try {
@@ -194,6 +198,9 @@ export async function executeNarratorJob({
         await flushPending(true);
 
         if (!pendingTools.length) break;
+        if (round === MAX_TOOL_ROUNDS) {
+            throw new MultihogStateError('Narrator exceeded its tool-turn limit.', 'NARRATOR_TOOL_LIMIT', 502);
+        }
 
         for (const call of pendingTools) {
             const handler = tools[call.name];
@@ -205,8 +212,9 @@ export async function executeNarratorJob({
                 });
             }
             const result = await handler.execute(parseToolArguments(call.arguments), {
-                run, job, chats, repository, lore, provider, directories, readSecret,
+                run, job, chats, repository, lore, provider, directories, readSecret, signal,
             });
+            signal?.throwIfAborted();
             messages = appendToolMessages(messages, call, result);
         }
     }
@@ -218,6 +226,7 @@ export async function executeNarratorJob({
         await persist(payload);
     }
     invoke('beforeFinalize');
+    signal?.throwIfAborted();
     const finalized = chats.finalizeGeneration({
         runId: run.id,
         jobId: job.id,

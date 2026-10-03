@@ -38,6 +38,7 @@ export class GenerationCoordinator {
         this.pollIntervalMs = Math.max(25, Number(options.pollIntervalMs) || 100);
         this.timer = null;
         this.running = false;
+        this.stopped = false;
         this.inFlight = new Map();
     }
 
@@ -67,6 +68,7 @@ export class GenerationCoordinator {
     }
 
     runOnce({ limit = 25 } = {}) {
+        if (this.stopped) return 0;
         let completed = 0;
         while (completed < limit) {
             const job = this.repository.claimNextJob({ kinds: CONTEXT_JOB_KINDS });
@@ -109,8 +111,7 @@ export class GenerationCoordinator {
         if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
             const job = this.repository.claimNextJob({ kinds: [NARRATOR_JOB_KIND], leaseMs: NARRATOR_LEASE_MS });
             if (job) {
-                const execution = this.#runNarrator(job);
-                this.inFlight.set(job.id, execution);
+                this.#launchJob(job, executeNarratorJob, 'Narrator', 'NARRATOR_EXECUTION_FAILED');
                 completed++;
             }
         }
@@ -119,8 +120,7 @@ export class GenerationCoordinator {
                 kinds: [STATE_TRACKER_JOB_KIND], leaseMs: STATE_TRACKER_LEASE_MS,
             });
             if (job) {
-                const execution = this.#runStateTracker(job);
-                this.inFlight.set(job.id, execution);
+                this.#launchJob(job, executeStateTrackerJob, 'State Tracker', 'STATE_TRACKER_EXECUTION_FAILED');
                 completed++;
             }
         }
@@ -129,8 +129,7 @@ export class GenerationCoordinator {
                 kinds: [MAP_UPDATER_JOB_KIND], leaseMs: MAP_UPDATER_LEASE_MS,
             });
             if (job) {
-                const execution = this.#runMapUpdater(job);
-                this.inFlight.set(job.id, execution);
+                this.#launchJob(job, executeMapUpdaterJob, 'Map Updater', 'MAP_UPDATER_EXECUTION_FAILED');
                 completed++;
             }
         }
@@ -139,8 +138,7 @@ export class GenerationCoordinator {
                 kinds: WORLD_PROGRESSION_JOB_KINDS, leaseMs: WORLD_PROGRESSION_LEASE_MS,
             });
             if (job) {
-                const execution = this.#runWorldProgression(job);
-                this.inFlight.set(job.id, execution);
+                this.#launchJob(job, executeWorldProgressionJob, 'World Progression', 'WORLD_PROGRESSION_EXECUTION_FAILED');
                 completed++;
             }
         }
@@ -149,8 +147,7 @@ export class GenerationCoordinator {
                 kinds: [MAP_EVOLUTION_JOB_KIND], leaseMs: MAP_EVOLUTION_LEASE_MS,
             });
             if (job) {
-                const execution = this.#runMapEvolution(job);
-                this.inFlight.set(job.id, execution);
+                this.#launchJob(job, executeMapEvolutionJob, 'Map Evolution', 'MAP_EVOLUTION_EXECUTION_FAILED');
                 completed++;
             }
         }
@@ -159,8 +156,7 @@ export class GenerationCoordinator {
                 kinds: [LOREBOOK_AGENT_JOB_KIND], leaseMs: LOREBOOK_AGENT_LEASE_MS,
             });
             if (job) {
-                const execution = this.#runLorebookAgent(job);
-                this.inFlight.set(job.id, execution);
+                this.#launchJob(job, executeLorebookAgentJob, 'Lorebook Agent', 'LOREBOOK_AGENT_EXECUTION_FAILED');
                 completed++;
             }
         }
@@ -187,119 +183,45 @@ export class GenerationCoordinator {
         }
     }
 
-    async #runNarrator(job) {
-        try {
-            await executeNarratorJob({
-                repository: this.repository,
-                chats: this.chats,
-                lore: this.lore,
-                job,
-                provider: this.provider,
-                directories: this.directories,
-                tools: this.tools,
-                testHooks: this.testHooks,
-                readSecret: this.readSecret,
-            });
-        } catch (error) {
-            try {
-                this.repository.completeJob({
-                    jobId: job.id,
-                    leaseToken: job.leaseToken,
-                    error: this.#safeJobError(error, job, 'NARRATOR_EXECUTION_FAILED'),
-                });
-            } catch (completeError) {
-                if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
-                    console.error('[Multihog] Failed to record Narrator job error.', completeError);
-                }
+    #launchJob(job, execute, label, fallbackCode) {
+        const controller = new AbortController();
+        const execution = this.#runModeledAgent(job, execute, label, fallbackCode, controller);
+        this.inFlight.set(job.id, { execution, controller, runId: job.runId, type: job.kind });
+    }
+
+    async #runModeledAgent(job, execute, label, fallbackCode, controller) {
+        const upstream = this.provider;
+        const signal = controller.signal;
+        // All nested model/tool requests inherit the owning job's cancellation.
+        // Check after iteration as well: an aborted provider must not let a pass
+        // commit a partial response even if it silently closes its iterator.
+        const provider = { async *dispatch(request) {
+            signal.throwIfAborted();
+            const requestSignal = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
+            for await (const event of upstream.dispatch({ ...request, signal: requestSignal })) {
+                signal.throwIfAborted();
+                yield event;
             }
-        } finally {
-            this.inFlight.delete(job.id);
-        }
-    }
-
-    async #runStateTracker(job) {
-        try {
-            await executeStateTrackerJob({
-                repository: this.repository,
-                chats: this.chats,
-                lore: this.lore,
-                job,
-                provider: this.provider,
-                directories: this.directories,
-                readSecret: this.readSecret,
-            });
-        } catch (error) {
-            try {
-                this.repository.completeJob({
-                    jobId: job.id,
-                    leaseToken: job.leaseToken,
-                    error: this.#safeJobError(error, job, 'STATE_TRACKER_EXECUTION_FAILED'),
-                });
-            } catch (completeError) {
-                if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
-                    console.error('[Multihog] Failed to record State Tracker job error.', completeError);
-                }
-            }
-        } finally {
-            this.inFlight.delete(job.id);
-        }
-    }
-
-    async #runMapUpdater(job) {
-        try {
-            await executeMapUpdaterJob({
-                repository: this.repository,
-                chats: this.chats,
-                lore: this.lore,
-                job,
-                provider: this.provider,
-                directories: this.directories,
-                readSecret: this.readSecret,
-            });
-        } catch (error) {
-            try {
-                this.repository.completeJob({
-                    jobId: job.id,
-                    leaseToken: job.leaseToken,
-                    error: this.#safeJobError(error, job, 'MAP_UPDATER_EXECUTION_FAILED'),
-                });
-            } catch (completeError) {
-                if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
-                    console.error('[Multihog] Failed to record Map Updater job error.', completeError);
-                }
-            }
-        } finally {
-            this.inFlight.delete(job.id);
-        }
-    }
-
-    async #runWorldProgression(job) {
-        await this.#runModeledAgent(job, executeWorldProgressionJob,
-            'World Progression', 'WORLD_PROGRESSION_EXECUTION_FAILED');
-    }
-
-    async #runMapEvolution(job) {
-        await this.#runModeledAgent(job, executeMapEvolutionJob,
-            'Map Evolution', 'MAP_EVOLUTION_EXECUTION_FAILED');
-    }
-
-    async #runLorebookAgent(job) {
-        await this.#runModeledAgent(job, executeLorebookAgentJob,
-            'Lorebook Agent', 'LOREBOOK_AGENT_EXECUTION_FAILED');
-    }
-
-    async #runModeledAgent(job, execute, label, fallbackCode) {
+            signal.throwIfAborted();
+        } };
         try {
             await execute({
                 repository: this.repository,
                 chats: this.chats,
                 lore: this.lore,
                 job,
-                provider: this.provider,
+                provider,
                 directories: this.directories,
                 readSecret: this.readSecret,
+                tools: this.tools,
+                testHooks: this.testHooks,
+                signal,
             });
         } catch (error) {
+            // Cancellation is already durable (explicit abort), or represents
+            // shutdown. Leave the lease for restart rather than recording a
+            // failed attempt against a database that may have been closed.
+            if (signal.aborted) return;
             try {
                 this.repository.completeJob({
                     jobId: job.id,
@@ -327,7 +249,7 @@ export class GenerationCoordinator {
                 signal: controller.signal,
             });
         } catch (error) {
-            if (error.code !== 'UTILITY_LEASE_CONFLICT') {
+            if (!controller.signal.aborted && error.code !== 'UTILITY_LEASE_CONFLICT') {
                 console.error('[Multihog] Utility generation failed outside its durable job boundary.', error);
             }
         } finally {
@@ -341,8 +263,19 @@ export class GenerationCoordinator {
         return result;
     }
 
+    abortGeneration(runId) {
+        const result = this.repository.abortGeneration(runId);
+        // Do not cancel anything until the repository accepts the abort. A
+        // finalized Narrator's required post-turn work cannot be skipped here.
+        for (const value of this.inFlight.values()) {
+            if (value.runId === runId) value.controller.abort();
+        }
+        return result;
+    }
+
     start() {
         if (this.running) return;
+        this.stopped = false;
         this.running = true;
         const poll = () => {
             if (!this.running) return;
@@ -360,6 +293,7 @@ export class GenerationCoordinator {
 
     stop() {
         this.running = false;
+        this.stopped = true;
         for (const value of this.inFlight.values()) value?.controller?.abort?.();
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;

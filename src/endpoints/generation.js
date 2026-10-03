@@ -3,7 +3,7 @@ import express from 'express';
 import { getChatStateRepository } from '../chat-state/registry.js';
 import { publicGenerationRun, streamGenerationEvents } from '../multihog/generation-event-stream.js';
 import { MultihogStateError } from '../multihog/errors.js';
-import { getMultihogRepository } from '../multihog/registry.js';
+import { abortNarratorGeneration, getMultihogRepository } from '../multihog/registry.js';
 
 export const router = express.Router();
 
@@ -58,7 +58,7 @@ router.get('/:runId', (request, response) => {
 });
 
 router.post('/:runId/abort', (request, response) => {
-    try { response.json(multihog(request).abortGeneration(String(request.params.runId || ''))); }
+    try { response.json(abortNarratorGeneration(request.user.directories.root, String(request.params.runId || ''))); }
     catch (error) { sendError(response, error); }
 });
 

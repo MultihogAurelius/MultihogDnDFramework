@@ -72,14 +72,15 @@ export async function executeUtilityGeneration({
         try {
             output = await collect(provider, request);
         } catch (error) {
-            if (!responseFormat || policy.structuredOutput === 'required') throw error;
+            if (signal?.aborted || !responseFormat || policy.structuredOutput === 'required') throw error;
             output = await collect(provider, { ...request, responseFormat: null });
             output.structuredFallback = true;
         }
         if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output });
     } catch (error) {
-        if (signal?.aborted || error?.name === 'AbortError') return repository.getUtilityRun(run.id);
+        if (signal?.aborted) return { id: run.id, status: 'interrupted' };
+        if (error?.name === 'AbortError') return repository.getUtilityRun(run.id);
         const trusted = error instanceof MultihogStateError;
         const safeError = trusted
             ? {

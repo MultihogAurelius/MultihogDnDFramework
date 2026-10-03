@@ -91,6 +91,11 @@ export function abortUtilityGeneration(userRoot, runId, mutationId) {
     return coordinator.abortUtility(runId, mutationId);
 }
 
+export function abortNarratorGeneration(userRoot, runId) {
+    const coordinator = coordinators.get(userRoot);
+    return coordinator ? coordinator.abortGeneration(runId) : getMultihogRepository(userRoot).abortGeneration(runId);
+}
+
 export function closeMultihogRepository(userRoot) {
     coordinators.get(userRoot)?.stop();
     coordinators.delete(userRoot);

@@ -973,7 +973,7 @@ export class MultihogRepository {
                     revision: Number(row.revision),
                     book: row.book_name,
                 })) : [];
-                const sources = loadPromptSources({ userRoot: this.userRoot, chat });
+                const sources = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components });
                 const snapshotDraft = {
                     version: 1,
                     runId: run.id,

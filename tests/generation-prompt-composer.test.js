@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, test } from '@jest/globals';
 
@@ -122,7 +123,7 @@ describe('first-party prompt composer', () => {
             },
         });
         fs.writeFileSync(path.join(root, 'characters', 'gm.png'), writeCharacterCard(png, card));
-        fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({
+        const nativeSettings = {
             oai_settings: {
                 prompts: [
                     { identifier: 'main', content: 'Managed Main lives here.' },
@@ -131,10 +132,18 @@ describe('first-party prompt composer', () => {
             },
             power_user: { persona_description: 'Cormac of the ford.', persona_name: 'Cormac' },
             secrets: { api_key: 'sk-live-secret' },
+        };
+        const database = new DatabaseSync(':memory:');
+        database.exec('CREATE TABLE documents(document_type TEXT, document_key TEXT, revision INTEGER, payload TEXT)');
+        database.prepare('INSERT INTO documents VALUES (?, ?, ?, ?)')
+            .run('native-settings', 'current', 19, JSON.stringify(nativeSettings));
+        fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({
+            oai_settings: { prompts: [{ identifier: 'main', content: 'STALE JSON MUST NOT WIN' }] },
         }));
 
         const sources = loadPromptSources({
             userRoot: root,
+            database,
             chat: { owner_kind: 'character', owner_external_key: 'gm.png', metadata_json: '{}' },
         });
         expect(sources).toMatchObject({
@@ -148,6 +157,26 @@ describe('first-party prompt composer', () => {
             },
         });
         expect(JSON.stringify(sources)).not.toContain('sk-live-secret');
+        expect(JSON.stringify(sources)).not.toContain('STALE JSON MUST NOT WIN');
+        expect(sources.nativeSettingsRevision).toBe(19);
+        expect(sources.managedMain).toContain('<role>');
+        const custom = loadPromptSources({
+            userRoot: root, database, chat: {},
+            components: { 'global-config': { value: { customSysprompt: true } } },
+        });
+        expect(custom.managedMain).toBeNull();
+        expect(composePromptContributions({ ...custom, components: {
+            'global-config': { value: { customSysprompt: true } },
+        } }).contributions[0].content).toBe('Managed Main lives here.');
+        database.prepare('UPDATE documents SET payload = ?').run(JSON.stringify({
+            ...nativeSettings,
+            power_user: { default_persona: 'p.png', personas: { 'p.png': 'Locked Persona' },
+                persona_descriptions: { 'p.png': { description: 'Exact locked persona description.' } },
+                persona_description: 'A different current persona.' },
+        }));
+        const locked = loadPromptSources({ userRoot: root, database, chat: { metadata: { persona: 'p.png' } } });
+        expect(locked.persona).toMatchObject({ name: 'Locked Persona', description: 'Exact locked persona description.' });
+        database.close();
         fs.rmSync(root, { recursive: true, force: true });
     });
 });

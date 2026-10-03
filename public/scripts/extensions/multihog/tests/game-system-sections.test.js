@@ -140,9 +140,10 @@ describe('effective system-prompt section state', () => {
         expect(indexSource).toContain('syncMapArchitectOpenerNestedVisibility');
         expect(indexSource).toContain('syncLocationMappingRuntime()');
         expect(indexSource).toMatch(/function scheduleAutoApply\(\) \{\s*syncLocationMappingRuntime\(\);/s);
-        expect(indexSource).toContain('// Keep CreateAreaMap / Map Updater in sync even when Custom Sysprompt Mode');
-        expect(gameSystemsSource).toContain('MAP_ARCHITECT_TEXT_OPENER_RULES');
-        expect(gameSystemsSource).toContain('isMapArchitectTextOpener(settings)');
+        expect(indexSource).toMatch(/autoApplySysprompt\(force = false\) \{\s*syncLocationMappingRuntime\(\)/);
+        const sectionsSource = readFileSync(new URL('../../../multihog/prompt-sections.js', import.meta.url), 'utf8');
+        expect(sectionsSource).toContain('MAP_ARCHITECT_TEXT_OPENER_RULES');
+        expect(sectionsSource).toContain('isMapArchitectTextOpener(settings)');
         expect(gameSystemsSource).toContain('el.disabled = false');
         expect(gameSystemsSource).toContain('setLocationMappingEnabled(checked, settings)');
     });
@@ -150,9 +151,9 @@ describe('effective system-prompt section state', () => {
 
 describe('bench ETA follows the live RNG mechanic', () => {
     it('rewrites <bench_ETA_system> from diceFunctionTool and combat, not a single hard-coded roller', () => {
-        const gameSystemsSource = readFileSync(new URL('../game-systems.js', import.meta.url), 'utf8');
-        expect(gameSystemsSource).toContain('const useQueue = !settings.diceFunctionTool || inCombat');
-        expect(gameSystemsSource).toContain('call ${toolName} to resolve task success/failure');
-        expect(gameSystemsSource).toContain('pop a ${dieWord} from ${queueName} to resolve task success/failure');
+        const sectionsSource = readFileSync(new URL('../../../multihog/prompt-sections.js', import.meta.url), 'utf8');
+        expect(sectionsSource).toContain('const useQueue = !settings.diceFunctionTool || inCombat');
+        expect(sectionsSource).toContain('call ${toolName} to resolve task success/failure');
+        expect(sectionsSource).toContain('pop a ${dieWord} from ${queueName} to resolve task success/failure');
     });
 });

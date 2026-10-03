@@ -12,6 +12,7 @@ import { renderTemplateAsync } from './templates.js';
 import { Popup } from './popup.js';
 import { t } from './i18n.js';
 import { isMobile } from './RossAscends-mods.js';
+import { getManagedMainSlot, onManagedMainChanged, registerManualMainResolver } from './multihog/main-prompt-slot.js';
 
 function debouncePromise(func, delay) {
     let timeoutId;
@@ -495,6 +496,7 @@ class PromptManager {
         // Save prompt edit form to settings and close form.
         this.handleSavePrompt = (event) => {
             const promptId = event.target.dataset.pmPrompt;
+            if (promptId === 'main' && getManagedMainSlot()) return;
             const prompt = this.getPromptById(promptId);
 
             if (null === prompt) {
@@ -520,6 +522,7 @@ class PromptManager {
         // Reset prompt should it be a system prompt
         this.handleResetPrompt = (event) => {
             const promptId = event.target.dataset.pmPrompt;
+            if (promptId === 'main' && getManagedMainSlot()) return;
             const prompt = this.getPromptById(promptId);
             const isPulledPrompt = Object.keys(this.promptSources).includes(promptId);
 
@@ -726,6 +729,7 @@ class PromptManager {
         if ('global' === this.configuration.promptOrder.strategy) {
             const handleQuickEditSave = (event) => {
                 const promptId = event.target.dataset.pmPrompt;
+                if (promptId === 'main' && getManagedMainSlot()) return;
                 const prompt = this.getPromptById(promptId);
 
                 prompt.content = event.target.value;
@@ -753,6 +757,14 @@ class PromptManager {
             const jailbreakElementId = this.updateQuickEdit('jailbreak', jailbreakPrompt);
             document.getElementById(jailbreakElementId).addEventListener('blur', handleQuickEditSave);
         }
+
+        registerManualMainResolver(() => this.serviceSettings.prompts.find(prompt => prompt?.identifier === 'main')?.content || '');
+        onManagedMainChanged(() => {
+            if (document.getElementById('main_prompt_quick_edit_textarea')) {
+                this.updateQuickEdit('main', this.getPromptById('main'));
+            }
+            this.renderDebounced();
+        });
 
         // Re-render when chat history changes.
         eventSource.on(event_types.MESSAGE_DELETED, () => this.renderDebounced());
@@ -926,6 +938,7 @@ class PromptManager {
      * @returns {void}
      */
     updatePromptByIdentifier(identifier, updatePrompt) {
+        if (identifier === 'main' && getManagedMainSlot()) return;
         let prompt = this.serviceSettings.prompts.find((item) => identifier === item.identifier);
         if (prompt) prompt = Object.assign(prompt, updatePrompt);
     }
@@ -937,6 +950,7 @@ class PromptManager {
      */
     updatePrompts(prompts) {
         prompts.forEach((update) => {
+            if (update.identifier === 'main' && getManagedMainSlot()) return;
             let prompt = this.getPromptById(update.identifier);
             if (prompt) Object.assign(prompt, update);
         });
@@ -1080,6 +1094,7 @@ class PromptManager {
      * @returns {boolean} True if the prompt can be edited, false otherwise.
      */
     isPromptEditAllowed(prompt) {
+        if (prompt.identifier === 'main' && getManagedMainSlot()) return false;
         const forceEditPrompts = [
             'charDescription',
             'charPersonality',
@@ -1097,6 +1112,7 @@ class PromptManager {
      * @returns {boolean} True if the prompt can be deleted, false otherwise.
      */
     isPromptToggleAllowed(prompt) {
+        if (prompt.identifier === 'main' && getManagedMainSlot()) return false;
         const forceTogglePrompts = [
             'charDescription',
             'charPersonality',
@@ -1255,7 +1271,10 @@ class PromptManager {
      * @returns {Prompt|null} The prompt object, or null if not found
      */
     getPromptById(identifier) {
-        return this.serviceSettings.prompts.find(item => item && item.identifier === identifier) ?? null;
+        const prompt = this.serviceSettings.prompts.find(item => item && item.identifier === identifier) ?? null;
+        const derived = identifier === 'main' ? getManagedMainSlot() : null;
+        return derived ? { ...prompt, identifier: 'main', name: 'Main Prompt (Multihog)',
+            role: 'system', system_prompt: true, content: derived.content, forbid_overrides: true } : prompt;
     }
 
     /**
@@ -1313,6 +1332,7 @@ class PromptManager {
 
         const textarea = /** @type {HTMLTextAreaElement} */(document.getElementById(textareaIdentifier));
         textarea.addEventListener('blur', () => {
+            if (identifier === 'main' && getManagedMainSlot()) return;
             prompt.content = textarea.value;
             this.updatePromptByIdentifier(identifier, prompt);
             debouncedSaveServiceSettings().then(() => this.render());
@@ -1328,7 +1348,10 @@ class PromptManager {
     updateQuickEdit(identifier, prompt) {
         const elementId = `${identifier}_prompt_quick_edit_textarea`;
         const textarea = /** @type {HTMLTextAreaElement} */(document.getElementById(elementId));
-        textarea.value = prompt.content;
+        const derived = identifier === 'main' ? getManagedMainSlot() : null;
+        textarea.value = derived ? derived.content : (prompt?.content || '');
+        textarea.readOnly = Boolean(derived);
+        textarea.title = derived ? 'Derived from committed Multihog configuration. Use the System Prompt Control Room, or enable Custom System Prompt mode to edit Main manually.' : '';
 
         return elementId;
     }
@@ -1373,7 +1396,7 @@ class PromptManager {
         nameField.value = prompt.name ?? '';
         roleField.value = prompt.role || 'system';
         promptField.value = prompt.content ?? '';
-        promptField.disabled = prompt.marker ?? false;
+        promptField.disabled = (prompt.identifier === 'main' && Boolean(getManagedMainSlot())) || (prompt.marker ?? false);
         injectionPositionField.value = (prompt.injection_position ?? INJECTION_POSITION.RELATIVE).toString();
         injectionDepthField.value = (prompt.injection_depth ?? DEFAULT_DEPTH).toString();
         injectionOrderField.value = (prompt.injection_order ?? DEFAULT_ORDER).toString();

@@ -3,6 +3,7 @@ import { appStateClient } from '../../../app-state-client.js';
 import { lorebookPromptTemplateKeys, resetLorebookPromptTemplates } from '../src/state/lorebook-prompt-templates.js';
 import {
     getRuntimeSettings,
+    getCommittedPromptValues,
     flushStateSaves,
     initializeSqliteStateStore,
     saveCampaignFields,
@@ -93,6 +94,17 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         await saveMemoDocument('Before', 0);
         expect(requests.filter(request => request.url.endsWith('/commit'))).toEqual([]);
+    });
+
+    it('derives prompt values only from acknowledgements, not pending UI edits', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().currentMemo = 'Unsaved';
+        const committed = getCommittedPromptValues();
+        expect(committed.currentMemo).toBe('Before');
+        committed.currentMemo = 'Mutated detached view';
+        expect(getCommittedPromptValues().currentMemo).toBe('Before');
+        await saveMemoDocument('After', 0);
+        expect(getCommittedPromptValues().currentMemo).toBe('After');
     });
 
     it('coalesces direct-prompt keystrokes into one campaign field commit', async () => {

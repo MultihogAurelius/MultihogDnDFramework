@@ -241,7 +241,7 @@ function footerReminder(settings, snapshot) {
         && item._chatSetupMember !== false);
     const enabled = override ? !!override.enabled : settings.syspromptModules?.end_of_output_footer !== false;
     if (!enabled) return '';
-    const main = text(snapshot.promptManager?.main);
+    const main = managedMain(snapshot, settings);
     const liveMatch = main.match(/<end_of_output_footer>([\s\S]*?)<\/end_of_output_footer>/i);
     let inner = text(liveMatch?.[1]);
     if (!inner) {
@@ -261,6 +261,7 @@ function footerReminder(settings, snapshot) {
 
 function managedMain(snapshot, settings) {
     return text(asObject(asObject(snapshot.profile).config).systemPrompt)
+        || (typeof snapshot.managedMain === 'string' ? snapshot.managedMain : '')
         || text(snapshot.promptManager?.main)
         || (settings.customSysprompt ? text(settings.customSyspromptText) : '');
 }

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { read as readCharacterCard } from '../character-card-parser.js';
+import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
+import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -15,14 +17,6 @@ function promptById(prompts, identifier) {
     return (Array.isArray(prompts) ? prompts : []).find(item => item?.identifier === identifier) || null;
 }
 
-function readJson(filePath) {
-    try {
-        return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    } catch {
-        return null;
-    }
-}
-
 function metadataFromChat(chat) {
     if (chat?.metadata && typeof chat.metadata === 'object') return asObject(chat.metadata);
     if (typeof chat?.metadata_json === 'string') {
@@ -31,8 +25,7 @@ function metadataFromChat(chat) {
     return {};
 }
 
-function loadPromptManager(userRoot) {
-    const settings = readJson(path.join(userRoot, 'settings.json')) || {};
+function loadPromptManager(settings) {
     const openai = asObject(settings.oai_settings);
     const prompts = openai.prompts || settings.prompts || [];
     return {
@@ -42,16 +35,17 @@ function loadPromptManager(userRoot) {
     };
 }
 
-function loadPersona(userRoot, chatMetadata) {
-    const settings = readJson(path.join(userRoot, 'settings.json')) || {};
+function loadPersona(settings, chatMetadata) {
     const power = asObject(settings.power_user);
     const metadata = asObject(chatMetadata);
     const avatar = text(metadata.persona || power.default_persona || settings.user_avatar);
     const named = asObject(power.personas)[avatar];
+    const description = asObject(power.persona_descriptions)[avatar];
     return {
-        name: text(metadata.persona_name || power.persona_name || named?.name),
+        name: text(metadata.persona_name || (typeof named === 'string' ? named : named?.name)
+            || power.persona_name || settings.name1),
         avatar,
-        description: text(named?.description || named || power.persona_description),
+        description: text(description?.description ?? named?.description ?? power.persona_description),
     };
 }
 
@@ -86,12 +80,21 @@ function loadCharacter(userRoot, ownerKind, ownerKey) {
 }
 
 /** Character, persona, and Prompt Manager text. Never copies secret values. */
-export function loadPromptSources({ userRoot, chat }) {
+export function loadPromptSources({ userRoot, chat, database, components = {} }) {
+    if (!database) throw new Error('Prompt sources require the authoritative user database.');
+    const document = database.prepare(`SELECT revision, payload FROM documents
+        WHERE document_type = 'native-settings' AND document_key = 'current'`).get();
+    const settings = document ? JSON.parse(document.payload) : {};
+    const values = mergeSnapshotSettings({ components });
+    const file = resolvePromptSettings(values).diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
+    const raw = fs.readFileSync(new URL(`../../public/scripts/extensions/multihog/${file}`, import.meta.url), 'utf8');
     const row = asObject(chat);
     const metadata = metadataFromChat(row);
     return {
-        promptManager: loadPromptManager(userRoot),
-        persona: loadPersona(userRoot, metadata),
+        promptManager: loadPromptManager(settings),
+        managedMain: values.customSysprompt ? null : buildManagedMainPrompt(raw, values),
+        nativeSettingsRevision: Number(document?.revision || 0),
+        persona: loadPersona(settings, metadata),
         character: loadCharacter(userRoot, row.owner?.kind || row.owner_kind, row.owner?.externalKey || row.owner_external_key),
     };
 }

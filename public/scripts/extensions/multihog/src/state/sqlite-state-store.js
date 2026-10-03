@@ -1,5 +1,6 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
+import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
 import { CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord } from './chat-setup.js';
 import {
@@ -286,6 +287,7 @@ function enqueueGlobal(value) {
         const result = await postOperations('/api/multihog/global/commit', operations, globalRevision);
         globalRevision = Number(result.revision);
         globalValue = clone(result.value || value);
+        notifyManagedMainChanged();
     });
     return globalQueue;
 }
@@ -316,6 +318,7 @@ function enqueueGlobalFieldOperations(snapshot) {
         const result = await postOperations('/api/multihog/global/commit', operations, globalRevision);
         globalRevision = Number(result.revision);
         globalValue = clone(result.value || globalValue);
+        notifyManagedMainChanged();
     });
     return globalQueue;
 }
@@ -331,6 +334,7 @@ function enqueueCampaignComponent(chatId, component, value) {
             Number(campaignRevisions.get(component) || 0), { chatId, component });
         campaignRevisions.set(component, Number(result.revision));
         campaignValues[component] = clone(result.value || value);
+        notifyManagedMainChanged();
     });
     campaignQueues.set(queueKey, queued);
     return queued;
@@ -356,6 +360,7 @@ function enqueueCampaignFieldOperations(chatId, component, snapshot) {
         if (activeCampaignId === chatId) {
             campaignRevisions.set(component, Number(result.revision));
             campaignValues[component] = clone(result.value || stored);
+            notifyManagedMainChanged();
         }
     });
     campaignQueues.set(queueKey, queued);
@@ -377,6 +382,7 @@ function enqueueMemo(chatId, value) {
         ], Number(campaignRevisions.get(component) || 0), { chatId, component });
         campaignRevisions.set(component, Number(result.revision));
         campaignValues[component] = clone(result.value || { ...stored, currentMemo: value });
+        notifyManagedMainChanged();
     });
     campaignQueues.set(queueKey, queued);
     return queued;
@@ -511,6 +517,7 @@ export async function initializeSqliteStateStore(options) {
         return ensureSaveDrain();
     });
     appStateClient.markMultihogLoaded();
+    notifyManagedMainChanged();
     await cleanupRetiredBrowserAuthorities();
     statusListener({ unsafe: false });
     return { source: 'sqlite', revision: globalRevision, campaignCount: data.summary?.campaignCount || 0, needsCheckpoint: false };
@@ -791,6 +798,11 @@ export function saveSettingsFields(keys, options = {}) {
     ]).then(() => undefined);
 }
 export function getRuntimeSettings() { return runtimeSettings; }
+
+/** A detached committed view for derived prompts; pending UI edits never enter it. */
+export function getCommittedPromptValues() {
+    return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });
+}
 export function getStateStoreStatus() {
     return { unsafe: Boolean(failed), dirty, pending: Boolean(drainPromise), error: failed?.message || null };
 }
@@ -844,6 +856,7 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     for (const [component, document] of Object.entries(data.campaign || {})) {
         campaignRevisions.set(component, Number(document?.revision || 0));
     }
+    notifyManagedMainChanged();
     return Object.values(data.campaign || {}).some(document => Number(document?.revision || 0) > 0);
 }
 
@@ -900,6 +913,7 @@ export async function refreshDatabaseCampaign(chatId) {
     }
     const loreScopeChanged = Number(loreScope.revision || 0) !== Number(runtimeSettings.__lorebookScopeRevision || 0);
     if (loreScopeChanged) applyLoreScope(runtimeSettings, loreScope);
+    if (components.length) notifyManagedMainChanged();
     return { refreshed: Boolean(components.length || loreScopeChanged), components, loreScopeChanged };
 }
 

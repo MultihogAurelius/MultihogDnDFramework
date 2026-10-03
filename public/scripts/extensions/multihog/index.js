@@ -1,6 +1,8 @@
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, resolveTimePromptDisplayTag, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
 import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, saveChatState, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
-import { setLiveMainSyspromptText } from './src/state/main-prompt-owner.js';
+import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
+import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
+import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
 import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-templates.js';
 import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
@@ -34,7 +36,7 @@ import { bindQuickStartEvents } from './quickstart.js';
 import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion, flushAdventureCompanionForChat } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, openCustomFieldEditor, openPromptEditor, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
-import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, extractTopLevelSections, normalizeSectionOrder, getSectionRowDescriptor, transformBaseSectionContent, isBlankSectionContent, isSectionUnlocked, isEffectiveSectionEnabled } from './game-systems.js';
+import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, isSectionUnlocked, isEffectiveSectionEnabled } from './game-systems.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
 import {
     AGENT_CONNECTION_SETUPS,
@@ -115,14 +117,33 @@ import {
     resolveMapThemePreset,
 } from './src/state/map-themes.js';
 import { MULTIHOG_RELEASE } from '../../multihog/release.js';
+let managedPromptTemplates;
+async function loadManagedPromptTemplates() {
+    if (!managedPromptTemplates) {
+        managedPromptTemplates = Promise.all(['sysprompt.txt', 'sysprompt_legacy.txt'].map(async name => {
+            const response = await fetch(`/scripts/extensions/${FOLDER_NAME}/${name}`);
+            if (!response.ok) throw new Error(`Could not load managed Main template ${name} (HTTP ${response.status}).`);
+            return [name, await response.text()];
+        })).then(Object.fromEntries).catch(error => { managedPromptTemplates = null; throw error; });
+    }
+    return managedPromptTemplates;
+}
 
+export async function autoApplySysprompt(force = false) {
+    syncLocationMappingRuntime();
+    const templates = await loadManagedPromptTemplates();
+    registerManagedMainResolver(() => {
+        const values = getCommittedPromptValues();
+        if (values.customSysprompt) return null;
+        const name = values.diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
+        return { content: buildManagedMainPrompt(templates[name], values), readOnly: true };
+    });
+}
 export { RENDERING_TAGS_LIBRARY };
 export { bindRenderedCardEvents };
 export { applyPanelBackgroundToDom, applyTrackerThemeToDom };
 RENDERING_TAGS_LIBRARY.push(...getMarkerLibraryKeys().map(key => `((${key})) ${MARKER_TYPE_MAP[key].example}`));
-
 export const FOLDER_NAME = 'multihog';
-
 function syncPersistenceSafetyWarning(status = getStateStoreStatus()) {
     const warningId = 'rpg-tracker-persistence-warning';
     let warning = document.getElementById(warningId);
@@ -139,7 +160,6 @@ function syncPersistenceSafetyWarning(status = getStateStoreStatus()) {
     }
     warning.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span><b>Multihog changes are not safely stored.</b> Keep this tab open. The framework will keep retrying automatically.</span>';
 }
-
 let _pillDeselectHandler = null;
 /** Rebuilds CAMPAIGN RECORDS; assigned in createPanel when the agent panel is wired. */
 runtimeState.checkRealtimeSceneArt = () => runRealtimeSceneArtCheck();
@@ -4460,21 +4480,6 @@ async function handleTrackerEnabledChange(settings, enabled) {
 let _autoApplyTimer = null;
 let _lastDynamicRngCombatState = null;
 
-export async function autoApplySysprompt(force = false) {
-    const s = getSettings();
-    // Keep CreateAreaMap / Map Updater in sync even when Custom Sysprompt Mode
-    // skips rewriting Quick Prompt Main.
-    syncLocationMappingRuntime();
-    if (s.customSysprompt) return;
-    if (!force && !s.enabled) return;
-
-    const content = await fetchBaseSyspromptRaw(s);
-    if (!content) return;
-
-    const built = buildSysprompt(content);
-
-    setLiveMainSyspromptText(built);
-}
 
 /**
  * Rebuild the managed narrator prompt only when hybrid RNG crosses the same
@@ -4522,40 +4527,7 @@ function scheduleAutoApply() {
  * in game-systems.js for the row-level logic this builds on.
  */
 export function buildSysprompt(rawText) {
-    if (!rawText) return "";
-    const s = getSettings();
-    const baseSections = extractTopLevelSections(rawText);
-    const baseSectionMap = new Map(baseSections.map(sec => [sec.tag, sec.content]));
-    const order = normalizeSectionOrder(s, baseSections);
-
-    const pieces = order.map(key => {
-        const row = getSectionRowDescriptor(key, s, baseSectionMap);
-        if (!row || !row.enabled) return '';
-        // CYOA is injected above the RNG queue by the generate interceptor — never into Main.
-        if (row.tag === 'CYOA_mode') return '';
-        if (row.kind === 'base') {
-            return transformBaseSectionContent(row.tag, row.content, s);
-        }
-        // unlocked / custom / wizard rows already carry their full <tag>...</tag> content.
-        return isBlankSectionContent(row.content) ? '' : row.content;
-    }).filter(Boolean);
-
-    let content = pieces.join('\n\n');
-
-    // Legacy placeholder substitution — kept for backward compatibility with any
-    // custom prompt still using it; current sysprompt.txt no longer contains it.
-    const modulesText = buildModulesInstructionText(s);
-    content = content.replace("{{modulesText}}", modulesText);
-
-    if (!s.rngEnabled) {
-        content = content
-            .replace(/.*RollTheDice(?:D100)?.*\n?/gi, '')
-            .replace(/.*\[RNG_QUEUE(?:_d100)?\s+v[\d.]+[^\]]*\].*\n?/gi, '');
-    }
-
-    return content
-        .replace(/\n{3,}/g, "\n\n")
-        .trim();
+    return buildManagedMainPrompt(rawText, getSettings());
 }
 
 /**
@@ -7323,7 +7295,7 @@ export const multihogReady = (async function init() {
 
 The user's current system prompt is provided below for reference. If the user's requested tracking field relates to an existing mechanic in this system prompt, base your instructions off that system. If it doesn't, proceed as usual:
 <current_prompt>
-${document.getElementById('main_prompt_quick_edit_textarea')?.value || settings.systemPromptTemplate || ''}
+${getMainPromptText() || settings.systemPromptTemplate || ''}
 </current_prompt>
 
 Here are ALL the user's currently enabled tracking fields (both stock and custom), including their exact instructions and formatting. Use these for inspiration on depth and style. Ensure your new field complements them without duplicating functionality. DO NOT use any of these existing Field IDs for your new field:
@@ -7660,35 +7632,13 @@ RULES:
         });
 
         $('#rpg_tracker_btn_update_sysprompt_general').on('click', async function () {
-            const fileName = getSettings().diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
-            let content;
             try {
-                const response = await fetch(`/scripts/extensions/${FOLDER_NAME}/${fileName}`);
-                if (response.ok) {
-                    content = await response.text();
-                } else {
-                    throw new Error(`Server returned ${response.status}`);
-                }
-            } catch (err) {
-                console.warn(`[Multihog Framework] Could not fetch ${fileName}, using hardcoded fallback:`, err);
-                content = RT_PROMPTS[fileName];
-            }
-
-            if (!content) {
-                toastr['error'](`Could not load ${fileName}. Main prompt was NOT updated.`, 'RPG Tracker');
-                return;
-            }
-
-            content = buildSysprompt(content);
-
-            const mainTextarea = /** @type {HTMLTextAreaElement} */ (document.getElementById('main_prompt_quick_edit_textarea'));
-            if (mainTextarea) {
-                mainTextarea.value = content;
-                mainTextarea.dispatchEvent(new Event('blur', { bubbles: true }));
-                toastr['success'](`Main sysprompt updated (${getSettings().diceFunctionTool ? 'Normal' : 'Legacy'} mode)! ✅`, 'RPG Tracker');
-            } else {
-                await navigator.clipboard.writeText(content).catch(() => { });
-                toastr['info']('Quick-edit textarea not found. Sysprompt copied to clipboard — paste it manually into your Main prompt.', 'RPG Tracker');
+                await flushStateSaves();
+                await autoApplySysprompt(true);
+                toastr['success']('Main preview refreshed from committed configuration.', 'Multihog');
+            } catch (error) {
+                console.error('[Multihog] Main preview refresh failed:', error);
+                toastr['error']('Main preview could not be refreshed.', 'Multihog');
             }
         });
 
@@ -7729,7 +7679,7 @@ RULES:
         });
 
         $('#rpg_tracker_btn_reset_and_apply_sysprompt').on('click', async function () {
-            if (!confirm('This will:\n\n1. Reset the Core State Model prompt to built-in default\n2. Reset all Stock Module prompts, Active Modules, and Module Order to factory defaults\n3. Reset all Lorebook Agent prompts and World Progression prompts to factory defaults\n4. Fetch the latest sysprompt.txt and write it directly into your Quick Prompt "Main" box\n5. Automatically re-enable any custom sysprompt sections that were already enabled\n\nYour custom modules will NOT be affected. Proceed?')) return;
+            if (!confirm('Reset the Core State Model, Stock Module, Lorebook Agent, and World Progression prompts to factory defaults? Managed Main will refresh automatically. Custom modules, custom sections, and manual Main will NOT be changed.')) return;
 
             // 1. Reset Core prompt and user prompt suffix
             delete getSettings().systemPromptTemplate;
@@ -7765,58 +7715,12 @@ RULES:
             // (no explicit call needed)
 
             refreshOrderList();
-            saveSettings();
-
-            // 4. Fetch sysprompt and apply to ST Quick Prompt "Main"
-            const fileName = getSettings().diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
-            let content;
-            try {
-                const response = await fetch(`/scripts/extensions/${FOLDER_NAME}/${fileName}`);
-                if (response.ok) {
-                    content = await response.text();
-                    console.log(`[Multihog Framework] Loaded ${fileName} from live file for auto-apply.`);
-                } else {
-                    throw new Error(`Server returned ${response.status}`);
-                }
-            } catch (err) {
-                console.warn(`[Multihog Framework] Could not fetch ${fileName}, using hardcoded fallback:`, err);
-                content = RT_PROMPTS[fileName];
-            }
-
-            if (!content) {
-                toastr['error']('Could not load sysprompt.txt. Reset completed but Main prompt was NOT updated.', 'RPG Tracker');
-                return;
-            }
-
-            // buildSysprompt() already assembles the complete final prompt — base sections
-            // plus every enabled custom/unlocked/wizard section, in Control Room order.
-            content = buildSysprompt(content);
-
-            const mainTextarea = /** @type {HTMLTextAreaElement} */ (document.getElementById('main_prompt_quick_edit_textarea'));
-            if (mainTextarea) {
-                mainTextarea.value = content;
-                // Fire blur to trigger ST's handleQuickEditSave listener
-                mainTextarea.dispatchEvent(new Event('blur', { bubbles: true }));
-
-                toastr['success']('All prompts reset & Main sysprompt applied! \u2705', 'RPG Tracker');
-            } else {
-                // Fallback: ST might not be in OpenAI mode, so the quick-edit textarea may not exist.
-                // Copy to clipboard as a graceful fallback.
-                const ta = document.createElement('textarea');
-                ta.value = content;
-                ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
-                document.body.appendChild(ta);
-                ta.focus();
-                ta.select();
-                try {
-                    document.execCommand('copy');
-                    toastr['warning']('All prompts reset. Quick Prompt "Main" textarea not found. Sysprompt copied to clipboard — paste it manually and enable function calls in the completion preset!', 'RPG Tracker');
-                } catch (e) {
-                    toastr['warning']('All prompts reset. Quick Prompt "Main" textarea not found and clipboard copy failed. Use the SYSPROMPT button to copy manually.', 'RPG Tracker');
-                } finally {
-                    document.body.removeChild(ta);
-                }
-            }
+            if (!await persistPromptSettingsFields([
+                'systemPromptTemplate', 'userPromptSuffix', 'stockPrompts', 'blockOrder', 'modules',
+                ...lorebookPromptTemplateKeys('all'), 'worldProgressionSystemPrompt', 'worldProgressionSkeletonSystemPrompt',
+            ])) return;
+            await autoApplySysprompt(true);
+            toastr['success']('Prompt defaults reset. Managed Main is derived automatically.', 'Multihog');
         });
 
 
@@ -10427,14 +10331,12 @@ RULES:
         if (customSyspromptCb) {
             customSyspromptCb.checked = !!getSettings().customSysprompt;
             syncNarratorBlockVisibility();
-            customSyspromptCb.addEventListener('change', function () {
+            customSyspromptCb.addEventListener('change', async function () {
                 const fresh = getSettings();
                 fresh.customSysprompt = !!this.checked;
-                saveSettings();
+                if (!await persistPromptSettingsFields(['customSysprompt'])) return;
                 syncNarratorBlockVisibility();
-                if (!fresh.customSysprompt) {
-                    autoApplySysprompt();
-                }
+                await autoApplySysprompt();
             });
         }
 
@@ -10709,10 +10611,7 @@ RULES:
     }
 
     // Managed mode owns Quick Prompt Main. Disabling Multihog leaves Main unchanged.
-    {
-        const s = getSettings();
-        if (s.enabled && !s.customSysprompt) scheduleAutoApply();
-    }
+    await autoApplySysprompt(true);
 
     // Add wand button to toggle panel visibility
     addWandButton();

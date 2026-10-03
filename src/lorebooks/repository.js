@@ -398,20 +398,43 @@ export class LorebookRepository {
         }
     }
 
-    #recordLoreChange({ scopeId, chatId, variantId = null, mutationId, affectedIds = [], action, now }) {
+    #recordLoreChange({ scopeId, chatId, variantId = null, mutationId, affectedIds = [], bookIds = [], action, now }) {
         const events = this.database.prepare(`SELECT 1 FROM sqlite_master
             WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
         if (!events) return;
         const candidate = String(chatId || scopeId || '');
         const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(candidate);
+        const variant = variantId ? this.database.prepare(`SELECT message_id, source_run_id
+            FROM multihog_message_variants WHERE id = ?`).get(variantId) : null;
         recordLifecycleEvent(this.database, {
             type: 'lore:changed', chatId: chat ? candidate : null,
             variantId, chatRevision: chat ? Number(chat.revision) : null,
+            messageId: variant?.message_id || null, generationId: variant?.source_run_id || null,
             mutationId, payload: {
                 action, scopeId, scopeRevision: this.getScopeState(scopeId).revision,
                 affectedIds: affectedIds.slice(0, 32), affectedIdsTruncated: affectedIds.length > 32,
+                ...this.#bookRevisionMetadata(bookIds),
             }, now,
         });
+    }
+
+    #bookRevisionMetadata(bookIds) {
+        const ids = [...new Set(bookIds)].map(Number);
+        const books = ids.slice(0, 32).map(id => {
+            const row = this.database.prepare('SELECT revision FROM lorebooks WHERE id = ?').get(id);
+            return { bookId: id, revision: row ? Number(row.revision) : null, deleted: !row };
+        });
+        return { affectedBookIds: ids.slice(0, 32), affectedBookIdsTruncated: ids.length > 32, books };
+    }
+
+    #captureBookEvent(details, bookId) {
+        details.bookIds.add(Number(bookId));
+        for (const row of this.database.prepare('SELECT scope_id FROM scope_books WHERE lorebook_id = ?').all(bookId)) {
+            details.scopeIds.add(row.scope_id);
+        }
+        for (const row of this.database.prepare('SELECT public_id FROM entries WHERE lorebook_id = ?').all(bookId)) {
+            details.entryIds.add(row.public_id);
+        }
     }
 
     listBooks() {
@@ -446,6 +469,7 @@ export class LorebookRepository {
         const now = Date.now();
         const { metadata, entries } = splitBookData(data);
         const affected = new Set();
+        const eventDetails = { action: 'book.replace', bookIds: new Set(), scopeIds: new Set(), entryIds: new Set() };
         const result = this.#projectedTransaction(() => {
             let book = this.database.prepare('SELECT * FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
             const actualRevision = Number(book?.revision || 0);
@@ -462,6 +486,7 @@ export class LorebookRepository {
                 book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(book.id);
             }
             const bookId = Number(book.id);
+            this.#captureBookEvent(eventDetails, bookId);
             affected.add(bookId);
             if (scopeId) this.#attachScopeWithinTransaction(scopeId, bookId, now);
             const existing = new Map(this.database.prepare('SELECT * FROM entries WHERE lorebook_id = ?').all(bookId)
@@ -489,7 +514,7 @@ export class LorebookRepository {
                 if (!seen.has(uid)) this.database.prepare('DELETE FROM entries WHERE id = ?').run(current.id);
             }
             return { name: book.name, revision: Number(book.revision), bookId };
-        }, affected);
+        }, affected, '', eventDetails);
         return { ...result, data: this.getBook(name) };
     }
 
@@ -497,29 +522,36 @@ export class LorebookRepository {
         this.#assertWritable();
         const filename = safeBookFilename(name);
         const now = Date.now();
+        const eventDetails = { action: 'book.delete', bookIds: new Set(), scopeIds: new Set(), entryIds: new Set() };
         return this.#projectedTransaction(() => {
             const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
             if (!book) return { deleted: false, deletedProjection: null };
+            this.#captureBookEvent(eventDetails, Number(book.id));
             this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
                 ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
             this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
             return { deleted: true, deletedProjection: filename };
-        }, new Set());
+        }, new Set(), '', eventDetails);
     }
 
     attachBookToScope(scopeId, bookName) {
         this.#assertWritable();
         const scope = String(scopeId || '').trim();
         if (!scope) throw new TypeError('scopeId is required.');
+        const mutationId = `lore:attach:${crypto.randomUUID()}`;
         this.#recoveryTransaction(() => {
             const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(bookName);
             if (!book) throw new LorebookNotFoundError(bookName);
-            this.#attachScopeWithinTransaction(scope, Number(book.id), Date.now());
-        });
+            const now = Date.now();
+            const attached = this.#attachScopeWithinTransaction(scope, Number(book.id), now);
+            if (Number(attached.changes)) this.#recordLoreChange({
+                scopeId: scope, mutationId, bookIds: [Number(book.id)], action: 'scope.attach', now,
+            });
+        }, mutationId);
     }
 
     #attachScopeWithinTransaction(scopeId, bookId, now) {
-        this.database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)
+        return this.database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)
             ON CONFLICT(scope_id, lorebook_id) DO NOTHING`).run(scopeId, bookId, now);
     }
 
@@ -844,7 +876,7 @@ export class LorebookRepository {
             const affectedIds = [...new Set([...created.map(item => item.id), ...updated, ...deleted])];
             const result = { ok: true, created, updated: [...new Set(updated)], deleted: [...new Set(deleted)],
                 affectedIds, scopeState: this.getScopeState(scope), ...history };
-            this.#recordLoreChange({ scopeId: scope, chatId, variantId, mutationId, affectedIds,
+            this.#recordLoreChange({ scopeId: scope, chatId, variantId, mutationId, affectedIds, bookIds: [...affected],
                 action: 'entries.commit', now });
             this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
                 response_json, committed_at) VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);
@@ -1149,7 +1181,7 @@ export class LorebookRepository {
         }
     }
 
-    #projectedTransaction(callback, affectedBookIds, requestedMutationId = '') {
+    #projectedTransaction(callback, affectedBookIds, requestedMutationId = '', eventDetails = {}) {
         const temporaryFiles = [];
         let result;
         const recovery = getRegisteredRecoveryLog(this.userRoot);
@@ -1166,17 +1198,26 @@ export class LorebookRepository {
                 WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
             if (eventTable && !this.database.prepare(`SELECT 1 FROM multihog_lifecycle_events
                 WHERE event_type = 'lore:changed' AND mutation_id = ? LIMIT 1`).get(recoveryMutationId)) {
-                recordLifecycleEvent(this.database, {
-                    type: 'lore:changed', mutationId: recoveryMutationId,
-                    payload: {
-                        action: 'lore.mutation',
-                        affectedBookIds: [...affectedBookIds].slice(0, 32),
-                        affectedBookIdsTruncated: affectedBookIds.size > 32,
-                        affectedIds: (result?.affectedIds || []).slice(0, 32),
-                        affectedIdsTruncated: (result?.affectedIds || []).length > 32,
-                        deletedProjection: result?.deletedProjection || null,
-                    },
-                });
+                const details = {
+                    bookIds: eventDetails.bookIds || new Set(), scopeIds: eventDetails.scopeIds || new Set(),
+                    entryIds: eventDetails.entryIds || new Set(result?.affectedIds || (result?.id ? [result.id] : [])),
+                };
+                for (const bookId of affectedBookIds) this.#captureBookEvent(details, bookId);
+                const affectedIds = [...details.entryIds];
+                // Preserve deleted identities and notify actual associations, never name prefixes.
+                for (const scopeId of details.scopeIds.size ? details.scopeIds : [null]) {
+                    const chat = scopeId ? this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
+                    recordLifecycleEvent(this.database, {
+                        type: 'lore:changed', mutationId: recoveryMutationId, chatId: chat ? scopeId : null,
+                        chatRevision: chat ? Number(chat.revision) : null,
+                        payload: {
+                            action: eventDetails.action || 'lore.mutation', scopeId,
+                            ...this.#bookRevisionMetadata([...details.bookIds]),
+                            affectedIds: affectedIds.slice(0, 32), affectedIdsTruncated: affectedIds.length > 32,
+                            deletedProjection: result?.deletedProjection || null,
+                        },
+                    });
+                }
             }
             for (const bookId of affectedBookIds) {
                 const book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(bookId);

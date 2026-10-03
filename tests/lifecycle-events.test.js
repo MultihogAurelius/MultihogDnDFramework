@@ -62,7 +62,7 @@ describe('committed first-party lifecycle events', () => {
 
         lore.replaceBook('NPCs', { entries: {} }, { scopeId: created.chatId });
         expect(multihog.listEvents().some(event => event.type === 'lore:changed'
-            && event.payload.action === 'lore.mutation'
+            && event.payload.action === 'book.replace'
             && event.payload.affectedBookIds.length === 1)).toBe(true);
         const committed = lore.commitEntries({
             scopeId: created.chatId, chatId: created.chatId, mutationId: 'create-sera',
@@ -106,6 +106,57 @@ describe('committed first-party lifecycle events', () => {
         delete lore.testHooks.beforeDatabaseCommit;
         expect(multihog.listEvents({ chatId: created.chatId })).toHaveLength(before);
         expect(lore.catalog({ scopeId: created.chatId })).toEqual([]);
+    });
+
+    test('book replacement, attachment and deletion notify real scopes and preserve removed IDs', () => {
+        const other = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Other', messages: [], mutationId: 'other' });
+        const first = lore.replaceBook('Unrelated mutable title', { entries: {
+            0: { comment: 'Sera', content: 'Secret body', key: ['Sera'] },
+        } }, { scopeId: created.chatId });
+        const publicId = lore.catalog({ scopeId: created.chatId })[0].id;
+        lore.attachBookToScope(other.chatId, first.name);
+        const count = multihog.listEvents().length;
+        lore.attachBookToScope(other.chatId, first.name);
+        expect(multihog.listEvents()).toHaveLength(count);
+        expect(multihog.listEvents({ chatId: other.chatId }).at(-1)).toMatchObject({
+            type: 'lore:changed', payload: { action: 'scope.attach', affectedBookIds: [first.bookId] },
+        });
+        lore.replaceBook(first.name, { entries: {} }, { expectedRevision: first.revision });
+        for (const chatId of [created.chatId, other.chatId]) {
+            expect(multihog.listEvents({ chatId }).at(-1)).toMatchObject({
+                type: 'lore:changed', payload: { action: 'book.replace', scopeId: chatId,
+                    affectedIds: [publicId], books: [{ bookId: first.bookId, revision: 2, deleted: false }] },
+            });
+        }
+        lore.deleteBook(first.name);
+        for (const chatId of [created.chatId, other.chatId]) {
+            expect(multihog.listEvents({ chatId }).at(-1)).toMatchObject({
+                type: 'lore:changed', payload: { action: 'book.delete', scopeId: chatId,
+                    books: [{ bookId: first.bookId, revision: null, deleted: true }] },
+            });
+        }
+        expect(JSON.stringify(multihog.listEvents())).not.toContain('Secret body');
+    });
+
+    test('bootstrap establishes a cursor and feed distinguishes pages, retention gaps and restored heads', () => {
+        const cursor = multihog.bootstrap(created.chatId).eventCursor;
+        expect(multihog.eventFeed({ after: cursor })).toMatchObject({ events: [], cursor, resetRequired: false, hasMore: false });
+        for (let index = 0; index < 3; index++) {
+            multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+                expectedRevision: index, mutationId: `config-${index}`,
+                operations: [{ type: 'set', path: 'enabled', value: Boolean(index % 2) }] });
+        }
+        const first = multihog.eventFeed({ after: cursor, limit: 2 });
+        expect(first).toMatchObject({ resetRequired: false, hasMore: true });
+        expect(first.events).toHaveLength(2);
+        const second = multihog.eventFeed({ after: first.cursor });
+        expect(second.events).toHaveLength(1);
+        expect(second.hasMore).toBe(false);
+        expect(multihog.eventFeed({ after: second.head + 1 }).resetRequired).toBe(true);
+        multihog.database.prepare('DELETE FROM multihog_lifecycle_events WHERE sequence <= ?').run(first.cursor);
+        expect(multihog.eventFeed({ after: cursor })).toMatchObject({ events: [], resetRequired: true });
+        expect(() => multihog.eventFeed({ after: -1 })).toThrow('cursor');
+        expect(() => multihog.eventFeed({ after: 1.5 })).toThrow('cursor');
     });
 
     test('the lifecycle feed remains bounded after repeated chat mutations', () => {

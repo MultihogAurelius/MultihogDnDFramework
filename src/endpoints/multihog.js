@@ -70,11 +70,11 @@ router.post('/campaign/commit', (request, response) => {
 
 router.get('/events', (request, response) => {
     try {
-        response.json({ events: repositoryFor(request).listEvents({
+        response.set('Cache-Control', 'no-store').json(repositoryFor(request).eventFeed({
             chatId: request.query.chatId ? String(request.query.chatId) : null,
             after: Number(request.query.after || 0),
             limit: Number(request.query.limit || 100),
-        }) });
+        }));
     } catch (error) {
         sendError(response, error);
     }

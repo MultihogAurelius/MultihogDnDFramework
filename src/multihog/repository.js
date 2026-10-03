@@ -18,6 +18,7 @@ import { composePromptContributions } from '../../public/scripts/multihog/prompt
 import { loadPromptSources } from './prompt-sources.js';
 import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
+import { recordLifecycleEvent } from './lifecycle-events.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -295,6 +296,7 @@ export class MultihogRepository {
             history: chatId ? this.#campaignHistory(chatId) : { memoHistory: [], dungeonMapHistory: [] },
             chatId: chatId || null,
             schemaVersion: 1,
+            eventCursor: this.eventCursor(),
             summary: {
                 campaignCount: Number(this.database.prepare(`SELECT count(DISTINCT scope_id) AS count
                     FROM multihog_components WHERE scope_type = 'campaign'`).get().count),
@@ -414,11 +416,17 @@ export class MultihogRepository {
                 .run(scope, scopeId, component, revision, payload, payloadChecksum, mutationId, now);
             const eventType = scope === GLOBAL_SCOPE ? 'global:changed' : 'campaign:changed';
             const revisions = { [component]: revision };
-            this.database.prepare(`INSERT INTO multihog_lifecycle_events(
-                event_type, chat_id, component_revisions_json, mutation_id, payload_json, committed_at
-            ) VALUES (?, ?, ?, ?, ?, ?)`)
-                .run(eventType, scope === CAMPAIGN_SCOPE ? scopeId : null, serialize(revisions), mutationId,
-                    serialize({ component, operations: operations.map(operation => operation.type) }), now);
+            const variant = variantId ? this.database.prepare(`SELECT message_id, source_run_id
+                FROM multihog_message_variants WHERE id = ?`).get(variantId) : null;
+            const chat = scope === CAMPAIGN_SCOPE
+                ? this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
+            recordLifecycleEvent(this.database, {
+                type: eventType, chatId: scope === CAMPAIGN_SCOPE ? scopeId : null,
+                chatRevision: chat ? Number(chat.revision) : null, variantId: variantId || null,
+                messageId: variant?.message_id || null, generationId: variant?.source_run_id || null,
+                componentRevisions: revisions, mutationId,
+                payload: { component, operations: operations.map(operation => operation.type) }, now,
+            });
             if (variantId && scope === CAMPAIGN_SCOPE) {
                 recordComponentEffect(this.database, {
                     variantId, chatId: scopeId, component, before: priorValue, after: value,
@@ -506,6 +514,24 @@ export class MultihogRepository {
             compactJobs.run(row.id);
         }
         return { removed: removable.length, compacted: compactable.length };
+    }
+
+    eventCursor() {
+        return Number(this.database.prepare(`SELECT seq FROM sqlite_sequence
+            WHERE name = 'multihog_lifecycle_events'`).get()?.seq || 0);
+    }
+
+    /** A notification feed, not a mutation replay log. Gaps require an authoritative reload. */
+    eventFeed({ chatId = null, after = 0, limit = 100 } = {}) {
+        if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1) {
+            throw new MultihogStateError('A non-negative cursor and positive limit are required.', 'INVALID_EVENT_CURSOR', 400);
+        }
+        const head = this.eventCursor();
+        const floor = Number(this.database.prepare('SELECT min(sequence) AS sequence FROM multihog_lifecycle_events').get().sequence || head + 1);
+        const resetRequired = after > head || after < floor - 1;
+        const events = resetRequired ? [] : this.listEvents({ chatId, after, limit });
+        const cursor = events.at(-1)?.sequence ?? head;
+        return { events, cursor, head, floor, resetRequired, hasMore: cursor < head };
     }
 
     listEvents({ chatId = null, after = 0, limit = 100 } = {}) {

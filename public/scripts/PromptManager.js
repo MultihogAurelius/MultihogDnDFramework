@@ -961,6 +961,7 @@ class PromptManager {
     }
 
     isPromptDisabledForActiveCharacter(identifier) {
+        if (identifier === 'main' && getManagedMainSlot()) return false;
         const promptOrderEntry = this.getPromptOrderEntry(this.activeCharacter, identifier);
         if (promptOrderEntry) return !promptOrderEntry.enabled;
         return false;
@@ -1543,7 +1544,8 @@ class PromptManager {
 
         promptOrder.forEach(entry => {
             const prompt = this.getPromptById(entry.identifier);
-            const allowedTrigger = entry.enabled && this.shouldTrigger(prompt, generationType);
+            const allowedTrigger = (entry.identifier === 'main' && Boolean(getManagedMainSlot()))
+                || (entry.enabled && this.shouldTrigger(prompt, generationType));
 
             if (!prompt) {
                 return;

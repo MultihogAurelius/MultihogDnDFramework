@@ -244,6 +244,13 @@ describe('first-party Multihog state', () => {
             },
         });
         expect(run.promptSnapshot.checksum).toMatch(/^[a-f0-9]{64}$/);
+        expect(run.promptSnapshot.accounting).toMatchObject({
+            version: 1, tokenizer: 'cl100k_base', accuracy: 'reference-text-only',
+            messageTextTokens: expect.any(Number),
+        });
+        expect(run.promptSnapshot.accounting.messageTextTokens).toBeGreaterThan(0);
+        expect(run.promptSnapshot.accounting.contributions.map(row => row.kind))
+            .toEqual(run.promptSnapshot.contributions.map(row => row.kind));
         expect(run.promptSnapshot.contributions.map(item => item.kind)).toEqual(
             expect.arrayContaining(['memo']),
         );

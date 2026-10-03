@@ -16,6 +16,7 @@ import { commitGenerationMutation } from './generation-transaction.js';
 import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
 import { composePromptContributions } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { loadPromptSources } from './prompt-sources.js';
+import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 
 const GLOBAL_SCOPE = 'global';
@@ -1010,6 +1011,7 @@ export class MultihogRepository {
                 const composed = composePromptContributions(snapshotDraft, { now });
                 snapshotDraft.contributions = composed.contributions;
                 snapshotDraft.rng = composed.rng;
+                snapshotDraft.accounting = measurePromptSnapshot(snapshotDraft);
                 const promptSnapshot = { ...snapshotDraft, checksum: checksum(snapshotDraft) };
                 this.database.prepare(`UPDATE multihog_generation_runs SET prompt_snapshot_json = ?, updated_at = ?
                 WHERE id = ?`).run(serialize(promptSnapshot), now, run.id);

@@ -1,3 +1,5 @@
+import { publicPromptAccounting } from './prompt-accounting.js';
+
 const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
 
 export function isTerminalGenerationStatus(status) {
@@ -24,6 +26,9 @@ export function publicGenerationRun(run, chatIdentity = null) {
         error: snapshot.error || null,
         jobs: snapshot.jobs || [],
         inputRevisions: snapshot.inputRevisions || {},
+        ...(snapshot.promptSnapshot?.accounting ? {
+            promptAccounting: publicPromptAccounting(snapshot.promptSnapshot.accounting),
+        } : {}),
         profile: {
             id: profile.id || null,
             provider: profile.provider || '',

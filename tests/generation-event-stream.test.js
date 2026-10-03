@@ -95,6 +95,21 @@ describe('durable generation event streams', () => {
         jest.useRealTimers();
     });
 
+    test('publishes frozen prompt counts without leaking the snapshot or arbitrary ledger fields', () => {
+        const result = publicGenerationRun({
+            promptSnapshot: {
+                managedMain: 'Private campaign prompt',
+                accounting: { version: 1, tokenizer: 'cl100k_base', accuracy: 'reference-text-only',
+                    contributions: [{ kind: 'managed-main', index: 0, utf16Units: 23, utf8Bytes: 23, textTokens: 5,
+                        content: 'sk-hidden' }], messageTextTokens: 10, messageUtf8Bytes: 40, contributionTextTokens: 5 },
+            },
+        });
+        expect(result.promptAccounting.messageTextTokens).toBe(10);
+        expect(result.promptAccounting.contributions[0].kind).toBe('managed-main');
+        expect(JSON.stringify(result)).not.toContain('Private campaign prompt');
+        expect(JSON.stringify(result)).not.toContain('sk-hidden');
+    });
+
     test('stops polling when the subscriber disconnects', () => {
         jest.useFakeTimers();
         const source = repository(['queued']);

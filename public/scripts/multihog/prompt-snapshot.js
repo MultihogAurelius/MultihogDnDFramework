@@ -260,8 +260,9 @@ function footerReminder(settings, snapshot) {
 }
 
 function managedMain(snapshot, settings) {
+    // An intentionally empty managed slot must not resurrect native/preset text.
+    if (typeof snapshot.managedMain === 'string') return snapshot.managedMain;
     return text(asObject(asObject(snapshot.profile).config).systemPrompt)
-        || (typeof snapshot.managedMain === 'string' ? snapshot.managedMain : '')
         || text(snapshot.promptManager?.main)
         || (settings.customSysprompt ? text(settings.customSyspromptText) : '');
 }

@@ -47,7 +47,7 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
     }
 
     if (tag === 'CYOA_mode') {
-        // CYOA is injected by rpgTrackerInterceptor above the RNG queue (not Main).
+        // CYOA is a separate first-party user-core contribution, never Main.
         return '';
     }
 
@@ -73,8 +73,8 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
         return `<rng_system>\n${fallbackText.trim()}\n</rng_system>`;
     }
 
-    // Hybrid RNG is context-switched by index.js after the State Tracker updates
-    // [COMBAT]. Keep only the active mechanic in the narrator's prompt: live tool
+    // Derive hybrid RNG from committed [COMBAT]. Keep only the active mechanic:
+    // live tool
     // rolls outside combat, then the pre-seeded queue during combat.
     if (tag === 'rng_system' && settings.rngEnabled && settings.diceFunctionTool) {
         const combatMatch = (settings.currentMemo || '').match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i);

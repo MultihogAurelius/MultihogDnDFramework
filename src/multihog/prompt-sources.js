@@ -90,8 +90,10 @@ export function loadPromptSources({ userRoot, chat, database, components = {} })
     const raw = fs.readFileSync(new URL(`../../public/scripts/extensions/multihog/${file}`, import.meta.url), 'utf8');
     const row = asObject(chat);
     const metadata = metadataFromChat(row);
+    const promptManager = loadPromptManager(settings);
+    if (!values.customSysprompt) delete promptManager.main;
     return {
-        promptManager: loadPromptManager(settings),
+        promptManager,
         managedMain: values.customSysprompt ? null : buildManagedMainPrompt(raw, values),
         nativeSettingsRevision: Number(document?.revision || 0),
         persona: loadPersona(settings, metadata),

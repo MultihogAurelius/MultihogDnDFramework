@@ -147,7 +147,7 @@ describe('first-party prompt composer', () => {
             chat: { owner_kind: 'character', owner_external_key: 'gm.png', metadata_json: '{}' },
         });
         expect(sources).toMatchObject({
-            promptManager: { main: 'Managed Main lives here.', jailbreak: 'End in the footer.' },
+            promptManager: { jailbreak: 'End in the footer.' },
             persona: { name: 'Cormac', description: 'Cormac of the ford.' },
             character: {
                 name: 'Game Master',
@@ -160,6 +160,7 @@ describe('first-party prompt composer', () => {
         expect(JSON.stringify(sources)).not.toContain('STALE JSON MUST NOT WIN');
         expect(sources.nativeSettingsRevision).toBe(19);
         expect(sources.managedMain).toContain('<role>');
+        expect(sources.promptManager.main).toBeUndefined();
         const custom = loadPromptSources({
             userRoot: root, database, chat: {},
             components: { 'global-config': { value: { customSysprompt: true } } },
@@ -178,5 +179,13 @@ describe('first-party prompt composer', () => {
         expect(locked.persona).toMatchObject({ name: 'Locked Persona', description: 'Exact locked persona description.' });
         database.close();
         fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('a derived slot wins over native and profile text, including an intentional empty Main', () => {
+        const snapshot = { managedMain: 'Derived rules', profile: { config: { systemPrompt: 'Profile rules' } },
+            promptManager: { main: 'Native rules' } };
+        expect(composePromptContributions(snapshot).contributions[0].content).toBe('Derived rules');
+        expect(composePromptContributions({ ...snapshot, managedMain: '' }).contributions)
+            .not.toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'managed-main' })]));
     });
 });

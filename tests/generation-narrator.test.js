@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { write as writeCharacterCard } from '../src/character-card-parser.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogStateError } from '../src/multihog/errors.js';
 import { executeNarratorJob } from '../src/multihog/narrator-executor.js';
@@ -63,7 +64,7 @@ describe('server-owned Narrator execution', () => {
 
     function queue(overrides = {}) {
         const profile = overrides.profile === null ? null : multihog.saveGenerationProfile({
-            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model', ...overrides.profileConfig },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: overrides.profileRevision ?? 0,
             mutationId: overrides.profileMutationId || 'create-profile',
         });
@@ -156,6 +157,48 @@ describe('server-owned Narrator execution', () => {
         expect(serializedAuthority()).not.toContain(SECRET);
     });
 
+    test('committed message names and timestamps survive reload instead of depending on UI placeholders', async () => {
+        const characters = path.join(directories.root, 'characters');
+        fs.mkdirSync(characters);
+        const png = Buffer.from(
+            '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+        const cardPath = path.join(characters, 'sera.png');
+        fs.writeFileSync(cardPath, writeCharacterCard(png, JSON.stringify({ data: { name: 'Frozen Game Master' } })));
+        const before = Date.now();
+        const queued = queue();
+        queuedRunId = queued.runId;
+        const user = chats.getChat(chat.chatId).messages[0];
+        expect(user.send_date).toBeGreaterThanOrEqual(before);
+        expect(user.send_date).toBe(multihog.getGenerationRun(queued.runId).createdAt);
+        await coordinator(scriptedProvider(() => {
+            // A later card edit cannot rename output from an already frozen run.
+            fs.writeFileSync(cardPath, writeCharacterCard(png, JSON.stringify({ data: { name: 'Changed Game Master' } })));
+            return [{ type: 'delta', text: 'The market opens.' }, { type: 'done' }];
+        })).waitForIdle();
+        const messages = chats.getChat(chat.chatId).messages;
+        const assistant = messages.at(-1);
+        expect(assistant).toMatchObject({ name: 'Frozen Game Master', is_user: false, is_system: false,
+            send_date: user.send_date });
+        expect(assistant.gen_started).toBeGreaterThanOrEqual(user.send_date);
+        expect(assistant.gen_finished).toBeGreaterThanOrEqual(assistant.gen_started);
+        close(); open();
+        expect(chats.getChat(chat.chatId).messages).toEqual(messages);
+    });
+
+    test('profile speaker overrides and supplied user timestamps remain authoritative on idempotent retries', async () => {
+        const userMessage = { name: 'Player', is_user: true, mes: 'Wait.', send_date: 123, extensionField: 'kept' };
+        const queued = queue({ profileConfig: { characterName: 'Profile Referee' }, queue: { userMessage } });
+        queuedRunId = queued.runId;
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'queue-narrator', userMessage, profileId: run.profile.id }))
+            .toMatchObject({ runId: queued.runId });
+        expect(chats.getChat(chat.chatId).messages[0]).toMatchObject(userMessage);
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'Waiting.' }, { type: 'done' }])).waitForIdle();
+        expect(chats.getChat(chat.chatId).messages.at(-1)).toMatchObject({ name: 'Profile Referee',
+            send_date: run.createdAt });
+    });
+
     test('a swipe run keeps the committed reply until its draft is finalized as a new variant', async () => {
         const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'seed-swipe-context', operations: [
@@ -182,6 +225,9 @@ describe('server-owned Narrator execution', () => {
         expect(completed.messages).toHaveLength(2);
         expect(completed.messages.at(-1)).toMatchObject({ message_id: original.message_id,
             mes: 'The gate opens.', swipe_id: 1, swipes: ['The gate is closed.', 'The gate opens.'] });
+        const replacement = completed.messages.at(-1);
+        expect(replacement.swipe_info.at(-1)).toMatchObject({ send_date: replacement.send_date,
+            gen_started: replacement.gen_started, gen_finished: replacement.gen_finished });
         expect(chats.listMessageVariants({ chatId: chat.chatId, messageId: original.message_id }).variants)
             .toHaveLength(2);
         expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();

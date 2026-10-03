@@ -17,7 +17,7 @@ function asObject(value) {
 
 function speakerName(run) {
     const config = asObject(run.profile?.config);
-    return String(config.characterName || config.name || 'Narrator');
+    return String(config.characterName || config.name || run.promptSnapshot?.character?.name || 'Narrator');
 }
 
 function currentDraft(chats, run) {
@@ -28,8 +28,12 @@ function currentDraft(chats, run) {
 function assistantPayload(run, draftPayload) {
     const payload = asObject(draftPayload);
     return {
+        ...payload,
         name: payload.name || speakerName(run),
         is_user: false,
+        is_system: false,
+        send_date: payload.send_date ?? run.createdAt,
+        gen_finished: Date.now(),
         mes: String(payload.mes || ''),
         extra: asObject(payload.extra),
     };
@@ -100,7 +104,8 @@ export async function executeNarratorJob({
         if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
         throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
     }
-    let payload = { name: speakerName(run), is_user: false, mes: '', extra: {} };
+    let payload = { name: speakerName(run), is_user: false, is_system: false,
+        send_date: run.createdAt, gen_started: Date.now(), mes: '', extra: {} };
     let streamed = false;
     let emittedStreamingEvent = false;
     let pendingBytes = 0;

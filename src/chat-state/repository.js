@@ -1350,7 +1350,8 @@ export class ChatStateRepository {
             if (mode === 'append') {
                 const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                     FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
-                this.#insertMessage(id, userMessageId, ordinal, userMessage, now);
+                this.#insertMessage(id, userMessageId, ordinal,
+                    { ...userMessage, send_date: userMessage.send_date ?? now }, now);
             }
             const nextRevision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
@@ -1617,7 +1618,12 @@ export class ChatStateRepository {
                         while (swipeInfo.length < swipes.length) swipeInfo.push({ extra: {} });
                         committedPayload = { ...previous, ...assistantPayload, swipe_id: swipes.length,
                             swipes: [...swipes, String(assistantPayload.mes || '')],
-                            swipe_info: [...swipeInfo, { send_date: now, extra: assistantPayload.extra || {} }] };
+                            swipe_info: [...swipeInfo, {
+                                send_date: assistantPayload.send_date ?? now,
+                                gen_started: assistantPayload.gen_started,
+                                gen_finished: assistantPayload.gen_finished,
+                                extra: assistantPayload.extra || {},
+                            }] };
                     }
                     this.#replaceMessage(chat.id, run.assistant_message_id, committedPayload, now);
                 }

@@ -430,8 +430,10 @@ function showCartridgeSharePopup(jsonString, cartridgeName) {
 }
 
 export function exportCartridgeToJson(cartridge) {
-    const jsonString = JSON.stringify(buildCartridgeExportObject(cartridge), null, 2);
-    showCartridgeSharePopup(jsonString, cartridge.name);
+    try {
+        const jsonString = JSON.stringify(buildCartridgeExportObject(cartridge), null, 2);
+        showCartridgeSharePopup(jsonString, cartridge.name);
+    } catch (error) { toastr['error'](error.message, 'Game Cartridges'); }
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -535,7 +537,9 @@ export async function importCartridgeFromJson() {
     for (const key of Object.keys(factory)) {
         expandedPayload[key] = (parsed.payload && parsed.payload[key] !== undefined) ? parsed.payload[key] : factory[key];
     }
-    const payload = sparsePayload(expandedPayload, factory);
+    let payload;
+    try { payload = sparsePayload(expandedPayload, factory); }
+    catch (error) { toastr['error'](error.message, 'Game Cartridges'); return; }
 
     const name = uniqueCartridgeName((parsed.name || 'Imported Cartridge').trim() || 'Imported Cartridge', settings);
     const cartridge = {

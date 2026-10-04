@@ -77,7 +77,7 @@ export async function executeUtilityGeneration({
             output.structuredFallback = true;
         }
         if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
-        return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output });
+        return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {
         if (signal?.aborted) return { id: run.id, status: 'interrupted' };
         if (error?.name === 'AbortError') return repository.getUtilityRun(run.id);

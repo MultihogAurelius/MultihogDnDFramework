@@ -49,21 +49,20 @@ export function normalizeProviderReasoning(value) {
 function secretValues(secrets) {
     return Object.values(asObject(secrets))
         .map(value => String(value || ''))
-        .filter(value => value.length >= 4);
+        .filter(Boolean);
 }
 
 /** Replace resolved secret material so it cannot leak through errors or events. */
 export function redactSecrets(value, secrets) {
-    const needles = secretValues(secrets);
+    const needles = [...new Set(secretValues(secrets).flatMap(secret => [
+        secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret),
+    ]))].sort((a, b) => b.length - a.length);
     if (!needles.length) return value;
     const replace = text => needles.reduce((result, secret) => result.split(secret).join('[redacted]'), String(text));
     if (typeof value === 'string') return replace(value);
     if (!value || typeof value !== 'object') return value;
-    try {
-        return JSON.parse(replace(JSON.stringify(value)));
-    } catch {
-        return value;
-    }
+    if (Array.isArray(value)) return value.map(child => redactSecrets(child, secrets));
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [replace(key), redactSecrets(child, secrets)]));
 }
 
 export function resolveGenerationSecrets(directories, secretRefs, { readSecret } = {}) {

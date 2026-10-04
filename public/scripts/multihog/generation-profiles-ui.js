@@ -24,6 +24,7 @@ export async function showGenerationProfiles() {
     const name = document.createElement('input'); name.className = 'text_pole'; name.placeholder = 'New profile name';
     name.setAttribute('aria-label', 'New profile name'); name.maxLength = 120; root.append(name);
     const save = document.createElement('button'); save.className = 'menu_button'; save.textContent = 'Save current connection'; root.append(save);
+    save.style.width = 'auto'; save.style.whiteSpace = 'nowrap';
     const status = document.createElement('p'); root.append(status);
     const list = document.createElement('div'); root.append(list);
     let pendingCreate = null;
@@ -41,6 +42,7 @@ export async function showGenerationProfiles() {
     }
     function action(row, label, handler) {
         const button = document.createElement('button'); button.className = 'menu_button'; button.textContent = label;
+        button.style.width = 'auto'; button.style.whiteSpace = 'nowrap';
         button.addEventListener('click', () => { void mutate(button, () => handler(button)); }); row.append(button);
     }
     async function refresh() {
@@ -87,6 +89,7 @@ export async function showGenerationProfiles() {
         finally { save.disabled = false; }
     });
     const reload = document.createElement('button'); reload.className = 'menu_button'; reload.textContent = 'Refresh library';
+    reload.style.width = 'auto'; reload.style.whiteSpace = 'nowrap';
     reload.addEventListener('click', async () => {
         reload.disabled = true;
         try {

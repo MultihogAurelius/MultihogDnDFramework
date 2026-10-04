@@ -140,6 +140,27 @@ describe('server-owned utility generation', () => {
         });
     });
 
+    test('redacts escaped credential echoes from persisted content, reasoning and tool arguments', async () => {
+        const secret = 'credential-"\\-value';
+        const queued = multihog.queueUtilityRun(request());
+        const provider = { async *dispatch() {
+            yield { type: 'reasoning', text: 'echo ' + encodeURIComponent(secret) };
+            yield { type: 'delta', text: 'echo ' + secret };
+            yield { type: 'tool_call', id: 'call', name: 'lookup', arguments: JSON.stringify({ token: secret }) };
+            yield { type: 'done', finishReason: 'tool_calls' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, {
+            chats, directories, provider, readSecret: () => secret, pollIntervalMs: 1_000_000,
+        });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.status).toBe('succeeded');
+        expect(run.output.content).toBe('echo [redacted]');
+        expect(run.output.reasoning).toBe('echo [redacted]');
+        expect(run.output.toolCall.rawArguments).toBe('{"token":"[redacted]"}');
+        expect(JSON.stringify(run)).not.toContain(JSON.stringify(secret).slice(1, -1));
+    });
+
     test('does not persist secrets from untrusted provider exceptions', async () => {
         const secret = 'secret-value';
         const queued = multihog.queueUtilityRun(request());

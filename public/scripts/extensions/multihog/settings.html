@@ -226,12 +226,13 @@
                             <div style="display: flex; align-items: center; gap: 8px; padding-left: 4px; margin-top: 4px;">
                                 <label style="font-size: 0.82em; opacity: 0.75; white-space: nowrap;">Generator Source
                                     <i class="fa-solid fa-circle-question interactable"
-                                        title="SillyTavern Image Generation Extension uses whatever backend (local WebUI/ComfyUI, Horde, or cloud API) is configured in SillyTavern's native Image Generation settings panel. Ensure it is enabled and configured there first."></i>
+                                        title="First-party image generation runs as a durable server job. Third-party image extensions remain separate and are not invoked by Multihog."></i>
                                 </label>
                                 <select id="rpg_portrait_generator_source" class="text_pole" style="font-size: 0.82em; padding: 2px 4px; height: 24px; flex: 1;">
-                                    <option value="native">ST Image Generation Extension</option>
+                                    <option value="native" disabled>Native extension (unsupported)</option>
                                     <option value="pollinations">Pollinations.ai</option>
                                 </select>
+                                <button id="multihog_image_jobs" type="button" class="menu_button">Image jobs</button>
                             </div>
 
                             <div id="rpg_tracker_pollinations_group" style="display: none; margin-bottom: 6px; padding-left: 4px;">

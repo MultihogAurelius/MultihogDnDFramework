@@ -820,6 +820,12 @@ export function saveSettingsFields(keys, options = {}) {
 }
 export function getRuntimeSettings() { return runtimeSettings; }
 
+/** Read an acknowledged revision without serializing the settings facade. */
+export function getCampaignComponentRevision(chatId, component) {
+    if (!chatId || chatId !== activeCampaignId) throw new Error('The requested campaign is not loaded.');
+    return Number(campaignRevisions.get(component) || 0);
+}
+
 /** A detached committed view for derived prompts; pending UI edits never enter it. */
 export function getCommittedPromptValues() {
     return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });

@@ -1,11 +1,12 @@
 import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, persistVisualState } from './state-manager.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { getCampaignComponentRevision, refreshDatabaseCampaign, saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { getChatIdentity } from '../../chat-state-client.js';
+import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { sendStateRequest } from './llm-client.js';
 import { parseMemoBlocks } from './renderer.js';
 import { escapeHtml, memoForGmContext } from './memo-processor.js';
 import { getLorebookManifest, scanRecentOutputForPresentNpcs } from './router.js';
-import { SlashCommandAbortController } from '../../slash-commands/SlashCommandAbortController.js';
 import {
     persistPortraitSrc,
     deletePortraitFile,
@@ -582,15 +583,15 @@ export async function generateNpcPortraitPrompt(entityName, npcContent) {
  * @param {function} localApply - callback to apply a portrait URL
  * @param {function} refresh - callback to refresh the view
  */
-export async function showPortraitPromptPopup(prompt, entityName, localApply, refresh) {
+export async function showPortraitPromptPopup(prompt, entityName, localApply, refresh, context = captureImageContext()) {
     const ctx = SillyTavern.getContext();
     const s = getSettings();
     if (!ctx.callGenericPopup) return;
 
     const isNative = s.portraitGeneratorSource === 'native';
     const subText = isNative
-        ? 'Edit the prompt below, then copy it or generate directly with the ST Image Generation extension'
-        : 'Edit the prompt below, then copy it or generate directly with Pollinations.ai';
+        ? 'Native browser image generation is unsupported. Select Pollinations in Portrait settings, or copy the prompt for another image tool.'
+        : 'Edit the prompt below, then copy it or generate with the server image service';
 
     const textareaId = `rt-ai-prompt-${Date.now()}`;
     const skipCheckboxId = `rt-skip-prompt-${Date.now()}`;
@@ -605,7 +606,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
     </div>`;
 
     const popupOpts = {
-        okButton: isNative ? '🎨 Generate with ST Image Gen' : '🎨 Generate with Pollinations',
+        okButton: '🎨 Generate with Pollinations',
         cancelButton: 'Cancel',
         wide: false,
         customButtons: [
@@ -644,12 +645,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
             $('#rpg_tracker_portrait_skip_prompt').prop('checked', true);
             await saveGlobalFields(['portraitSkipPromptDialog']);
         }
-        if (isNative) {
-            await generateWithNativeExtension(finalPrompt, entityName, localApply, refresh);
-        } else {
-            // Generate with Pollinations
-            await generateWithPollinations(finalPrompt, entityName, localApply, refresh);
-        }
+        await generateWithPollinations(finalPrompt, entityName, localApply, refresh, context);
     }
 }
 
@@ -657,65 +653,32 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
  * Direct image generation backend helper. Generates the image based on settings source.
  * @param {string} prompt
  * @param {string} entityName
- * @param {{ signal?: AbortSignal, allowFallback?: boolean }} [opts]
- * @returns {Promise<string>} data URL or image relative URL
+ * @param {{ signal?: AbortSignal, allowFallback?: boolean, context?: object }} [opts]
+ * @returns {Promise<string>} managed image reference
  */
 export async function generatePortraitDirect(prompt, entityName, opts = {}) {
-    const s = getSettings();
-    const isNative = s.portraitGeneratorSource === 'native';
+    const context = opts.context || captureImageContext();
+    const isNative = context.source !== 'pollinations';
     const externalSignal = opts.signal;
     const allowFallback = opts.allowFallback !== false;
 
-    if (isNative) {
-        const { SlashCommandParser } = SillyTavern.getContext();
-        const hasImagine = SlashCommandParser && SlashCommandParser.commands && SlashCommandParser.commands['imagine'];
-        if (!hasImagine) {
-            throw new Error('ST Image Generation extension is not enabled. Please enable it in SillyTavern settings.');
-        }
-        const parser = new SlashCommandParser();
-        const escapedPrompt = prompt.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        const command = `/imagine quiet=true gallery=false extend=false "${escapedPrompt}"`;
-        const slashAbortController = new SlashCommandAbortController();
-        const abortSlashCommand = () => slashAbortController.abort('Real-Time Visualization stopped', true);
-        if (externalSignal?.aborted) abortSlashCommand();
-        else externalSignal?.addEventListener('abort', abortSlashCommand, { once: true });
-        const closure = parser.parse(command, true, null, slashAbortController);
-        let result;
-        try {
-            result = await closure.execute();
-        } finally {
-            externalSignal?.removeEventListener('abort', abortSlashCommand);
-        }
-        if (externalSignal?.aborted || result?.isAborted) {
-            const abortError = new Error('Image generation was stopped');
-            abortError.name = 'AbortError';
-            throw abortError;
-        }
-        if (result && result.isError) {
-            throw new Error(result.errorMessage || 'ST Image Generation execution failed');
-        }
-        const imageUrl = result && result.pipe;
-        if (!imageUrl) {
-            throw new Error('No image URL returned from the ST Image Generation extension');
-        }
-        return imageUrl;
-    }
-
+    if (isNative) throw new Error('Native browser image generation is not supported. Select the server Pollinations image service.');
     if (!await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
-    const response = await fetch('/api/multihog/images/pollinations', {
-        method: 'POST',
-        headers: SillyTavern.getContext().getRequestHeaders(),
-        body: JSON.stringify({
-            prompt,
-            model: s.pollinationsModel || 'flux',
-            allowFallback,
-        }),
-        signal: externalSignal,
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Image generation failed with HTTP ${response.status}.`);
-    if (!String(result.image || '').startsWith('data:image/')) throw new Error('Image service returned no usable image.');
-    return result.image;
+    const job = await runImageGeneration({ ...context, prompt, allowFallback, signal: externalSignal,
+        headers: SillyTavern.getContext().getRequestHeaders() });
+    if (context.target) await refreshDatabaseCampaign(context.chatId);
+    return job.output.reference;
+}
+
+/** Capture the original campaign before any prompt/image await or UI navigation. */
+export function captureImageContext(field = null, key = null) {
+    const identity = getChatIdentity();
+    const chatId = identity.state === 'loaded' ? identity.chatId : null;
+    if (field && !chatId) throw new Error('A loaded chat is required for automatic campaign images.');
+    return Object.freeze({ chatId, expectedChatRevision: chatId ? identity.revision : null,
+        expectedVisualRevision: field ? getCampaignComponentRevision(chatId, 'visual') : null,
+        target: field ? Object.freeze({ field, key }) : null,
+        model: getSettings().pollinationsModel || 'flux', source: getSettings().portraitGeneratorSource || 'pollinations' });
 }
 
 /**
@@ -783,7 +746,7 @@ export function hasPollinationsKey() {
  * @param {function} localApply
  * @param {function} refresh
  */
-export async function generateWithPollinations(prompt, entityName, localApply, refresh) {
+export async function generateWithPollinations(prompt, entityName, localApply, refresh, context = captureImageContext()) {
     const s = getSettings();
     const ctx = SillyTavern.getContext();
     if (!ctx.callGenericPopup) return;
@@ -802,7 +765,8 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
         const errorId = `rt-poll-error-${Date.now()}`;
 
         // Fire generation immediately or use pre-generated/cropped URL
-        const genPromise = preGeneratedUrl ? Promise.resolve(preGeneratedUrl) : generatePortraitDirect(prompt, entityName);
+        const genPromise = preGeneratedUrl ? Promise.resolve(preGeneratedUrl)
+            : generatePortraitDirect(prompt, entityName, { context: { ...context, model: currentModel } });
         genPromise.then(dataUrl => {
             const img = document.getElementById(imgId);
             const spinner = document.getElementById(spinnerId);
@@ -876,6 +840,7 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
             try {
                 const dataUrl = await genPromise;
                 const finalUrl = dataUrl.startsWith('data:') ? await scaleImageTo512Square(dataUrl) : dataUrl;
+                if (context.chatId && getActiveChatId() !== context.chatId) throw new Error('Reopen the original campaign before applying this image.');
                 await localApply(finalUrl);
                 if (typeof refresh === 'function') refresh();
                 imageGenToast('success', `Portrait applied for ${entityName}!`, 'RPG Tracker');
@@ -888,95 +853,6 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
     await showPreview();
 }
 
-/**
- * Generates an image via the native SillyTavern Image Generation extension and shows a preview/approve popup.
- * @param {string} prompt
- * @param {string} entityName
- * @param {function} localApply
- * @param {function} refresh
- */
-export async function generateWithNativeExtension(prompt, entityName, localApply, refresh) {
-    const ctx = SillyTavern.getContext();
-    if (!ctx.callGenericPopup) return;
-
-    const showPreview = async (preGeneratedUrl = null) => {
-        const imgId = `rt-native-img-${Date.now()}`;
-        const spinnerId = `rt-native-spinner-${Date.now()}`;
-        const errorId = `rt-native-error-${Date.now()}`;
-
-        // Fire generation immediately or use pre-generated/cropped URL
-        const genPromise = preGeneratedUrl ? Promise.resolve(preGeneratedUrl) : generatePortraitDirect(prompt, entityName);
-        genPromise.then(imageUrl => {
-            const img = document.getElementById(imgId);
-            const spinner = document.getElementById(spinnerId);
-            if (img) { img.src = imageUrl; img.style.display = 'block'; }
-            if (spinner) spinner.style.display = 'none';
-        }).catch(err => {
-            const spinner = document.getElementById(spinnerId);
-            const errEl = document.getElementById(errorId);
-            if (spinner) spinner.style.display = 'none';
-            if (errEl) { errEl.textContent = `⚠ ${err.message}`; errEl.style.display = 'block'; }
-        });
-
-        const popupContent = `<div style="padding:10px;min-width:320px;max-width:460px;">
-            <b style="display:block;margin-bottom:8px;">🖼️ Generated Portrait — ${escapeHtml(entityName)}</b>
-            <div style="position:relative;text-align:center;margin-bottom:10px;min-height:200px;">
-                <div id="${spinnerId}" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:0.9em;opacity:0.6;">
-                    <i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>Generating image with native extension…
-                </div>
-                <img id="${imgId}" style="max-width:100%;max-height:400px;border-radius:8px;display:none;margin:0 auto;" />
-                <div id="${errorId}" style="display:none;color:#ff6b6b;font-size:0.9em;margin-top:10px;"></div>
-            </div>
-            <div style="font-size:0.72em;opacity:0.45;margin-top:2px;">Prompt: ${escapeHtml(prompt.substring(0, 100))}${prompt.length > 100 ? '…' : ''}</div>
-        </div>`;
-
-        const popupOpts = {
-            okButton: '✅ Apply Portrait', cancelButton: 'Cancel', wide: false,
-            customButtons: [
-                { text: '🔄 Regenerate', result: 3, classes: ['menu_button'] },
-                { text: '✂️ Crop', result: 4, classes: ['menu_button'] }
-            ],
-        };
-
-        const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
-
-        if (result === 3) {
-            await showPreview(); // Regenerate
-        } else if (result === 4) {
-            // Crop button clicked
-            try {
-                const imageUrl = await genPromise;
-                const cropped = await ctx.callGenericPopup(
-                    'Set the crop position of the portrait',
-                    ctx.POPUP_TYPE?.CROP ?? 4,
-                    '',
-                    { cropImage: imageUrl, cropAspect: 1 }
-                );
-                if (cropped) {
-                    await showPreview(cropped);
-                } else {
-                    await showPreview(imageUrl);
-                }
-            } catch (err) {
-                toastr['error']('Cannot crop — generation failed: ' + err.message, 'RPG Tracker');
-                await showPreview();
-            }
-        } else if (result) {
-            // Wait for generation to finish, then scale and apply
-            try {
-                const imageUrl = await genPromise;
-                const finalUrl = imageUrl.startsWith('data:') ? await scaleImageTo512Square(imageUrl) : imageUrl;
-                await localApply(finalUrl);
-                if (typeof refresh === 'function') refresh();
-                imageGenToast('success', `Portrait applied for ${entityName}!`, 'RPG Tracker');
-            } catch (err) {
-                toastr['error']('Cannot apply — generation failed: ' + err.message, 'RPG Tracker');
-            }
-        }
-    };
-
-    await showPreview();
-}
 
 /**
  * Scans the current [CHARACTER] block in state memo for character names.
@@ -1140,13 +1016,14 @@ export async function autoGeneratePartyPortraits(refresh) {
     imageGenToast('info', `Starting auto-generation for ${toGenerate.length} party members...`, 'RPG Tracker');
     let successCount = 0;
 
+    const sourceChatId = getActiveChatId();
     for (const name of toGenerate) {
+        if (getActiveChatId() !== sourceChatId) break;
         imageGenToast('info', `Generating for ${name}...`, 'RPG Tracker');
         try {
+            const context = captureImageContext('customPortraits', normalizeEntityName(name));
             const prompt = await generatePortraitPrompt(name);
-            const dataUrl = await generatePortraitDirect(prompt, name);
-            const scaled = await scaleImageTo512Square(dataUrl);
-            await applyPortraitData(name, scaled);
+            await generatePortraitDirect(prompt, name, { context });
             successCount++;
             if (typeof refresh === 'function') refresh();
         } catch (err) {
@@ -1181,13 +1058,14 @@ export async function autoGenerateEnemyPortraits(refresh) {
     imageGenToast('info', `Starting auto-generation for ${toGenerate.length} enemies...`, 'RPG Tracker');
     let successCount = 0;
 
+    const sourceChatId = getActiveChatId();
     for (const name of toGenerate) {
+        if (getActiveChatId() !== sourceChatId) break;
         imageGenToast('info', `Generating for enemy ${name}...`, 'RPG Tracker');
         try {
+            const context = captureImageContext('customPortraits', normalizeEntityName(name));
             const prompt = await generatePortraitPrompt(name);
-            const dataUrl = await generatePortraitDirect(prompt, name);
-            const scaled = await scaleImageTo512Square(dataUrl);
-            await applyPortraitData(name, scaled);
+            await generatePortraitDirect(prompt, name, { context });
             successCount++;
             if (typeof refresh === 'function') refresh();
         } catch (err) {
@@ -1215,39 +1093,6 @@ export async function removeAllPortraits(refresh) {
 // Keep track of names currently generating to avoid duplicate requests
 const activeGenerations = new Set();
 
-/**
- * Single shared queue for all auto image gens (portraits + locations).
- * ComfyUI / native image gen cannot handle a combat batch firing in parallel —
- * enqueue jobs and run them one at a time.
- * @type {Array<() => Promise<void>>}
- */
-const _imageGenQueue = [];
-let _imageGenQueueRunning = false;
-
-async function _drainImageGenQueue() {
-    if (_imageGenQueueRunning) return;
-    _imageGenQueueRunning = true;
-    try {
-        while (_imageGenQueue.length > 0) {
-            const job = _imageGenQueue.shift();
-            try {
-                await job();
-            } catch (err) {
-                console.error('[RPG Tracker] Image gen queue job failed:', err);
-            }
-        }
-    } finally {
-        _imageGenQueueRunning = false;
-        // A job may have enqueued more work while we were finishing.
-        if (_imageGenQueue.length > 0) void _drainImageGenQueue();
-    }
-}
-
-/** @param {() => Promise<void>} job */
-function enqueueImageGen(job) {
-    _imageGenQueue.push(job);
-    void _drainImageGenQueue();
-}
 
 /**
  * Checks if a custom portrait already exists for the given entity name.
@@ -1299,27 +1144,23 @@ export function getEnemyEntities() {
 }
 
 /**
- * Queues background portrait generation for a name (sequential — one image at a time).
- * Does not block the main execution flow; jobs share a global ComfyUI-safe queue.
+ * Starts a captured prompt request and queues a durable, non-blocking image job.
+ * Image execution is serialized by the server, independently of model jobs.
  * @param {string} name
  * @param {function} refresh - callback to refresh the UI on success
  */
 export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = null) {
     const alreadyHas = hasPortrait(name);
-    const alreadyGenerating = activeGenerations.has(name);
+    const context = captureImageContext('customPortraits', normalizeEntityName(name));
+    const generationKey = `${context.chatId}:${name}`;
+    const alreadyGenerating = activeGenerations.has(generationKey);
     console.log(`[RPG Tracker] triggerBackgroundPortraitGeneration for "${name}". alreadyHasPortrait:`, alreadyHas, `alreadyGenerating:`, alreadyGenerating);
     if (alreadyHas) return;
     if (alreadyGenerating) return;
 
-    activeGenerations.add(name);
-    const queuePos = _imageGenQueue.length + (_imageGenQueueRunning ? 1 : 0);
-    if (queuePos <= 0) {
-        imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
-    } else {
-        imageGenToast('info', `Queued portrait for ${name} (${queuePos} ahead)...`, 'RPG Tracker');
-    }
-
-    enqueueImageGen(async () => {
+    activeGenerations.add(generationKey);
+    imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
+    void (async () => {
         try {
             console.log(`[RPG Tracker] Generating prompt for "${name}" (NPC content provided: ${!!npcContent})`);
             const prompt = npcContent
@@ -1331,11 +1172,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = 
                 return;
             }
             console.log(`[RPG Tracker] Calling generatePortraitDirect for "${name}"...`);
-            const dataUrl = await generatePortraitDirect(prompt, name);
-            console.log(`[RPG Tracker] Successfully received portrait dataUrl for "${name}". Scaling...`);
-            const scaled = await scaleImageTo512Square(dataUrl);
-            console.log(`[RPG Tracker] Applying portrait data for "${name}"...`);
-            await applyPortraitData(name, scaled);
+            await generatePortraitDirect(prompt, name, { context });
             imageGenToast('success', `Portrait auto-generated and applied for ${name}!`, 'RPG Tracker');
             if (typeof refresh === 'function') {
                 console.log(`[RPG Tracker] Triggering UI refresh callback...`);
@@ -1355,10 +1192,10 @@ export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = 
                 toastr['error'](`Portrait generation failed for "${name}": ${errMsg.substring(0, 120)}`, 'RPG Tracker');
             }
         } finally {
-            activeGenerations.delete(name);
+            activeGenerations.delete(generationKey);
             console.log(`[RPG Tracker] Removed "${name}" from activeGenerations. Remaining:`, Array.from(activeGenerations));
         }
-    });
+    })();
 }
 
 // Track entities already in the party/combat to avoid auto-generating on page refresh (F5)
@@ -1923,7 +1760,7 @@ async function disableRealtimeLocationGenerationAfterFailure(err) {
 /** @param {string} locationPath */
 export function isLocationImageGenerating(locationPath) {
     const normPath = normalizeLocationPath(locationPath);
-    return normPath ? activeLocationGenerations.has(normPath) : false;
+    return normPath ? activeLocationGenerations.has(`${getActiveChatId()}:${normPath}`) : false;
 }
 
 /**
@@ -1943,29 +1780,25 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
 
     const normPath = normalizeLocationPath(locationPath);
     if (!normPath) return;
+    const context = captureImageContext('customLocationImages', normPath);
+    const generationKey = `${context.chatId}:${normPath}`;
     const forceReplace = !!opts.forceReplace;
     if (hasLocationImage(normPath) && !forceReplace) return;
-    if (activeLocationGenerations.has(normPath)) return;
+    if (activeLocationGenerations.has(generationKey)) return;
 
-    activeLocationGenerations.add(normPath);
+    activeLocationGenerations.add(generationKey);
     const leaf = normPath.split(' :: ').pop() || normPath;
     if (!isRealtimeArrival) {
-        const queuePos = _imageGenQueue.length + (_imageGenQueueRunning ? 1 : 0);
-        if (queuePos <= 0) {
-            imageGenToast('info', `${forceReplace ? 'Regenerating' : 'Auto-generating'} location image for ${leaf}...`, 'RPG Tracker');
-        } else {
-            imageGenToast('info', `Queued location image for ${leaf} (${queuePos} ahead)...`, 'RPG Tracker');
-        }
+        imageGenToast('info', `${forceReplace ? 'Regenerating' : 'Auto-generating'} location image for ${leaf}...`, 'RPG Tracker');
     } else if (typeof refresh === 'function') {
         refresh();
     }
 
-    enqueueImageGen(async () => {
+    void (async () => {
         const realtimeAbortController = isRealtimeArrival ? new AbortController() : null;
         if (realtimeAbortController) activeRealtimeLocationAbortController = realtimeAbortController;
         try {
-            // The user may have disabled Real-Time Mode while this job waited in
-            // the shared queue. Abandon it before touching either endpoint.
+            // Respect an explicit Real-Time mode stop before starting prompt work.
             if (isRealtimeArrival && (!getSettings().portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) {
                 return;
             }
@@ -1979,12 +1812,12 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
                 return;
             }
             if (isRealtimeArrival && !getSettings().portraitAutoGenerateSceneView) return;
-            const dataUrl = await generatePortraitDirect(prompt, normPath, {
+            await generatePortraitDirect(prompt, normPath, {
+                context,
                 signal: realtimeAbortController?.signal,
                 allowFallback: !isRealtimeArrival,
             });
-            const scaled = await scaleImageToLandscape(dataUrl);
-            await applyLocationImageData(normPath, scaled);
+
             if (!isRealtimeArrival) {
                 imageGenToast('success', `${forceReplace ? 'Location image regenerated' : 'Location image auto-generated'} for ${leaf}!`, 'RPG Tracker');
             }
@@ -2006,12 +1839,12 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
             if (activeRealtimeLocationAbortController === realtimeAbortController) {
                 activeRealtimeLocationAbortController = null;
             }
-            activeLocationGenerations.delete(normPath);
+            activeLocationGenerations.delete(generationKey);
             // Refresh only after clearing the active marker. The failure latch
             // makes this final UI refresh incapable of scheduling a retry.
             if (isRealtimeArrival && typeof refresh === 'function') refresh();
         }
-    });
+    })();
 }
 
 /**

@@ -204,7 +204,7 @@ export function buildDefaultSettings() {
 
         portraitsFileStorageVersion: 1,
 
-        portraitGeneratorSource: "native",
+        portraitGeneratorSource: "pollinations",
 
         portraitSkipPromptDialog: false,
 

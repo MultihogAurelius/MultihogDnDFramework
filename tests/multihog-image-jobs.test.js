@@ -8,6 +8,7 @@ import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import { ImageJobRepository } from '../src/multihog/image-jobs.js';
 
 describe('durable non-blocking image jobs', () => {
     let directories, app, chats, multihog, chat, coordinator;
@@ -98,7 +99,12 @@ describe('durable non-blocking image jobs', () => {
     });
     test('a verified base plus redo recovers both acknowledged image bytes and its campaign reference', async () => {
         await maintainRecoveryBases(chats);
-        queue(); const result = finish(multihog.images.claim());
+        const queued = queue(), job = multihog.images.claim();
+        multihog.testHooks.afterCommit = () => { throw new Error('commit marker interrupted'); };
+        expect(() => finish(job)).toThrow('commit marker interrupted');
+        multihog.testHooks.afterCommit = null;
+        // This successful read must seal the interrupted bookkeeping before acknowledgement.
+        const result = multihog.images.get(queued.jobId);
         multihog.close(); multihog = null;
         chats.close(); chats = null;
         app.close(); app = null;
@@ -200,5 +206,12 @@ describe('durable non-blocking image jobs', () => {
         multihog.database.prepare('UPDATE multihog_image_media SET content = ? WHERE checksum = ?').run(Buffer.from('bad'), result.output.checksum);
         expect(() => multihog.images.media(result.output.checksum)).toThrow(expect.objectContaining({ code: 'IMAGE_CORRUPT' }));
         multihog.assertHealthy();
+    });
+    test('the media quota rejects new bytes without destroying existing images or applying a reference', () => {
+        multihog.images = new ImageJobRepository(multihog, { mediaLimitBytes: 2 });
+        queue(); const job = multihog.images.claim();
+        expect(finish(job)).toMatchObject({ status: 'failed', error: { code: 'IMAGE_MEDIA_LIMIT' } });
+        expect(multihog.images.status().mediaBytes).toBe(0);
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(0);
     });
 });

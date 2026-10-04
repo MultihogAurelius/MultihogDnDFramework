@@ -4,6 +4,7 @@ import { MultihogRevisionConflictError, MultihogStateError } from './errors.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { POLLINATIONS_IMAGE_MAX_BYTES } from './image-service.js';
 import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
+import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 
 const ACTIVE_LIMIT = 32;
 const HISTORY_LIMIT = 128;
@@ -15,8 +16,10 @@ const json = value => JSON.stringify(value);
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-function publicRow(row) {
-    return { id: row.id, chatId: row.chat_id, request: JSON.parse(row.request_json), status: row.status,
+function publicRow(row, includeInput = false) {
+    const input = JSON.parse(row.request_json);
+    return { id: row.id, chatId: row.chat_id, request: includeInput ? input
+        : { model: input.model, allowFallback: input.allowFallback, target: input.target }, status: row.status,
         revision: row.revision, attempts: row.attempt_count, nextAttemptAt: row.next_attempt_at,
         output: row.output_json ? JSON.parse(row.output_json) : null,
         error: row.error_json ? JSON.parse(row.error_json) : null,
@@ -29,7 +32,18 @@ function invalid(message, code = 'INVALID_IMAGE_REQUEST', status = 400) {
 
 /** Non-blocking image jobs use the unified writer/redo chain, never a turn barrier. */
 export class ImageJobRepository {
-    constructor(repository) { this.repository = repository; this.database = repository.database; }
+    constructor(repository, { mediaLimitBytes = MEDIA_LIMIT } = {}) {
+        if (!Number.isSafeInteger(mediaLimitBytes) || mediaLimitBytes < 1 || mediaLimitBytes > MEDIA_LIMIT) throw new TypeError('Invalid image media limit.');
+        this.repository = repository; this.database = repository.database; this.mediaLimitBytes = mediaLimitBytes;
+    }
+
+    #acknowledgedRead() {
+        const recovery = getRegisteredRecoveryLog(this.repository.userRoot);
+        if (!recovery) invalid('Image recovery storage is unavailable.', 'RECOVERY_UNAVAILABLE', 503);
+        // A lost commit-marker fsync may leave SQLite ahead of redo. Seal the
+        // ledger before a status/media read can acknowledge that successful job.
+        recovery.reconcileCommittedLedger(this.database);
+    }
 
     #mutate(mutationId, request, apply) {
         if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200) {
@@ -44,12 +58,13 @@ export class ImageJobRepository {
         return row;
     }
 
-    get(id) { return publicRow(this.#row(id)); }
+    get(id) { this.#acknowledgedRead(); return publicRow(this.#row(id)); }
 
     list({ chatId = null, limit = 128 } = {}) {
+        this.#acknowledgedRead();
         return this.database.prepare(`SELECT * FROM multihog_image_jobs WHERE chat_id IS ?
             ORDER BY created_at DESC, id DESC LIMIT ?`).all(chatId, Math.min(128, Math.max(1, Number(limit) || 128)))
-            .map(publicRow);
+            .map(row => publicRow(row));
     }
 
     queue({ chatId = null, expectedChatRevision = null, expectedVisualRevision = null,
@@ -117,7 +132,7 @@ export class ImageJobRepository {
             this.database.prepare(`UPDATE multihog_image_jobs SET status = 'running', revision = revision + 1,
                 attempt_count = attempt_count + 1, lease_token = ?, lease_expires_at = ?, next_attempt_at = NULL,
                 updated_at = ? WHERE id = ?`).run(token, now + leaseMs, now, row.id);
-            return { ...this.get(row.id), leaseToken: token };
+            return { ...publicRow(this.#row(row.id), true), leaseToken: token };
         });
     }
 
@@ -146,8 +161,8 @@ export class ImageJobRepository {
                 const exists = this.database.prepare('SELECT 1 FROM multihog_image_media WHERE checksum = ?').get(checksum);
                 if (!exists) {
                     const bytes = this.database.prepare('SELECT coalesce(sum(length(content)), 0) AS bytes FROM multihog_image_media').get().bytes;
-                    if (bytes + image.content.length > MEDIA_LIMIT) {
-                        this.#failure(row, { code: 'IMAGE_MEDIA_LIMIT', message: 'Managed image storage has reached its 512 MB limit.' }, now, false);
+                    if (bytes + image.content.length > this.mediaLimitBytes) {
+                        this.#failure(row, { code: 'IMAGE_MEDIA_LIMIT', message: 'Managed image storage has reached its user quota.' }, now, false);
                         return { jobId };
                     }
                     this.database.prepare(`INSERT INTO multihog_image_media VALUES (?, ?, ?, ?)`).run(checksum, image.contentType, image.content, now);
@@ -196,12 +211,13 @@ export class ImageJobRepository {
     }
 
     control({ jobId, expectedRevision, mutationId, action }) {
+        if (!['abort', 'retry'].includes(action)) invalid('Invalid image job action.');
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) invalid('expectedRevision is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         return this.#mutate(mutationId, { action: `image.${action}`, jobId, expectedRevision }, () => {
             const row = this.#row(jobId);
             if (row.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, row.revision);
             if (action === 'retry' && row.status !== 'failed') invalid('Only failed image jobs can be retried.', 'IMAGE_RETRY_CONFLICT', 409);
-            if (action === 'abort' && ['succeeded', 'failed', 'cancelled'].includes(row.status)) return { job: this.get(jobId), aborted: false };
+            if (action === 'abort' && ['succeeded', 'failed', 'cancelled'].includes(row.status)) return { job: publicRow(row), aborted: false };
             const status = action === 'retry' ? 'queued' : 'cancelled', now = Date.now();
             this.database.prepare(`UPDATE multihog_image_jobs SET status = ?, revision = revision + 1,
                 attempt_count = CASE WHEN ? = 'queued' THEN 0 ELSE attempt_count END,
@@ -209,11 +225,12 @@ export class ImageJobRepository {
                 updated_at = ?, completed_at = ? WHERE id = ?`).run(status, status, now, status === 'cancelled' ? now : null, jobId);
             this.#event(jobId, action === 'retry' ? 'image:queued' : 'image:failed', mutationId);
             this.#prune(now);
-            return { job: this.get(jobId), aborted: action === 'abort' };
+            return { job: publicRow(this.#row(jobId)), aborted: action === 'abort' };
         });
     }
 
     media(checksum) {
+        this.#acknowledgedRead();
         if (!/^[a-f0-9]{64}$/.test(String(checksum))) invalid('Image not found.', 'IMAGE_NOT_FOUND', 404);
         const row = this.database.prepare('SELECT content_type, content FROM multihog_image_media WHERE checksum = ?').get(checksum);
         if (!row) invalid('Image not found.', 'IMAGE_NOT_FOUND', 404);
@@ -237,6 +254,6 @@ export class ImageJobRepository {
             jobBytes: this.database.prepare(`SELECT coalesce(sum(length(request_json) + coalesce(length(output_json), 0)
                 + coalesce(length(error_json), 0)), 0) AS bytes FROM multihog_image_jobs`).get().bytes,
             mediaBytes: this.database.prepare('SELECT coalesce(sum(length(content)), 0) AS bytes FROM multihog_image_media').get().bytes,
-            mediaLimitBytes: MEDIA_LIMIT, pendingLimit: ACTIVE_LIMIT, historyLimit: HISTORY_LIMIT };
+            mediaLimitBytes: this.mediaLimitBytes, pendingLimit: ACTIVE_LIMIT, historyLimit: HISTORY_LIMIT };
     }
 }

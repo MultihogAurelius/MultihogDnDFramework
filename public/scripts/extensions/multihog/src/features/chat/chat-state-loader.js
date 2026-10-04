@@ -161,7 +161,7 @@ export function createChatStateLoader({
     }
 
     // Sync portrait connection settings UI
-    $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'native');
+    $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'pollinations');
     $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'native') === 'pollinations');
     $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!s.portraitSkipPromptDialog);
     $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!s.hideImageGenToasts);

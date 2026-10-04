@@ -44,6 +44,28 @@ describe('first-party server image service', () => {
         expect(fetchImpl).not.toHaveBeenCalled();
     });
 
+    it('does not resolve secrets or dispatch an already cancelled image request', async () => {
+        const controller = new AbortController(); controller.abort();
+        const readSecret = vi.fn(), fetchImpl = vi.fn();
+        await expect(generatePollinationsImage({ directories: {}, prompt: 'Portrait', readSecret,
+            fetchImpl, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+        expect(readSecret).not.toHaveBeenCalled();
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it('stops reading an oversized body before buffering unbounded provider data', async () => {
+        const cancel = vi.fn();
+        const body = new ReadableStream({ start(controller) {
+            controller.enqueue(new Uint8Array(16 * 1024 * 1024));
+            controller.enqueue(new Uint8Array([1]));
+        }, cancel });
+        await expect(generatePollinationsImage({ directories: {}, prompt: 'Portrait', readSecret: () => 'secret',
+            allowFallback: false, fetchImpl: async () => new Response(body, { headers: { 'content-type': 'image/png' } }) }))
+            .rejects.toMatchObject({ code: 'IMAGE_GENERATION_FAILED',
+                details: [{ model: 'flux', message: 'Generated image exceeds the 16 MB limit.' }] });
+        expect(cancel).toHaveBeenCalled();
+    });
+
     it('never returns a fetch exception containing a credential or prompt in fallback details', async () => {
         const secret = 'secret-value';
         const prompt = 'private portrait description';
@@ -71,6 +93,9 @@ describe('first-party server image service', () => {
         expect(portraits).not.toContain('gen.pollinations.ai/image/');
         expect(portraits).not.toContain('pollinationsApiKey');
         expect(defaults).not.toContain('pollinationsApiKey');
-        expect(portraits).toContain("fetch('/api/multihog/images/pollinations'");
+        expect(portraits).toContain('runImageGeneration(');
+        expect(portraits).not.toContain("commands['imagine']");
+        expect(portraits).not.toContain('/imagine quiet=');
+        expect(portraits).not.toContain('enqueueImageGen');
     });
 });

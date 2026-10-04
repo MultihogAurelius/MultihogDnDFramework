@@ -8,6 +8,8 @@ import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundAct
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
 import { sendStateRequest, fetchOllamaModels, fetchOpenAIModels, testOpenAIConnection, getConnectionProfiles, isCombatActive } from './llm-client.js';
+import { showImageJobs } from '../../multihog/image-jobs-ui.js';
+import { captureImageContext } from './portraits.js';
 import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, applyStateTrackerRelationshipCommands, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
 import { deduplicateMemo, mergeMemo, computeDelta, escapeHtml, escapeRegex, highlightParens, cleanToolCallMessage, cleanMessageContent, getLastUserAction, buildLorebookContext, buildModulesInstructionText, buildModuleFormatInstruction, parseQuestsFromMemo, syncQuestsFromMemo, syncQuestsToMemo, writeQuestsToMemo, getQuestMood, extractCurrentTimeStr, stripArchivedQuestsFromMemo, stripCompletedQuestsFromMemo, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForTrackerContext, memoForGmContext } from './memo-processor.js';
 import { renderSubFieldByRule, tryRenderMarker, renderCustomBlockLine, stripMemoHtml, escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, loadActiveTab, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
@@ -3215,6 +3217,7 @@ function refreshPortraitPromptPresetsList() {
 async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null, options = {}) {
     const refresh = onRefresh || refreshRenderedView;
     const s = getSettings();
+    const imageContext = captureImageContext();
     const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName) || '');
     const zoomWrapperId = `rt-portrait-zoom-wrap-${Date.now()}`;
     const zoomImgId     = `rt-portrait-zoom-img-${Date.now()}`;
@@ -3253,6 +3256,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
         ? options.applyPortrait
         : (src) => applyPortraitData(entityName, src);
     const localApply = async (src) => {
+        if (String(getActiveChatId() || '') !== String(imageContext.chatId || '')) throw new Error('Reopen the original campaign before applying this image.');
         await persistPortrait(src);
         refresh();
         if (typeof options.applyPortrait !== 'function') {
@@ -3586,7 +3590,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
                     return;
                 }
                 imageGenToast('info', `Generating image for ${entityName}…`, 'RPG Tracker');
-                const dataUrl = await generatePortraitDirect(aiPrompt, entityName);
+                const dataUrl = await generatePortraitDirect(aiPrompt, entityName, { context: imageContext });
                 const scaled = await scaleImageTo512Square(dataUrl);
                 await localApply(scaled);
                 imageGenToast('success', `Portrait auto-generated and applied for ${entityName}!`, 'RPG Tracker');
@@ -3596,7 +3600,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
                     ? await generateNpcPortraitPrompt(entityName, npcContent)
                     : await generatePortraitPrompt(entityName);
                 if (aiPrompt) {
-                    await showPortraitPromptPopup(aiPrompt, entityName, localApply, refresh);
+                    await showPortraitPromptPopup(aiPrompt, entityName, localApply, refresh, imageContext);
                 } else {
                     toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
                 }
@@ -3633,6 +3637,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
 async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent = '') {
     const refresh = onRefresh || refreshRenderedView;
     const s = getSettings();
+    const imageContext = captureImageContext();
     const normPath = normalizeLocationPath(locationPath);
     const imageMeta = resolveLocationImageWithMeta(normPath);
     const currentSrc = imageMeta.src;
@@ -3668,6 +3673,7 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
     }
 
     const localApply = async (src) => {
+        if (String(getActiveChatId() || '') !== String(imageContext.chatId || '')) throw new Error('Reopen the original campaign before applying this image.');
         let finalSrc = src;
         if (src && typeof src === 'string' && src.startsWith('data:image/')) {
             finalSrc = await scaleImageToLandscape(src);
@@ -3762,7 +3768,7 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
                     toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
                     return;
                 }
-                const dataUrl = await generatePortraitDirect(aiPrompt, normPath);
+                const dataUrl = await generatePortraitDirect(aiPrompt, normPath, { context: imageContext });
                 const scaled = await scaleImageToLandscape(dataUrl);
                 await localApply(scaled);
                 imageGenToast('success', `Location image generated for ${normPath}!`, 'RPG Tracker');
@@ -3770,7 +3776,7 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
                 imageGenToast('info', 'Generating location image prompt…', 'RPG Tracker');
                 const aiPrompt = await generateLocationImagePrompt(normPath, locContent || '');
                 if (aiPrompt) {
-                    await showPortraitPromptPopup(aiPrompt, normPath, localApply, refresh);
+                    await showPortraitPromptPopup(aiPrompt, normPath, localApply, refresh, imageContext);
                 } else {
                     toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
                 }
@@ -5951,12 +5957,13 @@ export const multihogReady = (async function init() {
             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
         });
 
-        $('#rpg_portrait_generator_source').val(settings.portraitGeneratorSource || 'native').on('change', function () {
+        $('#multihog_image_jobs').on('click', () => { void showImageJobs().catch(error => toastr.error(error.message, 'Image jobs')); });
+        $('#rpg_portrait_generator_source').val(settings.portraitGeneratorSource || 'pollinations').on('change', function () {
             settings.portraitGeneratorSource = String($(this).val());
             void persistVisualSettingsFields(['portraitGeneratorSource']);
             $('#rpg_tracker_pollinations_group').toggle(settings.portraitGeneratorSource === 'pollinations');
         });
-        $('#rpg_tracker_pollinations_group').toggle((settings.portraitGeneratorSource || 'native') === 'pollinations');
+        $('#rpg_tracker_pollinations_group').toggle((settings.portraitGeneratorSource || 'pollinations') === 'pollinations');
 
         $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!settings.portraitSkipPromptDialog).on('change', function () {
             settings.portraitSkipPromptDialog = !!$(this).prop('checked');
@@ -10390,8 +10397,8 @@ RULES:
             $('#rpg_tracker_legacy_dice').prop('checked', !!s.legacyDiceNaming);
             $('#rpg_tracker_dice_d100_mode').prop('checked', !!s.diceD100Mode);
             $('#rpg_tracker_enable_portraits').prop('checked', s.enablePortraits !== false);
-            $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'native');
-            $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'native') === 'pollinations');
+            $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'pollinations');
+            $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'pollinations') === 'pollinations');
             $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!s.portraitSkipPromptDialog);
     $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!s.hideImageGenToasts);
             $('#rpg_tracker_portrait_use_story_lookback').prop('checked', !!s.portraitUseStoryLookback);

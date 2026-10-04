@@ -423,11 +423,7 @@ export function getAdventureCompanionRequestSettings(baseSettings = getSettings(
         connectionSource: settings.adventureCompanionConnectionSource || 'default',
         connectionProfileId: settings.adventureCompanionConnectionProfileId || '',
         completionPresetId: settings.adventureCompanionCompletionPresetId || '',
-        ollamaUrl: settings.adventureCompanionOllamaUrl || 'http://localhost:11434',
-        ollamaModel: settings.adventureCompanionOllamaModel || '',
-        openaiUrl: settings.adventureCompanionOpenaiUrl || '',
-        openaiKey: settings.adventureCompanionOpenaiKey || '',
-        openaiModel: settings.adventureCompanionOpenaiModel || '',
+
         maxTokens: Number(settings.adventureCompanionMaxTokens) || 0,
     };
 }

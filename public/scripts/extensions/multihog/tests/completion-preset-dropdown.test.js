@@ -98,9 +98,9 @@ describe('Multihog Chat Completion preset bootstrap', () => {
         const creator = readFileSync(new URL('../character-creation-connection.js', import.meta.url), 'utf8');
         expect(connections).not.toContain('getAllPresets');
         expect(connections).not.toContain('presetManager: pm');
-        for (const selector of ['presetSelect', 'combatPresetSelect', 'portraitPresetSelect', 'worldPresetSelect', 'gsWizardPresetSelect', 'routerPresetSelect']) {
-            expect(connections).toContain(`bindCompletionPresetDropdown(${selector},`);
-        }
+        expect(connections).toContain('bindCompletionPresetDropdown($(ui.preset),');
+        expect(connections).toContain('bindCompletionPresetDropdown(combatPresetSelect,');
+        expect(connections).toContain('for (const definition of AGENT_CONNECTION_SETUPS.filter(');
         expect(creator).toContain('bindCompletionPresetDropdown(preset,');
         expect(creator).not.toContain('getAllPresets');
     });

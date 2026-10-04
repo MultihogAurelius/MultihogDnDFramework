@@ -98,28 +98,16 @@ describe('Adventure Companion settings', () => {
             connectionSource: 'profile',
             connectionProfileId: 'state-profile',
             completionPresetId: 'state-preset',
-            ollamaUrl: 'http://state-ollama',
-            openaiModel: 'state-model',
-            adventureCompanionConnectionSource: 'openai',
+            adventureCompanionConnectionSource: 'profile',
             adventureCompanionConnectionProfileId: 'companion-profile',
             adventureCompanionCompletionPresetId: 'companion-preset',
-            adventureCompanionOllamaUrl: 'http://companion-ollama',
-            adventureCompanionOllamaModel: 'companion-ollama-model',
-            adventureCompanionOpenaiUrl: 'https://companion.example/v1',
-            adventureCompanionOpenaiKey: 'companion-key',
-            adventureCompanionOpenaiModel: 'companion-model',
             adventureCompanionMaxTokens: 1234,
         });
 
         expect(requestSettings).toMatchObject({
-            connectionSource: 'openai',
+            connectionSource: 'profile',
             connectionProfileId: 'companion-profile',
             completionPresetId: 'companion-preset',
-            ollamaUrl: 'http://companion-ollama',
-            ollamaModel: 'companion-ollama-model',
-            openaiUrl: 'https://companion.example/v1',
-            openaiKey: 'companion-key',
-            openaiModel: 'companion-model',
             maxTokens: 1234,
         });
     });

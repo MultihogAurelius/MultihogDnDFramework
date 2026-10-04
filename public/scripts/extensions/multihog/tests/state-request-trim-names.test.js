@@ -75,7 +75,7 @@ describe('server-owned Multihog utility requests', () => {
                 { role: 'user', content: 'user prompt' },
             ],
         });
-        expect(capture.profile.id).toMatch(/^st-utility-[a-f0-9]{8}$/);
+        expect(capture.profile.id).toMatch(/^st-utility-[a-f0-9]{64}$/);
     });
 
     it('declares preferred structured output with server-side text fallback', async () => {

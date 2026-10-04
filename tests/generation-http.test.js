@@ -93,6 +93,43 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('saved profiles use revisioned HTTP contracts and remain frozen in queued runs', async () => {
+        const base = url.replace(/\/generation$/, '/multihog');
+        const profileMutation = async (action, body) => {
+            const response = await fetch(`${base}/profiles/${action}`, { method: 'POST',
+                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        const listed = await fetch(`${base}/profiles`);
+        expect(listed.headers.get('cache-control')).toBe('no-store');
+        expect((await listed.json()).profiles).toHaveLength(1);
+        expect(await profileMutation('save', { name: 'Unrevisioned', provider: 'openai', mutationId: 'no-revision' }))
+            .toMatchObject({ status: 400, body: { code: 'INVALID_PROFILE' } });
+        const queued = await queue(); await started;
+        const rename = { id: 'http-profile', name: 'Renamed', provider: 'openai', config: { model: 'new-model' },
+            secretRefs: { apiKey: 'api_key_openai' }, expectedRevision: 1, mutationId: 'rename-profile' };
+        expect(await profileMutation('save', rename)).toMatchObject({ status: 200, body: { id: 'http-profile', revision: 2 } });
+        expect(await profileMutation('save', rename)).toMatchObject({ status: 200, body: { revision: 2 } });
+        expect(await profileMutation('save', { ...rename, mutationId: 'stale-profile' }))
+            .toMatchObject({ status: 409, body: { code: 'REVISION_CONFLICT' } });
+        expect(await profileMutation('save', { ...rename, id: 'leaky', expectedRevision: 0, mutationId: 'leaky-profile',
+            config: { headers: { 'X-API-Key': 'fixture-secret' } } }))
+            .toMatchObject({ status: 400, body: { code: 'SECRET_VALUE_REJECTED' } });
+        expect(await profileMutation('delete', { id: 'http-profile', expectedRevision: 2, mutationId: 'delete-profile' }))
+            .toMatchObject({ status: 200, body: { deleted: true } });
+        const frozen = multihog.getGenerationRun(queued.body.runId).profile;
+        expect(frozen.config.model).toBe('frozen-model');
+        expect(frozen.secretRefs).toEqual({ apiKey: 'api_key_openai' });
+        release();
+        expect(await (await fetch(`${url}/${queued.body.runId}/events`)).text()).toContain('"status":"finalized"');
+        const status = await fetch(`${url}/${queued.body.runId}`);
+        expect(status.status).toBe(200);
+        const result = await status.json();
+        expect(result.status).toBe('finalized');
+        expect(JSON.stringify(result)).not.toContain('fixture-secret');
+        expect((await (await fetch(`${base}/profiles`)).json()).profiles).toEqual([]);
+    }, 15_000);
+
     test('the real lifecycle route and browser subscriber adopt commits and reload on retention gaps', async () => {
         const base = url.replace(/\/generation$/, '/multihog');
         const bootstrap = async () => {

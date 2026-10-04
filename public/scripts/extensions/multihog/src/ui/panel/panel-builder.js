@@ -1989,11 +1989,7 @@ export function createPanel(dependencies) {
                                 connectionSource: curSettings.routerConnectionSource ?? 'default',
                                 connectionProfileId: curSettings.routerConnectionProfileId || '',
                                 completionPresetId: curSettings.routerCompletionPresetId || '',
-                                ollamaUrl: curSettings.routerOllamaUrl || 'http://localhost:11434',
-                                ollamaModel: curSettings.routerOllamaModel || '',
-                                openaiUrl: curSettings.routerOpenaiUrl || '',
-                                openaiKey: curSettings.routerOpenaiKey || '',
-                                openaiModel: curSettings.routerOpenaiModel || '',
+
                                 maxTokens: curSettings.routerMaxTokens || 0,
                                 debugMode: curSettings.debugMode,
                             };
@@ -2813,11 +2809,7 @@ export function createPanel(dependencies) {
                                             connectionSource: curSettings.routerConnectionSource ?? 'default',
                                             connectionProfileId: curSettings.routerConnectionProfileId || '',
                                             completionPresetId: curSettings.routerCompletionPresetId || '',
-                                            ollamaUrl: curSettings.routerOllamaUrl || 'http://localhost:11434',
-                                            ollamaModel: curSettings.routerOllamaModel || '',
-                                            openaiUrl: curSettings.routerOpenaiUrl || '',
-                                            openaiKey: curSettings.routerOpenaiKey || '',
-                                            openaiModel: curSettings.routerOpenaiModel || '',
+
                                             maxTokens: curSettings.routerMaxTokens || 0,
                                             debugMode: curSettings.debugMode,
                                         };
@@ -4178,11 +4170,7 @@ RULES:
                 connectionSource: s.routerConnectionSource ?? 'default',
                 connectionProfileId: s.routerConnectionProfileId || '',
                 completionPresetId: s.routerCompletionPresetId || '',
-                ollamaUrl: s.routerOllamaUrl || 'http://localhost:11434',
-                ollamaModel: s.routerOllamaModel || '',
-                openaiUrl: s.routerOpenaiUrl || '',
-                openaiKey: s.routerOpenaiKey || '',
-                openaiModel: s.routerOpenaiModel || '',
+
                 maxTokens: s.routerMaxTokens || 0,
                 debugMode: s.debugMode,
             };
@@ -4278,11 +4266,7 @@ Rules:
                 connectionSource: s.routerConnectionSource ?? 'default',
                 connectionProfileId: s.routerConnectionProfileId || '',
                 completionPresetId: s.routerCompletionPresetId || '',
-                ollamaUrl: s.routerOllamaUrl || 'http://localhost:11434',
-                ollamaModel: s.routerOllamaModel || '',
-                openaiUrl: s.routerOpenaiUrl || '',
-                openaiKey: s.routerOpenaiKey || '',
-                openaiModel: s.routerOpenaiModel || '',
+
                 maxTokens: s.routerMaxTokens || 0,
                 debugMode: s.debugMode,
             };
@@ -4388,11 +4372,7 @@ ${namingRule}`;
                 connectionSource: s.routerConnectionSource ?? 'default',
                 connectionProfileId: s.routerConnectionProfileId || '',
                 completionPresetId: s.routerCompletionPresetId || '',
-                ollamaUrl: s.routerOllamaUrl || 'http://localhost:11434',
-                ollamaModel: s.routerOllamaModel || '',
-                openaiUrl: s.routerOpenaiUrl || '',
-                openaiKey: s.routerOpenaiKey || '',
-                openaiModel: s.routerOpenaiModel || '',
+
                 maxTokens: s.routerMaxTokens || 0,
                 debugMode: s.debugMode,
             };
@@ -4458,11 +4438,7 @@ ${namingRule}`;
                 connectionSource: s.routerConnectionSource ?? 'default',
                 connectionProfileId: s.routerConnectionProfileId || '',
                 completionPresetId: s.routerCompletionPresetId || '',
-                ollamaUrl: s.routerOllamaUrl || 'http://localhost:11434',
-                ollamaModel: s.routerOllamaModel || '',
-                openaiUrl: s.routerOpenaiUrl || '',
-                openaiKey: s.routerOpenaiKey || '',
-                openaiModel: s.routerOpenaiModel || '',
+
                 maxTokens: s.routerMaxTokens || 0,
                 debugMode: s.debugMode,
             };

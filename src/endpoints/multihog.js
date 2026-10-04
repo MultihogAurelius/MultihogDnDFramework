@@ -89,7 +89,7 @@ router.get('/jobs/status', (request, response) => {
 });
 
 router.get('/profiles', (request, response) => {
-    try { response.json({ profiles: repositoryFor(request).listGenerationProfiles() }); }
+    try { response.set('Cache-Control', 'no-store').json({ profiles: repositoryFor(request).listGenerationProfiles() }); }
     catch (error) { sendError(response, error); }
 });
 

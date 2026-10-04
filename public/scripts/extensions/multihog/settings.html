@@ -374,29 +374,13 @@
                                         <label style="font-size: 0.8em;">Connection Source</label>
                                         <select id="rpg_portrait_connection_source" class="text_pole" style="font-size: 0.8em;">
                                             <option value="default">Main API</option>
-                                            <option value="profile">Profile</option>
-                                            <option value="ollama">Ollama</option>
-                                            <option value="openai">OpenAI</option>
+                                            <option value="profile">Saved SQLite profile</option>
+
                                         </select>
                                         <div id="rpg_portrait_profile_group" style="display: none;">
                                             <select id="rpg_portrait_connection_profile" class="text_pole" style="font-size: 0.8em;"></select>
                                         </div>
-                                        <div id="rpg_portrait_ollama_group" style="display: none;">
-                                            <input id="rpg_portrait_ollama_url" type="text" class="text_pole" placeholder="URL" style="font-size: 0.8em;" />
-                                            <div class="flex-container gap-1">
-                                                <select id="rpg_portrait_ollama_model" class="text_pole" style="flex: 1; font-size: 0.8em;"></select>
-                                                <button id="rpg_portrait_ollama_refresh" class="menu_button interactable" style="font-size: 0.8em; padding: 2px 6px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                            </div>
-                                        </div>
-                                        <div id="rpg_portrait_openai_group" style="display: none;">
-                                            <input id="rpg_portrait_openai_url" type="text" class="text_pole" placeholder="URL" style="font-size: 0.8em;" />
-                                            <input id="rpg_portrait_openai_key" type="password" class="text_pole" placeholder="Key" style="font-size: 0.8em;" />
-                                            <div class="flex-container gap-1">
-                                                <select id="rpg_portrait_openai_model" class="text_pole" style="flex: 1; font-size: 0.8em;"></select>
-                                                <button id="rpg_portrait_openai_refresh" class="menu_button interactable" style="font-size: 0.8em; padding: 2px 6px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                            </div>
-                                            <input id="rpg_portrait_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" style="font-size: 0.8em;" />
-                                        </div>
+
                                         <label style="font-size: 0.8em;">Preset</label>
                                         <select id="rpg_portrait_completion_preset" class="text_pole" style="font-size: 0.8em;"></select>
                                     </div>
@@ -515,6 +499,8 @@
                         Configure the model connection used by each Multihog feature. These are global settings. <b>Main API</b> uses your current SillyTavern connection.
                     </div>
 
+                    <p>Agents use Main API or a saved SQLite generation profile. Provider discovery and credentials belong in API Connections.</p>
+                    <button type="button" id="multihog_generation_profiles" class="menu_button interactable">Saved generation profiles</button>
                     <div id="rpg_connection_slot_state_tracker" class="rt-connection-drawer-slot"></div>
                     <div id="rpg_connection_slot_combat_override" class="rt-connection-drawer-slot"></div>
                     <div id="rpg_connection_slot_lorebook_agent" class="rt-connection-drawer-slot"></div>
@@ -532,29 +518,13 @@
                                     <label style="font-size: 0.8em;">Connection Source</label>
                                     <select id="rt-character-creation-connection-source" class="text_pole" style="font-size: 0.8em;">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Profile</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rt-character-creation-profile-group" style="display:none;">
                                         <select id="rt-character-creation-connection-profile" class="text_pole" style="font-size: 0.8em;"></select>
                                     </div>
-                                    <div id="rt-character-creation-ollama-group" style="display:none;flex-direction:column;gap:5px;">
-                                        <input id="rt-character-creation-ollama-url" type="text" class="text_pole" placeholder="Ollama URL" style="font-size: 0.8em;" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rt-character-creation-ollama-model" class="text_pole" style="flex:1;font-size:0.8em;"></select>
-                                            <button id="rt-character-creation-ollama-refresh" type="button" class="menu_button interactable" title="Refresh Ollama models" style="width:auto;padding:2px 7px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rt-character-creation-openai-group" style="display:none;flex-direction:column;gap:5px;">
-                                        <input id="rt-character-creation-openai-url" type="text" class="text_pole" placeholder="Endpoint URL" style="font-size: 0.8em;" />
-                                        <input id="rt-character-creation-openai-key" type="password" class="text_pole" placeholder="API Key" style="font-size: 0.8em;" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rt-character-creation-openai-model" class="text_pole" style="flex:1;font-size:0.8em;"></select>
-                                            <button id="rt-character-creation-openai-refresh" type="button" class="menu_button interactable" title="Refresh OpenAI-compatible models" style="width:auto;padding:2px 7px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rt-character-creation-openai-model-manual" type="text" class="text_pole" placeholder="Manual Model Name" style="font-size: 0.8em;" />
-                                    </div>
+
                                     <label style="font-size: 0.8em; margin-top: 4px;">Preset</label>
                                     <select id="rt-character-creation-completion-preset" class="text_pole" style="font-size: 0.8em;"></select>
                                 </div>
@@ -736,29 +706,13 @@
                                     <label style="font-size: 0.8em;">Connection Source</label>
                                     <select id="rpg_gs_wizard_connection_source" class="text_pole" style="font-size: 0.8em;">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Profile</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rpg_gs_wizard_profile_group" style="display: none;">
                                         <select id="rpg_gs_wizard_connection_profile" class="text_pole" style="font-size: 0.8em;"></select>
                                     </div>
-                                    <div id="rpg_gs_wizard_ollama_group" style="display: none;">
-                                        <input id="rpg_gs_wizard_ollama_url" type="text" class="text_pole" placeholder="URL" style="font-size: 0.8em;" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_gs_wizard_ollama_model" class="text_pole" style="flex: 1; font-size: 0.8em;"></select>
-                                            <button id="rpg_gs_wizard_ollama_refresh" class="menu_button interactable" style="padding: 2px 6px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rpg_gs_wizard_openai_group" style="display: none;">
-                                        <input id="rpg_gs_wizard_openai_url" type="text" class="text_pole" placeholder="URL" style="font-size: 0.8em;" />
-                                        <input id="rpg_gs_wizard_openai_key" type="password" class="text_pole" placeholder="Key" style="font-size: 0.8em;" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_gs_wizard_openai_model" class="text_pole" style="flex: 1; font-size: 0.8em;"></select>
-                                            <button id="rpg_gs_wizard_openai_refresh" class="menu_button interactable" style="padding: 2px 6px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rpg_gs_wizard_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" style="font-size: 0.8em;" />
-                                    </div>
+
                                     <label style="font-size: 0.8em; margin-top: 4px;">Preset</label>
                                     <select id="rpg_gs_wizard_completion_preset" class="text_pole" style="font-size: 0.8em;"></select>
                                 </div>
@@ -833,29 +787,13 @@
                                 <label>Connection Source</label>
                                 <select id="rpg_tracker_connection_source" class="text_pole">
                                     <option value="default">Main API</option>
-                                    <option value="profile">Profile</option>
-                                    <option value="ollama">Ollama</option>
-                                    <option value="openai">OpenAI</option>
+                                    <option value="profile">Saved SQLite profile</option>
+
                                 </select>
                                 <div id="rpg_tracker_profile_group" style="display: none;">
                                     <select id="rpg_tracker_connection_profile" class="text_pole"></select>
                                 </div>
-                                <div id="rpg_tracker_ollama_group" style="display: none;">
-                                    <input id="rpg_tracker_ollama_url" type="text" class="text_pole" placeholder="URL" />
-                                    <div class="flex-container gap-1">
-                                        <select id="rpg_tracker_ollama_model" class="text_pole" style="flex: 1;"></select>
-                                        <button id="rpg_tracker_ollama_refresh" class="menu_button interactable"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                    </div>
-                                </div>
-                                <div id="rpg_tracker_openai_group" style="display: none;">
-                                    <input id="rpg_tracker_openai_url" type="text" class="text_pole" placeholder="URL" />
-                                    <input id="rpg_tracker_openai_key" type="password" class="text_pole" placeholder="Key" />
-                                    <div class="flex-container gap-1">
-                                        <select id="rpg_tracker_openai_model" class="text_pole" style="flex: 1;"></select>
-                                        <button id="rpg_tracker_openai_refresh" class="menu_button interactable"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                    </div>
-                                    <input id="rpg_tracker_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" />
-                                </div>
+
                                 <label>Preset</label>
                                 <select id="rpg_tracker_completion_preset" class="text_pole"></select>
 
@@ -1049,29 +987,13 @@
                                     <label>Connection Source</label>
                                     <select id="rpg_tracker_router_source" class="text_pole">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Profile</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rpg_tracker_router_profile_group" style="display: none;">
                                         <select id="rpg_tracker_router_connection_profile" class="text_pole"></select>
                                     </div>
-                                    <div id="rpg_tracker_router_ollama_group" style="display: none;">
-                                        <input id="rpg_tracker_router_ollama_url" type="text" class="text_pole" placeholder="URL" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_tracker_router_ollama_model" class="text_pole" style="flex: 1;"></select>
-                                            <button id="rpg_tracker_router_ollama_refresh" class="menu_button interactable"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rpg_tracker_router_openai_group" style="display: none;">
-                                        <input id="rpg_tracker_router_openai_url" type="text" class="text_pole" placeholder="URL" />
-                                        <input id="rpg_tracker_router_openai_key" type="password" class="text_pole" placeholder="Key" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_tracker_router_openai_model" class="text_pole" style="flex: 1;"></select>
-                                            <button id="rpg_tracker_router_openai_refresh" class="menu_button interactable"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rpg_tracker_router_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" />
-                                    </div>
+
                                     <label>Preset</label>
                                     <select id="rpg_tracker_router_completion_preset" class="text_pole"></select>
                                 </div>
@@ -1353,29 +1275,13 @@
                                     <label>Connection Source</label>
                                     <select id="rpg_map_architect_connection_source" class="text_pole">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Connection Profile (recommended)</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rpg_map_architect_profile_group" style="display:none;">
                                         <select id="rpg_map_architect_connection_profile" class="text_pole"></select>
                                     </div>
-                                    <div id="rpg_map_architect_ollama_group" style="display:none;">
-                                        <input id="rpg_map_architect_ollama_url" type="text" class="text_pole" placeholder="URL" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_map_architect_ollama_model" class="text_pole" style="flex:1;"></select>
-                                            <button id="rpg_map_architect_ollama_refresh" class="menu_button interactable" title="Refresh Ollama models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rpg_map_architect_openai_group" style="display:none;">
-                                        <input id="rpg_map_architect_openai_url" type="text" class="text_pole" placeholder="URL" />
-                                        <input id="rpg_map_architect_openai_key" type="password" class="text_pole" placeholder="Key" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_map_architect_openai_model" class="text_pole" style="flex:1;"></select>
-                                            <button id="rpg_map_architect_openai_refresh" class="menu_button interactable" title="Refresh OpenAI-compatible models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rpg_map_architect_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" />
-                                    </div>
+
                                     <label>Preset</label>
                                     <select id="rpg_map_architect_completion_preset" class="text_pole"></select>
                                 </div>
@@ -1392,29 +1298,13 @@
                                     <label>Connection Source</label>
                                     <select id="rpg_map_runtime_connection_source" class="text_pole">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Connection Profile (recommended)</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rpg_map_runtime_profile_group" style="display:none;">
                                         <select id="rpg_map_runtime_connection_profile" class="text_pole"></select>
                                     </div>
-                                    <div id="rpg_map_runtime_ollama_group" style="display:none;">
-                                        <input id="rpg_map_runtime_ollama_url" type="text" class="text_pole" placeholder="URL" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_map_runtime_ollama_model" class="text_pole" style="flex:1;"></select>
-                                            <button id="rpg_map_runtime_ollama_refresh" class="menu_button interactable" title="Refresh Ollama models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rpg_map_runtime_openai_group" style="display:none;">
-                                        <input id="rpg_map_runtime_openai_url" type="text" class="text_pole" placeholder="URL" />
-                                        <input id="rpg_map_runtime_openai_key" type="password" class="text_pole" placeholder="Key" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_map_runtime_openai_model" class="text_pole" style="flex:1;"></select>
-                                            <button id="rpg_map_runtime_openai_refresh" class="menu_button interactable" title="Refresh OpenAI-compatible models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rpg_map_runtime_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" />
-                                    </div>
+
                                     <label>Preset</label>
                                     <select id="rpg_map_runtime_completion_preset" class="text_pole"></select>
                                 </div>
@@ -1431,29 +1321,13 @@
                                     <label>Connection Source</label>
                                     <select id="rpg_map_evolution_connection_source" class="text_pole">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Connection Profile (recommended)</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rpg_map_evolution_profile_group" style="display:none;">
                                         <select id="rpg_map_evolution_connection_profile" class="text_pole"></select>
                                     </div>
-                                    <div id="rpg_map_evolution_ollama_group" style="display:none;">
-                                        <input id="rpg_map_evolution_ollama_url" type="text" class="text_pole" placeholder="URL" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_map_evolution_ollama_model" class="text_pole" style="flex:1;"></select>
-                                            <button id="rpg_map_evolution_ollama_refresh" class="menu_button interactable" title="Refresh Ollama models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rpg_map_evolution_openai_group" style="display:none;">
-                                        <input id="rpg_map_evolution_openai_url" type="text" class="text_pole" placeholder="URL" />
-                                        <input id="rpg_map_evolution_openai_key" type="password" class="text_pole" placeholder="Key" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_map_evolution_openai_model" class="text_pole" style="flex:1;"></select>
-                                            <button id="rpg_map_evolution_openai_refresh" class="menu_button interactable" title="Refresh OpenAI-compatible models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rpg_map_evolution_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" />
-                                    </div>
+
                                     <label>Preset</label>
                                     <select id="rpg_map_evolution_completion_preset" class="text_pole"></select>
                                 </div>
@@ -1777,29 +1651,13 @@
                                     <label style="font-size: 0.85em; font-weight: bold;">Connection Source</label>
                                     <select id="rpg_world_connection_source" class="text_pole">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Profile</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rpg_world_profile_group" style="display: none;">
                                         <select id="rpg_world_connection_profile" class="text_pole"></select>
                                     </div>
-                                    <div id="rpg_world_ollama_group" style="display: none;">
-                                        <input id="rpg_world_ollama_url" type="text" class="text_pole" placeholder="URL" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_world_ollama_model" class="text_pole" style="flex: 1;"></select>
-                                            <button id="rpg_world_ollama_refresh" class="menu_button interactable" style="padding: 2px 6px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rpg_world_openai_group" style="display: none;">
-                                        <input id="rpg_world_openai_url" type="text" class="text_pole" placeholder="URL" />
-                                        <input id="rpg_world_openai_key" type="password" class="text_pole" placeholder="Key" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_world_openai_model" class="text_pole" style="flex: 1;"></select>
-                                            <button id="rpg_world_openai_refresh" class="menu_button interactable" style="padding: 2px 6px;"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rpg_world_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" />
-                                    </div>
+
                                     <label style="font-size: 0.85em; font-weight: bold; margin-top: 4px;">Preset</label>
                                     <select id="rpg_world_completion_preset" class="text_pole"></select>
                                 </div>
@@ -2161,29 +2019,13 @@
                                     <label>Connection Source</label>
                                     <select id="rpg_adventure_companion_connection_source" class="text_pole">
                                         <option value="default">Main API</option>
-                                        <option value="profile">Profile</option>
-                                        <option value="ollama">Ollama</option>
-                                        <option value="openai">OpenAI</option>
+                                        <option value="profile">Saved SQLite profile</option>
+
                                     </select>
                                     <div id="rpg_adventure_companion_profile_group" style="display: none;">
                                         <select id="rpg_adventure_companion_connection_profile" class="text_pole"></select>
                                     </div>
-                                    <div id="rpg_adventure_companion_ollama_group" style="display: none;">
-                                        <input id="rpg_adventure_companion_ollama_url" type="text" class="text_pole" placeholder="URL" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_adventure_companion_ollama_model" class="text_pole" style="flex: 1;"></select>
-                                            <button id="rpg_adventure_companion_ollama_refresh" class="menu_button interactable" title="Refresh Ollama models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                    </div>
-                                    <div id="rpg_adventure_companion_openai_group" style="display: none;">
-                                        <input id="rpg_adventure_companion_openai_url" type="text" class="text_pole" placeholder="URL" />
-                                        <input id="rpg_adventure_companion_openai_key" type="password" class="text_pole" placeholder="Key" />
-                                        <div class="flex-container gap-1">
-                                            <select id="rpg_adventure_companion_openai_model" class="text_pole" style="flex: 1;"></select>
-                                            <button id="rpg_adventure_companion_openai_refresh" class="menu_button interactable" title="Refresh OpenAI-compatible models"><i class="fa-solid fa-arrows-rotate"></i></button>
-                                        </div>
-                                        <input id="rpg_adventure_companion_openai_model_manual" type="text" class="text_pole" placeholder="Manual Model Name" />
-                                    </div>
+
                                     <label>Preset</label>
                                     <select id="rpg_adventure_companion_completion_preset" class="text_pole"></select>
                                 </div>

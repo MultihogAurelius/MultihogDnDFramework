@@ -1487,11 +1487,7 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
             connectionSource: settings.routerConnectionSource || 'default',
             connectionProfileId: settings.routerConnectionProfileId,
             completionPresetId: settings.routerCompletionPresetId,
-            ollamaUrl: settings.routerOllamaUrl,
-            ollamaModel: settings.routerOllamaModel,
-            openaiUrl: settings.routerOpenaiUrl,
-            openaiKey: settings.routerOpenaiKey,
-            openaiModel: settings.routerOpenaiModel,
+
             maxTokens: (settings.routerMaxTokens !== undefined && settings.routerMaxTokens !== null && settings.routerMaxTokens !== '') ? Number(settings.routerMaxTokens) : 1000,
         };
 
@@ -4049,11 +4045,7 @@ export async function runWorldProgressionPass(timeStr, currentMinutes, extraInst
         connectionSource: settings.worldConnectionSource || 'default',
         connectionProfileId: settings.worldConnectionProfileId,
         completionPresetId: settings.worldCompletionPresetId,
-        ollamaUrl: settings.worldOllamaUrl,
-        ollamaModel: settings.worldOllamaModel,
-        openaiUrl: settings.worldOpenaiUrl,
-        openaiKey: settings.worldOpenaiKey,
-        openaiModel: settings.worldOpenaiModel,
+
     };
 
     const lastFiredLabel = settings.worldProgressionLastFiredPeriodLabel || '';
@@ -4638,11 +4630,7 @@ Only output factions, locations, and conflicts explicitly mentioned in the suppl
         connectionSource: settings.worldConnectionSource || 'default',
         connectionProfileId: settings.worldConnectionProfileId,
         completionPresetId: settings.worldCompletionPresetId,
-        ollamaUrl: settings.worldOllamaUrl,
-        ollamaModel: settings.worldOllamaModel,
-        openaiUrl: settings.worldOpenaiUrl,
-        openaiKey: settings.worldOpenaiKey,
-        openaiModel: settings.worldOpenaiModel,
+
     };
 
     let rawOutput;
@@ -4727,11 +4715,7 @@ export async function runWorldProgressionConsolidationPass(targetCount) {
         connectionSource: settings.worldConnectionSource || 'default',
         connectionProfileId: settings.worldConnectionProfileId,
         completionPresetId: settings.worldCompletionPresetId,
-        ollamaUrl: settings.worldOllamaUrl,
-        ollamaModel: settings.worldOllamaModel,
-        openaiUrl: settings.worldOpenaiUrl,
-        openaiKey: settings.worldOpenaiKey,
-        openaiModel: settings.worldOpenaiModel,
+
     };
 
     const ctx = SillyTavern.getContext();
@@ -4909,22 +4893,14 @@ Generate the Skeleton Source:`;
         connectionSource: settings.worldConnectionSource || 'default',
         connectionProfileId: settings.worldConnectionProfileId,
         completionPresetId: settings.worldCompletionPresetId,
-        ollamaUrl: settings.worldOllamaUrl,
-        ollamaModel: settings.worldOllamaModel,
-        openaiUrl: settings.worldOpenaiUrl,
-        openaiKey: settings.worldOpenaiKey,
-        openaiModel: settings.worldOpenaiModel,
+
     };
 
     // Fall back to general settings if world specific settings are empty
     if (routerSettings.connectionSource === 'default') {
         routerSettings.connectionProfileId = settings.connectionProfileId;
         routerSettings.completionPresetId = settings.completionPresetId;
-        routerSettings.ollamaUrl = settings.ollamaUrl;
-        routerSettings.ollamaModel = settings.ollamaModel;
-        routerSettings.openaiUrl = settings.openaiUrl;
-        routerSettings.openaiKey = settings.openaiKey;
-        routerSettings.openaiModel = settings.openaiModel;
+
     }
 
     const rawOutput = await sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { callerId: 'world-skeleton-source', scope: 'campaign' });

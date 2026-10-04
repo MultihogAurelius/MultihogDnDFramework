@@ -1,6 +1,7 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
+import { stripRetiredConnections } from '../../../../multihog/configuration-policy.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
 import { CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord } from './chat-setup.js';
 import {
@@ -111,7 +112,7 @@ function sparseCartridges(cartridges) {
     const factory = getFactoryCartridgePayload();
     return (Array.isArray(cartridges) ? cartridges : []).slice(0, 32).map(cartridge => ({
         ...clone(cartridge),
-        payload: sparseDiff(cartridge?.payload || {}, factory) || {},
+        payload: sparseDiff(stripRetiredConnections(cartridge?.payload || {}), factory) || {},
     }));
 }
 
@@ -133,7 +134,7 @@ function campaignCyoaConfig(config) {
 }
 
 export function splitRuntimeState(settings) {
-    const global = clone(settings || {});
+    const global = stripRetiredConnections(clone(settings || {}));
     const campaign = {};
     const defaults = buildDefaultSettings();
     global.cyoaVisualConfig = cyoaVisualOverrides(global.cyoaConfig, defaults.cyoaConfig);

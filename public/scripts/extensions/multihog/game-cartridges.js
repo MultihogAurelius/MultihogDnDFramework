@@ -20,6 +20,7 @@ import {
 import { saveGlobalFields, saveSettingsFields } from './src/state/sqlite-state-store.js';
 import { syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { runtimeState } from './src/app/runtime-state.js';
+import { credentialConfigPaths, stripRetiredConnections } from '../../multihog/configuration-policy.js';
 
 const CARTRIDGE_FORMAT = 'multihog-game-cartridge';
 const CARTRIDGE_VERSION = 1;
@@ -38,6 +39,8 @@ function persistCartridgeLibrary() {
 const encodedBytes = value => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
 function sparsePayload(payload, factory = getFactoryCartridgePayload()) {
+    payload = stripRetiredConnections(payload);
+    if (credentialConfigPaths(payload).length) throw new TypeError('Cartridges cannot contain credentials.');
     const result = {};
     for (const [key, value] of Object.entries(payload || {})) {
         if (JSON.stringify(value) !== JSON.stringify(factory[key])) result[key] = JSON.parse(JSON.stringify(value));
@@ -340,7 +343,7 @@ function buildCartridgeExportObject(cartridge) {
         description: cartridge.description || '',
         icon: cartridge.icon || '🎮',
         exportedAt: new Date().toISOString(),
-        payload: cartridge.payload,
+        payload: sparsePayload(cartridge.payload),
     };
 }
 

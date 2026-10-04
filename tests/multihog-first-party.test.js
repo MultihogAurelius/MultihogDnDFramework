@@ -141,6 +141,66 @@ describe('first-party Multihog state', () => {
         expect(new Set(CAMPAIGN_STATE_KEYS).size).toBe(CAMPAIGN_STATE_KEYS.length);
     });
 
+    test.each([
+        ['openaiKey', 'credential'],
+        ['gameCartridges', [{ payload: { routerOpenaiKey: 'credential' } }]],
+        ['customConnection', { endpoint: 'https://user:credential@example.invalid' }],
+        ['customConnection', { endpoint: 'https://example.invalid?api_key=credential' }],
+        ['customConnection', { headers: { 'X-API-Key': 'credential' } }],
+    ])('rejects credential configuration at %s without changing revisions or recording success', (field, value) => {
+        const before = multihog.bootstrap(chat.chatId);
+        const events = multihog.listEvents();
+        expect(() => multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            mutationId: 'credential-reject', expectedRevision: 0, operations: [{ type: 'set', path: field, value }] }))
+            .toThrow(expect.objectContaining({ code: 'SECRET_VALUE_REJECTED' }));
+        expect(multihog.bootstrap(chat.chatId).global).toEqual(before.global);
+        expect(multihog.database.prepare('SELECT count(*) AS n FROM multihog_mutation_receipts').get().n).toBe(0);
+        expect(multihog.listEvents()).toEqual(events);
+    });
+
+    test('drops retired direct-provider fields from reads and the next valid configuration write', () => {
+        const initial = multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            mutationId: 'valid-config', expectedRevision: 0, operations: [{ type: 'set', path: 'customPrompt', value: 'Preserve exactly' }] });
+        const obsolete = { ...initial.value, openaiKey: 'obsolete-key', ollamaModel: 'obsolete-model',
+            gameCartridges: [{ payload: { routerOpenaiKey: 'obsolete-key', customModules: { 'Secret Bob': 'Keep me' } } }] };
+        multihog.database.prepare("UPDATE multihog_components SET payload = ? WHERE scope_type = 'global'").run(JSON.stringify(obsolete));
+        const loaded = multihog.bootstrap(chat.chatId).global;
+        expect(JSON.stringify(loaded)).not.toContain('obsolete-');
+        expect(loaded.value.gameCartridges[0].payload.customModules).toEqual({ 'Secret Bob': 'Keep me' });
+        const saved = multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            mutationId: 'clean-config', expectedRevision: loaded.revision, operations: [{ type: 'set', path: 'debug', value: true }] });
+        expect(saved.value.customPrompt).toBe('Preserve exactly');
+        expect(multihog.database.prepare("SELECT payload FROM multihog_components WHERE scope_type = 'global'").get().payload)
+            .not.toContain('obsolete-');
+        expect(() => multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            mutationId: 'retired-model', expectedRevision: saved.revision, operations: [{ type: 'set', path: 'ollamaUrl', value: 'http://localhost:11434' }] }))
+            .toThrow(expect.objectContaining({ code: 'RETIRED_CONNECTION_FIELD' }));
+    });
+
+    test('secret references cannot smuggle values or arbitrary authorities into profiles', () => {
+        for (const [index, reference] of [
+            { key: 'api_key_openai', id: 'named', value: 'credential' },
+            { key: 'not_an_authority', id: 'named' }, null,
+        ].entries()) {
+            expect(() => multihog.saveGenerationProfile({ name: 'Invalid', provider: 'openai', config: { model: 'test' },
+                secretRefs: { apiKey: reference }, mutationId: 'invalid-ref-' + index, expectedRevision: 0 }))
+                .toThrow(expect.objectContaining({ code: 'INVALID_SECRET_REFERENCE' }));
+        }
+        expect(multihog.listGenerationProfiles()).toEqual([]);
+    });
+
+    test('bounds profiles at 256 while allowing revisioned updates and deletion', () => {
+        const insert = multihog.database.prepare(`INSERT INTO multihog_generation_profiles
+            (id, name, provider, config_json, secret_refs_json, revision, created_at, updated_at) VALUES (?, ?, 'openai', '{}', '{}', 1, 1, 1)`);
+        for (let i = 0; i < 256; i++) insert.run('profile-' + i, 'Profile ' + i);
+        expect(() => multihog.saveGenerationProfile({ name: 'Extra', provider: 'openai', mutationId: 'extra', expectedRevision: 0 }))
+            .toThrow(expect.objectContaining({ code: 'PROFILE_LIMIT_REACHED' }));
+        expect(multihog.saveGenerationProfile({ id: 'profile-0', name: 'Updated', provider: 'openai', mutationId: 'update', expectedRevision: 1 }).revision).toBe(2);
+        multihog.deleteGenerationProfile({ id: 'profile-1', mutationId: 'remove', expectedRevision: 1 });
+        expect(multihog.saveGenerationProfile({ name: 'Extra', provider: 'openai', mutationId: 'extra', expectedRevision: 0 }).revision).toBe(1);
+        expect(multihog.listGenerationProfiles()).toHaveLength(256);
+    });
+
     test('commits a user turn and durable Narrator job in one chat transaction', () => {
         const profile = multihog.saveGenerationProfile({
             name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },

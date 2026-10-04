@@ -385,11 +385,7 @@ export function getPortraitConnectionSettings(baseSettings) {
         connectionSource: s.portraitConnectionSource ?? 'default',
         connectionProfileId: s.portraitConnectionProfileId || '',
         completionPresetId: s.portraitCompletionPresetId || '',
-        ollamaUrl: s.portraitOllamaUrl || 'http://localhost:11434',
-        ollamaModel: s.portraitOllamaModel || '',
-        openaiUrl: s.portraitOpenaiUrl || '',
-        openaiKey: s.portraitOpenaiKey || '',
-        openaiModel: s.portraitOpenaiModel || '',
+
         maxTokens: s.maxTokens,
         debugMode: s.debugMode,
     };

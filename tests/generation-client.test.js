@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from '@jest/globals';
 import {
     applyRunSnapshotToMessages,
     applyRunSnapshotToChatIdentity,
-    buildConnectionManagerProfileDraft,
+    applyCompletionPreset,
     buildGenerationProfileDraft,
     canStartServerGeneration,
     followGenerationEvents,
@@ -19,6 +19,15 @@ import {
     syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
 import { clearChatIdentity, getChatIdentity, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
+
+const SERVER_PROFILES = [
+    { id: 'cm-router', name: 'Router', provider: 'openrouter', revision: 2,
+        config: { model: 'small/model', stream: false }, secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } } },
+    { id: 'combat-fast', name: 'Fast combat', provider: 'openrouter', revision: 2,
+        config: { model: 'fast/model', stream: false }, secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } } },
+    { id: 'cm-1', name: 'Small model', provider: 'openrouter', revision: 2,
+        config: { model: 'small/model', stream: false }, secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } } },
+];
 
 function fakeEventSource() {
     const listeners = new Map();
@@ -410,9 +419,9 @@ describe('browser generation subscriber', () => {
         expect(isNarratorCommitted({ status: 'aborted', selectedVariantId: 'v1' })).toBe(false);
     });
 
-    test('loads the first saved generation profile and recognizes terminal statuses', async () => {
+    test('never implicitly selects an unrelated saved profile and recognizes terminal statuses', async () => {
         const fetchImpl = async () => jsonResponse(200, { profiles: [{ id: 'p1', name: 'Narrator' }] });
-        await expect(resolvePreferredProfileId({ fetchImpl })).resolves.toBe('p1');
+        await expect(resolvePreferredProfileId({ fetchImpl })).resolves.toBeNull();
         expect(isTerminalGenerationStatus('barrier_failed')).toBe(true);
         expect(isTerminalGenerationStatus('streaming')).toBe(false);
     });
@@ -446,7 +455,7 @@ describe('browser generation subscriber', () => {
         const requests = [];
         const fetchImpl = async (url, init) => {
             requests.push({ url, method: init?.method || 'GET', body: init?.body ? JSON.parse(init.body) : null });
-            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: SERVER_PROFILES });
             return jsonResponse(200, { id: 'st-connection', revision: 1 });
         };
         await expect(resolvePreferredProfileId({
@@ -473,23 +482,16 @@ describe('browser generation subscriber', () => {
     });
 
     test('snapshots assigned agent connection profiles with their presets and no secret values', async () => {
-        const draft = buildConnectionManagerProfileDraft({
-            id: 'cm-router', name: 'Router', api: 'openrouter', model: 'small/model',
-            preset: 'Agent preset', 'secret-id': 'named-key',
-        }, { openrouter: { selected: 'openai', source: 'openrouter' } }, {
+        const config = applyCompletionPreset({ model: 'small/model', stream: false }, {
             temp_openai: 0.2, openai_max_tokens: 1200, top_p_openai: 0.8, reasoning_effort: 'low',
         });
-        expect(draft).toEqual({
-            name: 'Router', provider: 'openrouter',
-            config: { model: 'small/model', stream: false, temperature: 0.2, max_tokens: 1200,
-                top_p: 0.8, reasoning: { effort: 'low', exclude: true } },
-            secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
-        });
+        expect(config).toEqual({ model: 'small/model', stream: false, temperature: 0.2, max_tokens: 1200,
+            top_p: 0.8, reasoning: { effort: 'low', exclude: true } });
 
         const requests = [];
         const fetchImpl = async (url, init) => {
             requests.push({ url, body: init?.body ? JSON.parse(init.body) : null });
-            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: SERVER_PROFILES });
             return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
         };
         const bindings = await syncAgentGenerationProfiles({
@@ -513,7 +515,7 @@ describe('browser generation subscriber', () => {
         const requests = [];
         const fetchImpl = async (url, init = {}) => {
             requests.push({ url, body: init.body ? JSON.parse(init.body) : null });
-            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: SERVER_PROFILES });
             return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
         };
         expect(isCombatMemoActive('[COMBAT]\nGoblin, HP 4\n[/COMBAT]')).toBe(true);
@@ -577,7 +579,7 @@ describe('browser generation subscriber', () => {
         const requests = [];
         const fetchImpl = async (url, init = {}) => {
             requests.push({ url, body: init.body ? JSON.parse(init.body) : null });
-            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: SERVER_PROFILES });
             return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
         };
         const profile = await resolveUtilityGenerationProfile({
@@ -596,7 +598,7 @@ describe('browser generation subscriber', () => {
             fetchImpl,
         });
         expect(profile).toMatchObject({
-            id: expect.stringMatching(/^st-utility-[a-f0-9]{8}$/),
+            id: expect.stringMatching(/^st-utility-[a-f0-9]{64}$/),
             provider: 'openrouter', revision: 1,
             config: { model: 'small/model', temperature: 0.2 },
             secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
@@ -610,16 +612,94 @@ describe('browser generation subscriber', () => {
         expect(normalizeServerReasoningEffort('min')).toBe('minimal');
         expect(normalizeServerReasoningEffort('xhigh')).toBe('xhigh');
         expect(normalizeServerReasoningEffort('unexpected')).toBe('');
-        const draft = buildConnectionManagerProfileDraft({
-            name: 'Router', api: 'openrouter', model: 'small/model',
-        }, { openrouter: { selected: 'openai', source: 'openrouter' } }, {
+        const config = applyCompletionPreset({ model: 'small/model', reasoning: { effort: 'high' } }, {
             reasoning_effort: 'auto', show_thoughts: true,
         });
-        expect(draft.config).not.toHaveProperty('reasoning');
+        expect(config).not.toHaveProperty('reasoning');
+    });
+
+    test('a utility preset never replaces the native provider, endpoint or model', async () => {
+        let saved;
+        const native = { chat_completion_source: 'openrouter', openrouter_model: 'native/model', temp_openai: 0.8 };
+        const context = {
+            mainApi: 'openai', chatCompletionSettings: native,
+            getChatCompletionModel: settings => settings.openrouter_model,
+            getPresetManager: () => ({ getCompletionPresetByName: () => ({
+                chat_completion_source: 'custom', custom_model: 'wrong/model', custom_url: 'https://wrong.invalid',
+                openrouter_model: 'wrong/model', temp_openai: 0.1, openai_max_tokens: 12,
+            }) }),
+            get extensionSettings() { throw new Error('No extension authority'); },
+        };
+        await resolveUtilityGenerationProfile({ context, settings: { completionPresetId: 'Preset', maxTokens: 800 },
+            fetchImpl: async (url, init) => {
+                if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+                saved = JSON.parse(init.body); return jsonResponse(200, { ...saved, revision: 1 });
+            } });
+        expect(saved).toMatchObject({ provider: 'openrouter', config: { model: 'native/model', temperature: 0.1, max_tokens: 800 },
+            secretRefs: { apiKey: 'api_key_openrouter' } });
+        expect(saved.config).not.toHaveProperty('endpoint');
+        expect(native).toEqual({ chat_completion_source: 'openrouter', openrouter_model: 'native/model', temp_openai: 0.8 });
+    });
+
+    test('default-source agents honor explicit sampler presets on a separate snapshot', async () => {
+        let saved;
+        const bindings = await syncAgentGenerationProfiles({
+            connection: { mainApi: 'openai', chatCompletionSource: 'openai', model: 'native/model' },
+            settings: { routerCompletionPresetId: 'Agent' }, presetsByName: { Agent: { temp_openai: 0.25 } },
+            fetchImpl: async (url, init) => {
+                if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+                saved = JSON.parse(init.body); return jsonResponse(200, { ...saved, revision: 1 });
+            },
+        });
+        expect(bindings).toEqual({ 'lorebook-agent': 'st-agent-lorebook-agent' });
+        expect(saved).toMatchObject({ provider: 'openai', config: { model: 'native/model', temperature: 0.25 } });
+    });
+
+    test('missing saved profiles cannot be supplied by Connection Manager or replaced with the Narrator', async () => {
+        const requests = [];
+        await expect(resolveUtilityGenerationProfile({
+            settings: { connectionSource: 'profile', connectionProfileId: 'old-cm' },
+            context: { extensionSettings: { connectionManager: { profiles: [{ id: 'old-cm', model: 'legacy' }] } } },
+            fetchImpl: async url => { requests.push(url); return jsonResponse(200, { profiles: SERVER_PROFILES }); },
+        })).rejects.toThrow('no longer exists');
+        expect(requests).toEqual(['/api/multihog/profiles']);
+    });
+
+    test('a stale automatic profile update cannot overwrite a different concurrent update', async () => {
+        let writes = 0;
+        const fetchImpl = async (url) => {
+            if (url === '/api/multihog/profiles/save') {
+                writes++; return jsonResponse(409, { code: 'REVISION_CONFLICT', error: 'Profile changed.' });
+            }
+            return jsonResponse(200, { profiles: [{ ...SERVER_PROFILES[0], id: 'st-agent-lorebook-agent', revision: writes ? 3 : 2 }] });
+        };
+        await expect(syncAgentGenerationProfiles({
+            settings: { routerCompletionPresetId: 'Agent' }, presetsByName: { Agent: { temp_openai: 0.15 } },
+            connection: { mainApi: 'openai', chatCompletionSource: 'openai', model: 'native/model' }, fetchImpl,
+        })).rejects.toMatchObject({ code: 'REVISION_CONFLICT', status: 409 });
+        expect(writes).toBe(1);
+    });
+
+    test('changing utility sampler choices reuses one automatic row per caller', async () => {
+        let profile;
+        const writes = [];
+        const fetchImpl = async (url, init) => {
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: profile ? [profile] : [] });
+            const body = JSON.parse(init.body); writes.push(body);
+            profile = { ...body, revision: body.expectedRevision + 1 }; return jsonResponse(200, profile);
+        };
+        const context = { mainApi: 'openai', chatCompletionSettings: { chat_completion_source: 'openai' },
+            getChatCompletionModel: () => 'test',
+            getPresetManager: () => ({ getCompletionPresetByName: name => ({ temp_openai: name === 'A' ? 0.1 : 0.5 }) }) };
+        for (const preset of ['A', 'B', 'B']) await resolveUtilityGenerationProfile({
+            context, settings: { completionPresetId: preset }, profileKey: 'same-caller', fetchImpl,
+        });
+        expect(writes).toHaveLength(2);
+        expect(writes[1]).toMatchObject({ id: writes[0].id, expectedRevision: 1, config: { temperature: 0.5 } });
     });
 
     test('fails closed instead of silently using Narrator for unsupported legacy agent sources', async () => {
-        const fetchImpl = async () => jsonResponse(200, { profiles: [] });
+        const fetchImpl = async () => jsonResponse(200, { profiles: SERVER_PROFILES });
         await expect(syncAgentGenerationProfiles({
             settings: { mapRuntimeConnectionSource: 'ollama' },
             fetchImpl,
@@ -650,15 +730,16 @@ describe('browser generation subscriber', () => {
         });
 
         requests.length = 0;
-        const manualFetch = async (url) => {
+        const manualFetch = async (url, init) => {
             requests.push({ url });
+            if (init?.body) return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
             return jsonResponse(200, { profiles: [{ id: 'manual', name: 'Narrator', provider: 'openrouter' }] });
         };
         await expect(resolvePreferredProfileId({
             fetchImpl: manualFetch,
             connection: { mainApi: 'openai', chatCompletionSource: 'openai', model: 'gpt-4.1' },
-        })).resolves.toBe('manual');
-        expect(requests).toEqual([{ url: '/api/multihog/profiles' }]);
+        })).resolves.toBe('st-connection');
+        expect(requests).toEqual([{ url: '/api/multihog/profiles' }, { url: '/api/multihog/profiles/save' }]);
     });
 
     test('completes a turn from HTTP snapshots if EventSource stays silent', async () => {

@@ -161,12 +161,6 @@ describe('General & Visuals settings', () => {
             'rpg_adventure_companion_inject_map',
             'rpg_adventure_companion_connection_source',
             'rpg_adventure_companion_connection_profile',
-            'rpg_adventure_companion_ollama_url',
-            'rpg_adventure_companion_ollama_model',
-            'rpg_adventure_companion_openai_url',
-            'rpg_adventure_companion_openai_key',
-            'rpg_adventure_companion_openai_model',
-            'rpg_adventure_companion_openai_model_manual',
             'rpg_adventure_companion_completion_preset',
         ].forEach((id) => expect(companionMarkup).toContain(`id="${id}"`));
     });

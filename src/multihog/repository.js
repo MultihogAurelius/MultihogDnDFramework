@@ -20,6 +20,7 @@ import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
+import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -119,37 +120,28 @@ function validateUtilityPayload(messages, tools, policy) {
     }
 }
 
-function sensitiveConfigPaths(value, prefix = '') {
-    if (!value || typeof value !== 'object') return [];
-    const paths = [];
-    for (const [key, child] of Object.entries(value)) {
-        const path = prefix ? `${prefix}.${key}` : key;
-        if (/(?:secret|password|api.?key|access.?token|authorization|cookie)/i.test(key)) paths.push(path);
-        else paths.push(...sensitiveConfigPaths(child, path));
-    }
-    return paths;
-}
-
 function invalidSecretReferencePaths(secretRefs) {
     const knownKeys = new Set(Object.values(SECRET_KEYS).filter(key => key !== SECRET_KEYS._MIGRATED));
     const invalid = [];
     for (const [name, reference] of Object.entries(secretRefs)) {
         const key = typeof reference === 'string' ? reference : reference?.key;
         const id = typeof reference === 'object' && reference ? reference.id : null;
-        if (!knownKeys.has(key) || (id != null && (typeof id !== 'string' || id.length > 128))) invalid.push(name);
+        if (!knownKeys.has(key) || (id != null && (typeof id !== 'string' || id.length > 128))
+            || (typeof reference === 'object' && Object.keys(reference).some(field => !['key', 'id'].includes(field)))) invalid.push(name);
     }
     return invalid;
 }
 
 function componentRow(row) {
     if (!row) return null;
+    const value = stripRetiredConnections(parse(row.payload, {}));
     return {
         scope: row.scope_type,
         scopeId: row.scope_id,
         component: row.component_name,
         revision: Number(row.revision),
-        value: parse(row.payload, {}),
-        checksum: row.checksum,
+        value,
+        checksum: checksum(value),
         mutationId: row.mutation_id,
         updatedAt: Number(row.updated_at),
     };
@@ -379,6 +371,10 @@ export class MultihogRepository {
             if (receipt) {
                 if (receipt.request_checksum !== requestChecksum) throw new MultihogMutationReuseError();
                 const response = { ...parse(receipt.response_json, {}), idempotent: true };
+                if (response.value) {
+                    response.value = stripRetiredConnections(response.value);
+                    response.checksum = checksum(response.value);
+                }
                 const ledger = this.database.prepare('SELECT sequence, result_checksum FROM user_commit_ledger WHERE mutation_id = ?')
                     .get(mutationId);
                 if (recovery && ledger && !recovery.hasCommit(ledger.sequence, mutationId)) {
@@ -395,7 +391,19 @@ export class MultihogRepository {
                 throw new MultihogStateError('The owning swipe is no longer selected for this chat.',
                     'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId: scopeId });
             }
-            const value = applyOperations(parse(current?.payload, {}), operations);
+            const incomingCredentials = credentialConfigPaths(operations);
+            // Paths themselves also need checking: {type:'set', path:'openaiKey', value:...}.
+            const forbiddenPaths = operations.filter(op => op.type !== 'delete'
+                && credentialConfigPaths(Object.fromEntries(String(op.path || '').split('.').map(key => [key, true]))).length);
+            if (incomingCredentials.length || forbiddenPaths.length) {
+                throw new MultihogStateError('Credentials belong in the server secret authority, never Multihog configuration.',
+                    'SECRET_VALUE_REJECTED', 400);
+            }
+            const value = applyOperations(stripRetiredConnections(parse(current?.payload, {})), operations);
+            if (serialize(value) !== serialize(stripRetiredConnections(value))) {
+                throw new MultihogStateError('Direct-provider connection fields are retired. Use a saved generation profile.',
+                    'RETIRED_CONNECTION_FIELD', 400);
+            }
             const payload = serialize(value);
             const bytes = Buffer.byteLength(payload);
             if (bytes > MAX_COMPONENT_BYTES) {
@@ -552,7 +560,7 @@ export class MultihogRepository {
         }));
     }
 
-    saveGenerationProfile({ id = null, name, provider, config = {}, secretRefs = {}, expectedRevision = 0, mutationId }) {
+    saveGenerationProfile({ id = null, name, provider, config = {}, secretRefs = {}, expectedRevision, mutationId }) {
         const cleanName = String(name || '').trim();
         const cleanProvider = String(provider || '').trim().toLowerCase();
         if (!cleanName || cleanName.length > 120 || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(cleanProvider)
@@ -562,7 +570,7 @@ export class MultihogRepository {
             throw new MultihogStateError('A profile name, provider, and expectedRevision are required.', 'INVALID_PROFILE', 400);
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
-        const forbidden = sensitiveConfigPaths(config);
+        const forbidden = credentialConfigPaths(config);
         if (forbidden.length) {
             throw new MultihogStateError('Generation profiles may contain secret references, never secret values.',
                 'SECRET_VALUE_REJECTED', 400, { fields: forbidden });
@@ -585,6 +593,9 @@ export class MultihogRepository {
                 const current = this.database.prepare('SELECT revision FROM multihog_generation_profiles WHERE id = ?').get(profileId);
                 const actualRevision = Number(current?.revision || 0);
                 if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
+                if (!current && Number(this.database.prepare('SELECT count(*) AS n FROM multihog_generation_profiles').get().n) >= 256) {
+                    throw new MultihogStateError('Generation profiles are limited to 256 per user.', 'PROFILE_LIMIT_REACHED', 409);
+                }
                 const revision = actualRevision + 1;
                 this.database.prepare(`INSERT INTO multihog_generation_profiles(
                 id, name, provider, config_json, secret_refs_json, revision, created_at, updated_at
@@ -598,6 +609,7 @@ export class MultihogRepository {
     }
 
     listGenerationProfiles() {
+        getRegisteredRecoveryLog(this.userRoot)?.reconcileCommittedLedger(this.database);
         return this.database.prepare(`SELECT * FROM multihog_generation_profiles
             ORDER BY name COLLATE NOCASE, id`).all().map(profileRow);
     }

@@ -118,11 +118,7 @@ function requestSettings(settings, extra = {}) {
         connectionSource: settings.mapArchitectConnectionSource || 'default',
         connectionProfileId: settings.mapArchitectConnectionProfileId || '',
         completionPresetId: settings.mapArchitectCompletionPresetId || '',
-        ollamaUrl: settings.mapArchitectOllamaUrl || 'http://localhost:11434',
-        ollamaModel: settings.mapArchitectOllamaModel || '',
-        openaiUrl: settings.mapArchitectOpenaiUrl || '',
-        openaiKey: settings.mapArchitectOpenaiKey || '',
-        openaiModel: settings.mapArchitectOpenaiModel || '',
+
         maxTokens: extra.maxTokens ?? Math.max(1000, Number(settings.mapArchitectMaxTokens) || 25000),
         debugMode: !!settings.debugMode,
     };

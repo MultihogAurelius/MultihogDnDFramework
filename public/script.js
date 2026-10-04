@@ -2011,7 +2011,6 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
             .map(([name, index]) => [name, openai_settings?.[index]])
             .filter(([, preset]) => preset && typeof preset === 'object'));
-        const connectionProfiles = extension_settings.connectionManager?.profiles || [];
         profileId = await resolveNarratorGenerationProfile({
             settings: multihogSettings,
             headers: getRequestHeaders(),
@@ -2020,8 +2019,6 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
                 chatCompletionSettings: oai_settings,
                 model: main_api === 'openai' ? getChatCompletionModel() : '',
             },
-            connectionProfiles,
-            apiMap: CONNECT_API_MAP,
             presetsByName,
         });
         if (!profileId) {
@@ -2031,8 +2028,8 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         }
         agentProfileIds = await syncAgentGenerationProfiles({
             settings: multihogSettings,
-            connectionProfiles,
-            apiMap: CONNECT_API_MAP,
+            connection: { mainApi: main_api, chatCompletionSettings: oai_settings,
+                model: main_api === 'openai' ? getChatCompletionModel() : '' },
             presetsByName,
             headers: getRequestHeaders(),
         });

@@ -179,44 +179,23 @@ export function createChatStateLoader({
     $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');
     $('#rpg_portrait_connection_profile').val(s.portraitConnectionProfileId || '');
     $('#rpg_portrait_completion_preset').val(s.portraitCompletionPresetId || '');
-    $('#rpg_portrait_ollama_url').val(s.portraitOllamaUrl || 'http://localhost:11434');
-    $('#rpg_portrait_ollama_model').val(s.portraitOllamaModel || '');
-    $('#rpg_portrait_openai_url').val(s.portraitOpenaiUrl || '');
-    $('#rpg_portrait_openai_key').val(s.portraitOpenaiKey || '');
-    $('#rpg_portrait_openai_model').val(s.portraitOpenaiModel || '');
-    $('#rpg_portrait_openai_model_manual').val(s.portraitOpenaiModel || '');
 
     // Sync world progression connection settings UI
     $('#rpg_world_connection_source').val(s.worldConnectionSource || 'default');
     $('#rpg_world_connection_profile').val(s.worldConnectionProfileId || '');
     $('#rpg_world_completion_preset').val(s.worldCompletionPresetId || '');
-    $('#rpg_world_ollama_url').val(s.worldOllamaUrl || 'http://localhost:11434');
-    $('#rpg_world_ollama_model').val(s.worldOllamaModel || '');
-    $('#rpg_world_openai_url').val(s.worldOpenaiUrl || '');
-    $('#rpg_world_openai_key').val(s.worldOpenaiKey || '');
-    $('#rpg_world_openai_model').val(s.worldOpenaiModel || '');
-    $('#rpg_world_openai_model_manual').val(s.worldOpenaiModel || '');
 
     $('#rpg_gs_wizard_connection_source').val(s.gameSystemWizardConnectionSource || 'default');
     $('#rpg_gs_wizard_connection_profile').val(s.gameSystemWizardConnectionProfileId || '');
     $('#rpg_gs_wizard_completion_preset').val(s.gameSystemWizardCompletionPresetId || '');
-    $('#rpg_gs_wizard_ollama_url').val(s.gameSystemWizardOllamaUrl || 'http://localhost:11434');
-    $('#rpg_gs_wizard_ollama_model').val(s.gameSystemWizardOllamaModel || '');
-    $('#rpg_gs_wizard_openai_url').val(s.gameSystemWizardOpenaiUrl || '');
-    $('#rpg_gs_wizard_openai_key').val(s.gameSystemWizardOpenaiKey || '');
-    $('#rpg_gs_wizard_openai_model').val(s.gameSystemWizardOpenaiModel || '');
-    $('#rpg_gs_wizard_openai_model_manual').val(s.gameSystemWizardOpenaiModel || '');
 
     // Toggle container visibilities
     $('#rpg_portrait_profile_group').toggle(s.portraitConnectionSource === 'profile');
-    $('#rpg_portrait_ollama_group').toggle(s.portraitConnectionSource === 'ollama');
-    $('#rpg_portrait_openai_group').toggle(s.portraitConnectionSource === 'openai');
+
     $('#rpg_world_profile_group').toggle(s.worldConnectionSource === 'profile');
-    $('#rpg_world_ollama_group').toggle(s.worldConnectionSource === 'ollama');
-    $('#rpg_world_openai_group').toggle(s.worldConnectionSource === 'openai');
+
+
     $('#rpg_gs_wizard_profile_group').toggle(s.gameSystemWizardConnectionSource === 'profile');
-    $('#rpg_gs_wizard_ollama_group').toggle(s.gameSystemWizardConnectionSource === 'ollama');
-    $('#rpg_gs_wizard_openai_group').toggle(s.gameSystemWizardConnectionSource === 'openai');
 
     const wpPosSelect = $('#rpg_world_progression_injection_position');
     const wpPosition = s.worldProgressionInjectionPosition ?? 4;

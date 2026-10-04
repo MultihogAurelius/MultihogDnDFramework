@@ -135,7 +135,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).toContain("persistGameSystemFieldsDebounced(WIZARD_CONTEXT_FIELDS, 'Wizard context')");
         expect(source).toContain("saveSettingsFieldsDebounced(['gameSystemWizardSystemPrompt'], delay)");
         expect(source).toContain("await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt')");
-        expect(source).toContain('openaiKey: s.gameSystemWizardOpenaiKey || \'\'');
+        expect(source).toContain('connectionProfileId: s.gameSystemWizardConnectionProfileId || \'\'');
         expect(source).toContain("callerId: 'game-systems-wizard'");
         expect(source).not.toContain("'gameSystemWizardOpenaiKey'");
         expect(source).not.toContain("'gameSystemWizardConnectionSource'");
@@ -143,7 +143,8 @@ describe('SQLite-only persistence architecture', () => {
             source.indexOf('function getGameSystemWizardConnectionSettings'),
             source.indexOf('function getPlayerMacroReplacementNames'),
         );
-        expect(connection).toContain('openaiKey: s.gameSystemWizardOpenaiKey');
+        expect(connection).not.toContain('openaiKey');
+        expect(connection).toContain('connectionProfileId: s.gameSystemWizardConnectionProfileId');
         const request = source.slice(
             source.indexOf('async function sendWizardStateRequest'),
             source.indexOf('async function buildWizardMechanicUserPrompt'),
@@ -315,7 +316,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(portraitLibrary).toContain('persistPromptSettingsFields(PORTRAIT_PROMPT_BUNDLE_FIELDS)');
         const portraitPrompts = source.slice(
             source.indexOf("$('#rpg_portrait_prompt_word_target').val(settings.portraitPromptWordTarget ?? 200).on('input'"),
-            source.indexOf('// ── World Progression Connection Settings UI Bindings ──'),
+            source.indexOf('        // Advanced Options'),
         );
         expect(portraitPrompts).not.toContain('saveSettings(');
         expect(portraitPrompts).toContain("persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'], 600)");
@@ -329,23 +330,22 @@ describe('SQLite-only persistence architecture', () => {
         expect(trackerPrompts).toContain("persistPromptSettingsFields(['systemPromptTemplate', 'userPromptSuffix'])");
     });
 
-    it('saves connection and model form edits by field with debounced text inputs', () => {
+    it('saves shared connection selections only through their owning fields', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const stateAndPortrait = source.slice(
-            source.indexOf('        // Connection Settings'),
-            source.indexOf('        // ── Portrait Prompt Templates ──'),
+        const binder = source.slice(
+            source.indexOf('async function bindFeatureConnectionSettings('),
+            source.indexOf('let _portraitMigrationDone = false;'),
         );
-        const worldAndWizard = source.slice(
-            source.indexOf('        // ── World Progression Connection Settings UI Bindings ──'),
-            source.indexOf('        // Advanced Options'),
-        );
-        for (const section of [stateAndPortrait, worldAndWizard]) {
-            expect(section).not.toContain('saveSettings(');
+        expect(binder).not.toContain('saveSettings(');
+        for (const field of ['connectionSource', 'connectionProfileId', 'completionPresetId']) {
+            expect(binder).toContain(`persistConnectionSettingsFields([keys.${field}])`);
         }
-        expect(stateAndPortrait).toContain("persistConnectionSettingsFields(['openaiKey'], 600)");
-        expect(stateAndPortrait).toContain("persistConnectionSettingsFields(['portraitOpenaiModel'], 600)");
-        expect(worldAndWizard).toContain("persistConnectionSettingsFields(['worldOpenaiUrl'], 600)");
-        expect(worldAndWizard).toContain("persistConnectionSettingsFields(['gameSystemWizardCompletionPresetId'])");
+        expect(binder).not.toMatch(/OpenaiKey|Ollama|fetchOpenAI|testOpenAI/);
+        const applyAll = source.slice(source.indexOf('function bindConnectionApplyAllControls()'),
+            source.indexOf('async function confirmAndPurgeWorldHistory()'));
+        expect(applyAll).not.toContain('saveSettings(');
+        expect(applyAll).toContain('await persistConnectionSettingsFields(fields)');
+        expect(applyAll).toContain('if (!committed) return;');
     });
 
     it('routes shared Companion and map-agent connection controls through owned fields', () => {
@@ -355,37 +355,30 @@ describe('SQLite-only persistence architecture', () => {
             source.indexOf('let _portraitMigrationDone = false;'),
         );
         expect(binder).not.toContain('saveSettings(');
-        expect(binder).toContain("persistConnectionSettingsFields([key('OpenaiKey')], 600)");
-        expect(binder).toContain('persistConnectionSettingsFields([profileKey])');
-        expect(binder).toContain('persistConnectionSettingsFields([presetKey])');
-        for (const prefix of ['adventureCompanion', 'mapArchitect', 'mapRuntime', 'mapEvolution']) {
-            expect(source).toContain(`keyPrefix: '${prefix}'`);
-        }
+        expect(binder).toContain('persistConnectionSettingsFields([keys.connectionProfileId])');
+        expect(binder).toContain('persistConnectionSettingsFields([keys.completionPresetId])');
+        expect(source).toContain("AGENT_CONNECTION_SETUPS.filter(def => def.key !== 'character_creation')");
+        expect(source).toContain('await bindFeatureConnectionSettings({ definition, settings })');
     });
 
     it('saves Narrator and Lorebook Agent profile selectors without a full settings write', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const narratorSelectors = source.slice(
-            source.indexOf('        // Populate profiles using handleDropdown'),
-            source.indexOf('        // Initial order list refresh'),
-        );
-        expect(narratorSelectors).not.toContain('saveSettings(');
-        expect(narratorSelectors).toContain("persistConnectionSettingsFields(['connectionProfileId'])");
-        const agentConnections = source.slice(
-            source.indexOf('        // Router Ollama'),
-            source.indexOf("        $('#rpg_tracker_router_basic_mode').prop('checked'"),
-        );
-        expect(agentConnections).not.toContain('saveSettings(');
-        expect(agentConnections).toContain("persistConnectionSettingsFields(['routerOpenaiKey'], 600)");
-        expect(agentConnections).toContain("persistConnectionSettingsFields(['routerCompletionPresetId'])");
-        expect(source).toContain("persistConnectionSettingsFields(['routerConnectionSource'])");
+        const binder = source.slice(source.indexOf('async function bindFeatureConnectionSettings('),
+            source.indexOf('let _portraitMigrationDone = false;'));
+        expect(binder).not.toContain('saveSettings(');
+        expect(binder).toContain('tryBindConnectionProfileDropdown(ui.profile');
+        expect(source).toContain('await bindFeatureConnectionSettings({ definition, settings })');
+        const definitions = readFileSync(new URL('../src/state/connection-setups.js', import.meta.url), 'utf8');
+        expect(definitions).toContain("key: 'state_tracker'");
+        expect(definitions).toContain("key: 'lorebook_agent'");
+        expect(definitions).not.toMatch(/OpenaiKey|ollamaUrl/);
     });
 
     it('persists layout, theme library, and font controls by visual field', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const appearance = source.slice(
             source.indexOf('        // Panel Layout Mode (Stacked vs Tab Mode)'),
-            source.indexOf('        // Populate profiles using handleDropdown'),
+            source.indexOf('        // Initial order list refresh'),
         );
         expect(appearance).not.toContain('saveSettings(');
         expect(appearance).toContain("persistVisualSettingsFields(['panelLayoutMode'])");

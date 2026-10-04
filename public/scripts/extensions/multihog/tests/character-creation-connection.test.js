@@ -9,7 +9,6 @@ vi.mock('../portrait-storage.js', () => ({
 import { renderMemoAsCards } from '../renderer.js';
 import {
     getCharacterCreationConnectionSettings,
-    resolveCharacterCreationProfileId,
 } from '../character-creation-connection.js';
 
 describe('shared Character Creation connection', () => {
@@ -25,12 +24,6 @@ describe('shared Character Creation connection', () => {
         [
             'rt-character-creation-connection-source',
             'rt-character-creation-connection-profile',
-            'rt-character-creation-ollama-url',
-            'rt-character-creation-ollama-model',
-            'rt-character-creation-openai-url',
-            'rt-character-creation-openai-key',
-            'rt-character-creation-openai-model',
-            'rt-character-creation-openai-model-manual',
             'rt-character-creation-completion-preset',
         ].forEach(id => {
             expect(settingsHtml).toContain(`id="${id}"`);
@@ -47,43 +40,27 @@ describe('shared Character Creation connection', () => {
 
     it('maps the shared settings into the LLM request shape', () => {
         expect(getCharacterCreationConnectionSettings({
-            characterCreationConnectionSource: 'openai',
+            characterCreationConnectionSource: 'profile',
             characterCreationConnectionProfileId: 'creator-profile',
             characterCreationCompletionPresetId: 'creator-preset',
-            characterCreationOllamaUrl: 'http://ollama.test',
-            characterCreationOllamaModel: 'creator-ollama',
-            characterCreationOpenaiUrl: 'https://api.test',
-            characterCreationOpenaiKey: 'secret',
-            characterCreationOpenaiModel: 'creator-model',
             maxTokens: 1234,
             debugMode: true,
         })).toEqual({
-            connectionSource: 'openai',
+            connectionSource: 'profile',
             connectionProfileId: 'creator-profile',
             completionPresetId: 'creator-preset',
-            ollamaUrl: 'http://ollama.test',
-            ollamaModel: 'creator-ollama',
-            openaiUrl: 'https://api.test',
-            openaiKey: 'secret',
-            openaiModel: 'creator-model',
             maxTokens: 1234,
             debugMode: true,
         });
     });
 
-    it('stores internal profile IDs and migrates the old display-name value', () => {
-        const profiles = [
-            { id: 'profile-combat-id', name: 'COMBAT' },
-            { id: 'profile-sonnet-id', name: 'Sonnet 5' },
-        ];
-
-        expect(resolveCharacterCreationProfileId('Sonnet 5', profiles)).toBe('profile-sonnet-id');
-        expect(resolveCharacterCreationProfileId('profile-combat-id', profiles)).toBe('profile-combat-id');
-        expect(resolveCharacterCreationProfileId('Missing Profile', profiles)).toBe('');
-
+    it('stores SQLite profile IDs without name migration or extension ownership', () => {
         const source = readFileSync(new URL('../character-creation-connection.js', import.meta.url), 'utf8');
         expect(source).toContain('tryBindConnectionProfileDropdown(');
-        expect(source).toContain('getSettings().characterCreationConnectionProfileId = profileId');
+        expect(source).toContain("persist('characterCreationConnectionProfileId', id)");
+        expect(source).toContain('saveGlobalFields([key])');
+        expect(source).not.toContain('saveSettings(');
+        expect(source).not.toContain('connectionManager');
     });
 
     it('routes Character Creator, Instant Action, and Other Ways through the shared overlay', () => {

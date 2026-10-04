@@ -131,11 +131,7 @@ function requestSettings(settings) {
         connectionSource: settings.mapRuntimeConnectionSource || 'default',
         connectionProfileId: settings.mapRuntimeConnectionProfileId || '',
         completionPresetId: settings.mapRuntimeCompletionPresetId || '',
-        ollamaUrl: settings.mapRuntimeOllamaUrl || 'http://localhost:11434',
-        ollamaModel: settings.mapRuntimeOllamaModel || '',
-        openaiUrl: settings.mapRuntimeOpenaiUrl || '',
-        openaiKey: settings.mapRuntimeOpenaiKey || '',
-        openaiModel: settings.mapRuntimeOpenaiModel || '',
+
         maxTokens: Math.max(1000, Number(settings.mapUpdaterMaxTokens) || 25000),
         debugMode: !!settings.debugMode,
     };

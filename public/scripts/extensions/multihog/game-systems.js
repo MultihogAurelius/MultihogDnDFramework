@@ -223,11 +223,7 @@ function getGameSystemWizardConnectionSettings(baseSettings) {
         connectionSource: s.gameSystemWizardConnectionSource || 'default',
         connectionProfileId: s.gameSystemWizardConnectionProfileId || '',
         completionPresetId: s.gameSystemWizardCompletionPresetId || '',
-        ollamaUrl: s.gameSystemWizardOllamaUrl || 'http://localhost:11434',
-        ollamaModel: s.gameSystemWizardOllamaModel || '',
-        openaiUrl: s.gameSystemWizardOpenaiUrl || '',
-        openaiKey: s.gameSystemWizardOpenaiKey || '',
-        openaiModel: s.gameSystemWizardOpenaiModel || '',
+
         maxTokens: s.maxTokens,
         debugMode: s.debugMode,
     };

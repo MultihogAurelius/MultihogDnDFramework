@@ -18,7 +18,7 @@ describe('first-party Narrator profile routing', () => {
         const requests = [];
         const fetchImpl = async (url, init = {}) => {
             requests.push({ url, body: init.body ? JSON.parse(init.body) : null });
-            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [] });
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [{ id: 'combat-fast', name: 'Fast combat', provider: 'openrouter', revision: 2, config: { model: 'fast/model' }, secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } } }] });
             return jsonResponse(200, { ...JSON.parse(init.body), revision: 1 });
         };
         expect(isCombatMemoActive('[COMBAT]\nGoblin, HP 4\n[/COMBAT]')).toBe(true);

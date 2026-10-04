@@ -161,20 +161,12 @@ export function buildDefaultSettings() {
         adventureCompanionConnectionSource: "default",
         adventureCompanionConnectionProfileId: "",
         adventureCompanionCompletionPresetId: "",
-        adventureCompanionOllamaUrl: "http://localhost:11434",
-        adventureCompanionOllamaModel: "",
-        adventureCompanionOpenaiUrl: "",
-        adventureCompanionOpenaiKey: "",
-        adventureCompanionOpenaiModel: "",
+
         adventureCompanionMaxTokens: 0,
         characterCreationConnectionSource: "default",
         characterCreationConnectionProfileId: "",
         characterCreationCompletionPresetId: "",
-        characterCreationOllamaUrl: "http://localhost:11434",
-        characterCreationOllamaModel: "",
-        characterCreationOpenaiUrl: "",
-        characterCreationOpenaiKey: "",
-        characterCreationOpenaiModel: "",
+
         renderedViewActive: true,
 
         panelLayoutMode: 'stack',   // 'stack' = classic vertical stack | 'tabs' = compact tab mode (Character/Combat pinned, rest behind tabs)
@@ -565,16 +557,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         lorebookFilter: [],
 
-        ollamaUrl: "http://localhost:11434",
-
-        ollamaModel: "",
-
-        openaiUrl: "",
-
-        openaiKey: "",
-
-        openaiModel: "",
-
         openaiMaxTokens: 0,
 
         chatLinkEnabled: true,
@@ -688,16 +670,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         pcCharacterBlockSeeded: false,
 
         routerConnectionSource: "default",
-
-        routerOpenaiUrl: "",
-
-        routerOpenaiKey: "",
-
-        routerOpenaiModel: "",
-
-        routerOllamaUrl: "http://localhost:11434",
-
-        routerOllamaModel: "",
 
         routerConnectionProfileId: "",
 
@@ -1259,16 +1231,6 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         portraitCompletionPresetId: "",
 
-        portraitOllamaUrl: "http://localhost:11434",
-
-        portraitOllamaModel: "",
-
-        portraitOpenaiUrl: "",
-
-        portraitOpenaiKey: "",
-
-        portraitOpenaiModel: "",
-
         portraitPromptWordTarget: 200,
 
         /** Active factory preset id / `user:Name` when last loaded; empty if custom edits. */
@@ -1298,47 +1260,17 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapArchitectCompletionPresetId: "",
 
-        mapArchitectOllamaUrl: "http://localhost:11434",
-
-        mapArchitectOllamaModel: "",
-
-        mapArchitectOpenaiUrl: "",
-
-        mapArchitectOpenaiKey: "",
-
-        mapArchitectOpenaiModel: "",
-
         mapRuntimeConnectionSource: "default",
 
         mapRuntimeConnectionProfileId: "",
 
         mapRuntimeCompletionPresetId: "",
 
-        mapRuntimeOllamaUrl: "http://localhost:11434",
-
-        mapRuntimeOllamaModel: "",
-
-        mapRuntimeOpenaiUrl: "",
-
-        mapRuntimeOpenaiKey: "",
-
-        mapRuntimeOpenaiModel: "",
-
         mapEvolutionConnectionSource: "default",
 
         mapEvolutionConnectionProfileId: "",
 
         mapEvolutionCompletionPresetId: "",
-
-        mapEvolutionOllamaUrl: "http://localhost:11434",
-
-        mapEvolutionOllamaModel: "",
-
-        mapEvolutionOpenaiUrl: "",
-
-        mapEvolutionOpenaiKey: "",
-
-        mapEvolutionOpenaiModel: "",
 
         mapUpdaterEnabled: true,
 
@@ -1432,31 +1364,11 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         worldCompletionPresetId: "",
 
-        worldOllamaUrl: "http://localhost:11434",
-
-        worldOllamaModel: "",
-
-        worldOpenaiUrl: "",
-
-        worldOpenaiKey: "",
-
-        worldOpenaiModel: "",
-
         gameSystemWizardConnectionSource: "default",
 
         gameSystemWizardConnectionProfileId: "",
 
         gameSystemWizardCompletionPresetId: "",
-
-        gameSystemWizardOllamaUrl: "http://localhost:11434",
-
-        gameSystemWizardOllamaModel: "",
-
-        gameSystemWizardOpenaiUrl: "",
-
-        gameSystemWizardOpenaiKey: "",
-
-        gameSystemWizardOpenaiModel: "",
 
         gameSystemWizardSystemPrompt: "",
 

@@ -486,12 +486,12 @@ describe('tracker-only memo persistence', () => {
     it('coalesces connection edits across forms without a full settings snapshot', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();
-        settings.ollamaUrl = 'http://localhost:11435';
-        settings.portraitOllamaModel = 'portrait-model';
+        settings.connectionProfileId = 'http://localhost:11435';
+        settings.portraitConnectionProfileId = 'portrait-model';
         settings.worldCompletionPresetId = 'world-preset';
-        settings.gameSystemWizardOpenaiModel = 'wizard-model';
+        settings.gameSystemWizardConnectionProfileId = 'wizard-model';
         const save = saveSettingsFieldsDebounced([
-            'ollamaUrl', 'portraitOllamaModel', 'worldCompletionPresetId', 'gameSystemWizardOpenaiModel',
+            'connectionProfileId', 'portraitConnectionProfileId', 'worldCompletionPresetId', 'gameSystemWizardConnectionProfileId',
         ], 600);
         expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
         await flushStateSaves();
@@ -501,7 +501,7 @@ describe('tracker-only memo persistence', () => {
         expect(commits[0].url).toBe('/api/multihog/global/commit');
         const paths = commits[0].body.operations.map(operation => operation.path);
         expect(paths).toEqual(expect.arrayContaining([
-            'ollamaUrl', 'portraitOllamaModel', 'worldCompletionPresetId', 'gameSystemWizardOpenaiModel',
+            'connectionProfileId', 'portraitConnectionProfileId', 'worldCompletionPresetId', 'gameSystemWizardConnectionProfileId',
         ]));
         expect(paths).not.toContain('currentMemo');
         expect(paths).not.toContain('portraitNpcSystemPrompt');
@@ -511,20 +511,20 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();
         settings.adventureCompanionConnectionProfileId = 'companion-profile';
-        settings.mapArchitectOpenaiUrl = 'http://localhost:9090';
-        settings.mapRuntimeOpenaiModel = 'map-runtime-model';
+        settings.mapArchitectConnectionProfileId = 'http://localhost:9090';
+        settings.mapRuntimeConnectionProfileId = 'map-runtime-model';
         settings.mapEvolutionCompletionPresetId = 'evolution-preset';
         await saveSettingsFieldsDebounced([
-            'adventureCompanionConnectionProfileId', 'mapArchitectOpenaiUrl',
-            'mapRuntimeOpenaiModel', 'mapEvolutionCompletionPresetId',
+            'adventureCompanionConnectionProfileId', 'mapArchitectConnectionProfileId',
+            'mapRuntimeConnectionProfileId', 'mapEvolutionCompletionPresetId',
         ], 0);
         const commits = requests.filter(request => request.url.endsWith('/commit'));
         expect(commits).toHaveLength(1);
         expect(commits[0].url).toBe('/api/multihog/global/commit');
         const paths = commits[0].body.operations.map(operation => operation.path);
         expect(paths).toEqual(expect.arrayContaining([
-            'adventureCompanionConnectionProfileId', 'mapArchitectOpenaiUrl',
-            'mapRuntimeOpenaiModel', 'mapEvolutionCompletionPresetId',
+            'adventureCompanionConnectionProfileId', 'mapArchitectConnectionProfileId',
+            'mapRuntimeConnectionProfileId', 'mapEvolutionCompletionPresetId',
         ]));
         expect(paths).not.toContain('currentMemo');
         expect(paths).not.toContain('mapArchitectDirectPrompt');

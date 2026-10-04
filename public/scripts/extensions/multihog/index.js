@@ -7,7 +7,8 @@ import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-template
 import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
-import { sendStateRequest, fetchOllamaModels, fetchOpenAIModels, testOpenAIConnection, getConnectionProfiles, isCombatActive } from './llm-client.js';
+import { sendStateRequest, isCombatActive } from './llm-client.js';
+import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { captureImageContext } from './portraits.js';
 import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, applyStateTrackerRelationshipCommands, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
@@ -541,15 +542,10 @@ function applyMapRuntimeConnectionSettingsToUi(settings) {
     $('#rpg_map_runtime_connection_source').val(s.mapRuntimeConnectionSource || 'default');
     $('#rpg_map_runtime_connection_profile').val(s.mapRuntimeConnectionProfileId || '');
     $('#rpg_map_runtime_completion_preset').val(s.mapRuntimeCompletionPresetId || '');
-    $('#rpg_map_runtime_ollama_url').val(s.mapRuntimeOllamaUrl || 'http://localhost:11434');
-    $('#rpg_map_runtime_ollama_model').val(s.mapRuntimeOllamaModel || '');
-    $('#rpg_map_runtime_openai_url').val(s.mapRuntimeOpenaiUrl || '');
-    $('#rpg_map_runtime_openai_key').val(s.mapRuntimeOpenaiKey || '');
-    $('#rpg_map_runtime_openai_model').val(s.mapRuntimeOpenaiModel || '');
-    $('#rpg_map_runtime_openai_model_manual').val(s.mapRuntimeOpenaiModel || '');
+
     $('#rpg_map_runtime_profile_group').toggle(s.mapRuntimeConnectionSource === 'profile');
-    $('#rpg_map_runtime_ollama_group').toggle(s.mapRuntimeConnectionSource === 'ollama');
-    $('#rpg_map_runtime_openai_group').toggle(s.mapRuntimeConnectionSource === 'openai');
+
+
 }
 
 function applyMapEvolutionConnectionSettingsToUi(settings) {
@@ -557,15 +553,10 @@ function applyMapEvolutionConnectionSettingsToUi(settings) {
     $('#rpg_map_evolution_connection_source').val(s.mapEvolutionConnectionSource || 'default');
     $('#rpg_map_evolution_connection_profile').val(s.mapEvolutionConnectionProfileId || '');
     $('#rpg_map_evolution_completion_preset').val(s.mapEvolutionCompletionPresetId || '');
-    $('#rpg_map_evolution_ollama_url').val(s.mapEvolutionOllamaUrl || 'http://localhost:11434');
-    $('#rpg_map_evolution_ollama_model').val(s.mapEvolutionOllamaModel || '');
-    $('#rpg_map_evolution_openai_url').val(s.mapEvolutionOpenaiUrl || '');
-    $('#rpg_map_evolution_openai_key').val(s.mapEvolutionOpenaiKey || '');
-    $('#rpg_map_evolution_openai_model').val(s.mapEvolutionOpenaiModel || '');
-    $('#rpg_map_evolution_openai_model_manual').val(s.mapEvolutionOpenaiModel || '');
+
     $('#rpg_map_evolution_profile_group').toggle(s.mapEvolutionConnectionSource === 'profile');
-    $('#rpg_map_evolution_ollama_group').toggle(s.mapEvolutionConnectionSource === 'ollama');
-    $('#rpg_map_evolution_openai_group').toggle(s.mapEvolutionConnectionSource === 'openai');
+
+
 }
 
 /**
@@ -578,11 +569,6 @@ function applyAgentConnectionSetupToUi(def, settings) {
     const sourceVal = String(settings[def.settingsKeys.connectionSource] || 'default');
     const profileVal = String(settings[def.settingsKeys.connectionProfileId] || '');
     const presetVal = String(settings[def.settingsKeys.completionPresetId] || '');
-    const ollamaUrl = String(settings[def.settingsKeys.ollamaUrl] || 'http://localhost:11434');
-    const ollamaModel = String(settings[def.settingsKeys.ollamaModel] || '');
-    const openaiUrl = String(settings[def.settingsKeys.openaiUrl] || '');
-    const openaiKey = String(settings[def.settingsKeys.openaiKey] || '');
-    const openaiModel = String(settings[def.settingsKeys.openaiModel] || '');
 
     const ensureSelectValue = (selector, value) => {
         const el = $(selector);
@@ -599,12 +585,6 @@ function applyAgentConnectionSetupToUi(def, settings) {
     $(def.ui.source).val(sourceVal);
     ensureSelectValue(def.ui.profile, profileVal);
     ensureSelectValue(def.ui.preset, presetVal);
-    $(def.ui.ollamaUrl).val(ollamaUrl);
-    ensureSelectValue(def.ui.ollamaModel, ollamaModel);
-    $(def.ui.openaiUrl).val(openaiUrl);
-    $(def.ui.openaiKey).val(openaiKey);
-    ensureSelectValue(def.ui.openaiModel, openaiModel);
-    $(def.ui.openaiManual).val(openaiModel);
 
     const setGroupVisible = (selector, visible, useFlex) => {
         const el = document.querySelector(selector);
@@ -615,8 +595,6 @@ function applyAgentConnectionSetupToUi(def, settings) {
         $(selector).toggle(!!visible);
     };
     setGroupVisible(def.ui.profileGroup, sourceVal === 'profile', false);
-    setGroupVisible(def.ui.ollamaGroup, sourceVal === 'ollama', true);
-    setGroupVisible(def.ui.openaiGroup, sourceVal === 'openai', true);
 }
 
 /** Refresh every agent connection drawer from live settings. */
@@ -624,6 +602,10 @@ function syncAllAgentConnectionSetupsToUi(settings) {
     const s = settings || getSettings();
     for (const def of AGENT_CONNECTION_SETUPS) {
         applyAgentConnectionSetupToUi(def, s);
+        tryBindConnectionProfileDropdown(def.ui.profile, s[def.settingsKeys.connectionProfileId], id => {
+            s[def.settingsKeys.connectionProfileId] = id;
+            void persistConnectionSettingsFields([def.settingsKeys.connectionProfileId]);
+        });
     }
 }
 
@@ -646,7 +628,8 @@ function bindConnectionApplyAllControls() {
     const btn = document.getElementById('rpg_connection_apply_all_btn');
     if (!btn || btn.dataset.rtBound === '1') return;
     btn.dataset.rtBound = '1';
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
         const select = /** @type {HTMLSelectElement|null} */ (document.getElementById('rpg_connection_apply_all_source'));
         const sourceKey = String(select?.value || 'state_tracker');
         const settings = getSettings();
@@ -655,7 +638,12 @@ function bindConnectionApplyAllControls() {
             toastr['error']('Could not apply that connection setup.', 'Connections & Models');
             return;
         }
-        saveSettings();
+        const fields = AGENT_CONNECTION_SETUPS.filter(def => def.key !== sourceKey)
+            .flatMap(def => Object.values(def.settingsKeys));
+        btn.disabled = true;
+        const committed = await persistConnectionSettingsFields(fields);
+        btn.disabled = false;
+        if (!committed) return;
         syncAllAgentConnectionSetupsToUi(settings);
         toastr['success'](
             `Applied ${result.sourceLabel} connection to ${result.appliedCount} other features.`,
@@ -4513,136 +4501,31 @@ export function buildSysprompt(rawText) {
  * Bind one feature-specific connection drawer to the standard request settings
  * shape without coupling that feature to the State Tracker connection.
  *
- * @param {{uiPrefix:string, keyPrefix:string, settings:Record<string, any>}} options
+ * @param {{definition:object, settings:Record<string, any>}} options
  */
-async function bindFeatureConnectionSettings(options) {
-    const { uiPrefix, keyPrefix, settings } = options;
-    const source = $(`#${uiPrefix}_connection_source`);
+async function bindFeatureConnectionSettings({ definition, settings }) {
+    const { ui, settingsKeys: keys } = definition;
+    const source = $(ui.source);
     if (!source.length) return;
-
-    const key = (suffix) => `${keyPrefix}${suffix}`;
-    const profileGroup = $(`#${uiPrefix}_profile_group`);
-    const profileSelect = $(`#${uiPrefix}_connection_profile`);
-    const ollamaGroup = $(`#${uiPrefix}_ollama_group`);
-    const ollamaUrl = $(`#${uiPrefix}_ollama_url`);
-    const ollamaModel = $(`#${uiPrefix}_ollama_model`);
-    const openaiGroup = $(`#${uiPrefix}_openai_group`);
-    const openaiUrl = $(`#${uiPrefix}_openai_url`);
-    const openaiKey = $(`#${uiPrefix}_openai_key`);
-    const openaiModel = $(`#${uiPrefix}_openai_model`);
-    const openaiManual = $(`#${uiPrefix}_openai_model_manual`);
-    const presetSelect = $(`#${uiPrefix}_completion_preset`);
-
-    const updatePanels = () => {
-        const value = source.val();
-        profileGroup.toggle(value === 'profile');
-        ollamaGroup.toggle(value === 'ollama');
-        openaiGroup.toggle(value === 'openai');
-    };
-
-    source.val(settings[key('ConnectionSource')] || 'default').on('change', function () {
-        settings[key('ConnectionSource')] = String($(this).val() || 'default');
+    const savedSource = String(settings[keys.connectionSource] || 'default');
+    if (!['default', 'profile'].includes(savedSource)) {
+        source.append($('<option></option>').val(savedSource).text('Unavailable legacy mode — select Main API or Saved profile'));
+    }
+    const updatePanels = () => $(ui.profileGroup).toggle(source.val() === 'profile');
+    source.val(savedSource).on('change', function () {
+        settings[keys.connectionSource] = String($(this).val() || 'default');
         updatePanels();
-        void persistConnectionSettingsFields([key('ConnectionSource')]);
+        void persistConnectionSettingsFields([keys.connectionSource]);
     });
     updatePanels();
-
-    ollamaUrl.val(settings[key('OllamaUrl')] || 'http://localhost:11434').on('input', function () {
-        settings[key('OllamaUrl')] = String($(this).val() || '');
-        void persistConnectionSettingsFields([key('OllamaUrl')], 600);
+    tryBindConnectionProfileDropdown(ui.profile, settings[keys.connectionProfileId], id => {
+        settings[keys.connectionProfileId] = id;
+        void persistConnectionSettingsFields([keys.connectionProfileId]);
     });
-    const savedOllamaModel = String(settings[key('OllamaModel')] || '');
-    ollamaModel.empty().append('<option value="">-- Select Model --</option>');
-    if (savedOllamaModel) {
-        ollamaModel.append($('<option></option>').val(savedOllamaModel).text(savedOllamaModel));
-    }
-    ollamaModel.val(savedOllamaModel).on('change', function () {
-        settings[key('OllamaModel')] = String($(this).val() || '');
-        void persistConnectionSettingsFields([key('OllamaModel')]);
-    });
-    $(`#${uiPrefix}_ollama_refresh`).on('click', async function () {
-        const url = String(ollamaUrl.val() || '');
-        if (!url) return toastr['info']('Please enter an Ollama URL first.');
-        try {
-            toastr['info']('Fetching Ollama models...');
-            const models = await fetchOllamaModels(url);
-            ollamaModel.empty().append('<option value="">-- Select Model --</option>');
-            models.forEach((model) => {
-                ollamaModel.append($('<option></option>').val(model.name).text(model.name));
-            });
-            ollamaModel.val(settings[key('OllamaModel')] || '');
-            toastr['success']('Ollama models updated.');
-        } catch (error) {
-            console.error(`[RPG Tracker] ${keyPrefix} Ollama fetch failed:`, error);
-            toastr['error']('Failed to fetch Ollama models. Check console.');
-        }
-    });
-
-    openaiUrl.val(settings[key('OpenaiUrl')] || '').on('input', function () {
-        settings[key('OpenaiUrl')] = String($(this).val() || '');
-        void persistConnectionSettingsFields([key('OpenaiUrl')], 600);
-    });
-    openaiKey.val(settings[key('OpenaiKey')] || '').on('input', function () {
-        settings[key('OpenaiKey')] = String($(this).val() || '');
-        void persistConnectionSettingsFields([key('OpenaiKey')], 600);
-    });
-    openaiManual.val(settings[key('OpenaiModel')] || '');
-    openaiModel.on('change', function () {
-        const value = String($(this).val() || '');
-        if (value) openaiManual.val('');
-        settings[key('OpenaiModel')] = value || String(openaiManual.val() || '').trim();
-        void persistConnectionSettingsFields([key('OpenaiModel')]);
-    });
-    openaiManual.on('input', function () {
-        const value = String($(this).val() || '').trim();
-        if (value) openaiModel.val('');
-        settings[key('OpenaiModel')] = value || String(openaiModel.val() || '');
-        void persistConnectionSettingsFields([key('OpenaiModel')], 600);
-    });
-    $(`#${uiPrefix}_openai_refresh`).on('click', async function () {
-        const url = String(openaiUrl.val() || '');
-        const apiKey = String(openaiKey.val() || '');
-        if (!url) return toastr['info']('Please enter an Endpoint URL first.');
-        try {
-            toastr['info']('Fetching models from endpoint...');
-            const models = await fetchOpenAIModels(url, apiKey);
-            openaiModel.empty().append('<option value="">-- Select Model --</option>');
-            models.forEach((model) => {
-                const id = typeof model === 'string' ? model : (model.id || model.name);
-                if (id) openaiModel.append($('<option></option>').val(id).text(id));
-            });
-            openaiModel.val(settings[key('OpenaiModel')] || '');
-            toastr['success']('Models updated.');
-        } catch (_) {
-            toastr['warning']('Cannot auto-detect models. Type the model name manually.');
-        }
-    });
-
-    const profileSelector = `#${uiPrefix}_connection_profile`;
-    const profileKey = key('ConnectionProfileId');
-    if (!tryBindConnectionProfileDropdown(profileSelector, settings[profileKey] || '', (id) => {
-        settings[profileKey] = id;
-        void persistConnectionSettingsFields([profileKey]);
-    })) {
-        let profiles = [];
-        try {
-            profiles = await getConnectionProfiles();
-        } catch (error) {
-            console.warn(`[RPG Tracker] Could not load ${keyPrefix} connection profiles:`, error);
-        }
-        profileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
-        profiles.forEach((profile) => profileSelect.append($('<option></option>').val(profile).text(profile)));
-        profileSelect.val(settings[profileKey] || '').on('change', function () {
-            settings[profileKey] = String($(this).val() || '');
-            void persistConnectionSettingsFields([profileKey]);
-        });
-    }
-
-    const presetKey = key('CompletionPresetId');
-    bindCompletionPresetDropdown(presetSelect, settings[presetKey], preset => {
-        settings[presetKey] = preset;
-        void persistConnectionSettingsFields([presetKey]);
-    });
+    bindCompletionPresetDropdown($(ui.preset), settings[keys.completionPresetId], preset => {
+        settings[keys.completionPresetId] = preset;
+        void persistConnectionSettingsFields([keys.completionPresetId]);
+    }, '-- Keep profile / current samplers --');
 }
 
 let _portraitMigrationDone = false;
@@ -4980,26 +4863,10 @@ export const multihogReady = (async function init() {
         bindMapThemeControls();
         bindCharacterCreationConnectionSettings(getSettingsOverlayRoot() || document.querySelector('.rpg-tracker-settings'));
         bindAdventureCompanionSettingsDrawer();
-        await bindFeatureConnectionSettings({
-            uiPrefix: 'rpg_adventure_companion',
-            keyPrefix: 'adventureCompanion',
-            settings,
-        });
-        await bindFeatureConnectionSettings({
-            uiPrefix: 'rpg_map_architect',
-            keyPrefix: 'mapArchitect',
-            settings,
-        });
-        await bindFeatureConnectionSettings({
-            uiPrefix: 'rpg_map_runtime',
-            keyPrefix: 'mapRuntime',
-            settings,
-        });
-        await bindFeatureConnectionSettings({
-            uiPrefix: 'rpg_map_evolution',
-            keyPrefix: 'mapEvolution',
-            settings,
-        });
+        for (const definition of AGENT_CONNECTION_SETUPS.filter(def => def.key !== 'character_creation')) {
+            await bindFeatureConnectionSettings({ definition, settings });
+        }
+        $('#multihog_generation_profiles').on('click', () => { void showGenerationProfiles(); });
         applyMapArchitectOpenerToUi(settings.mapArchitectOpener);
         syncMapArchitectOpenerNestedVisibility(settings.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
         $('input[name="rpg_map_architect_opener"], input[name="rpg_map_architect_opener_components"]').on('change', function () {
@@ -6089,7 +5956,6 @@ export const multihogReady = (async function init() {
             refreshRenderedView();
         });
 
-        const combatProfileSelect = $('#rpg_combat_connection_profile');
         const combatProfileGroup = $('#rpg_combat_profile_group');
 
         function updateCombatProfilePanel() {
@@ -6103,20 +5969,10 @@ export const multihogReady = (async function init() {
         });
         updateCombatProfilePanel();
 
-        if (!tryBindConnectionProfileDropdown('#rpg_combat_connection_profile', settings.combatConnectionProfileId, (id) => {
+        tryBindConnectionProfileDropdown('#rpg_combat_connection_profile', settings.combatConnectionProfileId, id => {
             settings.combatConnectionProfileId = id;
             void persistVisualSettingsFields(['combatConnectionProfileId']);
-        })) {
-            getConnectionProfiles().then(profiles => {
-                combatProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
-                profiles.forEach(p => combatProfileSelect.append($('<option></option>').val(p).text(p)));
-                combatProfileSelect.val(settings.combatConnectionProfileId || '');
-            });
-            combatProfileSelect.on('change', function () {
-                settings.combatConnectionProfileId = $(this).val();
-                void persistVisualSettingsFields(['combatConnectionProfileId']);
-            });
-        }
+        });
 
         const combatPresetSelect = $('#rpg_combat_completion_preset');
         bindCompletionPresetDropdown(combatPresetSelect, settings.combatCompletionPresetId, preset => {
@@ -6311,266 +6167,6 @@ export const multihogReady = (async function init() {
         initializeDebugViewer();
         installSwipeSchedulerDebug({ getInternals: getRouterSchedulerInternals });
 
-        // Connection Settings
-        const sourceSelect = $('#rpg_tracker_connection_source');
-        const profileGroup = $('#rpg_tracker_profile_group');
-        const profileSelect = $('#rpg_tracker_connection_profile');
-        const ollamaGroup = $('#rpg_tracker_ollama_group');
-        const openaiGroup = $('#rpg_tracker_openai_group');
-
-
-        function updateConnectionPanels() {
-            const source = sourceSelect.val();
-            profileGroup.toggle(source === 'profile');
-            ollamaGroup.toggle(source === 'ollama');
-            openaiGroup.toggle(source === 'openai');
-        }
-
-        sourceSelect.val(settings.connectionSource).on('change', function () {
-            settings.connectionSource = $(this).val();
-            updateConnectionPanels();
-            void persistConnectionSettingsFields(['connectionSource']);
-        });
-        updateConnectionPanels();
-
-        // Ollama
-        $('#rpg_tracker_ollama_url').val(settings.ollamaUrl).on('input', function () {
-            settings.ollamaUrl = $(this).val();
-            void persistConnectionSettingsFields(['ollamaUrl'], 600);
-        });
-        const ollamaModelSelect = $('#rpg_tracker_ollama_model');
-        ollamaModelSelect.val(settings.ollamaModel).on('change', function () {
-            settings.ollamaModel = $(this).val();
-            void persistConnectionSettingsFields(['ollamaModel']);
-        });
-
-        async function refreshOllamaModelsList() {
-            const url = $('#rpg_tracker_ollama_url').val();
-            if (!url) return toastr['info']("Please enter an Ollama URL first.");
-            try {
-                toastr['info']("Fetching Ollama models...");
-                const models = await fetchOllamaModels(url);
-                ollamaModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    ollamaModelSelect.append($('<option></option>').val(m.name).text(m.name));
-                });
-                ollamaModelSelect.val(settings.ollamaModel);
-                toastr['success']("Ollama models updated.");
-            } catch (e) {
-                console.error("[RPG Tracker] Ollama fetch failed:", e);
-                toastr['error']("Failed to fetch Ollama models. Check console.");
-            }
-        }
-        $('#rpg_tracker_ollama_refresh').on('click', refreshOllamaModelsList);
-
-        // OpenAI
-        $('#rpg_tracker_openai_url').val(settings.openaiUrl).on('input', function () {
-            settings.openaiUrl = $(this).val();
-            void persistConnectionSettingsFields(['openaiUrl'], 600);
-        });
-        $('#rpg_tracker_openai_key').val(settings.openaiKey).on('input', function () {
-            settings.openaiKey = $(this).val();
-            void persistConnectionSettingsFields(['openaiKey'], 600);
-        });
-
-        const openaiModelSelect = $('#rpg_tracker_openai_model');
-        const openaiModelManual = $('#rpg_tracker_openai_model_manual');
-
-        // The effective model is: manual input (if filled) > dropdown selection
-        function getOpenAIModel() {
-            const manual = String(openaiModelManual.val() || '').trim();
-            return manual || String(openaiModelSelect.val() || '') || '';
-        }
-
-        // Initialize: if saved model isn't in dropdown yet, show it in the manual field
-        openaiModelManual.val(settings.openaiModel || '');
-        openaiModelSelect.on('change', function () {
-            const val = $(this).val();
-            if (val) {
-                // Dropdown selected — clear manual, save selection
-                openaiModelManual.val('');
-                settings.openaiModel = val;
-            } else {
-                settings.openaiModel = String(openaiModelManual.val() || '').trim() || '';
-            }
-            void persistConnectionSettingsFields(['openaiModel']);
-        });
-        openaiModelManual.on('input', function () {
-            const manual = String($(this).val() || '').trim();
-            if (manual) {
-                // Manual overrides dropdown — deselect it visually
-                openaiModelSelect.val('');
-            }
-            settings.openaiModel = manual || openaiModelSelect.val() || '';
-            void persistConnectionSettingsFields(['openaiModel'], 600);
-        });
-
-        async function refreshOpenAIModelsList() {
-            const url = $('#rpg_tracker_openai_url').val();
-            const key = $('#rpg_tracker_openai_key').val();
-            if (!url) return toastr['info']("Please enter an Endpoint URL first.");
-            try {
-                toastr['info']("Fetching models from endpoint...");
-                const models = await fetchOpenAIModels(url, key);
-                openaiModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    const id = typeof m === 'string' ? m : (m.id || m.name);
-                    if (id) openaiModelSelect.append($('<option></option>').val(id).text(id));
-                });
-                // Restore saved selection
-                const saved = settings.openaiModel;
-                if (saved && openaiModelSelect.find(`option[value="${saved}"]`).length) {
-                    openaiModelSelect.val(saved);
-                    openaiModelManual.val('');
-                }
-                toastr['success'](`${models.length} model(s) found.`);
-            } catch (e) {
-                console.error("[RPG Tracker] OpenAI fetch failed:", e);
-                // Show a short toast; full details logged to console
-                toastr['warning'](
-                    "Cannot auto-detect models (CORS). Type the model name manually below, or enable enableCorsProxy: true in ST's config.yaml.",
-                    "Model Sniffing Unavailable",
-                    { timeOut: 8000 }
-                );
-            }
-        }
-        $('#rpg_tracker_openai_refresh').on('click', refreshOpenAIModelsList);
-
-        $('#rpg_tracker_openai_test').on('click', async function () {
-            const url = $('#rpg_tracker_openai_url').val();
-            const key = $('#rpg_tracker_openai_key').val();
-            const model = getOpenAIModel();
-            if (!url) return toastr['info']("Enter the Endpoint URL first.");
-            if (!model) return toastr['info']("Enter or select a model name first.");
-            toastr['info']("Testing OpenAI connection...");
-            const result = await testOpenAIConnection(url, key, model);
-            if (result.success) {
-                toastr['success'](result.message);
-                await refreshOpenAIModelsList();
-            } else {
-                toastr['error'](result.message);
-            }
-        });
-
-
-
-        // ── Portrait Connection Settings UI Bindings ──
-        const portraitSourceSelect = $('#rpg_portrait_connection_source');
-        const portraitProfileGroup = $('#rpg_portrait_profile_group');
-        const portraitProfileSelect = $('#rpg_portrait_connection_profile');
-        const portraitOllamaGroup = $('#rpg_portrait_ollama_group');
-        const portraitOpenaiGroup = $('#rpg_portrait_openai_group');
-
-        function updatePortraitConnectionPanels() {
-            const source = portraitSourceSelect.val();
-            portraitProfileGroup.toggle(source === 'profile');
-            portraitOllamaGroup.toggle(source === 'ollama');
-            portraitOpenaiGroup.toggle(source === 'openai');
-        }
-
-        portraitSourceSelect.val(settings.portraitConnectionSource || 'default').on('change', function () {
-            settings.portraitConnectionSource = $(this).val();
-            updatePortraitConnectionPanels();
-            void persistConnectionSettingsFields(['portraitConnectionSource']);
-        });
-        updatePortraitConnectionPanels();
-
-        // Ollama URL / Model
-        $('#rpg_portrait_ollama_url').val(settings.portraitOllamaUrl || 'http://localhost:11434').on('input', function () {
-            settings.portraitOllamaUrl = $(this).val();
-            void persistConnectionSettingsFields(['portraitOllamaUrl'], 600);
-        });
-        const portraitOllamaModelSelect = $('#rpg_portrait_ollama_model');
-        portraitOllamaModelSelect.val(settings.portraitOllamaModel).on('change', function () {
-            settings.portraitOllamaModel = $(this).val();
-            void persistConnectionSettingsFields(['portraitOllamaModel']);
-        });
-        $('#rpg_portrait_ollama_refresh').on('click', async function () {
-            const url = $('#rpg_portrait_ollama_url').val();
-            if (!url) return toastr['info']("Please enter an Ollama URL first.");
-            try {
-                toastr['info']("Fetching Ollama models...");
-                const models = await fetchOllamaModels(url);
-                portraitOllamaModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    portraitOllamaModelSelect.append($('<option></option>').val(m.name).text(m.name));
-                });
-                portraitOllamaModelSelect.val(settings.portraitOllamaModel);
-                toastr['success']("Ollama models updated.");
-            } catch (e) {
-                toastr['error']("Failed to fetch Ollama models.");
-            }
-        });
-
-        // OpenAI URL / Key / Model
-        $('#rpg_portrait_openai_url').val(settings.portraitOpenaiUrl).on('input', function () {
-            settings.portraitOpenaiUrl = $(this).val();
-            void persistConnectionSettingsFields(['portraitOpenaiUrl'], 600);
-        });
-        $('#rpg_portrait_openai_key').val(settings.portraitOpenaiKey).on('input', function () {
-            settings.portraitOpenaiKey = $(this).val();
-            void persistConnectionSettingsFields(['portraitOpenaiKey'], 600);
-        });
-        const portraitOpenaiModelSelect = $('#rpg_portrait_openai_model');
-        const portraitOpenaiModelManual = $('#rpg_portrait_openai_model_manual');
-        portraitOpenaiModelManual.val(settings.portraitOpenaiModel || '');
-        portraitOpenaiModelSelect.on('change', function () {
-            const val = $(this).val();
-            if (val) {
-                portraitOpenaiModelManual.val('');
-                settings.portraitOpenaiModel = String(val);
-            } else {
-                settings.portraitOpenaiModel = String(portraitOpenaiModelManual.val() || '').trim() || '';
-            }
-            void persistConnectionSettingsFields(['portraitOpenaiModel']);
-        });
-        portraitOpenaiModelManual.on('input', function () {
-            const manual = String($(this).val() || '').trim();
-            if (manual) portraitOpenaiModelSelect.val('');
-            settings.portraitOpenaiModel = manual || String(portraitOpenaiModelSelect.val() || '') || '';
-            void persistConnectionSettingsFields(['portraitOpenaiModel'], 600);
-        });
-        $('#rpg_portrait_openai_refresh').on('click', async function () {
-            const url = $('#rpg_portrait_openai_url').val();
-            const key = $('#rpg_portrait_openai_key').val();
-            if (!url) return toastr['info']("Please enter an Endpoint URL first.");
-            try {
-                toastr['info']("Fetching models...");
-                const models = await fetchOpenAIModels(url, key);
-                portraitOpenaiModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    const id = typeof m === 'string' ? m : (m.id || m.name);
-                    if (id) portraitOpenaiModelSelect.append($('<option></option>').val(id).text(id));
-                });
-                portraitOpenaiModelSelect.val(settings.portraitOpenaiModel);
-                toastr['success']("Models updated.");
-            } catch (e) {
-                toastr['warning']("Cannot auto-detect models. Type manually.");
-            }
-        });
-
-        // Profiles / Presets
-        const portraitPresetSelect = $('#rpg_portrait_completion_preset');
-        if (!tryBindConnectionProfileDropdown('#rpg_portrait_connection_profile', settings.portraitConnectionProfileId, (id) => {
-            settings.portraitConnectionProfileId = id;
-            void persistConnectionSettingsFields(['portraitConnectionProfileId']);
-        })) {
-            getConnectionProfiles().then(profiles => {
-                portraitProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
-                profiles.forEach(p => portraitProfileSelect.append($('<option></option>').val(p).text(p)));
-                portraitProfileSelect.val(settings.portraitConnectionProfileId || "");
-            });
-            portraitProfileSelect.on('change', function () {
-                settings.portraitConnectionProfileId = $(this).val();
-                void persistConnectionSettingsFields(['portraitConnectionProfileId']);
-            });
-        }
-
-        bindCompletionPresetDropdown(portraitPresetSelect, settings.portraitCompletionPresetId, preset => {
-            settings.portraitCompletionPresetId = preset;
-            void persistConnectionSettingsFields(['portraitCompletionPresetId']);
-        });
-
         // ── Portrait Prompt Templates ──
         $('#rpg_portrait_prompt_word_target').val(settings.portraitPromptWordTarget ?? 200).on('input', function () {
             const raw = parseInt(String($(this).val() || ''), 10);
@@ -6689,237 +6285,6 @@ export const multihogReady = (async function init() {
         });
 
         refreshPortraitPromptPresetsList();
-
-        // ── World Progression Connection Settings UI Bindings ──
-        const worldSourceSelect = $('#rpg_world_connection_source');
-        const worldProfileGroup = $('#rpg_world_profile_group');
-        const worldProfileSelect = $('#rpg_world_connection_profile');
-        const worldOllamaGroup = $('#rpg_world_ollama_group');
-        const worldOpenaiGroup = $('#rpg_world_openai_group');
-
-        function updateWorldConnectionPanels() {
-            const source = worldSourceSelect.val();
-            worldProfileGroup.toggle(source === 'profile');
-            worldOllamaGroup.toggle(source === 'ollama');
-            worldOpenaiGroup.toggle(source === 'openai');
-        }
-
-        worldSourceSelect.val(settings.worldConnectionSource || 'default').on('change', function () {
-            settings.worldConnectionSource = $(this).val();
-            updateWorldConnectionPanels();
-            void persistConnectionSettingsFields(['worldConnectionSource']);
-        });
-        updateWorldConnectionPanels();
-
-        // Ollama URL / Model
-        $('#rpg_world_ollama_url').val(settings.worldOllamaUrl || 'http://localhost:11434').on('input', function () {
-            settings.worldOllamaUrl = $(this).val();
-            void persistConnectionSettingsFields(['worldOllamaUrl'], 600);
-        });
-        const worldOllamaModelSelect = $('#rpg_world_ollama_model');
-        worldOllamaModelSelect.val(settings.worldOllamaModel).on('change', function () {
-            settings.worldOllamaModel = $(this).val();
-            void persistConnectionSettingsFields(['worldOllamaModel']);
-        });
-        $('#rpg_world_ollama_refresh').on('click', async function () {
-            const url = $('#rpg_world_ollama_url').val();
-            if (!url) return toastr['info']("Please enter an Ollama URL first.");
-            try {
-                toastr['info']("Fetching Ollama models...");
-                const models = await fetchOllamaModels(url);
-                worldOllamaModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    worldOllamaModelSelect.append($('<option></option>').val(m.name).text(m.name));
-                });
-                worldOllamaModelSelect.val(settings.worldOllamaModel);
-                toastr['success']("Ollama models updated.");
-            } catch (e) {
-                toastr['error']("Failed to fetch Ollama models.");
-            }
-        });
-
-        // OpenAI URL / Key / Model
-        $('#rpg_world_openai_url').val(settings.worldOpenaiUrl).on('input', function () {
-            settings.worldOpenaiUrl = $(this).val();
-            void persistConnectionSettingsFields(['worldOpenaiUrl'], 600);
-        });
-        $('#rpg_world_openai_key').val(settings.worldOpenaiKey).on('input', function () {
-            settings.worldOpenaiKey = $(this).val();
-            void persistConnectionSettingsFields(['worldOpenaiKey'], 600);
-        });
-        const worldOpenaiModelSelect = $('#rpg_world_openai_model');
-        const worldOpenaiModelManual = $('#rpg_world_openai_model_manual');
-        worldOpenaiModelManual.val(settings.worldOpenaiModel || '');
-        worldOpenaiModelSelect.on('change', function () {
-            const val = $(this).val();
-            if (val) {
-                worldOpenaiModelManual.val('');
-                settings.worldOpenaiModel = String(val);
-            } else {
-                settings.worldOpenaiModel = String(worldOpenaiModelManual.val() || '').trim() || '';
-            }
-            void persistConnectionSettingsFields(['worldOpenaiModel']);
-        });
-        worldOpenaiModelManual.on('input', function () {
-            const manual = String($(this).val() || '').trim();
-            if (manual) worldOpenaiModelSelect.val('');
-            settings.worldOpenaiModel = manual || String(worldOpenaiModelSelect.val() || '') || '';
-            void persistConnectionSettingsFields(['worldOpenaiModel'], 600);
-        });
-        $('#rpg_world_openai_refresh').on('click', async function () {
-            const url = $('#rpg_world_openai_url').val();
-            const key = $('#rpg_world_openai_key').val();
-            if (!url) return toastr['info']("Please enter an Endpoint URL first.");
-            try {
-                toastr['info']("Fetching models...");
-                const models = await fetchOpenAIModels(url, key);
-                worldOpenaiModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    const id = typeof m === 'string' ? m : (m.id || m.name);
-                    if (id) worldOpenaiModelSelect.append($('<option></option>').val(id).text(id));
-                });
-                worldOpenaiModelSelect.val(settings.worldOpenaiModel);
-                toastr['success']("Models updated.");
-            } catch (e) {
-                toastr['warning']("Cannot auto-detect models. Type manually.");
-            }
-        });
-
-        // Profiles / Presets
-        const worldPresetSelect = $('#rpg_world_completion_preset');
-        if (!tryBindConnectionProfileDropdown('#rpg_world_connection_profile', settings.worldConnectionProfileId, (id) => {
-            settings.worldConnectionProfileId = id;
-            void persistConnectionSettingsFields(['worldConnectionProfileId']);
-        })) {
-            getConnectionProfiles().then(profiles => {
-                worldProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
-                profiles.forEach(p => worldProfileSelect.append($('<option></option>').val(p).text(p)));
-                worldProfileSelect.val(settings.worldConnectionProfileId || "");
-            });
-            worldProfileSelect.on('change', function () {
-                settings.worldConnectionProfileId = $(this).val();
-                void persistConnectionSettingsFields(['worldConnectionProfileId']);
-            });
-        }
-
-        bindCompletionPresetDropdown(worldPresetSelect, settings.worldCompletionPresetId, preset => {
-            settings.worldCompletionPresetId = preset;
-            void persistConnectionSettingsFields(['worldCompletionPresetId']);
-        });
-
-        // ── Game System Wizard Connection Settings UI Bindings ──
-        const gsWizardSourceSelect = $('#rpg_gs_wizard_connection_source');
-        const gsWizardProfileGroup = $('#rpg_gs_wizard_profile_group');
-        const gsWizardProfileSelect = $('#rpg_gs_wizard_connection_profile');
-        const gsWizardOllamaGroup = $('#rpg_gs_wizard_ollama_group');
-        const gsWizardOpenaiGroup = $('#rpg_gs_wizard_openai_group');
-
-        function updateGsWizardConnectionPanels() {
-            const source = gsWizardSourceSelect.val();
-            gsWizardProfileGroup.toggle(source === 'profile');
-            gsWizardOllamaGroup.toggle(source === 'ollama');
-            gsWizardOpenaiGroup.toggle(source === 'openai');
-        }
-
-        gsWizardSourceSelect.val(settings.gameSystemWizardConnectionSource || 'default').on('change', function () {
-            settings.gameSystemWizardConnectionSource = $(this).val();
-            updateGsWizardConnectionPanels();
-            void persistConnectionSettingsFields(['gameSystemWizardConnectionSource']);
-        });
-        updateGsWizardConnectionPanels();
-
-        $('#rpg_gs_wizard_ollama_url').val(settings.gameSystemWizardOllamaUrl || 'http://localhost:11434').on('input', function () {
-            settings.gameSystemWizardOllamaUrl = $(this).val();
-            void persistConnectionSettingsFields(['gameSystemWizardOllamaUrl'], 600);
-        });
-        const gsWizardOllamaModelSelect = $('#rpg_gs_wizard_ollama_model');
-        gsWizardOllamaModelSelect.val(settings.gameSystemWizardOllamaModel).on('change', function () {
-            settings.gameSystemWizardOllamaModel = $(this).val();
-            void persistConnectionSettingsFields(['gameSystemWizardOllamaModel']);
-        });
-        $('#rpg_gs_wizard_ollama_refresh').on('click', async function () {
-            const url = $('#rpg_gs_wizard_ollama_url').val();
-            if (!url) return toastr['info']("Please enter an Ollama URL first.");
-            try {
-                toastr['info']("Fetching Ollama models...");
-                const models = await fetchOllamaModels(url);
-                gsWizardOllamaModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    gsWizardOllamaModelSelect.append($('<option></option>').val(m.name).text(m.name));
-                });
-                gsWizardOllamaModelSelect.val(settings.gameSystemWizardOllamaModel);
-                toastr['success']("Ollama models updated.");
-            } catch (e) {
-                toastr['error']("Failed to fetch Ollama models.");
-            }
-        });
-
-        $('#rpg_gs_wizard_openai_url').val(settings.gameSystemWizardOpenaiUrl).on('input', function () {
-            settings.gameSystemWizardOpenaiUrl = $(this).val();
-            void persistConnectionSettingsFields(['gameSystemWizardOpenaiUrl'], 600);
-        });
-        $('#rpg_gs_wizard_openai_key').val(settings.gameSystemWizardOpenaiKey).on('input', function () {
-            settings.gameSystemWizardOpenaiKey = $(this).val();
-            void persistConnectionSettingsFields(['gameSystemWizardOpenaiKey'], 600);
-        });
-        const gsWizardOpenaiModelSelect = $('#rpg_gs_wizard_openai_model');
-        const gsWizardOpenaiModelManual = $('#rpg_gs_wizard_openai_model_manual');
-        gsWizardOpenaiModelManual.val(settings.gameSystemWizardOpenaiModel || '');
-        gsWizardOpenaiModelSelect.on('change', function () {
-            const val = $(this).val();
-            if (val) {
-                gsWizardOpenaiModelManual.val('');
-                settings.gameSystemWizardOpenaiModel = String(val);
-            } else {
-                settings.gameSystemWizardOpenaiModel = String(gsWizardOpenaiModelManual.val() || '').trim() || '';
-            }
-            void persistConnectionSettingsFields(['gameSystemWizardOpenaiModel']);
-        });
-        gsWizardOpenaiModelManual.on('input', function () {
-            const manual = String($(this).val() || '').trim();
-            if (manual) gsWizardOpenaiModelSelect.val('');
-            settings.gameSystemWizardOpenaiModel = manual || String(gsWizardOpenaiModelSelect.val() || '') || '';
-            void persistConnectionSettingsFields(['gameSystemWizardOpenaiModel'], 600);
-        });
-        $('#rpg_gs_wizard_openai_refresh').on('click', async function () {
-            const url = $('#rpg_gs_wizard_openai_url').val();
-            const key = $('#rpg_gs_wizard_openai_key').val();
-            if (!url) return toastr['info']("Please enter an Endpoint URL first.");
-            try {
-                toastr['info']("Fetching models...");
-                const models = await fetchOpenAIModels(url, key);
-                gsWizardOpenaiModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    const id = typeof m === 'string' ? m : (m.id || m.name);
-                    if (id) gsWizardOpenaiModelSelect.append($('<option></option>').val(id).text(id));
-                });
-                gsWizardOpenaiModelSelect.val(settings.gameSystemWizardOpenaiModel);
-                toastr['success']("Models updated.");
-            } catch (e) {
-                toastr['warning']("Cannot auto-detect models. Type manually.");
-            }
-        });
-
-        const gsWizardPresetSelect = $('#rpg_gs_wizard_completion_preset');
-        if (!tryBindConnectionProfileDropdown('#rpg_gs_wizard_connection_profile', settings.gameSystemWizardConnectionProfileId, (id) => {
-            settings.gameSystemWizardConnectionProfileId = id;
-            void persistConnectionSettingsFields(['gameSystemWizardConnectionProfileId']);
-        })) {
-            getConnectionProfiles().then(profiles => {
-                gsWizardProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
-                profiles.forEach(p => gsWizardProfileSelect.append($('<option></option>').val(p).text(p)));
-                gsWizardProfileSelect.val(settings.gameSystemWizardConnectionProfileId || "");
-            });
-            gsWizardProfileSelect.on('change', function () {
-                settings.gameSystemWizardConnectionProfileId = $(this).val();
-                void persistConnectionSettingsFields(['gameSystemWizardConnectionProfileId']);
-            });
-        }
-
-        bindCompletionPresetDropdown(gsWizardPresetSelect, settings.gameSystemWizardCompletionPresetId, preset => {
-            settings.gameSystemWizardCompletionPresetId = preset;
-            void persistConnectionSettingsFields(['gameSystemWizardCompletionPresetId']);
-        });
 
         // Advanced Options
         const sinceLastUserChk = $('#rpg_tracker_lookback_since_last_user');
@@ -7130,31 +6495,6 @@ export const multihogReady = (async function init() {
             settings.agentFontSize = val;
             void persistVisualSettingsFields(['agentFontSize'], 600);
             updateAgentFontSize(val);
-        });
-
-        // Populate profiles using handleDropdown (fills real internal IDs, not names)
-        if (!tryBindConnectionProfileDropdown('#rpg_tracker_connection_profile', settings.connectionProfileId, (id) => {
-            settings.connectionProfileId = id;
-            void persistConnectionSettingsFields(['connectionProfileId']);
-        })) {
-            // Fallback for older ST: /profile-list returns names only
-            const profiles = await getConnectionProfiles();
-            profileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
-            profiles.forEach(p => {
-                profileSelect.append($('<option></option>').val(p).text(p));
-            });
-            profileSelect.val(settings.connectionProfileId);
-            profileSelect.on('change', function () {
-                settings.connectionProfileId = $(this).val();
-                void persistConnectionSettingsFields(['connectionProfileId']);
-            });
-        }
-
-        // Populate presets
-        const presetSelect = $('#rpg_tracker_completion_preset');
-        bindCompletionPresetDropdown(presetSelect, settings.completionPresetId, preset => {
-            settings.completionPresetId = preset;
-            void persistConnectionSettingsFields(['completionPresetId']);
         });
 
         // Initial order list refresh
@@ -9019,27 +8359,6 @@ RULES:
             }
         });
 
-        const routerSourceSelect = $('#rpg_tracker_router_source');
-        const routerProfileGroup = $('#rpg_tracker_router_profile_group');
-        const routerProfileSelect = $('#rpg_tracker_router_connection_profile');
-        const routerOllamaGroup = $('#rpg_tracker_router_ollama_group');
-        const routerOpenaiGroup = $('#rpg_tracker_router_openai_group');
-
-
-        function updateRouterConnectionPanels() {
-            const source = routerSourceSelect.val();
-            routerProfileGroup.toggle(source === 'profile');
-            routerOllamaGroup.toggle(source === 'ollama');
-            routerOpenaiGroup.toggle(source === 'openai');
-        }
-
-        routerSourceSelect.val(settings.routerConnectionSource || 'default').on('change', function () {
-            settings.routerConnectionSource = $(this).val();
-            updateRouterConnectionPanels();
-            void persistConnectionSettingsFields(['routerConnectionSource']);
-        });
-        setTimeout(updateRouterConnectionPanels, 100); // Ensure DOM is ready for toggle
-
         // Prefix display: effective value (override or chat id), not only last saved routerCampaignPrefix
         function updateSettingsLorePrefixReadout() {
             const ctx = SillyTavern.getContext();
@@ -9221,103 +8540,6 @@ RULES:
                 btn.prop('disabled', false);
             }
         });
-
-        // Router Ollama
-        $('#rpg_tracker_router_ollama_url').val(settings.routerOllamaUrl).on('input', function () {
-            settings.routerOllamaUrl = $(this).val();
-            void persistConnectionSettingsFields(['routerOllamaUrl'], 600);
-        });
-        const routerOllamaModelSelect = $('#rpg_tracker_router_ollama_model');
-        routerOllamaModelSelect.val(settings.routerOllamaModel).on('change', function () {
-            settings.routerOllamaModel = $(this).val();
-            void persistConnectionSettingsFields(['routerOllamaModel']);
-        });
-        $('#rpg_tracker_router_ollama_refresh').on('click', async function () {
-            const url = $('#rpg_tracker_router_ollama_url').val();
-            if (!url) return toastr['info']("Please enter an Ollama URL first.");
-            try {
-                toastr['info']("Fetching Ollama models...");
-                const models = await fetchOllamaModels(url);
-                routerOllamaModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    routerOllamaModelSelect.append($('<option></option>').val(m.name).text(m.name));
-                });
-                routerOllamaModelSelect.val(settings.routerOllamaModel);
-                toastr['success']("Ollama models updated.");
-            } catch (e) {
-                toastr['error']("Failed to fetch Ollama models.");
-            }
-        });
-
-        // Router OpenAI
-        $('#rpg_tracker_router_openai_url').val(settings.routerOpenaiUrl).on('input', function () {
-            settings.routerOpenaiUrl = $(this).val();
-            void persistConnectionSettingsFields(['routerOpenaiUrl'], 600);
-        });
-        $('#rpg_tracker_router_openai_key').val(settings.routerOpenaiKey).on('input', function () {
-            settings.routerOpenaiKey = $(this).val();
-            void persistConnectionSettingsFields(['routerOpenaiKey'], 600);
-        });
-        const routerOpenaiModelSelect = $('#rpg_tracker_router_openai_model');
-        const routerOpenaiModelManual = $('#rpg_tracker_router_openai_model_manual');
-        routerOpenaiModelManual.val(settings.routerOpenaiModel || '');
-        routerOpenaiModelSelect.on('change', function () {
-            const val = $(this).val();
-            if (val) {
-                routerOpenaiModelManual.val('');
-                settings.routerOpenaiModel = String(val);
-            } else {
-                settings.routerOpenaiModel = String(routerOpenaiModelManual.val() || '').trim() || '';
-            }
-            void persistConnectionSettingsFields(['routerOpenaiModel']);
-        });
-        routerOpenaiModelManual.on('input', function () {
-            const manual = String($(this).val() || '').trim();
-            if (manual) routerOpenaiModelSelect.val('');
-            settings.routerOpenaiModel = manual || String(routerOpenaiModelSelect.val() || '') || '';
-            void persistConnectionSettingsFields(['routerOpenaiModel'], 600);
-        });
-        $('#rpg_tracker_router_openai_refresh').on('click', async function () {
-            const url = $('#rpg_tracker_router_openai_url').val();
-            const key = $('#rpg_tracker_router_openai_key').val();
-            if (!url) return toastr['info']("Please enter an Endpoint URL first.");
-            try {
-                toastr['info']("Fetching models...");
-                const models = await fetchOpenAIModels(url, key);
-                routerOpenaiModelSelect.empty().append('<option value="">-- Select Model --</option>');
-                models.forEach(m => {
-                    const id = typeof m === 'string' ? m : (m.id || m.name);
-                    if (id) routerOpenaiModelSelect.append($('<option></option>').val(id).text(id));
-                });
-                routerOpenaiModelSelect.val(settings.routerOpenaiModel);
-                toastr['success']("Models updated.");
-            } catch (e) {
-                toastr['warning']("Cannot auto-detect models. Type manually.");
-            }
-        });
-
-        // Router Profiles & Presets Population
-        const routerPresetSelect = $('#rpg_tracker_router_completion_preset');
-        if (!tryBindConnectionProfileDropdown('#rpg_tracker_router_connection_profile', settings.routerConnectionProfileId, (id) => {
-            settings.routerConnectionProfileId = id;
-            void persistConnectionSettingsFields(['routerConnectionProfileId']);
-        })) {
-            getConnectionProfiles().then(profiles => {
-                routerProfileSelect.empty().append('<option value="">-- No Profile Selected --</option>');
-                profiles.forEach(p => routerProfileSelect.append($('<option></option>').val(p).text(p)));
-                routerProfileSelect.val(settings.routerConnectionProfileId || "");
-            });
-            routerProfileSelect.on('change', function () {
-                settings.routerConnectionProfileId = $(this).val();
-                void persistConnectionSettingsFields(['routerConnectionProfileId']);
-            });
-        }
-
-        bindCompletionPresetDropdown(routerPresetSelect, settings.routerCompletionPresetId, preset => {
-            settings.routerCompletionPresetId = preset;
-            void persistConnectionSettingsFields(['routerCompletionPresetId']);
-        });
-
 
         $('#rpg_tracker_router_basic_mode').prop('checked', settings.routerBasicMode).on('change', function () {
             settings.routerBasicMode = $(this).prop('checked');
@@ -10421,15 +9643,10 @@ RULES:
             $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');
             $('#rpg_portrait_connection_profile').val(s.portraitConnectionProfileId || '');
             $('#rpg_portrait_completion_preset').val(s.portraitCompletionPresetId || '');
-            $('#rpg_portrait_ollama_url').val(s.portraitOllamaUrl || 'http://localhost:11434');
-            $('#rpg_portrait_ollama_model').val(s.portraitOllamaModel || '');
-            $('#rpg_portrait_openai_url').val(s.portraitOpenaiUrl || '');
-            $('#rpg_portrait_openai_key').val(s.portraitOpenaiKey || '');
-            $('#rpg_portrait_openai_model').val(s.portraitOpenaiModel || '');
-            $('#rpg_portrait_openai_model_manual').val(s.portraitOpenaiModel || '');
+
             $('#rpg_portrait_profile_group').toggle(s.portraitConnectionSource === 'profile');
-            $('#rpg_portrait_ollama_group').toggle(s.portraitConnectionSource === 'ollama');
-            $('#rpg_portrait_openai_group').toggle(s.portraitConnectionSource === 'openai');
+
+
             $('#rpg_portrait_location_include_present_npcs').prop('checked', !!s.portraitLocationIncludePresentNpcs);
             $('#rpg_portrait_location_system_prompt').val(s.portraitLocationSystemPrompt || getDefaultPortraitLocationSystemPrompt(!!s.portraitLocationIncludePresentNpcs));
 
@@ -10442,15 +9659,10 @@ RULES:
             $('#rpg_map_architect_connection_source').val(s.mapArchitectConnectionSource || 'default');
             $('#rpg_map_architect_connection_profile').val(s.mapArchitectConnectionProfileId || '');
             $('#rpg_map_architect_completion_preset').val(s.mapArchitectCompletionPresetId || '');
-            $('#rpg_map_architect_ollama_url').val(s.mapArchitectOllamaUrl || 'http://localhost:11434');
-            $('#rpg_map_architect_ollama_model').val(s.mapArchitectOllamaModel || '');
-            $('#rpg_map_architect_openai_url').val(s.mapArchitectOpenaiUrl || '');
-            $('#rpg_map_architect_openai_key').val(s.mapArchitectOpenaiKey || '');
-            $('#rpg_map_architect_openai_model').val(s.mapArchitectOpenaiModel || '');
-            $('#rpg_map_architect_openai_model_manual').val(s.mapArchitectOpenaiModel || '');
+
             $('#rpg_map_architect_profile_group').toggle(s.mapArchitectConnectionSource === 'profile');
-            $('#rpg_map_architect_ollama_group').toggle(s.mapArchitectConnectionSource === 'ollama');
-            $('#rpg_map_architect_openai_group').toggle(s.mapArchitectConnectionSource === 'openai');
+
+
             applyMapRuntimeConnectionSettingsToUi(s);
             applyMapEvolutionConnectionSettingsToUi(s);
             $('#rpg_map_updater_enabled').prop('checked', s.mapUpdaterEnabled !== false);
@@ -10509,7 +9721,6 @@ RULES:
             $('#rt-agent-router-swipe-rollback').prop('checked', s.routerSwipeRollback !== false);
 
             $('#rpg_tracker_router_source').val(s.routerConnectionSource || 'default');
-            updateRouterConnectionPanels();
             updateSettingsLorePrefixReadout();
             $('#rpg_tracker_router_prefix_override').val(s.routerCampaignPrefixOverride || '');
             $('#rpg_tracker_router_connection_profile').val(s.routerConnectionProfileId || '');

@@ -8,6 +8,7 @@ import { executeLorebookAgentJob, LOREBOOK_AGENT_LEASE_MS } from './lorebook-age
 import { redactSecrets, resolveGenerationSecrets } from './provider-dispatch.js';
 import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
 import { executeUtilityGeneration, UTILITY_GENERATION_LEASE_MS } from './utility-generation-executor.js';
+import { executeImageJob } from './image-job-executor.js';
 import {
     executeWorldProgressionJob,
     WORLD_PROGRESSION_JOB_KINDS,
@@ -35,12 +36,14 @@ export class GenerationCoordinator {
         this.directories = options.directories || null;
         this.tools = { CreateAreaMap: createCreateAreaMapTool(), ...options.tools };
         this.readSecret = options.readSecret;
+        this.imageFetch = options.imageFetch;
         this.testHooks = options.testHooks || {};
         this.pollIntervalMs = Math.max(25, Number(options.pollIntervalMs) || 100);
         this.timer = null;
         this.running = false;
         this.stopped = false;
         this.inFlight = new Map();
+        this.imageInFlight = new Map();
     }
 
     get canExecuteNarrator() {
@@ -71,6 +74,16 @@ export class GenerationCoordinator {
     runOnce({ limit = 25 } = {}) {
         if (this.stopped) return 0;
         let completed = 0;
+        // One independent image lane: slow scene art cannot occupy a Narrator or agent slot.
+        if (this.directories && this.readSecret && !this.imageInFlight.size) {
+            const job = this.repository.images.claim();
+            if (job) {
+                const controller = new AbortController();
+                const execution = this.#runImage(job, controller);
+                this.imageInFlight.set(job.id, { execution, controller });
+                completed++;
+            }
+        }
         while (completed < limit) {
             const job = this.repository.claimNextJob({ kinds: CONTEXT_JOB_KINDS });
             if (!job) break;
@@ -176,8 +189,8 @@ export class GenerationCoordinator {
     async waitForIdle() {
         while (true) {
             const started = this.runOnce();
-            if (this.inFlight.size) {
-                await Promise.allSettled([...this.inFlight.values()].map(value => value?.execution || value));
+            if (this.inFlight.size || this.imageInFlight.size) {
+                await Promise.allSettled([...this.inFlight.values(), ...this.imageInFlight.values()].map(value => value?.execution || value));
             } else if (!started) {
                 break;
             }
@@ -272,6 +285,22 @@ export class GenerationCoordinator {
         }
     }
 
+    async #runImage(job, controller) {
+        try {
+            await executeImageJob({ repository: this.repository, job, directories: this.directories,
+                readSecret: this.readSecret, signal: controller.signal, fetchImpl: this.imageFetch });
+        } catch {
+            // A storage/redo failure leaves the lease reclaimable. Never emit an unsafe provider error.
+            if (!controller.signal.aborted) console.error('[Multihog] Image job bookkeeping failed; its durable lease will be reclaimed.');
+        } finally { this.imageInFlight.delete(job.id); }
+    }
+
+    abortImage(request) {
+        const result = this.repository.images.control({ ...request, action: 'abort' });
+        if (result.aborted) this.imageInFlight.get(request.jobId)?.controller.abort();
+        return result;
+    }
+
     abortUtility(runId, mutationId) {
         const result = this.repository.abortUtilityRun({ runId, mutationId });
         this.inFlight.get(String(runId || ''))?.controller?.abort();
@@ -310,6 +339,7 @@ export class GenerationCoordinator {
         this.running = false;
         this.stopped = true;
         for (const value of this.inFlight.values()) value?.controller?.abort?.();
+        for (const value of this.imageInFlight.values()) value.controller.abort();
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
     }

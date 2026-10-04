@@ -51,6 +51,7 @@ export function initializeMultihogRoot(userRoot, options = {}) {
             directories,
             tools: options.tools,
             readSecret,
+            imageFetch: options.imageFetch,
         });
         coordinator.start();
         coordinators.set(userRoot, coordinator);
@@ -89,6 +90,12 @@ export function abortUtilityGeneration(userRoot, runId, mutationId) {
         return getMultihogRepository(userRoot).abortUtilityRun({ runId, mutationId });
     }
     return coordinator.abortUtility(runId, mutationId);
+}
+
+export function abortImageGeneration(userRoot, request) {
+    const coordinator = coordinators.get(userRoot);
+    return coordinator ? coordinator.abortImage(request)
+        : getMultihogRepository(userRoot).images.control({ ...request, action: 'abort' });
 }
 
 export function abortNarratorGeneration(userRoot, runId) {

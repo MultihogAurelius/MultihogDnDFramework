@@ -47,6 +47,7 @@ async function requestImage({ prompt, model, apiKey, fetchImpl, signal, timeoutM
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, timeoutMs);
     try {
+        signal?.throwIfAborted();
         const url = new URL(`https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}`);
         url.searchParams.set('model', model);
         addProviderOptions(url, providerOptions);
@@ -57,7 +58,22 @@ async function requestImage({ prompt, model, apiKey, fetchImpl, signal, timeoutM
         if (!response.ok) throw new Error(`Image provider returned HTTP ${response.status}.`);
         const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
         if (!ALLOWED_IMAGE_TYPES.has(contentType)) throw new Error('Image provider returned an unsupported content type.');
-        const content = Buffer.from(await response.arrayBuffer());
+        if (Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES) throw new Error('Generated image exceeds the 16 MB limit.');
+        const chunks = [];
+        let bytes = 0;
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error('Image provider returned an empty image.');
+        try {
+            while (true) {
+                signal?.throwIfAborted();
+                const { done, value } = await reader.read();
+                if (done) break;
+                bytes += value.length;
+                if (bytes > MAX_IMAGE_BYTES) throw new Error('Generated image exceeds the 16 MB limit.');
+                chunks.push(value);
+            }
+        } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+        const content = Buffer.concat(chunks, bytes);
         if (!content.length) throw new Error('Image provider returned an empty image.');
         if (content.length > MAX_IMAGE_BYTES) throw new Error('Generated image exceeds the 16 MB limit.');
         return { content, contentType, model };
@@ -86,6 +102,7 @@ export async function generatePollinationsImage({
     timeoutMs = DEFAULT_TIMEOUT_MS,
     providerOptions = {},
 }) {
+    signal?.throwIfAborted();
     const text = String(prompt || '').trim();
     if (!text || text.length > 20_000) {
         const error = new TypeError('An image prompt of at most 20,000 characters is required.');

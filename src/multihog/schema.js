@@ -146,6 +146,31 @@ export function ensureMultihogSchema(database) {
             ON multihog_utility_runs(status, next_attempt_at, created_at);
         CREATE INDEX IF NOT EXISTS multihog_utility_scope
             ON multihog_utility_runs(scope_type, scope_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS multihog_image_jobs (
+            id TEXT PRIMARY KEY,
+            chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+            request_json TEXT NOT NULL CHECK (json_valid(request_json)),
+            status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'waiting_retry', 'succeeded', 'failed', 'cancelled')),
+            revision INTEGER NOT NULL DEFAULT 1,
+            attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count BETWEEN 0 AND 4),
+            lease_token TEXT,
+            lease_expires_at INTEGER,
+            next_attempt_at INTEGER,
+            output_json TEXT CHECK (output_json IS NULL OR json_valid(output_json)),
+            error_json TEXT CHECK (error_json IS NULL OR json_valid(error_json)),
+            mutation_id TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            completed_at INTEGER
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_images_ready
+            ON multihog_image_jobs(status, next_attempt_at, created_at);
+        CREATE TABLE IF NOT EXISTS multihog_image_media (
+            checksum TEXT PRIMARY KEY,
+            content_type TEXT NOT NULL,
+            content BLOB NOT NULL,
+            created_at INTEGER NOT NULL
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_message_variants (
             id TEXT PRIMARY KEY,
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,

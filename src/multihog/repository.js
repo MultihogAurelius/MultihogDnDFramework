@@ -19,6 +19,7 @@ import { loadPromptSources } from './prompt-sources.js';
 import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
+import { ImageJobRepository } from './image-jobs.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -242,6 +243,7 @@ export class MultihogRepository {
             this.database.exec('PRAGMA journal_size_limit = 33554432');
             ensureMultihogSchema(this.database);
             this.assertHealthy();
+            this.images = new ImageJobRepository(this);
         } catch (error) {
             try { this.database.close(); } catch { /* already closed */ }
             throw error;
@@ -1443,6 +1445,7 @@ export class MultihogRepository {
                 + coalesce(length(output_json), 0) + coalesce(length(error_json), 0)
             ), 0) AS bytes FROM multihog_generation_jobs`).get().bytes),
             utilityRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_utility_runs').get().count),
+            images: this.images.status(),
             utilityRunBytes: Number(this.database.prepare(`SELECT coalesce(sum(
                 length(profile_snapshot_json) + length(messages_json) + length(tools_json) + length(policy_json)
                 + coalesce(length(output_json), 0) + coalesce(length(error_json), 0)

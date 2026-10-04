@@ -5,10 +5,8 @@ import path from 'node:path';
 import express from 'express';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
-import { readSecret } from './secrets.js';
 import { MultihogStateError } from '../multihog/errors.js';
-import { generatePollinationsImage } from '../multihog/image-service.js';
-import { abortUtilityGeneration, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
+import { abortImageGeneration, abortUtilityGeneration, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
 export const router = express.Router();
 
@@ -156,27 +154,47 @@ router.post('/media/store', (request, response) => {
     } catch (error) { return sendError(response, error); }
 });
 
-router.post('/images/pollinations', async (request, response) => {
-    const controller = new AbortController();
-    const abort = () => { if (!response.writableEnded) controller.abort(); };
-    response.once('close', abort);
+router.post('/images/start', (request, response) => {
     try {
-        const image = await generatePollinationsImage({
-            directories: request.user.directories,
-            prompt: request.body?.prompt,
-            model: request.body?.model,
-            allowFallback: request.body?.allowFallback !== false,
-            readSecret,
-            signal: controller.signal,
-        });
-        return response.json({
-            image: `data:${image.contentType};base64,${image.content.toString('base64')}`,
-            model: image.model,
-            bytes: image.content.length,
-        });
-    } catch (error) {
-        return sendError(response, error);
-    } finally {
-        response.off('close', abort);
-    }
+        response.status(202).json(repositoryFor(request).images.queue(request.body || {}));
+    } catch (error) { sendError(response, error); }
+});
+
+router.get('/images/status', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).images.status()); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/images/list', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json({ jobs: repositoryFor(request).images.list(request.body || {}) }); }
+    catch (error) { sendError(response, error); }
+});
+
+router.get('/images/media/:checksum', (request, response) => {
+    try {
+        const image = repositoryFor(request).images.media(request.params.checksum);
+        response.set('Cache-Control', 'private, max-age=31536000, immutable');
+        response.set('X-Content-Type-Options', 'nosniff');
+        response.type(image.content_type).send(Buffer.from(image.content));
+    } catch (error) { sendError(response, error); }
+});
+
+router.get('/images/jobs/:jobId', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).images.get(request.params.jobId)); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/images/jobs/:jobId/abort', (request, response) => {
+    try { response.json(abortImageGeneration(request.user.directories.root, { ...request.body, jobId: request.params.jobId })); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/images/jobs/:jobId/retry', (request, response) => {
+    try { response.json(repositoryFor(request).images.control({ ...request.body, jobId: request.params.jobId, action: 'retry' })); }
+    catch (error) { sendError(response, error); }
+});
+
+// Cached clients may not recreate browser-lifetime image requests.
+router.post('/images/pollinations', (_request, response) => {
+    response.status(410).json({ code: 'IMAGE_JOB_REQUIRED', error: 'Reload to use durable server image jobs.' });
 });

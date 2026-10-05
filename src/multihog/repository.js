@@ -847,6 +847,14 @@ export class MultihogRepository {
         )`).run(MAX_UTILITY_RUNS);
     }
 
+    /** Only unresolved Narrator turns are reconnectable; utility and image jobs have their own lanes. */
+    getActiveGenerationRun(chatId) {
+        const row = this.database.prepare(`SELECT id FROM multihog_generation_runs
+            WHERE chat_id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')
+            ORDER BY created_at DESC, id DESC LIMIT 1`).get(String(chatId || ''));
+        return row ? this.getGenerationRun(row.id) : null;
+    }
+
     getGenerationRun(runId) {
         const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
         if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);

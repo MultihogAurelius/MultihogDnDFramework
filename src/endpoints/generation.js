@@ -30,6 +30,18 @@ router.post('/start', (request, response) => {
     }
 });
 
+router.get('/active', (request, response) => {
+    try {
+        const chatId = String(request.query.chatId || '');
+        if (!chatId) throw new MultihogStateError('chatId is required.', 'CHAT_ID_REQUIRED', 400);
+        // Validate ownership/existence even when this chat has no active run.
+        const identity = chatIdentity(request, chatId);
+        const run = multihog(request).getActiveGenerationRun(chatId);
+        response.set('Cache-Control', 'no-store');
+        response.json({ run: run ? publicGenerationRun(run, identity) : null });
+    } catch (error) { sendError(response, error); }
+});
+
 router.get('/:runId/events', (request, response) => {
     try {
         const repository = multihog(request);

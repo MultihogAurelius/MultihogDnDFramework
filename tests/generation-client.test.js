@@ -18,7 +18,7 @@ import {
     startServerGeneration,
     syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
-import { clearChatIdentity, getChatIdentity, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
+import { beginChatLoad, clearChatIdentity, getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
 
 const SERVER_PROFILES = [
     { id: 'cm-router', name: 'Router', provider: 'openrouter', revision: 2,
@@ -67,6 +67,42 @@ describe('browser generation subscriber', () => {
     test('refuses to start without a loaded chat identity', async () => {
         await expect(startServerGeneration({ text: 'Hello' })).rejects.toMatchObject({ code: 'LOAD_TOKEN_REQUIRED' });
         expect(canStartServerGeneration()).toBe(false);
+    });
+
+    test('a delayed queue acknowledgement cannot attach to a later visit of the same chat', async () => {
+        const identity = { chatId: 'chat-1', revision: 2, loadToken: 'token-2' };
+        setLoadedChatIdentity(identity);
+        const originalSignal = getChatViewSignal();
+        let acknowledge;
+        const pending = startServerGeneration({ text: 'Wait', signal: originalSignal,
+            fetchImpl: () => new Promise(resolve => { acknowledge = resolve; }),
+            eventSourceFactory: () => { throw new Error('A detached viewer must not subscribe.'); } });
+        beginChatLoad('B', 'chat-2');
+        setLoadedChatIdentity({ chatId: 'chat-2', revision: 1, loadToken: 'token-B' });
+        beginChatLoad('A', 'chat-1');
+        setLoadedChatIdentity(identity);
+        acknowledge(jsonResponse(202, { chatId: 'chat-1', revision: 3, loadToken: 'token-3', runId: 'old-run' }));
+        const queued = await pending;
+        expect(queued.runId).toBe('old-run'); // It is still durable on the server.
+        expect(getChatIdentity().revision).toBe(2);
+        expect((await queued.events().next()).done).toBe(true);
+        expect(originalSignal.aborted).toBe(true);
+        expect(getChatViewSignal().aborted).toBe(false);
+    });
+
+    test('status polling is single-flight and detachment aborts its fetch', async () => {
+        let polls = 0, requestSignal, finish;
+        const stream = followGenerationEvents('run', { eventSourceFactory: fakeEventSource, pollIntervalMs: 1,
+            fetchImpl: (_url, options) => {
+                polls++; requestSignal = options.signal;
+                return new Promise(resolve => { finish = resolve; });
+            } });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(polls).toBe(1);
+        stream.close();
+        expect(requestSignal.aborted).toBe(true);
+        finish(jsonResponse(200, { status: 'streaming' }));
+        expect((await stream.events().next()).done).toBe(true);
     });
 
     test('a fresh subscriber reconnects from its durable cursor without queuing or duplicating a turn', async () => {

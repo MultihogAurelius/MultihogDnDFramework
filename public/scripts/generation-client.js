@@ -1,4 +1,4 @@
-import { getChatIdentity, setLoadedChatIdentity } from './chat-state-client.js';
+import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './chat-state-client.js';
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
 
 const TERMINAL_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
@@ -77,11 +77,12 @@ async function postJson(url, body, { headers = {}, fetchImpl = globalThis.fetch 
     return result;
 }
 
-async function getJson(url, { headers = {}, fetchImpl = globalThis.fetch } = {}) {
+async function getJson(url, { headers = {}, fetchImpl = globalThis.fetch, signal } = {}) {
     const response = await fetchImpl(url, {
         method: 'GET',
         cache: 'no-store',
         headers,
+        signal,
     });
     // A 304 has no body: a caching proxy or an ETag-aware server can send one even though the
     // caller asked not to cache. Treat it as "nothing new" instead of an error so polling loops
@@ -92,8 +93,13 @@ async function getJson(url, { headers = {}, fetchImpl = globalThis.fetch } = {})
     return result;
 }
 
-function wait(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+function wait(ms, signal) {
+    if (signal?.aborted) return Promise.resolve();
+    return new Promise(resolve => {
+        const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+        const timer = setTimeout(done, ms);
+        signal?.addEventListener('abort', done, { once: true });
+    });
 }
 
 function barrierFailure(status) {
@@ -104,9 +110,9 @@ function barrierFailure(status) {
     return error;
 }
 
-function assertBarrierTarget(body) {
+function assertBarrierTarget(body, signal) {
     const identity = getChatIdentity();
-    if (identity.state !== 'loaded' || identity.chatId !== body.chatId
+    if (signal?.aborted || identity.state !== 'loaded' || identity.chatId !== body.chatId
         || identity.revision !== body.expectedRevision || identity.loadToken !== body.loadToken) {
         const error = new Error('The chat changed while waiting for required post-turn work.');
         error.code = 'CHAT_CHANGED';
@@ -118,12 +124,13 @@ async function recoverQueuedGeneration(error, body, {
     headers,
     fetchImpl,
     barrierPollIntervalMs = 500,
+    signal,
 }) {
     if (error.code !== 'TURN_BARRIER_PENDING') throw error;
     const statusUrl = `/api/multihog/jobs/status?chatId=${encodeURIComponent(body.chatId)}`;
     while (true) {
-        await wait(Math.max(0, Number(barrierPollIntervalMs) || 0));
-        assertBarrierTarget(body);
+        await wait(Math.max(0, Number(barrierPollIntervalMs) || 0), signal);
+        assertBarrierTarget(body, signal);
         const status = await getJson(statusUrl, { headers, fetchImpl });
         if (status?.failed?.length) throw barrierFailure(status);
         if (!status?.generationReady) continue;
@@ -520,6 +527,8 @@ export function followGenerationEvents(runId, {
     const source = eventSourceFactory(url);
     let closed = false;
     let pollTimer = null;
+    let pollInFlight = false;
+    const pollController = new AbortController();
     let lastPollKey = '';
     const waiters = [];
     const queued = [];
@@ -547,9 +556,10 @@ export function followGenerationEvents(runId, {
     const MAX_CONSECUTIVE_POLL_FAILURES = 20;
     let pollFailures = 0;
     const pollSnapshot = async () => {
-        if (closed || pollIntervalMs <= 0) return;
+        if (closed || pollInFlight || pollIntervalMs <= 0) return;
+        pollInFlight = true;
         try {
-            const data = await getJson(`/api/generation/${runId}`, { headers, fetchImpl });
+            const data = await getJson(`/api/generation/${runId}`, { headers, fetchImpl, signal: pollController.signal });
             pollFailures = 0;
             if (closed || !data) return;
             const key = snapshotKey(data);
@@ -557,6 +567,7 @@ export function followGenerationEvents(runId, {
             lastPollKey = key;
             push({ type: 'generation:snapshot', data, id: null });
         } catch (error) {
+            if (closed) return;
             // EventSource remains the primary path; polling recovers when SSE is buffered or dropped.
             // But if polling itself is broken (e.g. the run vanished), do not loop forever in silence.
             pollFailures += 1;
@@ -570,7 +581,7 @@ export function followGenerationEvents(runId, {
                     }),
                 });
             }
-        }
+        } finally { pollInFlight = false; }
     };
 
     for (const type of EVENT_TYPES) {
@@ -595,6 +606,7 @@ export function followGenerationEvents(runId, {
         close() {
             if (closed) return;
             closed = true;
+            pollController.abort();
             if (pollTimer) clearInterval(pollTimer);
             source.close?.();
             while (waiters.length) waiters.shift()(null);
@@ -635,6 +647,7 @@ export async function startServerGeneration({
     onEvent,
     pollIntervalMs = 250,
     barrierPollIntervalMs = 500,
+    signal = getChatViewSignal(),
 } = {}) {
     const identity = getChatIdentity();
     if (!canStartServerGeneration(identity)) {
@@ -657,24 +670,30 @@ export async function startServerGeneration({
     try {
         queued = await postJson('/api/generation/start', body, { headers, fetchImpl });
     } catch (error) {
-        queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl, barrierPollIntervalMs });
+        queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl, barrierPollIntervalMs, signal });
     }
     const active = getChatIdentity();
-    if (queued.chatId === identity.chatId && active.chatId === identity.chatId
+    if (!signal.aborted && queued.chatId === identity.chatId && active.chatId === identity.chatId
         && active.state === 'loaded' && active.revision <= Number(queued.revision || 0)) {
         setLoadedChatIdentity({ ...active, ...queued });
     }
-    const stream = followGenerationEvents(queued.runId, {
+    // The POST may have committed while navigation detached the viewer. Do not start another subscription.
+    const stream = signal.aborted ? { close() {}, async *events() {} } : followGenerationEvents(queued.runId, {
         eventSourceFactory, onEvent, fetchImpl, headers, pollIntervalMs,
     });
     return { ...queued, ...stream };
 }
 
 export async function runServerGenerationTurn(options = {}) {
-    const started = await startServerGeneration(options);
+    const signal = options.signal || getChatViewSignal();
+    const started = await startServerGeneration({ ...options, signal });
+    if (signal.aborted) return started;
     options.view?.onQueued?.(started);
+    const detach = () => started.close();
+    signal.addEventListener('abort', detach, { once: true });
     let narratorCommitted = false;
-    for await (const event of started.events()) {
+    try { for await (const event of started.events()) {
+        if (signal.aborted) break;
         applyRunSnapshotToChatIdentity(event.data);
         options.view?.onEvent?.(event);
         if (event.type === 'generation:snapshot') {
@@ -694,7 +713,7 @@ export async function runServerGenerationTurn(options = {}) {
             error.code = event.data?.code || 'GENERATION_ERROR';
             throw error;
         }
-    }
+    } } finally { signal.removeEventListener('abort', detach); started.close(); }
     return started;
 }
 
@@ -708,6 +727,11 @@ export function retryServerGeneration(runId, options = {}) {
 
 export function getServerGeneration(runId, options = {}) {
     return getJson(`/api/generation/${runId}`, options);
+}
+
+export async function getActiveServerGeneration(chatId, options = {}) {
+    const result = await getJson(`/api/generation/active?chatId=${encodeURIComponent(chatId)}`, options);
+    return result?.run || null;
 }
 
 export function continueServerGenerationStale(runId, { jobIds, inputRevisions, mutationId = crypto.randomUUID(),

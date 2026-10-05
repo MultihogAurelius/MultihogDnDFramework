@@ -2,7 +2,18 @@ const OUTBOX_DATABASE = 'sillytavern-chat-outbox';
 const OUTBOX_STORE = 'pending-mutations';
 
 let current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
+let chatView = new AbortController();
 const queues = new Map();
+
+/** Cancels UI observers, never the durable jobs belonging to this chat. Not a stored identity. */
+function replaceChatView() {
+    chatView.abort();
+    chatView = new AbortController();
+}
+
+export function getChatViewSignal() {
+    return chatView.signal;
+}
 
 export function isEphemeralChatOutboxRecord(record) {
     return record?.url === '/api/chats/select'
@@ -84,15 +95,18 @@ async function post(url, body, headers) {
 }
 
 export function beginChatLoad(name = '', chatId = '') {
+    replaceChatView();
     current = { chatId: String(chatId || ''), name: String(name || ''), revision: 0,
         loadToken: '', state: 'loading', conflict: null };
 }
 
 export function failChatLoad(error) {
+    replaceChatView();
     current = { ...current, state: 'failed', conflict: error || null, revision: 0, loadToken: '' };
 }
 
 export function setLoadedChatIdentity(identity) {
+    if (current.chatId !== String(identity?.chatId || '')) replaceChatView();
     current = {
         chatId: String(identity?.chatId || ''),
         name: String(identity?.name || ''),
@@ -105,6 +119,7 @@ export function setLoadedChatIdentity(identity) {
 }
 
 export function clearChatIdentity() {
+    replaceChatView();
     current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
 }
 

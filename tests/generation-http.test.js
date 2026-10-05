@@ -93,6 +93,24 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('active-turn discovery is chat-scoped, sanitized, and excludes completed turns', async () => {
+        expect((await fetch(`${url}/active`)).status).toBe(400);
+        expect((await fetch(`${url}/active?chatId=missing`)).status).toBe(404);
+        const empty = await fetch(`${url}/active?chatId=${chat.chatId}`);
+        expect(empty.headers.get('cache-control')).toBe('no-store');
+        expect(await empty.json()).toEqual({ run: null });
+        const queued = await queue(); await started;
+        const active = await (await fetch(`${url}/active?chatId=${chat.chatId}`)).json();
+        expect(active.run).toMatchObject({ id: queued.body.runId, chatId: chat.chatId, status: 'streaming',
+            loadToken: expect.any(String), draft: { payload: { mes: partial } } });
+        expect(JSON.stringify(active)).not.toMatch(/fixture-secret|secretRefs|promptSnapshot/);
+        const other = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Other', mutationId: 'other' });
+        expect(await (await fetch(`${url}/active?chatId=${other.chatId}`)).json()).toEqual({ run: null });
+        release();
+        await (await fetch(`${url}/${queued.body.runId}/events`)).text();
+        expect(await (await fetch(`${url}/active?chatId=${chat.chatId}`)).json()).toEqual({ run: null });
+    }, 15_000);
+
     test('saved profiles use revisioned HTTP contracts and remain frozen in queued runs', async () => {
         const base = url.replace(/\/generation$/, '/multihog');
         const profileMutation = async (action, body) => {

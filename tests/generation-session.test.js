@@ -13,7 +13,7 @@ function stream() {
             yield queue.shift();
         } } };
 }
-const running = (chatId = 'A') => ({ id: `run-${chatId}`, chatId, status: 'streaming',
+const running = (chatId = 'A') => ({ id: `run-${chatId}`, chatId, chatRevision: 3, status: 'streaming',
     assistantMessageId: 'assistant', userMessageId: 'user', jobs: [] });
 const committed = (chatId = 'A') => ({ ...running(chatId), selectedVariantId: 'variant',
     assistantMessage: { payload: { mes: 'Saved.' } } });
@@ -125,7 +125,7 @@ describe('foreground generation session', () => {
         expect(f.transport.retry).not.toHaveBeenCalled();
         expect(f.transport.follow).not.toHaveBeenCalled();
         await f.session.act('retry');
-        expect(f.transport.retry).toHaveBeenCalledWith('run-A', {});
+        expect(f.transport.retry).toHaveBeenCalledWith('run-A', { expectedRevision: 3, mutationId: expect.any(String) });
         expect(f.transport.follow).toHaveBeenCalledWith('run-A', {});
         f.session.detach();
     });
@@ -134,7 +134,8 @@ describe('foreground generation session', () => {
         const run = blocked(); run.jobs.push({ id: 'image', kind: 'image', status: 'failed', required: false });
         const f = fixture({ discover: jest.fn(async () => run), read: jest.fn(async () => ({ ...committed(), status: 'finalized' })) });
         await f.session.open(); await f.session.act('continue-stale');
-        expect(f.transport.waive).toHaveBeenCalledWith('run-A', { jobIds: ['tracker-job'], inputRevisions: { chat: 3, tracker: 2 } });
+        expect(f.transport.waive).toHaveBeenCalledWith('run-A', { jobIds: ['tracker-job'], inputRevisions: { chat: 3, tracker: 2 },
+            expectedRevision: 3, mutationId: expect.any(String) });
         expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, expect.objectContaining({ status: 'finalized' }));
         f.session.detach();
     });
@@ -162,6 +163,21 @@ describe('foreground generation session', () => {
         f.session.detach();
     });
 
+    test('Stop before the first snapshot uses the queue acknowledgement revision and prevents a concurrent submission', async () => {
+        const acknowledged = deferred(), viewer = stream();
+        const f = fixture({ start: jest.fn(async () => ({ ...viewer, runId: 'run-A', chatId: 'A', revision: 7,
+            status: 'queued', assistantMessageId: 'assistant' })), abort: jest.fn(() => acknowledged.promise),
+        read: jest.fn(async () => ({ ...running(), status: 'aborted', chatRevision: 7 })) });
+        const submitted = f.session.submit({ text: 'Proceed.' }); await tick();
+        const stopped = f.session.act('stop');
+        expect(f.transport.abort).toHaveBeenCalledWith('run-A', { expectedRevision: 7, mutationId: expect.any(String) });
+        await expect(f.session.submit({ text: 'Duplicate' })).rejects.toMatchObject({ code: 'GENERATION_IN_PROGRESS' });
+        acknowledged.resolve(); expect(await stopped).toBe(true);
+        expect(await submitted).toMatchObject({ runId: 'run-A' });
+        expect(viewer.close).toHaveBeenCalled();
+        f.session.detach();
+    });
+
     test('a Retry acknowledgement after navigation does not attach or render into the new chat', async () => {
         const acknowledged = deferred();
         const f = fixture({ discover: jest.fn(async () => blocked()), retry: jest.fn(() => acknowledged.promise) });
@@ -171,7 +187,7 @@ describe('foreground generation session', () => {
         acknowledged.resolve(); await retrying;
         expect(f.view.onStatus.mock.calls).toHaveLength(before);
         expect(f.transport.follow).not.toHaveBeenCalled();
-        expect(f.transport.retry).toHaveBeenCalledWith('run-A', {});
+        expect(f.transport.retry).toHaveBeenCalledWith('run-A', { expectedRevision: 3, mutationId: expect.any(String) });
     });
 
     test('status read failure is actionable and fails closed until reconnect', async () => {

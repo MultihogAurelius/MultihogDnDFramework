@@ -307,8 +307,8 @@ export class GenerationCoordinator {
         return result;
     }
 
-    abortGeneration(runId) {
-        const result = this.repository.abortGeneration(runId);
+    abortGeneration(runId, options) {
+        const result = this.repository.abortGeneration(runId, options);
         // Do not cancel anything until the repository accepts the abort. A
         // finalized Narrator's required post-turn work cannot be skipped here.
         for (const value of this.inFlight.values()) {

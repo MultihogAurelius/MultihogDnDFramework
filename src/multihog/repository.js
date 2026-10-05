@@ -1270,13 +1270,19 @@ export class MultihogRepository {
         return { ...result, run: this.getGenerationRun(result.runId) };
     }
 
-    resumeClientTool({ jobId, mutationId, toolResult }) {
+    resumeClientTool({ runId, jobId, mutationId, toolResult, expectedRevision }) {
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         const now = Date.now();
         const result = commitGenerationMutation(this, {
-            mutationId, request: { action: 'job.resume-client-tool', jobId, toolResult }, apply: () => {
+            mutationId, request: { action: 'job.resume-client-tool', jobId, toolResult,
+                ...(runId === undefined ? {} : { runId }),
+                ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
                 const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
                 if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
+                if (runId !== undefined && job.run_id !== runId) {
+                    throw new MultihogStateError('The client tool does not belong to this run.', 'CLIENT_TOOL_RUN_CONFLICT', 409);
+                }
+                this.#assertGenerationActionRevision(this.getGenerationRun(job.run_id), expectedRevision);
                 if (job.status !== 'awaiting_client_tool') {
                     throw new MultihogStateError('Only a paused Narrator job can resume a client tool.',
                         'CLIENT_TOOL_NOT_PAUSED', 409);
@@ -1319,13 +1325,27 @@ export class MultihogRepository {
         return draftId;
     }
 
-    retryGeneration(runId) {
+    #assertGenerationActionRevision(run, expectedRevision) {
+        // Internal worker/repository calls already execute under the unified writer. Browser actions
+        // additionally carry the inspected chat revision, validated inside the same transaction.
+        if (expectedRevision === undefined) return;
+        const actual = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(run.chatId);
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+            throw new MultihogStateError('A positive expectedRevision is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        if (!actual || Number(actual.revision) !== expectedRevision) {
+            throw new MultihogStateError('The chat changed after these turn controls were loaded.', 'REVISION_CONFLICT', 409,
+                { expected: expectedRevision, actual: Number(actual?.revision || 0) });
+        }
+    }
+
+    retryGeneration(runId, { expectedRevision, mutationId = `generation-retry:${crypto.randomUUID()}` } = {}) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {
-            mutationId: `generation-retry:${crypto.randomUUID()}`,
-            request: { action: 'generation.retry', runId }, apply: () => {
+            mutationId,
+            request: { action: 'generation.retry', runId, ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
                 const run = this.getGenerationRun(runId);
-                if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+                this.#assertGenerationActionRevision(run, expectedRevision);
                 if (run.status !== 'barrier_failed') {
                     throw new MultihogStateError('Only a failed turn barrier can be retried.', 'GENERATION_RETRY_NOT_FAILED', 409);
                 }
@@ -1344,14 +1364,16 @@ export class MultihogRepository {
         return { ...result, run: this.getGenerationRun(runId) };
     }
 
-    waiveFailedJobs({ runId, jobIds, inputRevisions, mutationId }) {
+    waiveFailedJobs({ runId, jobIds, inputRevisions, mutationId, expectedRevision }) {
         if (!mutationId || !Array.isArray(jobIds) || !jobIds.length) {
             throw new MultihogStateError('A mutationId and failed job IDs are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         const now = Date.now();
         const result = commitGenerationMutation(this, { mutationId,
-            request: { action: 'generation.waive', runId, jobIds, inputRevisions }, apply: () => {
+            request: { action: 'generation.waive', runId, jobIds, inputRevisions,
+                ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
                 const run = this.getGenerationRun(runId);
+                this.#assertGenerationActionRevision(run, expectedRevision);
                 if (serialize(run.inputRevisions) !== serialize(inputRevisions || {})) {
                     throw new MultihogStateError('The stale-state waiver no longer matches this run.', 'STALE_WAIVER_REVISION_CONFLICT', 409);
                 }
@@ -1392,13 +1414,13 @@ export class MultihogRepository {
         return { ...result, run: this.getGenerationRun(runId) };
     }
 
-    abortGeneration(runId) {
+    abortGeneration(runId, { expectedRevision, mutationId = `generation-abort:${crypto.randomUUID()}` } = {}) {
         const now = Date.now();
-        const mutationId = `generation-abort:${crypto.randomUUID()}`;
         const result = commitGenerationMutation(this, {
             mutationId,
-            request: { action: 'generation.abort', runId }, apply: () => {
+            request: { action: 'generation.abort', runId, ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
                 const run = this.getGenerationRun(runId);
+                this.#assertGenerationActionRevision(run, expectedRevision);
                 if (run.selectedVariantId && run.jobs.some(job => job.required
                     && !['succeeded', 'waived', 'cancelled'].includes(job.status))) {
                     throw new MultihogStateError('The reply is committed. Required post-turn work must finish or be explicitly waived.',

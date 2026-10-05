@@ -170,6 +170,32 @@ describe('durable generation bookkeeping', () => {
         }
     });
 
+    test.each(['beforeRedo', 'afterRedo', 'beforeCommit', 'afterCommit'])(
+        'revision-bound retry is idempotent across %s and never resets attempts twice', boundary => {
+            const queued = queue();
+            multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed', attempt_count = 4 WHERE id = ?")
+                .run(queued.prePromptJobId);
+            multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(queued.runId);
+            const before = multihog.getGenerationRun(queued.runId);
+            const contract = { expectedRevision: queued.revision, mutationId: 'revisioned-retry' };
+            expect(() => multihog.retryGeneration(queued.runId, { ...contract, expectedRevision: chat.revision, mutationId: 'stale-retry' }))
+                .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+            expect(multihog.getGenerationRun(queued.runId)).toEqual(before);
+            multihog.testHooks[boundary] = () => { throw new Error(`injected:${boundary}`); };
+            expect(() => multihog.retryGeneration(queued.runId, contract)).toThrow(`injected:${boundary}`);
+            multihog.testHooks = {};
+            close(); open();
+            expect(multihog.retryGeneration(queued.runId, contract).retried).toBe(1);
+            const claimed = multihog.claimNextJob({ kinds: ['pre-prompt-context'] });
+            expect(claimed.attempts).toBe(1);
+            expect(multihog.retryGeneration(queued.runId, contract).retried).toBe(1);
+            expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.id === claimed.id))
+                .toMatchObject({ status: 'running', attempts: 1 });
+            expect(() => multihog.retryGeneration(queued.runId, { ...contract, expectedRevision: queued.revision + 1 }))
+                .toThrow(MultihogMutationReuseError);
+            expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        });
+
     test('resumes failed post-turn work without leaving the completed turn queued forever', () => {
         const queued = queue();
         const prePrompt = multihog.claimNextJob();

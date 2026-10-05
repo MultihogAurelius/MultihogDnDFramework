@@ -149,7 +149,7 @@ export function createGenerationSession({
         } catch (error) { failed(session, error); return null; }
     }
     function submit(options) {
-        if (active?.busy || active?.preparing) return Promise.reject(Object.assign(new Error('This chat is already generating.'),
+        if (active?.busy || active?.preparing || active?.acting) return Promise.reject(Object.assign(new Error('This chat is already generating.'),
             { code: 'GENERATION_IN_PROGRESS' }));
         if (active?.error) return Promise.reject(Object.assign(new Error('Reconnect to turn status before generating.'),
             { code: 'GENERATION_RECONNECT_REQUIRED' }));
@@ -165,7 +165,7 @@ export function createGenerationSession({
                     const queued = await start({ ...options, ...requestOptions(), signal: session.signal });
                     if (!owns(session)) { queued.close(); return; }
                     session.preparing = false;
-                    session.run = { ...queued, id: queued.runId };
+                    session.run = { ...queued, id: queued.runId, chatRevision: queued.revision ?? queued.chatRevision };
                     view.onQueued?.(queued, options);
                     status(session);
                     observe(session, queued);
@@ -197,7 +197,7 @@ export function createGenerationSession({
         if (!run) return false;
         session.acting = true; status(session);
         try {
-            const options = requestOptions();
+            const options = { ...requestOptions(), expectedRevision: run.chatRevision, mutationId: crypto.randomUUID() };
             if (action === 'stop') await abort(run.id, options);
             else if (action === 'retry') await retry(run.id, options);
             else if (action === 'continue-stale') await waive(run.id, { ...options,
@@ -208,7 +208,14 @@ export function createGenerationSession({
             return true;
         } catch (error) {
             // Rejected actions leave the existing view and Stop control intact.
-            if (owns(session)) view.onActionError?.(error);
+            if (owns(session)) {
+                view.onActionError?.(error);
+                // An acknowledgement may have been lost. Observe SQLite before offering another action.
+                try {
+                    const updated = await read(run.id, requestOptions());
+                    if (owns(session)) attach(session, updated);
+                } catch (readError) { failed(session, readError); }
+            }
             return false;
         } finally { if (owns(session)) { session.acting = false; status(session); } }
     }

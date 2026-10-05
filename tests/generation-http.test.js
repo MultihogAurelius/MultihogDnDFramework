@@ -245,9 +245,19 @@ describe('generation HTTP restart and reconnect acceptance', () => {
     test('the public abort route cancels the actual worker instead of only changing its database status', async () => {
         const queued = await queue();
         const request = await started;
-        const result = await post(`/${queued.body.runId}/abort`);
+        for (const action of ['abort', 'retry', 'continue-stale', 'client-tool']) {
+            expect(await post(`/${queued.body.runId}/${action}`))
+                .toMatchObject({ status: 428, body: { code: 'REVISION_CONTRACT_REQUIRED' } });
+        }
+        const stale = await post(`/${queued.body.runId}/abort`, { expectedRevision: chat.revision, mutationId: 'stale-stop' });
+        expect(stale).toMatchObject({ status: 409, body: { code: 'REVISION_CONFLICT' } });
+        expect(request.signal.aborted).toBe(false);
+        const body = { expectedRevision: queued.body.revision, mutationId: 'stop-turn' };
+        const result = await post(`/${queued.body.runId}/abort`, body);
         expect(result.status).toBe(200);
         expect(request.signal.aborted).toBe(true);
+        expect((await post(`/${queued.body.runId}/abort`, body)).body.aborted).toBe(true);
+        expect(JSON.stringify(result.body)).not.toMatch(/secretRefs|promptSnapshot|fixture-secret/);
         const snapshot = await (await fetch(`${url}/${queued.body.runId}`)).json();
         expect(snapshot.status).toBe('aborted');
         expect(snapshot.draft).toBeNull();

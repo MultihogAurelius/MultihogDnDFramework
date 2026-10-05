@@ -684,12 +684,12 @@ export async function startServerGeneration({
 }
 
 
-export function abortServerGeneration(runId, options = {}) {
-    return postJson(`/api/generation/${runId}/abort`, {}, options);
+export function abortServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), ...options } = {}) {
+    return postJson(`/api/generation/${runId}/abort`, { expectedRevision, mutationId }, options);
 }
 
-export function retryServerGeneration(runId, options = {}) {
-    return postJson(`/api/generation/${runId}/retry`, {}, options);
+export function retryServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), ...options } = {}) {
+    return postJson(`/api/generation/${runId}/retry`, { expectedRevision, mutationId }, options);
 }
 
 export function getServerGeneration(runId, options = {}) {
@@ -701,13 +701,13 @@ export async function getActiveServerGeneration(chatId, options = {}) {
     return result?.run || null;
 }
 
-export function continueServerGenerationStale(runId, { jobIds, inputRevisions, mutationId = crypto.randomUUID(),
+export function continueServerGenerationStale(runId, { jobIds, inputRevisions, expectedRevision, mutationId = crypto.randomUUID(),
     headers, fetchImpl } = {}) {
     return postJson(`/api/generation/${runId}/continue-stale`, {
-        jobIds, inputRevisions, mutationId,
+        jobIds, inputRevisions, expectedRevision, mutationId,
     }, { headers, fetchImpl });
 }
 
-export function resumeServerClientTool(runId, { jobId, mutationId, toolResult, headers, fetchImpl } = {}) {
-    return postJson(`/api/generation/${runId}/client-tool`, { jobId, mutationId, toolResult }, { headers, fetchImpl });
+export function resumeServerClientTool(runId, { jobId, mutationId, toolResult, expectedRevision, headers, fetchImpl } = {}) {
+    return postJson(`/api/generation/${runId}/client-tool`, { jobId, mutationId, toolResult, expectedRevision }, { headers, fetchImpl });
 }

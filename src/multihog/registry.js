@@ -98,9 +98,9 @@ export function abortImageGeneration(userRoot, request) {
         : getMultihogRepository(userRoot).images.control({ ...request, action: 'abort' });
 }
 
-export function abortNarratorGeneration(userRoot, runId) {
+export function abortNarratorGeneration(userRoot, runId, options) {
     const coordinator = coordinators.get(userRoot);
-    return coordinator ? coordinator.abortGeneration(runId) : getMultihogRepository(userRoot).abortGeneration(runId);
+    return coordinator ? coordinator.abortGeneration(runId, options) : getMultihogRepository(userRoot).abortGeneration(runId, options);
 }
 
 export function closeMultihogRepository(userRoot) {

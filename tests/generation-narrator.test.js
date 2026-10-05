@@ -437,8 +437,13 @@ describe('server-owned Narrator execution', () => {
             payload: { clientToolCall: { name: 'browser_tool' } },
         });
         expect(JSON.stringify(paused)).not.toContain(SECRET);
+        expect(() => multihog.resumeClientTool({ runId: 'foreign-run',
+            jobId: queued.narratorJobId, mutationId: 'wrong-run', toolResult: { roll: 17 },
+            expectedRevision: chats.getLoadIdentity(chat.chatId).revision,
+        })).toThrow(expect.objectContaining({ code: 'CLIENT_TOOL_RUN_CONFLICT' }));
         multihog.resumeClientTool({
-            jobId: queued.narratorJobId, mutationId: 'resume-dice', toolResult: { roll: 17 },
+            runId: queued.runId, jobId: queued.narratorJobId, mutationId: 'resume-dice', toolResult: { roll: 17 },
+            expectedRevision: chats.getLoadIdentity(chat.chatId).revision,
         });
         await worker.waitForIdle();
         expect(capture.requests[1].messages.some(message => message.role === 'tool')).toBe(true);

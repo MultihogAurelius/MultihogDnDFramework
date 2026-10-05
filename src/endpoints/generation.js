@@ -15,6 +15,18 @@ function chatIdentity(request, chatId) {
     return getChatStateRepository(request.user.directories).getLoadIdentity(chatId);
 }
 
+function actionContract(request) {
+    const { expectedRevision, mutationId } = request.body || {};
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || typeof mutationId !== 'string' || !mutationId.trim()) {
+        throw new MultihogStateError('expectedRevision and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+    }
+    return { expectedRevision, mutationId };
+}
+
+function publicActionResult(request, result) {
+    return { ...result, run: publicGenerationRun(result.run, chatIdentity(request, result.run.chatId)) };
+}
+
 function sendError(response, error) {
     const status = Number(error?.status || 500);
     if (status >= 500) console.error('[Generation]', error);
@@ -70,38 +82,45 @@ router.get('/:runId', (request, response) => {
 });
 
 router.post('/:runId/abort', (request, response) => {
-    try { response.json(abortNarratorGeneration(request.user.directories.root, String(request.params.runId || ''))); }
+    try {
+        const result = abortNarratorGeneration(request.user.directories.root, String(request.params.runId || ''), actionContract(request));
+        response.json(publicActionResult(request, result));
+    }
     catch (error) { sendError(response, error); }
 });
 
 router.post('/:runId/retry', (request, response) => {
-    try { response.json(multihog(request).retryGeneration(String(request.params.runId || ''))); }
+    try {
+        const result = multihog(request).retryGeneration(String(request.params.runId || ''), actionContract(request));
+        response.json(publicActionResult(request, result));
+    }
     catch (error) { sendError(response, error); }
 });
 
 router.post('/:runId/continue-stale', (request, response) => {
     try {
-        if (!request.body?.mutationId) {
-            throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
-        }
-        response.json(multihog(request).waiveFailedJobs({
+        const contract = actionContract(request);
+        response.json(publicActionResult(request, multihog(request).waiveFailedJobs({
             runId: String(request.params.runId || ''),
             jobIds: request.body.jobIds,
             inputRevisions: request.body.inputRevisions,
-            mutationId: request.body.mutationId,
-        }));
+            ...contract,
+        })));
     } catch (error) { sendError(response, error); }
 });
 
 router.post('/:runId/client-tool', (request, response) => {
     try {
-        if (!request.body?.mutationId || !request.body?.jobId) {
-            throw new MultihogStateError('mutationId and jobId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        const contract = actionContract(request);
+        if (!request.body?.jobId) {
+            throw new MultihogStateError('jobId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        response.json(multihog(request).resumeClientTool({
+        const run = multihog(request).resumeClientTool({
+            runId: String(request.params.runId || ''),
             jobId: request.body.jobId,
-            mutationId: request.body.mutationId,
+            ...contract,
             toolResult: request.body.toolResult,
-        }));
+        });
+        response.json(publicGenerationRun(run, chatIdentity(request, run.chatId)));
     } catch (error) { sendError(response, error); }
 });

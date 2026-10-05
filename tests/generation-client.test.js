@@ -14,7 +14,6 @@ import {
     resolveNarratorGenerationProfile,
     resolvePreferredProfileId,
     resolveUtilityGenerationProfile,
-    runServerGenerationTurn,
     startServerGeneration,
     syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
@@ -362,74 +361,16 @@ describe('browser generation subscriber', () => {
         })).rejects.toMatchObject({ code: 'CHAT_CHANGED' });
     });
 
-    test('runServerGenerationTurn notifies the view and surfaces stream errors', async () => {
-        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 1, loadToken: 'token-1' });
-        const fetchImpl = async () => jsonResponse(202, {
-            chatId: 'chat-1', revision: 2, loadToken: 'token-2', runId: 'run-2',
-            userMessageId: 'user-2', assistantMessageId: 'asst-2',
-        });
-        const seen = [];
-        const turn = runServerGenerationTurn({
-            text: 'Look.',
-            fetchImpl,
-            eventSourceFactory: fakeEventSource,
-            pollIntervalMs: 0,
-            view: {
-                onQueued: queued => seen.push(['queued', queued.runId]),
-                onDraft: draft => seen.push(['draft', draft.payload.mes]),
-                onFailed: event => seen.push(['failed', event.payload?.code || event.error]),
-            },
-        });
-        while (!fakeEventSource.last) await new Promise(resolve => setImmediate(resolve));
-        fakeEventSource.last.emit('generation:snapshot', {
-            status: 'streaming', draft: { payload: { mes: 'Partial.' } },
-        });
-        fakeEventSource.last.emit('generation:failed', { error: 'TURN_BARRIER_FAILED', payload: { code: 'TURN_BARRIER_FAILED' } });
-        await turn;
-        expect(seen).toEqual([
-            ['queued', 'run-2'],
-            ['draft', 'Partial.'],
-            ['failed', 'TURN_BARRIER_FAILED'],
-        ]);
-    });
-
-    test('runServerGenerationTurn reports the committed reply once while post-turn jobs continue', async () => {
-        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 1, loadToken: 'token-1' });
-        const fetchImpl = async () => jsonResponse(202, {
-            chatId: 'chat-1', revision: 2, loadToken: 'token-2', runId: 'run-3',
-            userMessageId: 'user-3', assistantMessageId: 'asst-3',
-        });
-        const seen = [];
-        const turn = runServerGenerationTurn({
-            text: 'Look.',
-            fetchImpl,
-            eventSourceFactory: fakeEventSource,
-            pollIntervalMs: 0,
-            view: {
-                onNarratorCommitted: run => seen.push(['committed', run.jobs[1].status]),
-                onTerminal: run => seen.push(['terminal', run.status]),
-            },
-        });
-        while (!fakeEventSource.last) await new Promise(resolve => setImmediate(resolve));
-        const narrator = { id: 'j1', kind: 'narrator', status: 'succeeded' };
-        fakeEventSource.last.emit('generation:snapshot', {
-            status: 'streaming', draft: { payload: { mes: 'Partial.' } },
-            jobs: [{ ...narrator, status: 'running' }, { id: 'j2', kind: 'state-tracker', status: 'queued' }],
-        });
-        fakeEventSource.last.emit('generation:snapshot', {
-            status: 'streaming', selectedVariantId: 'v1',
-            jobs: [narrator, { id: 'j2', kind: 'state-tracker', status: 'running' }],
-        });
-        fakeEventSource.last.emit('generation:snapshot', {
-            status: 'streaming', selectedVariantId: 'v1',
-            jobs: [narrator, { id: 'j2', kind: 'state-tracker', status: 'succeeded' }],
-        });
-        fakeEventSource.last.emit('generation:snapshot', {
-            status: 'finalized', selectedVariantId: 'v1',
-            jobs: [narrator, { id: 'j2', kind: 'state-tracker', status: 'succeeded' }],
-        });
-        await turn;
-        expect(seen).toEqual([['committed', 'running'], ['terminal', 'finalized']]);
+    test('failure lifecycle events do not hide the following actionable terminal snapshot', async () => {
+        const stream = followGenerationEvents('run-failed', { eventSourceFactory: fakeEventSource, pollIntervalMs: 0 });
+        const collecting = (async () => { const seen = []; for await (const event of stream.events()) seen.push(event); return seen; })();
+        fakeEventSource.last.emit('generation:failed', { generationId: 'run-failed', payload: { code: 'TURN_BARRIER_FAILED' } });
+        fakeEventSource.last.emit('generation:snapshot', { id: 'run-failed', status: 'barrier_failed',
+            jobs: [{ id: 'tracker', status: 'failed', required: true }] });
+        const seen = await collecting;
+        expect(seen.map(event => event.type)).toEqual(['generation:failed', 'generation:snapshot']);
+        expect(seen.at(-1).data.jobs).toHaveLength(1);
+        expect(fakeEventSource.last.closed).toBe(true);
     });
 
     test('HTTP polling delivers post-turn job progress even when the reply text is unchanged', async () => {
@@ -778,36 +719,18 @@ describe('browser generation subscriber', () => {
         expect(requests).toEqual([{ url: '/api/multihog/profiles' }, { url: '/api/multihog/profiles/save' }]);
     });
 
-    test('completes a turn from HTTP snapshots if EventSource stays silent', async () => {
-        setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 1, loadToken: 'token-1' });
-        const fetchImpl = async (url) => {
-            if (url === '/api/generation/start') {
-                return jsonResponse(202, {
-                    chatId: 'chat-1', revision: 2, loadToken: 'token-2', runId: 'run-poll',
-                    userMessageId: 'user-1', assistantMessageId: 'asst-1', status: 'queued',
-                });
-            }
-            if (url === '/api/generation/run-poll') {
-                return jsonResponse(200, {
-                    id: 'run-poll', status: 'finalized', assistantMessageId: 'asst-1',
-                    draft: { payload: { name: 'Narrator', mes: 'From poll.' } },
-                });
-            }
-            return jsonResponse(500, { error: `unexpected ${url}` });
-        };
-        const seen = [];
-        await runServerGenerationTurn({
-            text: 'Look.',
-            fetchImpl,
-            eventSourceFactory: fakeEventSource,
-            pollIntervalMs: 20,
-            view: {
-                onSnapshot: run => seen.push(run.status),
-                onTerminal: run => seen.push(['terminal', run.draft.payload.mes]),
-            },
+    test('completes from HTTP snapshots if EventSource stays silent', async () => {
+        const stream = followGenerationEvents('run-poll', {
+            fetchImpl: async () => jsonResponse(200, {
+                id: 'run-poll', status: 'finalized', assistantMessageId: 'asst-1',
+                assistantMessage: { payload: { name: 'Narrator', mes: 'From poll.' } },
+            }),
+            eventSourceFactory: fakeEventSource, pollIntervalMs: 20,
         });
-        expect(seen).toContain('finalized');
-        expect(seen).toContainEqual(['terminal', 'From poll.']);
+        const seen = [];
+        for await (const event of stream.events()) seen.push(event.data);
+        expect(seen).toEqual([expect.objectContaining({ status: 'finalized',
+            assistantMessage: { payload: { name: 'Narrator', mes: 'From poll.' } } })]);
         expect(fakeEventSource.last.closed).toBe(true);
     });
 

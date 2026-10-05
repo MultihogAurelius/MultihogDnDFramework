@@ -67,7 +67,6 @@ import {
     createNewGroupChat,
     getGroupAvatar,
     deleteGroupChat,
-    renameGroupChat,
     importGroupChat,
     getGroupBlock,
     getGroupCharacterCardsLazy,
@@ -173,7 +172,6 @@ import {
     copyText,
     escapeHtml,
     saveBase64AsFile,
-    uuidv4,
     equalsIgnoreCaseAndAccents,
     localizePagination,
     renderPaginationDropdown,
@@ -192,7 +190,6 @@ import { appStateClient } from './scripts/app-state-client.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
 import {
     beginChatLoad,
-    clearChatIdentity,
     createSqliteChat,
     deleteSqliteMessageSwipe,
     deleteSqliteChat,
@@ -200,6 +197,8 @@ import {
     ensureStableMessageIds,
     failChatLoad,
     getChatIdentity,
+    getChatViewSignal,
+    invalidateChatView,
     reconcileChatOutbox,
     renameSqliteChat,
     saveSqliteChatSnapshot,
@@ -305,18 +304,14 @@ import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { registerUserMessageSubmitter } from './scripts/chat-submission-service.js';
 import {
-    abortServerGeneration,
     applyRunSnapshotToMessages,
     canStartServerGeneration,
-    continueServerGenerationStale,
-    ensureAssistantMessageShape,
-    getServerGeneration,
     isTerminalGenerationStatus,
     resolveNarratorGenerationProfile,
-    retryServerGeneration,
-    runServerGenerationTurn,
     syncAgentGenerationProfiles,
 } from './scripts/generation-client.js';
+import { createGenerationSession } from './scripts/multihog/generation-session.js';
+import { renderGenerationStatus } from './scripts/multihog/generation-session-view.js';
 import { notifyMessageRendered } from './scripts/message-render-service.js';
 import { AudioPlayer } from './scripts/audio-player.js';
 import { MacroEnvBuilder } from './scripts/macros/engine/MacroEnvBuilder.js';
@@ -734,80 +729,6 @@ export async function pingServer() {
     }
 }
 
-let pendingChatReviewPromise = null;
-
-function pendingChatOperationLabel(record) {
-    const labels = {
-        '/api/chats/create': 'Create chat',
-        '/api/chats/save': 'Save chat messages',
-        '/api/chats/commit': 'Edit chat',
-        '/api/chats/branch': 'Create branch',
-        '/api/chats/rename': 'Rename chat',
-        '/api/chats/delete': 'Delete chat',
-    };
-    return labels[record?.url] || String(record?.url || 'Chat write');
-}
-
-function exportableChatOutboxRecords(records) {
-    return records.map(record => {
-        const body = { ...(record.body || {}) };
-        delete body.loadToken;
-        return {
-            mutationId: record.mutationId,
-            operation: pendingChatOperationLabel(record),
-            chatId: record.chatId || body.chatId || '',
-            createdAt: record.createdAt,
-            body,
-            error: record.error || null,
-        };
-    });
-}
-
-async function reviewPendingChatWrites(records, toast) {
-    if (pendingChatReviewPromise) return pendingChatReviewPromise;
-    pendingChatReviewPromise = (async () => {
-        const rows = records.map(record => {
-            const created = Number(record.createdAt) ? new Date(record.createdAt).toLocaleString() : 'Unknown time';
-            const reason = record.error?.message || (record.conflict ? 'The chat now has a newer revision.' : 'The server did not acknowledge this write.');
-            return `<li><strong>${escapeHtml(pendingChatOperationLabel(record))}</strong><br>
-                <small>${escapeHtml(created)} · ${escapeHtml(String(record.chatId || record.body?.chatId || 'Unknown chat'))}</small><br>
-                ${escapeHtml(reason)}</li>`;
-        }).join('');
-        const result = await Popup.show.confirm(
-            t`Review pending chat changes`,
-            `<p>${t`These browser recovery records were not acknowledged and have not overwritten newer database content.`}</p>
-             <ol>${rows}</ol>
-             <p><strong>${t`Discarding removes these pending browser copies. Any changes they contain that were never committed will be lost.`}</strong></p>`,
-            {
-                okButton: t`Discard pending changes`,
-                cancelButton: t`Keep for later`,
-                defaultResult: POPUP_RESULT.NEGATIVE,
-                wider: true,
-                allowVerticalScrolling: true,
-                customButtons: [{
-                    text: t`Download recovery copy`,
-                    icon: 'fa-download',
-                    action: () => download(
-                        JSON.stringify(exportableChatOutboxRecords(records), null, 2),
-                        `pending-chat-recovery-${Date.now()}.json`,
-                        'application/json',
-                    ),
-                }],
-            },
-        );
-        if (result !== POPUP_RESULT.AFFIRMATIVE) return false;
-        const discarded = await discardChatOutboxMutations(records);
-        toastr.clear(toast);
-        toastr.success(t`${discarded} pending chat recovery record(s) discarded.`, t`Pending Chat Save`);
-        return true;
-    })().catch(error => {
-        toastr.error(error.message, t`Could not update pending chat recovery`);
-        return false;
-    }).finally(() => {
-        pendingChatReviewPromise = null;
-    });
-    return pendingChatReviewPromise;
-}
 
 //MARK: firstLoadInit
 async function firstLoadInit() {
@@ -1714,6 +1635,7 @@ export function cancelDebouncedChatSave() {
  * @param {boolean} [options.clearData=false] Optionally clear the chat array's contents.
  */
 export async function clearChat({ clearData = false } = {}) {
+    invalidateChatView();
     cancelDebouncedChatSave();
     cancelDebouncedMetadataSave();
     closeMessageEditor();
@@ -1850,7 +1772,7 @@ export async function reloadCurrentChatUnsafe() {
         restoreNeutralChat();
         await getCharacters();
         await printMessages();
-        await notifyFirstPartyChatOpened(getChatIdentity());
+        await openChatView(getChatIdentity());
         await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
     }
 
@@ -1894,17 +1816,10 @@ export async function sendTextareaMessage({ inputText } = {}) {
     }
 
     if (generateType === 'normal' && textareaText) {
-        try {
-            const started = await submitThroughServerGeneration({
-                text: textareaText,
-                source: hasProgrammaticInput ? 'send:programmatic' : 'send',
-            });
-            showSwipeButtons();
-            return started;
-        } catch (error) {
-            showSwipeButtons();
-            throw error;
-        }
+        return submitThroughServerGeneration({
+            text: textareaText,
+            source: hasProgrammaticInput ? 'send:programmatic' : 'send',
+        });
     }
 
     let generation = await Generate(generateType, hasProgrammaticInput ? { userInput: inputText } : {});
@@ -1920,94 +1835,109 @@ function clearSendTextarea() {
     $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function removeEmptyServerAssistant(assistantMessageId) {
-    const index = chat.findIndex(message => message.message_id === assistantMessageId);
-    if (index < 0) return;
-    const assistant = chat[index];
-    assistant.extra = { ...assistant.extra, streaming: false };
-    if (String(assistant.mes || '').trim()) {
-        updateMessageBlock(index, assistant);
-        return;
-    }
-    void deleteMessage(index);
-    cancelDebouncedChatSave();
+function reportServerGenerationFailure(error) {
+    const message = error?.message || error?.error || 'Generation failed.';
+    toastr.error(error?.code ? `${message} (${error.code})` : message, t`Generation failed`);
 }
 
-function reportServerGenerationFailure(error, run = {}) {
-    const status = String(run.status || error?.status || '');
-    const code = error?.code || run.error?.code || run.payload?.code;
-    if (status === 'aborted' || code === 'aborted') {
-        if (run.mode !== 'swipe' && run.assistantMessageId) removeEmptyServerAssistant(run.assistantMessageId);
-        return;
+const generationSession = createGenerationSession({
+    requestOptions: () => ({ headers: getRequestHeaders() }),
+    view: {
+        onBusy(busy, run) {
+            is_send_press = busy;
+            if (busy) {
+                hideSwipeButtons();
+                void eventSource.emit(event_types.GENERATION_STARTED, run?.mode === 'swipe' ? 'swipe' : 'normal',
+                    { serverOwned: true, chatId: getChatIdentity().chatId, generationId: run?.id });
+            } else {
+                activeServerRunId = null;
+                hideStopButton({ emitEnded: false });
+                showSwipeButtons();
+                void eventSource.emit(event_types.GENERATION_ENDED, run?.mode === 'swipe' ? 'swipe' : 'normal',
+                    { serverOwned: true, chatId: run?.chatId || getChatIdentity().chatId, generationId: run?.id });
+            }
+        },
+        onStatus(status, run) {
+            activeServerRunId = run && !run.selectedVariantId
+                && !['finalized', 'failed', 'aborted'].includes(run.status) ? run.id : null;
+            if (activeServerRunId && is_send_press) showStopButton();
+            renderGenerationStatus(document.getElementById('generation-session-status'), status, actOnGenerationSession);
+        },
+        onQueued(queued, options) {
+            if (options.mode === 'swipe') return;
+            if (options.source === 'send') clearSendTextarea();
+            if (!chat.some(message => message.message_id === queued.userMessageId)) {
+                const userMessage = {
+                    name: name1, is_user: true, is_system: false, mes: String(options.text ?? ''),
+                    send_date: Date.now(), extra: { source: options.source }, message_id: queued.userMessageId,
+                };
+                chat.push(userMessage);
+                addOneMessage(userMessage);
+            }
+        },
+        onSnapshot(run, { renderMessage }) {
+            syncFirstPartyServerRun(run);
+            if (!renderMessage) return;
+            const displayed = chat.some(message => message.message_id === run.assistantMessageId);
+            applyRunSnapshotToMessages(chat, run);
+            const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
+            if (index < 0) return;
+            if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId) {
+                if (run.mode === 'swipe' && run.assistantMessage?.payload) {
+                    Object.assign(chat[index], run.assistantMessage.payload);
+                    chat[index].extra = { ...chat[index].extra, streaming: false };
+                } else if (!run.assistantMessage) {
+                    // This is only a discarded display draft, never a chat delete/save request.
+                    chat.splice(index, 1);
+                    chatElement.find(`.mes[mesid="${index}"]`).remove();
+                    chatElement.find('.mes').each(function () {
+                        const oldIndex = Number($(this).attr('mesid'));
+                        if (oldIndex > index) $(this).attr('mesid', oldIndex - 1);
+                    });
+                    return;
+                }
+            }
+            if (displayed) updateMessageBlock(index, chat[index]);
+            else addOneMessage(chat[index]);
+        },
+        onActionError(error) { reportServerGenerationFailure(error); },
+        onReload() { return reloadCurrentChat(); },
+    },
+});
+
+async function actOnGenerationSession(action) {
+    const runId = generationSession.run?.id;
+    const signal = getChatViewSignal();
+    if (action === 'continue-stale') {
+        const confirmed = await Popup.show.confirm(t`Continue with stale state?`,
+            t`The named failed agents will be waived for this turn only. Memo, lore, or maps may be out of date. This choice is recorded.`);
+        if (confirmed !== POPUP_RESULT.AFFIRMATIVE) return;
     }
-    const message = error?.message || error?.error || run.error?.message || 'Generation failed.';
-    toastr.error(code ? `${message} (${code})` : message, t`Generation failed`);
-    if (run.assistantMessageId) removeEmptyServerAssistant(run.assistantMessageId);
+    if (signal.aborted || generationSession.run?.id !== runId) return;
+    await generationSession.act(action);
 }
 
-let turnBarrierReviewPromise = null;
-
-async function reviewFailedTurnBarrier(error) {
-    const runId = String(error?.runId || error?.details?.runId
-        || error?.details?.jobs?.find(job => job.runId)?.runId || '');
-    if (!runId) return false;
-    if (turnBarrierReviewPromise) return turnBarrierReviewPromise;
-    turnBarrierReviewPromise = (async () => {
-        const run = await getServerGeneration(runId, { headers: getRequestHeaders() });
-        const failedJobs = (run.jobs || []).filter(job => job.required && job.status === 'failed');
-        if (!failedJobs.length) return false;
-        const items = failedJobs.map(job => {
-            const kind = escapeHtml(String(job.kind || 'Agent'));
-            const failure = escapeHtml(String(job.error?.message || job.error?.code || 'Failed'));
-            return `<li><strong>${kind}</strong>: ${failure}</li>`;
-        }).join('');
-        const result = await Popup.show.confirm(
-            t`Required turn processing failed`,
-            `<p>${t`The reply is safely committed, but required post-turn agents did not finish. New generation remains blocked until these jobs are retried or explicitly waived.`}</p><ul>${items}</ul>`,
-            {
-                okButton: t`Retry failed agents`,
-                cancelButton: t`Keep generation blocked`,
-                defaultResult: POPUP_RESULT.AFFIRMATIVE,
-                customButtons: [{
-                    text: t`Continue with stale state`,
-                    result: POPUP_RESULT.CUSTOM1,
-                }],
-            },
-        );
-        if (result === POPUP_RESULT.AFFIRMATIVE) {
-            await retryServerGeneration(runId, { headers: getRequestHeaders() });
-            toastr.info(t`Failed agents were queued for retry.`, t`Turn processing`);
-            return true;
-        }
-        if (result === POPUP_RESULT.CUSTOM1) {
-            await continueServerGenerationStale(runId, {
-                jobIds: failedJobs.map(job => job.id),
-                inputRevisions: run.inputRevisions || {},
-                headers: getRequestHeaders(),
-            });
-            toastr.warning(t`Generation was unblocked with stale derived state.`, t`Turn processing`);
-            return true;
-        }
-        return false;
-    })().finally(() => {
-        turnBarrierReviewPromise = null;
-    });
-    return turnBarrierReviewPromise;
+/** Core chat navigation connects both first-party state and its server-owned foreground viewer. */
+export async function openChatView(identity) {
+    const signal = getChatViewSignal();
+    await notifyFirstPartyChatOpened(identity);
+    if (!signal.aborted && getChatIdentity().chatId === identity.chatId) await generationSession.open();
 }
 
 async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null }) {
     if (!canStartServerGeneration()) {
-        const error = new Error('The chat does not have a valid SQLite load token. Reload it before generating.');
-        error.code = 'LOAD_TOKEN_REQUIRED';
+        const error = Object.assign(new Error('The chat does not have a valid SQLite load token. Reload it before generating.'),
+            { code: 'LOAD_TOKEN_REQUIRED' });
         reportServerGenerationFailure(error);
         throw error;
     }
-    const requestedChatId = getChatIdentity().chatId;
-    let profileId;
-    let agentProfileIds;
+    const signal = getChatViewSignal();
+    let profileId, agentProfileIds;
     try {
         await flushFirstPartyMultihogState();
+        if (signal.aborted) return { detached: true };
         const multihogSettings = await getFirstPartyMultihogSettings();
+        if (signal.aborted) return { detached: true };
         const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
             .map(([name, index]) => [name, openai_settings?.[index]])
             .filter(([, preset]) => preset && typeof preset === 'object'));
@@ -2021,11 +1951,9 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
             },
             presetsByName,
         });
-        if (!profileId) {
-            const error = new Error('No server-owned generation profile is available for the active connection.');
-            error.code = 'NO_GENERATION_PROFILE';
-            throw error;
-        }
+        if (!profileId) throw Object.assign(new Error('No server-owned generation profile is available for the active connection.'),
+            { code: 'NO_GENERATION_PROFILE' });
+        if (signal.aborted) return { detached: true };
         agentProfileIds = await syncAgentGenerationProfiles({
             settings: multihogSettings,
             connection: { mainApi: main_api, chatCompletionSettings: oai_settings,
@@ -2033,169 +1961,16 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
             presetsByName,
             headers: getRequestHeaders(),
         });
+        if (signal.aborted) return { detached: true };
+        return await generationSession.submit({
+            text, source, mode, targetMessageId, name: name1, profileId, agentProfileIds,
+        });
     } catch (error) {
-        reportServerGenerationFailure(error);
+        if (signal.aborted) return { detached: true };
+        // Required failures have persistent, actionable controls; no recurring recovery popups.
+        if (error.code !== 'TURN_BARRIER_FAILED') reportServerGenerationFailure(error);
         throw error;
     }
-    if (getChatIdentity().chatId !== requestedChatId) {
-        const error = new Error('The chat changed while preparing generation. Reload before trying again.');
-        error.code = 'CHAT_CHANGED';
-        reportServerGenerationFailure(error, { mode });
-        throw error;
-    }
-    hideSwipeButtons();
-    is_send_press = true;
-    let showedStop = false;
-    let reportedFailure = false;
-    let terminalFailure = null;
-    let turnRunId = null;
-    let turnAssistantId = null;
-    let replyCommitted = false;
-    let foregroundReleased = false;
-    let resolveReplyCommitted;
-    const replyCommittedSignal = new Promise(resolve => { resolveReplyCommitted = resolve; });
-    // Post-turn agents keep running behind the server turn barrier after the
-    // reply commits; a new send waits on that barrier server-side.
-    const releaseForeground = async () => {
-        if (foregroundReleased) return;
-        foregroundReleased = true;
-        if (activeServerRunId === turnRunId) activeServerRunId = null;
-        is_send_press = false;
-        if (showedStop) hideStopButton();
-        if (!reportedFailure) {
-            await eventSource.emit(event_types.GENERATION_ENDED, mode === 'swipe' ? 'swipe' : 'normal', { serverOwned: true });
-        } else if (!showedStop) {
-            await eventSource.emit(event_types.GENERATION_ENDED, mode === 'swipe' ? 'swipe' : 'normal');
-        }
-        showSwipeButtons();
-    };
-    const runTurn = async () => {
-        try {
-            await eventSource.emit(event_types.GENERATION_STARTED, mode === 'swipe' ? 'swipe' : 'normal');
-            showStopButton();
-            showedStop = true;
-            const started = await runServerGenerationTurn({
-                text,
-                source,
-                mode,
-                targetMessageId,
-                name: name1,
-                profileId,
-                agentProfileIds,
-                headers: getRequestHeaders(),
-                view: {
-                    onQueued(queued) {
-                        turnRunId = queued.runId;
-                        turnAssistantId = queued.assistantMessageId;
-                        if (getChatIdentity().chatId !== queued.chatId) return;
-                        activeServerRunId = queued.runId;
-                        if (mode === 'swipe') return;
-                        if (source === 'send') clearSendTextarea();
-                        const userMessage = {
-                            name: name1,
-                            is_user: true,
-                            is_system: false,
-                            mes: String(text ?? ''),
-                            send_date: Date.now(),
-                            extra: { source },
-                            message_id: queued.userMessageId,
-                        };
-                        chat.push(userMessage);
-                        addOneMessage(userMessage);
-                        const assistantMessage = ensureAssistantMessageShape({
-                            name: name2,
-                            is_user: false,
-                            is_system: false,
-                            mes: '',
-                            send_date: Date.now(),
-                            extra: { streaming: true },
-                            message_id: queued.assistantMessageId,
-                        }, '');
-                        chat.push(assistantMessage);
-                        addOneMessage(assistantMessage);
-                    },
-                    onSnapshot(run) {
-                        syncFirstPartyServerRun(run);
-                        if (getChatIdentity().chatId !== run.chatId) return;
-                        // Once committed, the local message belongs to the user; later
-                        // post-turn snapshots must not overwrite edits made meanwhile.
-                        if (replyCommitted) return;
-                        applyRunSnapshotToMessages(chat, run);
-                        const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
-                        if (index >= 0) updateMessageBlock(index, chat[index]);
-                        if (mode !== 'swipe' && isTerminalGenerationStatus(run.status) && !String(chat[index]?.mes || '').trim()) {
-                            removeEmptyServerAssistant(run.assistantMessageId);
-                        }
-                    },
-                    onNarratorCommitted(run) {
-                        replyCommitted = true;
-                        resolveReplyCommitted(run);
-                    },
-                    onFailed(event) {
-                        reportedFailure = true;
-                        terminalFailure = event;
-                        reportServerGenerationFailure(event, { ...event, mode });
-                    },
-                    onTerminal(run) {
-                        if (!['failed', 'barrier_failed'].includes(run.status) || reportedFailure) return;
-                        reportedFailure = true;
-                        terminalFailure = {
-                            message: run.error?.message || 'Required post-turn work failed.',
-                            code: run.error?.code || 'TURN_BARRIER_FAILED',
-                            runId: run.id,
-                            details: { runId: run.id, jobs: run.jobs || [] },
-                        };
-                        reportServerGenerationFailure(terminalFailure, { ...run, mode });
-                    },
-                },
-            });
-            if (terminalFailure) {
-                const error = new Error(terminalFailure.message || terminalFailure.error
-                    || terminalFailure.payload?.message || 'Required post-turn work failed.');
-                error.code = terminalFailure.code || terminalFailure.payload?.code || 'TURN_BARRIER_FAILED';
-                error.details = terminalFailure.details || terminalFailure.payload?.details;
-                throw error;
-            }
-            const assistant = getChatIdentity().chatId === started.chatId
-                ? chat.find(message => message.message_id === started.assistantMessageId) : null;
-            if (!reportedFailure && assistant && !String(assistant.mes || '').trim()) {
-                reportedFailure = true;
-                reportServerGenerationFailure({
-                    message: 'The Narrator returned no text.',
-                    code: 'NARRATOR_EMPTY_RESPONSE',
-                }, { ...started, mode });
-            }
-            return started;
-        } catch (error) {
-            if (!reportedFailure) {
-                reportServerGenerationFailure(error, { assistantMessageId: turnAssistantId, mode });
-            }
-            if (error?.code === 'TURN_BARRIER_FAILED') {
-                try {
-                    await reviewFailedTurnBarrier(error);
-                } catch (recoveryError) {
-                    toastr.error(recoveryError?.message || t`Turn recovery failed.`, t`Turn processing`);
-                }
-            }
-            throw error;
-        } finally {
-            if (activeServerRunId === turnRunId) activeServerRunId = null;
-            await releaseForeground();
-        }
-    };
-    const turn = runTurn();
-    const committed = await Promise.race([turn.then(() => null), replyCommittedSignal]);
-    if (!committed) return turn;
-    // Failures after the reply commits are reported by the turn itself.
-    turn.catch(() => {});
-    await releaseForeground();
-    return {
-        runId: committed.id,
-        chatId: committed.chatId,
-        userMessageId: committed.userMessageId,
-        assistantMessageId: committed.assistantMessageId,
-        turn,
-    };
 }
 
 registerUserMessageSubmitter(async ({ text, source }) => {
@@ -3978,11 +3753,11 @@ function showStopButton() {
     $('#mes_stop').css({ 'display': 'flex' });
 }
 
-function hideStopButton() {
+function hideStopButton({ emitEnded = true } = {}) {
     // prevent NOOP, because hideStopButton() gets called multiple times
     if ($('#mes_stop').css('display') !== 'none') {
         $('#mes_stop').css({ 'display': 'none' });
-        eventSource.emit(event_types.GENERATION_ENDED, chat.length);
+        if (emitEnded) eventSource.emit(event_types.GENERATION_ENDED, chat.length);
     }
 }
 
@@ -6073,12 +5848,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 export function stopGeneration() {
     let stopped = false;
     if (activeServerRunId) {
-        const runId = activeServerRunId;
-        void abortServerGeneration(runId, { headers: getRequestHeaders() }).catch(() => {
-            // The event stream still settles the turn if abort acknowledgement is late.
-        });
-        hideStopButton();
-        stopped = true;
+        // Stop remains visible until the server acknowledges cancellation. Never abort another view's run.
+        void generationSession.act('stop');
+        return true;
     }
     if (streamingProcessor) {
         streamingProcessor.onStopStreaming();
@@ -8192,7 +7964,7 @@ async function getChatResult() {
     await printMessages();
     select_selected_character(this_chid);
 
-    await notifyFirstPartyChatOpened(getChatIdentity());
+    await openChatView(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, { chatId: getCurrentChatId(), name: getCurrentChatName(),
         revision: getChatIdentity().revision });
     await appStateClient.completeChatChange(getCurrentChatId());
@@ -10898,9 +10670,10 @@ export async function swipe(event, direction, { source, repeated, message = chat
             serverOwnedSwipeGeneration = true;
             const targetMessageId = chat[mesId]?.message_id;
             const sourceChatId = getChatIdentity().chatId;
+            const sourceView = getChatViewSignal();
             generation = submitThroughServerGeneration({ source: 'swipe', mode: 'swipe', targetMessageId })
                 .catch(error => {
-                    if (getChatIdentity().chatId === sourceChatId && chat[mesId]?.message_id === targetMessageId) {
+                    if (!sourceView.aborted && getChatIdentity().chatId === sourceChatId && chat[mesId]?.message_id === targetMessageId) {
                         const failed = chat[mesId];
                         failed.swipes?.splice(newSwipeId, 1);
                         failed.swipe_info?.splice(newSwipeId, 1);
@@ -11349,7 +11122,7 @@ export async function closeCurrentChat() {
         selected_button = 'characters';
         $('#rm_button_selected_ch').children('h2').text('');
         select_rm_characters();
-        await notifyFirstPartyChatOpened(getChatIdentity());
+        await openChatView(getChatIdentity());
         await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
         await appStateClient.completeChatChange(getCurrentChatId());
         return true;
@@ -11504,7 +11277,7 @@ async function removeCharacterFromUI() {
     await getCharacters();
     await printMessages();
     saveSettingsDebounced();
-    await notifyFirstPartyChatOpened(getChatIdentity());
+    await openChatView(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
 }
 

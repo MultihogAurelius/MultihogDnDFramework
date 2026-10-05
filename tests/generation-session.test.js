@@ -1,0 +1,193 @@
+import { describe, expect, jest, test } from '@jest/globals';
+import { createGenerationSession, describeGenerationSession } from '../public/scripts/multihog/generation-session.js';
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
+function stream() {
+    const queue = []; let wake, closed = false;
+    return { close: jest.fn(() => { closed = true; wake?.(); }),
+        push(data) { queue.push({ type: 'generation:snapshot', data }); wake?.(); },
+        async *events() { while (!closed) {
+            if (!queue.length) await new Promise(resolve => { wake = resolve; });
+            if (closed) return;
+            yield queue.shift();
+        } } };
+}
+const running = (chatId = 'A') => ({ id: `run-${chatId}`, chatId, status: 'streaming',
+    assistantMessageId: 'assistant', userMessageId: 'user', jobs: [] });
+const committed = (chatId = 'A') => ({ ...running(chatId), selectedVariantId: 'variant',
+    assistantMessage: { payload: { mes: 'Saved.' } } });
+const blocked = () => ({ ...committed(), status: 'barrier_failed', inputRevisions: { chat: 3, tracker: 2 },
+    jobs: [{ id: 'tracker-job', kind: 'state-tracker', status: 'failed', required: true, error: { message: 'Fixture failure' } }] });
+function fixture(overrides = {}) {
+    let chatId = 'A', navigation = new AbortController();
+    const streams = [], view = { onBusy: jest.fn(), onStatus: jest.fn(), onQueued: jest.fn(), onSnapshot: jest.fn(), onActionError: jest.fn() };
+    const transport = { discover: jest.fn(async () => null), adoptIdentity: jest.fn(),
+        follow: jest.fn(() => { const next = stream(); streams.push(next); return next; }),
+        start: jest.fn(async () => { const next = stream(); streams.push(next); return { ...running(), runId: 'run-A', ...next }; }),
+        abort: jest.fn(), retry: jest.fn(), waive: jest.fn(), read: jest.fn(async () => running()), ...overrides };
+    const session = createGenerationSession({ view, ...transport,
+        getIdentity: () => ({ chatId, state: 'loaded' }), getViewSignal: () => navigation.signal });
+    return { session, transport, view, streams,
+        navigate(next) { navigation.abort(); navigation = new AbortController(); chatId = next; } };
+}
+
+describe('foreground generation session', () => {
+    test('reload discovers a draft without starting or duplicating a user message', async () => {
+        const f = fixture({ discover: jest.fn(async () => running()) });
+        await f.session.open();
+        expect(f.transport.start).not.toHaveBeenCalled();
+        expect(f.view.onQueued).not.toHaveBeenCalled();
+        expect(f.view.onSnapshot).toHaveBeenCalledWith(running(), { renderMessage: true });
+        expect(f.view.onBusy).toHaveBeenLastCalledWith(true, running());
+        f.session.detach(); expect(f.transport.abort).not.toHaveBeenCalled();
+    });
+
+    test('completed replies are not overwritten on reattachment or later job snapshots', async () => {
+        const f = fixture({ discover: jest.fn(async () => committed()) });
+        await f.session.open();
+        f.streams[0].push({ ...committed(), status: 'finalized' }); await tick();
+        expect(f.view.onSnapshot.mock.calls.map(call => call[1].renderMessage)).toEqual([false, false]);
+        expect(f.view.onBusy).not.toHaveBeenCalled();
+        f.session.detach();
+    });
+
+    test('submission unlocks on durable reply, still observes the required jobs, and preserves hand edits', async () => {
+        const f = fixture(); const pending = f.session.submit({ text: 'Proceed.' }); await tick();
+        f.streams[0].push(running()); await tick();
+        f.streams[0].push(committed());
+        expect(await pending).toMatchObject({ runId: 'run-A', assistantMessageId: 'assistant' });
+        expect(f.view.onBusy.mock.calls.map(call => call[0])).toEqual([true, false]);
+        f.streams[0].push(blocked()); await tick();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked', actions: ['retry', 'continue-stale'] }), blocked());
+        expect(f.view.onSnapshot).toHaveBeenLastCalledWith(blocked(), { renderMessage: false });
+        f.session.detach();
+    });
+
+    test('a second submission cannot detach an already-running Narrator', async () => {
+        const f = fixture(); const first = f.session.submit({ text: 'First' }); await tick();
+        await expect(f.session.submit({ text: 'Second' })).rejects.toMatchObject({ code: 'GENERATION_IN_PROGRESS' });
+        expect(f.transport.start).toHaveBeenCalledTimes(1);
+        expect(f.streams[0].close).not.toHaveBeenCalled();
+        f.session.detach(); await first;
+    });
+
+    test('a preceding failed barrier rejects the unsent message and shows that earlier turn', async () => {
+        const error = Object.assign(new Error('Blocked'), { code: 'TURN_BARRIER_FAILED' });
+        const f = fixture({ start: jest.fn(async () => { throw error; }), discover: jest.fn(async () => blocked()) });
+        await expect(f.session.submit({ text: 'Not queued' })).rejects.toBe(error);
+        expect(f.view.onQueued).not.toHaveBeenCalled();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked' }), blocked());
+        f.session.detach();
+    });
+
+    test('late HTTP drafts cannot rewind a newer SSE checkpoint or unselect a committed reply', async () => {
+        const f = fixture(); const submitted = f.session.submit({ text: 'Go' }); await tick();
+        const draft = revision => ({ ...running(), draft: { revision, payload: { mes: String(revision) } } });
+        f.streams[0].push(draft(3)); f.streams[0].push(draft(2)); await tick();
+        expect(f.view.onSnapshot).toHaveBeenCalledTimes(1);
+        expect(f.view.onSnapshot.mock.calls[0][0].draft.revision).toBe(3);
+        f.streams[0].push(committed()); await submitted;
+        f.streams[0].push(draft(4)); await tick();
+        expect(f.session.run.selectedVariantId).toBe('variant');
+        expect(f.view.onSnapshot).toHaveBeenCalledTimes(2);
+        f.session.detach();
+    });
+
+    test('A → B → A discards old discovery and late snapshots; no old run releases new controls', async () => {
+        const late = deferred(), f = fixture({ discover: jest.fn(() => late.promise) });
+        const open = f.session.open();
+        f.navigate('B'); f.navigate('A');
+        const submitted = f.session.submit({ text: 'New visit' }); await tick();
+        late.resolve(running()); await open;
+        expect(f.transport.follow).not.toHaveBeenCalled();
+        expect(f.view.onSnapshot).not.toHaveBeenCalled();
+        expect(f.view.onBusy).toHaveBeenLastCalledWith(true, null);
+        f.navigate('B'); expect(await submitted).toMatchObject({ detached: true });
+        f.streams[0].push({ ...committed(), status: 'finalized' }); await tick();
+        expect(f.transport.adoptIdentity).not.toHaveBeenCalled();
+        expect(f.transport.abort).not.toHaveBeenCalled();
+    });
+
+    test('navigation releases a submission waiting for queue acknowledgement without cancelling its server job', async () => {
+        const late = deferred(), f = fixture({ start: jest.fn(() => late.promise) });
+        const submitted = f.session.submit({ text: 'Wait' });
+        f.navigate('B'); expect(await submitted).toEqual({ detached: true, chatId: 'A', runId: undefined });
+        const viewer = stream(); late.resolve({ ...running(), runId: 'run-A', ...viewer }); await tick();
+        expect(viewer.close).toHaveBeenCalled();
+        expect(f.view.onQueued).not.toHaveBeenCalled();
+        expect(f.transport.abort).not.toHaveBeenCalled();
+    });
+
+    test('failed jobs survive reload as actionable state, with no automatic retry or toast', async () => {
+        const f = fixture({ discover: jest.fn(async () => blocked()) }); await f.session.open();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(describeGenerationSession({ run: blocked() }), blocked());
+        expect(f.transport.retry).not.toHaveBeenCalled();
+        expect(f.transport.follow).not.toHaveBeenCalled();
+        await f.session.act('retry');
+        expect(f.transport.retry).toHaveBeenCalledWith('run-A', {});
+        expect(f.transport.follow).toHaveBeenCalledWith('run-A', {});
+        f.session.detach();
+    });
+
+    test('continue-stale names only required failed jobs and the exact inspected input revisions', async () => {
+        const run = blocked(); run.jobs.push({ id: 'image', kind: 'image', status: 'failed', required: false });
+        const f = fixture({ discover: jest.fn(async () => run), read: jest.fn(async () => ({ ...committed(), status: 'finalized' })) });
+        await f.session.open(); await f.session.act('continue-stale');
+        expect(f.transport.waive).toHaveBeenCalledWith('run-A', { jobIds: ['tracker-job'], inputRevisions: { chat: 3, tracker: 2 } });
+        expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, expect.objectContaining({ status: 'finalized' }));
+        f.session.detach();
+    });
+
+    test('an abort rejection does not hide Stop or pretend the server accepted it', async () => {
+        const error = new Error('Already committed');
+        const f = fixture({ discover: jest.fn(async () => running()), abort: jest.fn(async () => { throw error; }) });
+        await f.session.open(); expect(await f.session.act('stop')).toBe(false);
+        expect(f.view.onBusy.mock.calls.map(call => call[0])).toEqual([true]);
+        expect(f.view.onActionError).toHaveBeenCalledWith(error);
+        f.session.detach();
+    });
+
+    test('an acknowledged stop renders canonical swipe data and only then releases controls', async () => {
+        const acknowledged = deferred();
+        const run = { ...running(), mode: 'swipe', assistantMessage: { payload: { mes: 'Previous committed variant' } } };
+        const aborted = { ...run, status: 'aborted', draft: null };
+        const f = fixture({ discover: jest.fn(async () => run), abort: jest.fn(() => acknowledged.promise),
+            read: jest.fn(async () => aborted) });
+        await f.session.open(); const stopping = f.session.act('stop');
+        expect(f.view.onBusy.mock.calls.map(call => call[0])).toEqual([true]);
+        acknowledged.resolve(); expect(await stopping).toBe(true);
+        expect(f.view.onSnapshot).toHaveBeenLastCalledWith(aborted, { renderMessage: true });
+        expect(f.view.onBusy.mock.calls.map(call => call[0])).toEqual([true, false]);
+        f.session.detach();
+    });
+
+    test('a Retry acknowledgement after navigation does not attach or render into the new chat', async () => {
+        const acknowledged = deferred();
+        const f = fixture({ discover: jest.fn(async () => blocked()), retry: jest.fn(() => acknowledged.promise) });
+        await f.session.open(); const retrying = f.session.act('retry');
+        f.navigate('B');
+        const before = f.view.onStatus.mock.calls.length;
+        acknowledged.resolve(); await retrying;
+        expect(f.view.onStatus.mock.calls).toHaveLength(before);
+        expect(f.transport.follow).not.toHaveBeenCalled();
+        expect(f.transport.retry).toHaveBeenCalledWith('run-A', {});
+    });
+
+    test('status read failure is actionable and fails closed until reconnect', async () => {
+        const f = fixture({ discover: jest.fn(async () => { throw new Error('Offline'); }) });
+        await f.session.open();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'connection-error', actions: ['reconnect'] }), null);
+        await expect(f.session.submit({ text: 'Unsafe' })).rejects.toMatchObject({ code: 'GENERATION_RECONNECT_REQUIRED' });
+        f.transport.discover.mockResolvedValue(null); await f.session.act('reconnect');
+        expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, null);
+        f.session.detach();
+    });
+
+    test('Narrator and prompt failures cannot be waived; browser tool waits are explicit', () => {
+        const run = { ...blocked(), jobs: [{ id: 'narrator', kind: 'narrator', required: true, status: 'failed' }] };
+        expect(describeGenerationSession({ run }).actions).toEqual(['retry']);
+        expect(describeGenerationSession({ run: { ...running(), status: 'awaiting_client_tool' } }))
+            .toMatchObject({ kind: 'client-tool', actions: ['stop'] });
+    });
+});

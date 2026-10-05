@@ -891,6 +891,21 @@ body .panelControlBar {
     }
 }
 
+#generation-session-status {
+    white-space: normal;
+    padding: 8px 12px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    background: var(--SmartThemeBlurTintColor);
+    max-height: 180px;
+    overflow-y: auto;
+    font-size: 0.9em;
+}
+
+#generation-session-status[hidden] { display: none; }
+#generation-session-status[data-status="blocked"],
+#generation-session-status[data-status="connection-error"] { border-color: #d49b36; }
+.generation-session-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
 #send_form {
     display: flex;
     flex-wrap: wrap;

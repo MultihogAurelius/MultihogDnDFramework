@@ -15,6 +15,10 @@ export function getChatViewSignal() {
     return chatView.signal;
 }
 
+export function invalidateChatView() {
+    replaceChatView();
+}
+
 export function isEphemeralChatOutboxRecord(record) {
     return record?.url === '/api/chats/select'
         || /^\/api\/chats\/stream\/(?:start|checkpoint|finish|abort)$/.test(String(record?.url || ''));

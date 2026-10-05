@@ -17,10 +17,8 @@ import {
     renderPaginationDropdown,
     paginationDropdownChangeHandler,
     waitUntilCondition,
-    uuidv4,
 } from './utils.js';
 import { appStateClient } from './app-state-client.js';
-import { notifyFirstPartyChatOpened } from './multihog/runtime.js';
 import { RA_CountCharTokens, humanizedDateTime, dragElement, favsToHotswap, getMessageTimeStamp } from './RossAscends-mods.js';
 import { power_user, loadMovingUIState, sortEntitiesList } from './power-user.js';
 import { debounce_timeout } from './constants.js';
@@ -32,8 +30,8 @@ import {
     substituteParams,
     characters,
     default_avatar,
-    addOneMessage,
     clearChat,
+    openChatView,
     Generate,
     select_rm_info,
     setCharacterId,
@@ -88,7 +86,6 @@ import { isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { compressRequest } from './request-compression.js';
 import {
     beginChatLoad,
     createSqliteChat,
@@ -312,7 +309,6 @@ export async function getGroupChat(groupId, reload = false) {
         return;
     }
     const metadata = data?.[0]?.chat_metadata ?? {};
-    const storage = metadata.storage || {};
     delete metadata.storage;
 
     // Remove chat file header if present
@@ -339,7 +335,7 @@ export async function getGroupChat(groupId, reload = false) {
         select_group_chats(groupId, true);
     }
 
-    await notifyFirstPartyChatOpened(getChatIdentity());
+    await openChatView(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, { chatId: getCurrentChatId(), name: getChatIdentity().name,
         revision: getChatIdentity().revision });
     await appStateClient.completeChatChange(getCurrentChatId());
@@ -2170,7 +2166,7 @@ export async function createNewGroupChat(groupId) {
     chatElement.find('.mes').remove();
     await printMessages();
     await eventSource.emit(event_types.GROUP_CHAT_CREATED, { chatId: created.chatId, name: newChatName });
-    await notifyFirstPartyChatOpened(getChatIdentity());
+    await openChatView(getChatIdentity());
     await eventSource.emit(event_types.CHAT_CHANGED, { chatId: created.chatId, name: newChatName, revision: created.revision });
 }
 

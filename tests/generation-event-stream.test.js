@@ -49,6 +49,7 @@ describe('durable generation event streams', () => {
             id: 'run-1',
             chatId: 'chat-1',
             status: 'streaming',
+            updatedAt: 42,
             assistantMessageId: 'asst-1',
             promptSnapshot: { messages: [{ role: 'system', content: 'secret prompt' }] },
             profile: {
@@ -64,6 +65,7 @@ describe('durable generation event streams', () => {
             chatRevision: 4,
             loadToken: 'token-4',
             status: 'streaming',
+            updatedAt: 42,
             userMessageId: undefined,
             assistantMessageId: 'asst-1',
             selectedVariantId: undefined,

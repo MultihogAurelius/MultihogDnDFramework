@@ -1,0 +1,216 @@
+import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
+import {
+    abortServerGeneration, applyRunSnapshotToChatIdentity, continueServerGenerationStale,
+    followGenerationEvents, getActiveServerGeneration, getServerGeneration, isNarratorCommitted,
+    isTerminalGenerationStatus, retryServerGeneration, startServerGeneration,
+} from '../generation-client.js';
+
+const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required && job.status === 'failed');
+const UNWAIVABLE_JOBS = new Set(['narrator', 'prompt-snapshot']);
+
+/** A small UI description, not another persistence or recovery authority. */
+export function describeGenerationSession({ run = null, error = null, preparing = false, acting = false } = {}) {
+    if (error) return { kind: 'connection-error', text: error.message || 'Turn status could not be read.',
+        actions: ['reconnect'], disabled: acting };
+    if (preparing) return { kind: 'working', text: 'Waiting for the preceding turn and queuing generation…', actions: [] };
+    if (!run || ['finalized', 'aborted', 'failed'].includes(run.status)) return { kind: 'idle', actions: [] };
+    const failed = REQUIRED_FAILURES(run);
+    if (run.status === 'barrier_failed') {
+        return { kind: 'blocked', text: isNarratorCommitted(run)
+            ? 'Reply saved. Required turn processing failed; the next generation is blocked.'
+            : 'Generation failed. Retry this turn or stop it.',
+        failures: failed.map(job => ({ kind: job.kind, message: job.error?.message || job.error?.code || 'Failed' })),
+        actions: ['retry', ...(isNarratorCommitted(run) && failed.length
+            && failed.every(job => !UNWAIVABLE_JOBS.has(job.kind)) ? ['continue-stale'] : []),
+        ...(!isNarratorCommitted(run) ? ['stop'] : [])], disabled: acting };
+    }
+    if (run.status === 'awaiting_client_tool') return { kind: 'client-tool',
+        text: 'Narrator is waiting for a third-party browser tool. Its client must return, or this turn can be stopped.',
+        actions: ['stop'], disabled: acting };
+    const jobs = (run.jobs || []).filter(job => job.required
+        && !['succeeded', 'waived', 'cancelled'].includes(job.status));
+    return { kind: 'working', text: isNarratorCommitted(run)
+        ? `Reply saved. Processing turn${jobs.length ? ': ' + jobs.map(job => job.kind).join(', ') : '…'}`
+        : 'Narrator is generating…', actions: [], disabled: acting };
+}
+
+/** One foreground viewer. SQLite owns the run; detaching never aborts it. */
+export function createGenerationSession({
+    view = {}, getIdentity = getChatIdentity, getViewSignal = getChatViewSignal,
+    discover = getActiveServerGeneration, start = startServerGeneration, follow = followGenerationEvents,
+    read = getServerGeneration, abort = abortServerGeneration, retry = retryServerGeneration,
+    waive = continueServerGenerationStale, adoptIdentity = applyRunSnapshotToChatIdentity,
+    requestOptions = () => ({}),
+} = {}) {
+    let active = null;
+    const owns = session => active === session && !session.signal.aborted
+        && getIdentity().state === 'loaded' && getIdentity().chatId === session.chatId;
+    const status = session => { if (owns(session)) view.onStatus?.(describeGenerationSession(session), session.run); };
+    function busy(session, value) {
+        if (!owns(session) || session.busy === value) return;
+        session.busy = value;
+        view.onBusy?.(value, session.run);
+    }
+    function detach() {
+        const session = active;
+        if (!session) return;
+        // Release this view before a replacement can acquire its controls.
+        if (session.busy) view.onBusy?.(false, session.run);
+        active = null;
+        session.signal.removeEventListener('abort', detach);
+        session.stream?.close();
+        session.settle?.({ detached: true, chatId: session.chatId, runId: session.run?.id });
+        view.onStatus?.({ kind: 'idle', actions: [] }, null);
+    }
+    function capture() {
+        detach();
+        const identity = getIdentity();
+        if (identity.state !== 'loaded' || !identity.chatId) return null;
+        const session = { chatId: identity.chatId, signal: getViewSignal(), run: null,
+            busy: false, narratorCommitted: false, error: null, acting: false, preparing: false };
+        active = session;
+        session.signal.addEventListener('abort', detach, { once: true });
+        return session;
+    }
+    function result(run) {
+        return { runId: run?.id, chatId: run?.chatId, userMessageId: run?.userMessageId,
+            assistantMessageId: run?.assistantMessageId };
+    }
+    function snapshot(session, run) {
+        if (!owns(session) || run?.chatId !== session.chatId || run.id !== session.run?.id) return;
+        if (Number(run.updatedAt || 0) < Number(session.run.updatedAt || 0)) return;
+        if (session.run.selectedVariantId && !run.selectedVariantId) return;
+        if (run.draft && session.run.draft && Number(run.draft.revision) < Number(session.run.draft.revision)) return;
+        session.run = run;
+        session.error = null;
+        adoptIdentity(run);
+        view.onSnapshot?.(run, { renderMessage: !session.narratorCommitted });
+        if (isNarratorCommitted(run)) {
+            session.narratorCommitted = true;
+            busy(session, false);
+            session.settle?.(result(run));
+        }
+        if (isTerminalGenerationStatus(run.status)) {
+            busy(session, false);
+            if (!session.narratorCommitted && run.status === 'barrier_failed') {
+                const error = Object.assign(new Error(run.error?.message || 'Generation failed.'),
+                    { code: run.error?.code || 'TURN_BARRIER_FAILED', runId: run.id });
+                session.reject?.(error);
+            } else session.settle?.(result(run));
+        }
+        status(session);
+    }
+    function failed(session, error) {
+        if (!owns(session)) return;
+        session.error = error;
+        busy(session, false);
+        status(session);
+        session.reject?.(error);
+    }
+    function observe(session, stream) {
+        session.stream?.close();
+        session.stream = stream;
+        void (async () => {
+            try {
+                for await (const event of stream.events()) {
+                    if (!owns(session) || session.stream !== stream) break;
+                    if (event.type === 'generation:snapshot') snapshot(session, event.data);
+                    if (event.type === 'generation:error') {
+                        throw Object.assign(new Error(event.data?.error || 'Generation connection failed.'),
+                            { code: event.data?.code || 'GENERATION_STREAM_FAILED' });
+                    }
+                    // Durable snapshots describe completion. Do not treat a lifecycle event for
+                    // another run or the Narrator's finalization as the whole turn's terminal state.
+                }
+            } catch (error) { if (session.stream === stream) failed(session, error); }
+            finally { stream.close(); }
+        })();
+    }
+    function attach(session, run) {
+        session.stream?.close();
+        session.stream = null;
+        session.preparing = false;
+        session.run = run;
+        if (!session.narratorCommitted && !isTerminalGenerationStatus(run.status)) busy(session, true);
+        snapshot(session, run);
+        if (!isTerminalGenerationStatus(run.status)) observe(session, follow(run.id, requestOptions()));
+    }
+    async function open() {
+        const session = capture();
+        if (!session) return null;
+        try {
+            const run = await discover(session.chatId, { ...requestOptions(), signal: session.signal });
+            if (!owns(session)) return null;
+            // A loaded, committed reply already belongs to the user; do not overwrite later edits.
+            session.narratorCommitted = isNarratorCommitted(run);
+            if (run) attach(session, run);
+            else status(session);
+            return run;
+        } catch (error) { failed(session, error); return null; }
+    }
+    function submit(options) {
+        if (active?.busy || active?.preparing) return Promise.reject(Object.assign(new Error('This chat is already generating.'),
+            { code: 'GENERATION_IN_PROGRESS' }));
+        if (active?.error) return Promise.reject(Object.assign(new Error('Reconnect to turn status before generating.'),
+            { code: 'GENERATION_RECONNECT_REQUIRED' }));
+        const session = capture();
+        if (!session) return Promise.reject(new Error('A loaded chat is required.'));
+        session.preparing = true;
+        busy(session, true);
+        status(session);
+        return new Promise((resolve, reject) => {
+            session.settle = resolve; session.reject = reject;
+            void (async () => {
+                try {
+                    const queued = await start({ ...options, ...requestOptions(), signal: session.signal });
+                    if (!owns(session)) { queued.close(); return; }
+                    session.preparing = false;
+                    session.run = { ...queued, id: queued.runId };
+                    view.onQueued?.(queued, options);
+                    status(session);
+                    observe(session, queued);
+                } catch (error) {
+                    if (!owns(session)) return;
+                    session.preparing = false;
+                    // A failed preceding barrier is discovered from SQLite, not reconstructed from a toast.
+                    if (error.code === 'TURN_BARRIER_FAILED') {
+                        const run = await discover(session.chatId, { ...requestOptions(), signal: session.signal });
+                        if (owns(session) && run) {
+                            session.settle = null; session.reject = null;
+                            session.narratorCommitted = isNarratorCommitted(run);
+                            attach(session, run);
+                        }
+                    } else failed(session, error);
+                    if (owns(session)) { busy(session, false); reject(error); }
+                }
+            })().catch(error => failed(session, error));
+        });
+    }
+    async function act(action) {
+        const session = active;
+        if (!session || !owns(session) || session.acting) return false;
+        if (action === 'reconnect') {
+            try { if (view.onReload) await view.onReload(); else await open(); return true; }
+            catch (error) { if (owns(session)) view.onActionError?.(error); return false; }
+        }
+        const run = session.run;
+        if (!run) return false;
+        session.acting = true; status(session);
+        try {
+            const options = requestOptions();
+            if (action === 'stop') await abort(run.id, options);
+            else if (action === 'retry') await retry(run.id, options);
+            else if (action === 'continue-stale') await waive(run.id, { ...options,
+                jobIds: REQUIRED_FAILURES(run).map(job => job.id), inputRevisions: run.inputRevisions || {} });
+            else return false;
+            const updated = await read(run.id, options);
+            if (owns(session)) attach(session, updated);
+            return true;
+        } catch (error) {
+            // Rejected actions leave the existing view and Stop control intact.
+            if (owns(session)) view.onActionError?.(error);
+            return false;
+        } finally { if (owns(session)) { session.acting = false; status(session); } }
+    }
+    return { open, submit, detach, act, get run() { return active?.run || null; } };
+}

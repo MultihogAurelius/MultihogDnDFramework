@@ -71,13 +71,13 @@ describe('first-party runtime', () => {
         );
         expect(core).toContain('registerUserMessageSubmitter');
         expect(core).toContain('userInputGenerateMutex');
-        expect(core).toContain('runServerGenerationTurn');
+        expect(core).toContain('createGenerationSession');
         expect(core).toContain("from './scripts/generation-client.js'");
         expect(send).toContain('submitThroughServerGeneration');
         expect(core).toContain('chatCompletionSettings: oai_settings');
         expect(core).toContain('clearSendTextarea()');
         expect(core).toContain('showStopButton()');
-        expect(core).toContain('abortServerGeneration');
+        expect(core).toContain("generationSession.act('stop')");
         expect(core).toContain('reportServerGenerationFailure');
         expect(core).toContain('cancelDebouncedChatSave()');
         expect(core).toContain('serverOwned: true');
@@ -87,10 +87,17 @@ describe('first-party runtime', () => {
             core.indexOf('registerUserMessageSubmitter(async'),
         );
         expect(serverSubmission).not.toContain('return null');
-        expect(serverSubmission).toContain('onNarratorCommitted(run)');
-        expect(serverSubmission).toContain('syncFirstPartyServerRun(run)');
-        expect(serverSubmission.indexOf('await releaseForeground()'))
-            .toBeLessThan(serverSubmission.lastIndexOf('return {'));
+        expect(serverSubmission).toContain('await generationSession.submit({');
+        expect(core).toContain('syncFirstPartyServerRun(run)');
+        expect(core).toContain('invalidateChatView();');
+        expect(core).toContain('await generationSession.open();');
+        expect(core).not.toContain('reviewFailedTurnBarrier');
+        expect(core).not.toContain('releaseForeground');
+        expect(core).not.toContain('removeEmptyServerAssistant');
+        const session = readFileSync(new URL('../../../multihog/generation-session.js', import.meta.url), 'utf8');
+        expect(session).toContain('session.narratorCommitted = true;');
+        expect(session).toContain('busy(session, false);');
+        expect(session).toContain('renderMessage: !session.narratorCommitted');
         const submitter = core.slice(
             core.indexOf('registerUserMessageSubmitter(async'),
             core.indexOf('export function messageFormatting', core.indexOf('registerUserMessageSubmitter(async')),
@@ -110,7 +117,7 @@ describe('first-party runtime', () => {
         expect(submission.indexOf('await flushFirstPartyMultihogState();'))
             .toBeLessThan(submission.indexOf('await getFirstPartyMultihogSettings();'));
         expect(submission.indexOf('await flushFirstPartyMultihogState();'))
-            .toBeLessThan(submission.indexOf('await runServerGenerationTurn({'));
+            .toBeLessThan(submission.indexOf('await generationSession.submit({'));
     });
 
     it('uses immutable lore scopes without slash-command activation', () => {

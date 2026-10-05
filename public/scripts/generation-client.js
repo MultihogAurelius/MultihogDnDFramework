@@ -316,6 +316,7 @@ export function applyRunSnapshotToMessages(messages, run) {
             };
             messages.push(assistant);
         }
+        if (canonicalPayload) Object.assign(assistant, canonicalPayload, { message_id: assistantId });
         if (visiblePayload.name) assistant.name = visiblePayload.name;
         ensureAssistantMessageShape(assistant, visiblePayload.mes);
         assistant.extra = {
@@ -620,10 +621,8 @@ export function followGenerationEvents(runId, {
                     const status = event.data?.status;
                     if (event.type === 'generation:error') return;
                     if (event.type === 'generation:snapshot' && isTerminalGenerationStatus(status)) return;
-                    if (event.type === 'generation:failed' || event.type === 'generation:finalized') {
-                        if (event.type === 'generation:finalized') continue;
-                        return;
-                    }
+                    // Lifecycle events precede the authoritative snapshot in the same SSE batch.
+                    // Stopping on generation:failed would strand the UI before it saw failed jobs.
                 }
             } finally {
                 this.close();
@@ -684,38 +683,6 @@ export async function startServerGeneration({
     return { ...queued, ...stream };
 }
 
-export async function runServerGenerationTurn(options = {}) {
-    const signal = options.signal || getChatViewSignal();
-    const started = await startServerGeneration({ ...options, signal });
-    if (signal.aborted) return started;
-    options.view?.onQueued?.(started);
-    const detach = () => started.close();
-    signal.addEventListener('abort', detach, { once: true });
-    let narratorCommitted = false;
-    try { for await (const event of started.events()) {
-        if (signal.aborted) break;
-        applyRunSnapshotToChatIdentity(event.data);
-        options.view?.onEvent?.(event);
-        if (event.type === 'generation:snapshot') {
-            options.view?.onSnapshot?.(event.data);
-            if (event.data?.draft) options.view?.onDraft?.(event.data.draft, event.data);
-            if (!narratorCommitted && isNarratorCommitted(event.data)) {
-                narratorCommitted = true;
-                options.view?.onNarratorCommitted?.(event.data);
-            }
-            if (isTerminalGenerationStatus(event.data?.status)) options.view?.onTerminal?.(event.data);
-        }
-        if (event.type === 'generation:finalized') options.view?.onFinalized?.(event.data);
-        if (event.type === 'generation:failed') options.view?.onFailed?.(event.data);
-        if (event.type === 'generation:awaiting-client-tool') options.view?.onClientTool?.(event.data);
-        if (event.type === 'generation:error') {
-            const error = new Error(event.data?.error || 'Generation event stream failed.');
-            error.code = event.data?.code || 'GENERATION_ERROR';
-            throw error;
-        }
-    } } finally { signal.removeEventListener('abort', detach); started.close(); }
-    return started;
-}
 
 export function abortServerGeneration(runId, options = {}) {
     return postJson(`/api/generation/${runId}/abort`, {}, options);

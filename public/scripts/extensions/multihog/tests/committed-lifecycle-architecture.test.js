@@ -20,9 +20,13 @@ describe('first-party committed lifecycle boundary', () => {
             const emits = [...source.matchAll(/await eventSource.emit\(event_types.CHAT_CHANGED/g)];
             expect(emits.length).toBeGreaterThan(0);
             for (const match of emits) {
-                expect(source.slice(match.index - 85, match.index).includes('await notifyFirstPartyChatOpened(getChatIdentity());')).toBe(true);
+                expect(source.slice(match.index - 85, match.index).includes('await openChatView(getChatIdentity());')).toBe(true);
             }
         }
+        const core = read('../../../../script.js');
+        const open = core.slice(core.indexOf('export async function openChatView('), core.indexOf('async function submitThroughServerGeneration('));
+        expect(open.indexOf('await notifyFirstPartyChatOpened(identity)')).toBeLessThan(open.indexOf('await generationSession.open()'));
+        expect(open).toContain('!signal.aborted');
     });
 
     it('navigation and status snapshots do not save an entire campaign or guess that a job committed it', () => {

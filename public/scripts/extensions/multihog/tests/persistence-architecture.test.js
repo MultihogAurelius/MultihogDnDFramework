@@ -14,6 +14,12 @@ function javascriptFiles(directory) {
 const root = new URL('../', import.meta.url);
 
 describe('SQLite-only persistence architecture', () => {
+    it('has no legacy setup or embedded portrait migration routines', () => {
+        const setup = readFileSync(new URL('../src/state/chat-setup.js', import.meta.url), 'utf8');
+        const portraits = readFileSync(new URL('../portrait-storage.js', import.meta.url), 'utf8');
+        expect(setup).not.toMatch(/migrateChatSetupCatalogs|upgradeLegacySetup|collectLegacySetupArrays/);
+        expect(portraits).not.toMatch(/migrateAllEmbeddedPortraits|async function migratePortraitMap/);
+    });
     it('has no runtime import or request for retired recovery authorities', () => {
         const source = javascriptFiles(root).map(url => readFileSync(url, 'utf8')).join('\n');
         for (const retired of [

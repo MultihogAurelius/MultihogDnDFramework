@@ -25,6 +25,9 @@ const RETIRED_KEYS = Object.freeze([
     'mainSyspromptBackupEnabled',
     'syspromptStashArmed',
     'mainSyspromptBackupTs',
+    'chatSetupCatalogVersion',
+    'portraitsFileStorageVersion',
+    'routerWatermarkBaselinePending',
 ]);
 
 const BOOLEAN_UI_STATE = Object.freeze({

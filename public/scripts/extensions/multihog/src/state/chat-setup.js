@@ -8,7 +8,6 @@
  * without activating them there.
  */
 
-export const CHAT_SETUP_CATALOG_VERSION = 3;
 export const CHAT_SETUP_RECORD_VERSION = 4;
 export const CHAT_SETUP_SCOPE_CHAT = 'chat';
 export const CHAT_SETUP_SCOPE_GLOBAL = 'global';
@@ -30,7 +29,7 @@ export const CYOA_VISUAL_CONFIG_KEYS = Object.freeze([
 
 /**
  * Narrator and tracker configuration owned directly by campaign configuration.
- * Legacy `setup` records duplicated these keys; they are stripped on read.
+ * Activation records never own these configuration fields.
  */
 export const CHAT_SETUP_KEYS = Object.freeze([
     // System Prompt Control Room (custom definitions live in the snippet catalog)
@@ -285,80 +284,9 @@ export function setChatSetupItemEnabled(settings, kind, item, enabled) {
     return !!enabled;
 }
 
-function collectLegacySetupArrays(settings, field) {
-    return Array.isArray(settings?.setup?.[field]) ? [settings.setup[field]] : [];
-}
-
-function upgradeLegacySetup(setup) {
-    if (!setup || typeof setup !== 'object') return;
-    if (!setup.customFieldStates) setup.customFieldStates = stateMap(setup.customFields, customFieldKey);
-    if (!setup.syspromptSnippetStates) setup.syspromptSnippetStates = stateMap(setup.customSyspromptLibrary, snippetKey);
-    if (!setup.gameSystemStates) setup.gameSystemStates = stateMap(setup.gameSystems, gameSystemKey);
-    delete setup.customFields;
-    delete setup.customSyspromptLibrary;
-    delete setup.gameSystems;
-    // Campaign configuration owns these keys directly. Older records carried a
-    // copy that is stale after any field-level save.
-    for (const key of CHAT_SETUP_KEYS) delete setup[key];
-    setup.version = CHAT_SETUP_RECORD_VERSION;
-}
-
-/**
- * One-time migration from per-chat definition arrays into global catalogs.
- * The live arrays are then hydrated with every known definition while retaining
- * the current chat's enabled flags.
- */
-export function migrateChatSetupCatalogs(settings) {
-    if (!settings || Number(settings.chatSetupCatalogVersion) >= CHAT_SETUP_CATALOG_VERSION) return false;
-
-    const currentFieldStates = stateMap(settings.customFields, customFieldKey);
-    const currentSnippetStates = stateMap(settings.customSyspromptLibrary, snippetKey);
-    const currentGameStates = stateMap(settings.gameSystems, gameSystemKey);
-
-    if (Number(settings.chatSetupCatalogVersion) < 1) {
-        settings.trackerModuleDatabase = mergeCatalog(
-            settings.trackerModuleDatabase,
-            [...collectLegacySetupArrays(settings, 'customFields'), settings.customFields],
-            customFieldKey,
-        );
-        settings.syspromptSnippetDatabase = mergeCatalog(
-            settings.syspromptSnippetDatabase,
-            [...collectLegacySetupArrays(settings, 'customSyspromptLibrary'), settings.customSyspromptLibrary],
-            snippetKey,
-        );
-        settings.gameSystemDatabase = mergeCatalog(
-            settings.gameSystemDatabase,
-            [...collectLegacySetupArrays(settings, 'gameSystems'), settings.gameSystems],
-            gameSystemKey,
-        );
-    }
-
-    upgradeLegacySetup(settings.setup);
-
-    for (const collection of [
-        settings.trackerModuleDatabase,
-        settings.syspromptSnippetDatabase,
-        settings.gameSystemDatabase,
-        settings.customFields,
-        settings.customSyspromptLibrary,
-        settings.gameSystems,
-    ]) {
-        for (const item of Array.isArray(collection) ? collection : []) normalizeScopeRecord(item);
-    }
-    alignWizardScopes(settings);
-
-    settings.gameSystems = hydrateCatalog(settings.gameSystemDatabase, currentGameStates, gameSystemKey);
-    settings.customFields = hydrateCatalog(settings.trackerModuleDatabase, currentFieldStates, customFieldKey);
-    settings.customSyspromptLibrary = hydrateCatalog(settings.syspromptSnippetDatabase, currentSnippetStates, snippetKey);
-    alignWizardScopes(settings);
-    settings.chatSetupCatalogVersion = CHAT_SETUP_CATALOG_VERSION;
-    return true;
-}
-
 /** Merge newly created or edited live definitions into their global catalogs. */
 export function syncChatSetupCatalogs(settings) {
     if (!settings) return false;
-    if (Number(settings.chatSetupCatalogVersion) < CHAT_SETUP_CATALOG_VERSION) migrateChatSetupCatalogs(settings);
     alignWizardScopes(settings);
     const fieldStates = stateMap(settings.customFields, customFieldKey);
     const snippetStates = stateMap(settings.customSyspromptLibrary, snippetKey);
@@ -399,9 +327,7 @@ function activationRecord(settings) {
  */
 export function applyChatSetup(settings, setup) {
     if (!settings) return false;
-    if (Number(settings.chatSetupCatalogVersion) < CHAT_SETUP_CATALOG_VERSION) migrateChatSetupCatalogs(settings);
     const record = setup && typeof setup === 'object' ? setup : {};
-    upgradeLegacySetup(record);
     settings.gameSystems = hydrateCatalog(settings.gameSystemDatabase, record.gameSystemStates, gameSystemKey);
     settings.customFields = hydrateCatalog(settings.trackerModuleDatabase, record.customFieldStates, customFieldKey);
     settings.customSyspromptLibrary = hydrateCatalog(settings.syspromptSnippetDatabase, record.syspromptSnippetStates, snippetKey);
@@ -453,14 +379,9 @@ export function removeChatSetupCatalogEntries(settings, {
     {
         const setup = settings.setup;
         if (setup) {
-        upgradeLegacySetup(setup);
-        for (const key of fieldKeys) delete setup.customFieldStates[key];
-        for (const key of snippetKeys) delete setup.syspromptSnippetStates[key];
-        for (const key of systemKeys) delete setup.gameSystemStates[key];
-        if (Array.isArray(setup.blockOrder)) setup.blockOrder = setup.blockOrder.filter(tag => !fieldKeys.has(String(tag).toUpperCase()));
-        if (Array.isArray(setup.syspromptSectionOrder)) {
-            setup.syspromptSectionOrder = setup.syspromptSectionOrder.filter(key => !snippetKeys.has(String(key).replace(/^lib:/, '')));
-        }
+            for (const key of fieldKeys) if (setup.customFieldStates) delete setup.customFieldStates[key];
+            for (const key of snippetKeys) if (setup.syspromptSnippetStates) delete setup.syspromptSnippetStates[key];
+            for (const key of systemKeys) if (setup.gameSystemStates) delete setup.gameSystemStates[key];
         }
     }
 }

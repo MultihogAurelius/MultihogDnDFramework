@@ -5843,7 +5843,6 @@ export const multihogReady = (async function init() {
             if (!confirm(msg)) return;
             try {
                 await purgeAllPortraitData(s);
-                s.portraitsFileStorageVersion = 1;
                 await commitUiFields(['customPortraits', 'customLocationImages']);
                 refreshRenderedView();
                 toastr['success']('All portraits purged. Restart SillyTavern if the UI still feels sluggish.', 'RPG Tracker');

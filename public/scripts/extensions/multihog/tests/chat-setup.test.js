@@ -6,7 +6,6 @@ import {
     clearChatBoundActivations,
     getChatSetupItemScope,
     getChatSetupScopeOwner,
-    migrateChatSetupCatalogs,
     removeChatSetupCatalogEntries,
     setChatSetupItemEnabled,
     setChatSetupItemScope,
@@ -17,7 +16,7 @@ import {
 describe('per-chat Control Room and tracker setup', () => {
     it('keeps definitions global while activation remains per chat', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.customSyspromptLibrary = [{ id: 'grim', tag: 'tone', content: 'Grim', enabled: true }];
         settings.syspromptSectionOrder = ['lib:grim', 'narrative'];
         settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true }];
@@ -45,7 +44,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('keeps campaign configuration when a legacy record carries a stale copy', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.rngEnabled = true;
         settings.diceFunctionTool = true;
         settings.narrativePacing = 'high_agency';
@@ -65,14 +64,14 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.diceFunctionTool).toBe(true);
         expect(settings.narrativePacing).toBe('high_agency');
         expect(settings.cyoaConfig.slots[0].text).toBe('Saved choice');
-        expect(legacy).not.toHaveProperty('diceFunctionTool');
-        expect(legacy).not.toHaveProperty('cyoaConfig');
-        expect(legacy.version).toBe(4);
+        expect(legacy.diceFunctionTool).toBe(false);
+        expect(legacy.cyoaConfig.slots[0].text).toBe('Stale choice');
+        expect(legacy.version).toBe(3);
     });
 
     it('captures the activation record only while setup linking is on', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true }];
         settings.chatSetupLinkEnabled = false;
         settings.setup = { version: 4, customFieldStates: { SANITY: false } };
@@ -86,7 +85,6 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('does not use retired chatStates as a configuration source', () => {
         const settings = buildDefaultSettings();
-        settings.chatSetupCatalogVersion = 2;
         settings.cyoaConfig.buttonColor = '#abcdef';
         settings.chatStates = {
             alpha: {
@@ -109,8 +107,7 @@ describe('per-chat Control Room and tracker setup', () => {
             },
         };
 
-        expect(migrateChatSetupCatalogs(settings)).toBe(true);
-        expect(settings.chatSetupCatalogVersion).toBe(3);
+        expect(syncChatSetupCatalogs(settings)).toBe(true);
         expect(settings.cyoaConfig.buttonColor).toBe('#abcdef');
         expect(settings.chatStates.alpha.setup.cyoaConfig.slots[0].text).toBe('Alpha choice');
         expect(settings.chatStates.alpha.setup.cyoaConfig.presets).toHaveProperty('Alpha');
@@ -122,7 +119,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('leaves chat-bound items inactive when a campaign has no activation record', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.currentMemo = '[CHARACTER]Keep me[/CHARACTER]';
         settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true }];
         settings.customSyspromptLibrary = [{ id: 'grim', tag: 'tone', content: 'Grim', enabled: true }];
@@ -149,7 +146,7 @@ describe('per-chat Control Room and tracker setup', () => {
             },
         };
 
-        expect(migrateChatSetupCatalogs(settings)).toBe(true);
+        expect(syncChatSetupCatalogs(settings)).toBe(true);
         expect(settings.trackerModuleDatabase).toEqual([]);
         expect(settings.syspromptSnippetDatabase).toEqual([]);
         expect(settings.gameSystemDatabase).toEqual([]);
@@ -168,7 +165,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('updates catalog definitions when an existing live item is edited', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.customFields = [{ tag: 'SANITY', label: 'Sanity', prompt: 'Old tracker prompt', enabled: true }];
         settings.customSyspromptLibrary = [{ id: 'grim', tag: 'tone', content: 'Old snippet', enabled: true }];
         syncChatSetupCatalogs(settings);
@@ -183,7 +180,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('keeps Global activation outside chat snapshots', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.customFields = [{
             tag: 'WEATHER',
             label: 'Weather',
@@ -219,7 +216,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('combines shared Global state with per-chat activation', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.customFields = [
             { tag: 'SANITY', label: 'Sanity', enabled: true, scope: 'chat' },
             { tag: 'WEATHER', label: 'Weather', enabled: true, scope: 'global' },
@@ -237,7 +234,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('clears chat-bound activations for an unseen chat while keeping GLOBAL and Narrator config', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.narrativePacing = 'high_agency';
         settings.syspromptModules = { ...settings.syspromptModules, loot: false, CYOA_mode: true };
         settings.gameSystems = [
@@ -289,7 +286,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('makes a Wizard Game System authoritative for both linked children', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.gameSystems = [{
             id: 'stress-system',
             name: 'Stress',
@@ -339,7 +336,7 @@ describe('per-chat Control Room and tracker setup', () => {
 
     it('applies the first scope change even when a newly rendered row holds a pre-sync object', () => {
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.customFields = [{
             tag: 'MORALE',
             label: 'Morale',
@@ -364,7 +361,7 @@ describe('per-chat Control Room and tracker setup', () => {
         // customFields, so a closed-over editor reference becomes an orphan. Mutating
         // the orphan then removeChatSetupCatalogEntries(oldTag) strips the live entry.
         const settings = buildDefaultSettings();
-        migrateChatSetupCatalogs(settings);
+        syncChatSetupCatalogs(settings);
         settings.customFields = [{
             tag: 'FOO',
             label: 'Foo',

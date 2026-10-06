@@ -1,5 +1,4 @@
 import { getRequestHeaders } from '../../../script.js';
-import { getActiveChatId } from './state-manager.js';
 import { decodeHtml } from './memo-processor.js';
 export { isPortraitMigrationLocked, setPortraitMigrationLocked } from './src/app/portrait-migration-state.js';
 
@@ -210,45 +209,6 @@ export function countEmbeddedPortraitDataUrls(settings) {
     scan(settings.customPortraits);
     scan(settings.customLocationImages);
     return count;
-}
-
-/**
- * @param {Record<string, string>|undefined|null} portraits
- * @param {string|null|undefined} chatId
- * @param {{ migrated: number, failed: number, skipped: number }} stats
- * @param {Map<string, string>} dedupeCache
- */
-async function migratePortraitMap(portraits, chatId, stats, dedupeCache) {
-    if (!portraits || typeof portraits !== 'object') return;
-    for (const [entityName, src] of Object.entries(portraits)) {
-        if (!isPortraitDataUrl(src)) {
-            stats.skipped++;
-            continue;
-        }
-        try {
-            portraits[entityName] = await uploadPortraitDataUrl(src, chatId, entityName, dedupeCache);
-            stats.migrated++;
-        } catch (err) {
-            console.error('[RPG Tracker] Portrait migration failed:', chatId, entityName, err);
-            stats.failed++;
-        }
-    }
-}
-
-/**
- * One-time migration: move all embedded base64 portraits to disk.
- * @param {object} settings
- * @returns {Promise<{ migrated: number, failed: number, skipped: number }>}
- */
-export async function migrateAllEmbeddedPortraits(settings) {
-    const stats = { migrated: 0, failed: 0, skipped: 0 };
-    const dedupeCache = new Map();
-
-    await migratePortraitMap(settings.customPortraits, getActiveChatId() || '_global', stats, dedupeCache);
-    await migratePortraitMap(settings.customLocationImages, getActiveChatId() || '_global', stats, dedupeCache);
-
-    settings.portraitsFileStorageVersion = 1;
-    return stats;
 }
 
 /**

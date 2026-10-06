@@ -113,7 +113,6 @@ export function getSchedulerSnapshot() {
             stateTrackerSwipeRollback: settings.stateTrackerSwipeRollback !== false,
             routerLookbackSinceLastRun: settings.routerLookbackSinceLastRun !== false,
             routerSwipeRollback: settings.routerSwipeRollback !== false,
-            routerWatermarkBaselinePending: !!settings.routerWatermarkBaselinePending,
             isRouterRunning: typeof isRouterRunning === 'function' ? isRouterRunning() : null,
             isStateModelRunning: runtimeState.stateModelRunning,
         },

@@ -42,7 +42,6 @@ describe('derived managed Main', () => {
 
     it('hydrates only the selected campaign activation record from shared catalogs', () => {
         const common = {
-            chatSetupCatalogVersion: 3,
             syspromptSnippetDatabase: [{ id: 'local', tag: 'test', scope: 'chat', enabled: true, content: '<test>Campaign-only.</test>' }],
         };
         const selected = buildManagedMainPrompt(raw, { ...common, setup: { version: 4, syspromptSnippetStates: { local: true } } });

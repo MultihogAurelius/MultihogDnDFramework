@@ -190,7 +190,6 @@ export function buildDefaultSettings() {
 
         enablePortraits: true,
 
-        portraitsFileStorageVersion: 1,
 
         portraitGeneratorSource: "pollinations",
 
@@ -561,7 +560,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         chatSetupLinkEnabled: true,
 
         /** Global definition catalogs; chats store only activation state and ordering. */
-        chatSetupCatalogVersion: 0,
         trackerModuleDatabase: [],
         syspromptSnippetDatabase: [],
         gameSystemDatabase: [],
@@ -731,7 +729,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         routerLastRunAt: 0,                   // epoch ms: when the agent last completed a pass (for display)
 
-        routerWatermarkBaselinePending: false, // one-shot: baseline watermark after lookback fix upgrade
 
         routerUndockHintShown: false,
 

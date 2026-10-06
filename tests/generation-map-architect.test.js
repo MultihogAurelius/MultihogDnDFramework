@@ -364,4 +364,31 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(2);
         expect(multihog.getStatus().pendingNarratorEffectBytes).toBe(0);
     });
+
+    test('Stop cancels a nested Architect request without saving a partial map or a tool error', async () => {
+        const queued = queue();
+        let notify;
+        const started = new Promise(resolve => { notify = resolve; });
+        const provider = { async *dispatch(request) {
+            if (request.purpose === 'narrator') {
+                yield { type: 'tool_call', id: 'cancel-map', name: 'CreateAreaMap', arguments: JSON.stringify(TOOL_ARGS) };
+                return;
+            }
+            notify(request);
+            await new Promise(resolve => request.signal.addEventListener('abort', resolve, { once: true }));
+            yield { type: 'delta', text: '{"partial":true}' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider });
+        const idle = coordinator.waitForIdle();
+        const nested = await started;
+        expect(nested.purpose).toBe('map-architect:topology');
+        expect(nested.signal.aborted).toBe(false);
+        coordinator.abortGeneration(queued.runId);
+        await idle;
+        expect(nested.signal.aborted).toBe(true);
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('aborted');
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(multihog.getStatus().narratorToolRows).toBe(0);
+        expect(chats.getChat(chat.chatId).drafts).toEqual([]);
+    });
 });

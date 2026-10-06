@@ -221,6 +221,7 @@ export async function executeNarratorJob({
             const returned = await handler.execute(parseToolArguments(call.arguments), {
                 run, job, chats, repository, lore, provider, directories, readSecret, signal, toolCall: call,
             });
+            signal?.throwIfAborted();
             const result = commitNarratorTool(repository, { job, call, lore, renderResult: () => returned });
             signal?.throwIfAborted();
             messages = appendToolMessages(messages, call, result);

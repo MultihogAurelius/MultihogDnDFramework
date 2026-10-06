@@ -331,8 +331,10 @@ function renewLease(context) {
  */
 export async function executeCreateAreaMapTool(rawArgs, context = {}) {
     try {
+        context.signal?.throwIfAborted();
         return await runCreateAreaMap(rawArgs, context);
     } catch (error) {
+        context.signal?.throwIfAborted();
         return wrapFailure(error);
     }
 }

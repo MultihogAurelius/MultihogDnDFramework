@@ -15,10 +15,6 @@ const WORLD_TIMER_FIELDS = Object.freeze([
     'worldProgressionLastFiredAtMinutes',
     'worldProgressionLastFiredPeriodLabel',
 ]);
-const MAP_UPDATER_FIELDS = Object.freeze([
-    'mapUpdaterLastRunChatLength', 'mapUpdaterLastRunAt',
-    'mapUpdaterLastSiteRoot', 'mapUpdaterPendingExitRoot',
-]);
 const MAP_EVOLUTION_FIELDS = Object.freeze([
     'mapEvolutionLastFiredBySite', 'mapEvolutionTickScope', 'mapEvolutionTickCount',
     'mapEvolutionTickRandomize', 'mapEvolutionIntervalHoursBySite',
@@ -41,45 +37,44 @@ export function getActiveChatId() {
 }
 
 function persistFields(fields, chatId = getActiveChatId()) {
-    return saveCampaignFields(fields, { chatId }).catch(() => {
+    const write = saveCampaignFields(fields, { chatId });
+    void write.catch(() => {
         // The state store records the failure and blocks unsafe follow-up writes.
     });
+    // Observing a fire-and-forget failure must not turn an awaited write into success.
+    return write;
 }
 
 export function persistWorldProgressionTimer() {
-    persistFields(WORLD_TIMER_FIELDS);
+    return persistFields(WORLD_TIMER_FIELDS);
 }
 
 export function persistRouterLastRunWatermark(length) {
     getSettings().routerLastRunChatLength = length;
-    persistFields('routerLastRunChatLength');
+    return persistFields('routerLastRunChatLength');
 }
 
 export function persistRouterLastRunTimestamp(epochMs = Date.now()) {
     getSettings().routerLastRunAt = epochMs;
-    persistFields('routerLastRunAt');
+    return persistFields('routerLastRunAt');
 }
 
 export function persistMapUpdaterLastRunWatermark(length) {
     getSettings().mapUpdaterLastRunChatLength = length;
-    persistFields('mapUpdaterLastRunChatLength');
+    return persistFields('mapUpdaterLastRunChatLength');
 }
 
 export function persistMapUpdaterLastRunTimestamp(epochMs = Date.now()) {
     getSettings().mapUpdaterLastRunAt = epochMs;
-    persistFields('mapUpdaterLastRunAt');
-}
-
-export function persistMapUpdaterState() {
-    persistFields(MAP_UPDATER_FIELDS);
+    return persistFields('mapUpdaterLastRunAt');
 }
 
 export function persistMapEvolutionState() {
-    persistFields(MAP_EVOLUTION_FIELDS);
+    return persistFields(MAP_EVOLUTION_FIELDS);
 }
 
 export function persistRelationshipState(chatId = getActiveChatId()) {
-    persistFields(RELATIONSHIP_FIELDS, chatId);
+    return persistFields(RELATIONSHIP_FIELDS, chatId);
 }
 
 export function persistQuestState(chatId = getActiveChatId()) {

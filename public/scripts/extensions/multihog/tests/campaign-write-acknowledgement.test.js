@@ -1,0 +1,32 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { write } = vi.hoisted(() => ({ write: vi.fn() }));
+vi.mock('../src/state/sqlite-state-store.js', async importOriginal => ({
+    ...await importOriginal(),
+    saveCampaignFields: write,
+}));
+
+import { persistVisualState, persistDungeonRevealState, persistMapUpdaterDirectSettings,
+    persistMapEvolutionState, persistRelationshipState } from '../src/state/chat-persistence.js';
+
+describe('campaign feature write acknowledgements', () => {
+    beforeEach(() => { write.mockReset(); });
+
+    it.each([persistVisualState, persistDungeonRevealState, persistMapUpdaterDirectSettings,
+        persistMapEvolutionState, persistRelationshipState])('returns the actual pending write for %s', async save => {
+        let acknowledge;
+        const pending = new Promise(resolve => { acknowledge = resolve; });
+        write.mockReturnValue(pending);
+        const result = save();
+        expect(result).toBe(pending);
+        acknowledge();
+        await result;
+    });
+
+    it.each([persistVisualState, persistDungeonRevealState, persistMapUpdaterDirectSettings,
+        persistMapEvolutionState, persistRelationshipState])('does not conceal an awaited failure for %s', async save => {
+        const error = new Error('Database write rejected');
+        write.mockRejectedValue(error);
+        await expect(save()).rejects.toBe(error);
+    });
+});

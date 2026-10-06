@@ -1,6 +1,6 @@
+import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS, campaignComponentForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
-import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     findLatestDungeonLocation,
@@ -36,18 +36,12 @@ function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-function runtimeSettings(repository, chatId) {
-    return Object.assign(buildDefaultSettings(), ...[
-        MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
-        MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG,
+function runtimeSettings(repository, run) {
+    return generationSettings(repository, run, [
         MULTIHOG_COMPONENTS.TRACKER,
         MULTIHOG_COMPONENTS.SCHEDULER,
         MULTIHOG_COMPONENTS.MAP,
-    ].map(component => asObject(repository.getComponent(
-        component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? 'global' : 'campaign',
-        component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? 'current' : chatId,
-        component,
-    ).value)));
+    ]);
 }
 
 function complete(repository, job, output) {
@@ -141,7 +135,7 @@ function promptFor(site, settings, messages, currentLocation, currentTime, lastL
 /** Advance every due mapped site selected for this turn and persist its per-site clock. */
 export async function executeMapEvolutionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
-    const settings = runtimeSettings(repository, run.chatId);
+    const settings = runtimeSettings(repository, run);
     if (settings.mapEvolutionEnabled === false || settings.routerEnabled === false) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }

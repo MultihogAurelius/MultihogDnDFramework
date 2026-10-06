@@ -1,10 +1,10 @@
+import { generationSettings } from './generation-settings.js';
 /**
  * Server-owned CreateAreaMap: topology + assets via provider-dispatch, then
  * persist into the Locations book. Does not import router.js or llm-client.js.
  */
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
-import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     canonicalizeReciprocalConnectionDetails,
@@ -69,12 +69,10 @@ function text(value) {
     return String(value || '').trim();
 }
 
-function architectSettings(repository, chatId) {
-    const defaults = buildDefaultSettings();
-    const global = asObject(repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
-    const campaign = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value);
-    const tracker = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.TRACKER).value);
-    return { ...defaults, ...global, ...campaign, ...tracker };
+function architectSettings(repository, run) {
+    return generationSettings(repository, run, [
+        MULTIHOG_COMPONENTS.TRACKER,
+    ]);
 }
 
 function mapArchitectFailure(message) {
@@ -344,7 +342,7 @@ export async function executeCreateAreaMapTool(rawArgs, context = {}) {
 async function runCreateAreaMap(rawArgs, context) {
     const { repository, chats, lore, provider, directories, readSecret, run, job } = context;
     if (!run) throw mapArchitectFailure('CreateAreaMap requires an active Narrator run.');
-    const settings = architectSettings(repository, run.chatId);
+    const settings = architectSettings(repository, run);
     if (!isLocationMappingEnabled(settings)) {
         throw mapArchitectFailure('Persistent Maps is disabled in Components. No map was generated or saved.');
     }
@@ -503,7 +501,7 @@ async function runCreateAreaMap(rawArgs, context) {
     if (!completedMap) {
         throw mapArchitectFailure(`The architect produced valid topology but could not place valid contents after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(placementIssues)}`);
     }
-    if (!isLocationMappingEnabled(architectSettings(repository, run.chatId))) {
+    if (!isLocationMappingEnabled(architectSettings(repository, run))) {
         throw mapArchitectFailure('Persistent Maps was disabled while the map was being generated. Nothing was saved.');
     }
 

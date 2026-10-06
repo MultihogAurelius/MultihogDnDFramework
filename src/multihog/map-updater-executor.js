@@ -1,6 +1,6 @@
+import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
-import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     extractFooterLocation,
@@ -44,14 +44,12 @@ function text(value) {
     return String(value || '').trim();
 }
 
-export function mapUpdaterSettings(repository, chatId) {
-    const defaults = buildDefaultSettings();
-    const global = asObject(repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
-    const campaign = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value);
-    const tracker = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.TRACKER).value);
-    const scheduler = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER).value);
-    const map = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.MAP).value);
-    return { ...defaults, ...global, ...campaign, ...tracker, ...scheduler, ...map };
+export function mapUpdaterSettings(repository, run) {
+    return generationSettings(repository, run, [
+        MULTIHOG_COMPONENTS.TRACKER,
+        MULTIHOG_COMPONENTS.SCHEDULER,
+        MULTIHOG_COMPONENTS.MAP,
+    ]);
 }
 
 function isMapUpdaterNoop(value) {
@@ -311,13 +309,12 @@ async function runOccupancyPass({
         if (isMapUpdaterNoop(parsed.value) || !text(lastOutput)) {
             return { ok: true, noop: true, siteRoot: loadedContext.siteRoot, stamp: !deferWatermark };
         }
-        const config = asObject(repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value);
         const committed = commitDungeonMapTransaction({
             lore,
             context: loadedContext,
             transaction: parsed.value,
             currentTime,
-            scopeId: String(config.lorebookScopeId || run.chatId),
+            scopeId: String(settings.lorebookScopeId || run.chatId),
         });
         if (!committed.ok) {
             lastIssues = committed.errors || [{ code: 'MAP_COMMIT_FAILED', path: 'map', hint: 'Persistence rejected the transaction.' }];
@@ -356,7 +353,7 @@ export async function executeMapUpdaterJob({
 }) {
     const run = getJobGenerationRun(repository, job);
     if (run.status === 'aborted') return { status: 'aborted' };
-    const settings = mapUpdaterSettings(repository, run.chatId);
+    const settings = mapUpdaterSettings(repository, run);
     if (settings.mapUpdaterEnabled === false) return completeSkip(repository, job, 'disabled');
     if (!isLocationMappingEnabled(settings)) return completeSkip(repository, job, 'location_mapping_off');
     const generationProfile = generationProfileFor(run, MAP_UPDATER_JOB_KIND);

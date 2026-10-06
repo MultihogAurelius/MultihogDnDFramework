@@ -109,6 +109,25 @@ describe('server-owned State Tracker execution', () => {
         expect(composed.messages[0].role).toBe('system');
     });
 
+    test('keeps queued prompt policy while reading newly committed Tracker state', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG,
+            expectedRevision: 0, mutationId: 'original-tracker-policy',
+            operations: [{ type: 'set', path: 'systemPromptTemplate', value: 'Original immutable Tracker instruction' }] });
+        const queued = finalizeTurn();
+        const global = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG,
+            expectedRevision: global.revision, mutationId: 'new-tracker-policy',
+            operations: [{ type: 'set', path: 'systemPromptTemplate', value: 'Instruction for future turns only' }] });
+        const tracker = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+            expectedRevision: tracker.revision, mutationId: 'new-committed-state',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nDay 1, 07:00\n[/TIME]' }] });
+        const composed = composeStateTrackerMessages(multihog, chats, multihog.getGenerationRun(queued.runId));
+        expect(composed.messages[0].content).toBe('Original immutable Tracker instruction');
+        expect(composed.messages[1].content).toContain('Day 1, 07:00');
+        expect(composed.messages[1].content).not.toContain('Day 1, 06:00');
+    });
+
     test('merges changed memo sections after Narrator finalize', async () => {
         const capture = {};
         const queued = finalizeTurn();

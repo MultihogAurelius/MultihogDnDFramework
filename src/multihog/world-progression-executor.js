@@ -1,6 +1,6 @@
+import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
-import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/world-progression-prompt.js';
 import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { stripDungeonMapSection } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -16,16 +16,12 @@ function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-function settingsFor(repository, chatId) {
-    const defaults = buildDefaultSettings();
-    const parts = [
-        repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value,
-        repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value,
-        repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.TRACKER).value,
-        repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER).value,
-        repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.MAP).value,
-    ];
-    return Object.assign(defaults, ...parts.map(asObject));
+function settingsFor(repository, run) {
+    return generationSettings(repository, run, [
+        MULTIHOG_COMPONENTS.TRACKER,
+        MULTIHOG_COMPONENTS.SCHEDULER,
+        MULTIHOG_COMPONENTS.MAP,
+    ]);
 }
 
 function currentTime(settings) {
@@ -74,7 +70,7 @@ function recentNarrative(chats, run, lookback) {
 /** Generate one due location-centric macro report and persist it as WORLD lore. */
 export async function executeWorldProgressionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
-    const settings = settingsFor(repository, run.chatId);
+    const settings = settingsFor(repository, run);
     if (!settings.worldProgressionEnabled || settings.routerEnabled === false) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }

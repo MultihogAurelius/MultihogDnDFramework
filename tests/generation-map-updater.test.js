@@ -252,6 +252,30 @@ describe('server-owned Map Updater execution', () => {
             .toMatchObject({ mapUpdaterLastSiteRoot: SITE });
     });
 
+    test('does not redirect map mutations when the campaign scope changes during the provider call', async () => {
+        seedLocationsBook();
+        const queued = finalizeTurn();
+        let changed = false;
+        const provider = { async *dispatch(request) {
+            const occupancy = request.messages.some(message => String(message.content).includes('UPDATE THE ATTACHED MAP'));
+            if (occupancy && !changed) {
+                changed = true;
+                commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+                    { type: 'set', path: 'lorebookScopeId', value: 'future-scope' },
+                ], 'scope-change-during-provider');
+            }
+            yield { type: 'delta', text: occupancy ? JSON.stringify(OCCUPANCY) : 'NO_CHANGES_DETECTED' };
+            yield { type: 'done', finishReason: 'stop' };
+        } };
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider }).waitForIdle();
+        expect(changed).toBe(true);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater').status).toBe('succeeded');
+        expect(mapDocument().areas[0].knowledge).toBe('VISITED');
+        expect(lore.listScopeBooks(chat.chatId)).toContain(`${PREFIX}_Locations`);
+        expect(lore.listHistory('future-scope')).toHaveLength(0);
+        expect(lore.listScopeBooks('future-scope')).toHaveLength(0);
+    });
+
     test('treats a noop occupancy pass as a successful no-op and stamps the watermark', async () => {
         seedLocationsBook();
         const queued = finalizeTurn();

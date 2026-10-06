@@ -1,6 +1,6 @@
+import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
-import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { MODULE_BOOK_CATEGORY } from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 import { buildKeyringText, isConcatenatedNameDump } from '../../public/scripts/extensions/multihog/src/state/lorebook-keyring.js';
 import { formatAgentChatLogFromIndex } from '../../public/scripts/extensions/multihog/memo-processor.js';
@@ -16,13 +16,11 @@ function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-function runtimeSettings(repository, chatId) {
-    const defaults = buildDefaultSettings();
-    const global = asObject(repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
-    const campaign = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value);
-    const tracker = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.TRACKER).value);
-    const scheduler = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER).value);
-    return { ...defaults, ...global, ...campaign, ...tracker, ...scheduler };
+function runtimeSettings(repository, run) {
+    return generationSettings(repository, run, [
+        MULTIHOG_COMPONENTS.TRACKER,
+        MULTIHOG_COMPONENTS.SCHEDULER,
+    ]);
 }
 
 function enabledCategories(settings) {
@@ -222,7 +220,7 @@ function stampWatermark(repository, run, job, messages) {
 /** Run one scheduled, server-owned Lorebook Agent pass with the complete inactive keyring. */
 export async function executeLorebookAgentJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
-    const settings = runtimeSettings(repository, run.chatId);
+    const settings = runtimeSettings(repository, run);
     const messages = chats.getChat(run.chatId).messages || [];
     if (settings.routerEnabled === false) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'disabled' } });

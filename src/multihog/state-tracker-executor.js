@@ -1,3 +1,4 @@
+import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
@@ -28,12 +29,11 @@ function text(value) {
     return String(value || '').trim();
 }
 
-function trackerSettings(repository, chatId, trackerDocument) {
-    const global = asObject(repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
-    const campaign = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value);
-    const tracker = asObject(trackerDocument.value);
-    const scheduler = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER).value);
-    return hydrateRuntimeView({ ...global, ...campaign, ...tracker, ...scheduler });
+function trackerSettings(repository, run) {
+    return hydrateRuntimeView(generationSettings(repository, run, [
+        MULTIHOG_COMPONENTS.TRACKER,
+        MULTIHOG_COMPONENTS.SCHEDULER,
+    ]));
 }
 
 function turnLines(chats, run) {
@@ -49,7 +49,7 @@ function turnLines(chats, run) {
 
 export function composeStateTrackerMessages(repository, chats, run) {
     const trackerDocument = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
-    const settings = trackerSettings(repository, run.chatId, trackerDocument);
+    const settings = trackerSettings(repository, run);
     const prepared = reconcileTrackerMemo(text(settings.currentMemo), settings.quests || [], { checkDeadlines: true });
     const currentMemo = prepared.memo;
     const modulesText = buildModulesInstructionText(settings);

@@ -2,6 +2,7 @@ import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
 import { stripRetiredConnections } from '../../../../multihog/configuration-policy.js';
+import { hydrateRuntimeView } from './state-hydration.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
 import { CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord } from './chat-setup.js';
 import {
@@ -32,7 +33,7 @@ const RETIRED_LOCAL_KEYS = Object.freeze([
     'rpg_tracker_realtime_visualization_disabled', 'rpg_tracker_companion_by_chat_v1',
 ]);
 
-let runtimeSettings = {};
+let runtimeSettings = hydrateRuntimeView({});
 let activeCampaignId = '';
 let globalRevision = 0;
 let globalValue = {};
@@ -440,6 +441,7 @@ export async function initializeSqliteStateStore(options) {
     delete runtime.chatStateProjectionOwner;
     applyCampaignState(runtime, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) },
         data.global.value?.cyoaVisualConfig);
+    hydrateRuntimeView(runtime, { browserUi: true });
     if (!runtime.lorebookScopeId) runtime.lorebookScopeId = requestedChatId;
     await loadLoreScope(runtime);
     runtimeSettings = runtime;
@@ -819,6 +821,7 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     await loadLoreScope(next);
     if (epoch !== campaignLoadEpoch) return false;
     applyCampaignState(runtimeSettings, next, globalValue.cyoaVisualConfig);
+    hydrateRuntimeView(runtimeSettings);
     applyLoreScope(runtimeSettings, { value: next, revision: next.__lorebookScopeRevision });
     activeCampaignId = id;
     campaignValues = Object.fromEntries(Object.entries(data.campaign || {})
@@ -932,6 +935,7 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     }
     if (globalChanged) {
         const next = applyTopLevelOverrides(defaults, data.global.value || {});
+        hydrateRuntimeView(next);
         const excluded = new Set([...CAMPAIGN_STATE_KEYS, ...LORE_SCOPE_STATE_KEYS, ...BROWSER_UI_STATE_KEYS,
             ...NORMALIZED_HISTORY_STATE_KEYS, 'factoryVersion', 'customizedPaths']);
         for (const key of new Set([...Object.keys(globalValue), ...Object.keys(next)])) {

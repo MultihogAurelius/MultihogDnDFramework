@@ -13,6 +13,7 @@ import {
 } from '../src/state/lorebook-prompt-templates.js';
 import { getSettings } from '../src/state/settings.js';
 import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 
 describe('Lorebook prompt templates', () => {
     it('reset field lists include only the selected mode and its shared fragments', () => {
@@ -31,6 +32,7 @@ describe('Lorebook prompt templates', () => {
         for (const key of Object.keys(runtime)) {
             delete runtime[key];
         }
+        hydrateRuntimeView(runtime);
     });
 
     it('removes empty spacer lines from every shipped Lorebook prompt', () => {

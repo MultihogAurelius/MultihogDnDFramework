@@ -8,6 +8,7 @@ vi.mock('../portrait-storage.js', () => ({
 
 import { getSettings } from '../state-manager.js';
 import { CAMPAIGN_STATE_KEYS, getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 import { renderMemoAsCards, renderTabModeView } from '../renderer.js';
 import {
     buildDisplayGroupRenderPlan,
@@ -49,6 +50,7 @@ beforeEach(() => {
     const runtime = getRuntimeSettings();
     for (const key of Object.keys(runtime)) delete runtime[key];
     localStorage.clear();
+    hydrateRuntimeView(runtime);
 });
 
 describe('Display Groups BETA safety and planning', () => {

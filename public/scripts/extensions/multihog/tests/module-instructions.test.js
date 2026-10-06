@@ -14,10 +14,12 @@ import {
 import { testExtensionSettings } from './setup.js';
 import { DEFAULT_STOCK_PROMPTS } from '../constants.js';
 import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 
 beforeEach(() => {
     const runtime = getRuntimeSettings();
     for (const key of Object.keys(runtime)) delete runtime[key];
+    hydrateRuntimeView(runtime);
 });
 
 describe('module instruction builders', () => {
@@ -161,6 +163,7 @@ describe('getSettings fresh install', () => {
             mapEvolutionOnSiteIntervalHours: -3,
             mapEvolutionOnSiteIntervalMinutes: 80,
         });
+        hydrateRuntimeView(getRuntimeSettings());
         const settings = getSettings();
         expect(settings.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(settings.mapEvolutionIntervalHours).toBe(168);
@@ -276,6 +279,7 @@ describe('first-party lorebook prompt state', () => {
             },
         });
 
+        hydrateRuntimeView(getRuntimeSettings());
         const s = getSettings();
         expect(s.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(s.routerBasicSystemPromptTemplate).toBe('Rules end here.\n{{example}}');

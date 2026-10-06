@@ -20,6 +20,7 @@ import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { applyVariantDerivedState, inheritVariantEffect } from '../multihog/variant-effects.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
+import { queuePostTurnPipeline } from '../multihog/post-turn-pipeline.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1645,36 +1646,8 @@ export class ChatStateRepository {
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     lease_token = NULL, lease_expires_at = NULL, error_json = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId: selected.variant_id }), now, now, job.id);
-                const pipeline = [
-                    ['map-and-relationships', [job.id], 1],
-                    ['keyword-activation', [], 1],
-                    ['state-tracker', [], 1],
-                    ['combat-rng', [], 1],
-                    ['map-updater', [], 1],
-                    ['world-progression', [], 1],
-                    ['map-evolution', [], 1],
-                    ['lorebook-agent', [], 1],
-                    ['world-progression-recheck', [], 1],
-                ];
-                const jobIds = {};
-                for (const [kind] of pipeline) jobIds[kind] = crypto.randomUUID();
-                const dependencies = {
-                    'map-and-relationships': [job.id],
-                    'keyword-activation': [jobIds['map-and-relationships']],
-                    'state-tracker': [jobIds['keyword-activation']],
-                    'combat-rng': [jobIds['state-tracker']],
-                    'map-updater': [jobIds['combat-rng']],
-                    'world-progression': [jobIds['combat-rng']],
-                    'map-evolution': [jobIds['combat-rng']],
-                    'lorebook-agent': [jobIds['map-updater'], jobIds['world-progression'], jobIds['map-evolution']],
-                    'world-progression-recheck': [jobIds['lorebook-agent']],
-                };
-                const insertJob = this.database.prepare(`INSERT INTO multihog_generation_jobs(
-                    id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,
-                    payload_json, attempt_count, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, '{}', 0, ?, ?)`);
-                for (const [kind, , required] of pipeline) insertJob.run(jobIds[kind], runId, chat.id, kind, required,
-                    json(dependencies[kind]), run.input_revisions_json, now, now);
+                const jobIds = queuePostTurnPipeline(this.database, { runId, chatId: chat.id,
+                    inputRevisions: run.input_revisions_json, predecessorJobId: job.id, now });
                 this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming',
                     selected_variant_id = ?, draft_id = NULL, updated_at = ? WHERE id = ?`)
                     .run(selected.variant_id, now, runId);

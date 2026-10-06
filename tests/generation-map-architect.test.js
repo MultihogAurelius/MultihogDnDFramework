@@ -220,6 +220,38 @@ describe('server-owned CreateAreaMap tool', () => {
         });
     }
 
+    test('creates a scoped map without a campaign prefix in the actual Narrator tool loop', async () => {
+        const queued = queue();
+        await worker().waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator').status).toBe('succeeded');
+        expect(lore.listScopeBooks(chat.chatId)).toEqual(['Locations']);
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual(expect.arrayContaining([
+            expect.objectContaining({ category: 'LOC', label: SITE }),
+        ]));
+    });
+
+    test('missing public description never falls back to private map-generation guidance', async () => {
+        const queued = queue();
+        const capture = {};
+        const scripted = scriptedArchitectProvider(capture);
+        const provider = { async *dispatch(request) {
+            for await (const event of scripted.dispatch(request)) {
+                if (event.type === 'tool_call') {
+                    const args = JSON.parse(event.arguments); delete args.brief_description;
+                    args.prompt = 'PRIVATE SECRET: the cellar belongs to the hidden cult.';
+                    yield { ...event, arguments: JSON.stringify(args) };
+                } else yield event;
+            }
+        } };
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider }).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator').status).toBe('succeeded');
+        const toolResponse = capture.requests.find(request => request.messages.some(message => message.role === 'tool'));
+        expect(toolResponse.messages.at(-1).content).toContain('brief_description are required');
+        expect(toolResponse.messages.at(-1).content).not.toContain('PRIVATE SECRET');
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(capture.requests.some(request => blob(request).includes('CREATE ONE PRIVATE TOPOLOGY'))).toBe(false);
+    });
+
     test('returns a private error and writes no lore when location mapping is off', async () => {
         seedPrefix();
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [{

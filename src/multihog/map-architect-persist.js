@@ -3,6 +3,7 @@
  * optional host SUB* gateway through LorebookRepository. Does not import router.js.
  */
 
+import crypto from 'node:crypto';
 import {
     applyMappedSiteLocationCore,
     attachDungeonMapToLocationEntry,
@@ -10,6 +11,7 @@ import {
     dungeonSiteRootsMatch,
     getDungeonMapAttachment,
     mappedSiteBoilerplateCore,
+    normalizeDungeonLabel,
     normalizeMapSiteKind,
     parseDungeonMapDocument,
     replaceDungeonMapSection,
@@ -24,6 +26,7 @@ import {
     stampHostedPeerDocument,
 } from '../../public/scripts/extensions/multihog/map-hosting.js';
 import { getEntryReference } from '../../public/scripts/extensions/multihog/src/state/lorebook-identifiers.js';
+import { MultihogStateError } from './errors.js';
 import { campaignLocationsBookName } from './dungeon-map-context.js';
 
 function asObject(value) {
@@ -58,8 +61,6 @@ function findEntryByReference(bookName, entries, entryId) {
     if (!wanted) return null;
     for (const [uid, entry] of Object.entries(entries || {})) {
         if (getEntryReference(bookName, uid, entry) === wanted) return { uid, entry };
-        if (String(uid) === wanted) return { uid, entry };
-        if (wanted.endsWith(`::${uid}`)) return { uid, entry };
     }
     return null;
 }
@@ -94,24 +95,43 @@ function nextEntryUid(entries) {
 }
 
 /**
- * Sites currently mapped in the campaign Locations book, for attachTo resolution.
+ * Exact scoped map catalog across mutable, human-readable book names.
  */
-export function loadArchitectSites(lore, prefix) {
-    const bookName = campaignLocationsBookName(prefix);
-    if (!bookName || !lore) return { bookName: '', sites: {}, book: null };
-    const listed = lore.listBooks().find(book => String(book.name || '').toLowerCase() === bookName.toLowerCase());
-    const data = listed ? lore.getBook(listed.name) : null;
-    if (!data?.entries) return { bookName, sites: {}, book: null };
-    return {
-        bookName: listed.name,
-        sites: buildDungeonSitesFromLocationEntries(data.entries, listed.name),
-        book: { name: listed.name, revision: Number(listed.revision), data },
-    };
+export function loadArchitectSites(lore, scopeId, preferredName = 'Locations') {
+    if (!lore || !scopeId) throw new Error('Map Architect requires an immutable lore scope.');
+    const books = {};
+    const sites = {};
+    const roots = new Set();
+    for (const name of lore.listScopeBooks(scopeId)) {
+        const data = lore.getBook(name);
+        books[name] = { name, revision: lore.getBookRevision(name), data };
+        for (const entry of Object.values(data.entries)) {
+            const attachment = getDungeonMapAttachment(entry);
+            if (!attachment) continue;
+            const root = normalizeDungeonLabel(entry.comment || attachment.siteRoot);
+            if (roots.has(root)) throw new MultihogStateError('More than one scoped map has this canonical site name.',
+                'MAP_SITE_AMBIGUOUS', 409);
+            roots.add(root);
+        }
+        for (const [key, site] of Object.entries(buildDungeonSitesFromLocationEntries(data.entries, name))) {
+            if (sites[key]) throw new MultihogStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
+            sites[key] = { ...site, bookName: name };
+        }
+    }
+    const locationBooks = lore.catalog({ scopeId }).filter(row => row.category === 'LOC').map(row => row.book);
+    let bookName = locationBooks[0] || preferredName;
+    if (!books[bookName]) {
+        const names = new Set(lore.listBooks().map(book => book.name.toLowerCase()));
+        const base = bookName;
+        let suffix = 2;
+        while (names.has(bookName.toLowerCase())) bookName = base + ' (' + suffix++ + ')';
+    }
+    return { bookName, sites, books, book: books[bookName] || null };
 }
 
 /**
- * Attach a validated architect document to `{prefix}_Locations`. Existing maps
- * win. Nested attachTo writes the host SUB* gateway in the same book replace.
+ * Commit only affected scoped entries. Host, child and descendant edits may
+ * span books, but share one revision-checked lore transaction.
  */
 export function persistArchitectMap({
     lore,
@@ -123,19 +143,25 @@ export function persistArchitectMap({
     hostContext = null,
     scopeId = '',
     settings = {},
+    inspected,
 }) {
     const requestedSite = text(siteRoot);
     const site = text(hostContext?.peerSite || requestedSite);
-    const bookName = campaignLocationsBookName(prefix);
-    if (!bookName) throw new Error('No campaign prefix is available for the Locations lorebook.');
+    const snapshot = inspected || loadArchitectSites(lore, scopeId, campaignLocationsBookName(prefix) || 'Locations');
+    const allBooks = Object.fromEntries(Object.entries(snapshot.books).map(([name, book]) => [name, clone(book.data)]));
+    const matchingRoots = Object.values(snapshot.sites).filter(row => dungeonSiteRootsMatch(row.siteRoot, site)
+        || (hostContext && dungeonSiteRootsMatch(row.siteRoot, requestedSite)));
+    if (matchingRoots.length > 1) throw new MultihogStateError('The requested map name is ambiguous.', 'MAP_SITE_AMBIGUOUS', 409);
+    const hostBook = hostContext ? Object.entries(allBooks).find(([name, book]) =>
+        findEntryByReference(name, book.entries, hostContext.hostEntryId))?.[0] : null;
+    const bookName = matchingRoots[0]?.bookName || hostBook || snapshot.bookName;
     if (!requestedSite || !site) throw new Error('Map Architect requires an exact site root.');
     if (hostContext && Number(hostContext.peerDepth) > MAX_HOSTED_MAP_DEPTH) {
         throw new Error(`Nested maps are limited to ${MAX_HOSTED_MAP_DEPTH} mapped levels.`);
     }
 
-    const listed = lore.listBooks().find(book => String(book.name || '').toLowerCase() === bookName.toLowerCase());
-    const loaded = listed ? lore.getBook(listed.name) : null;
-    const bookData = loaded ? clone(loaded) : emptyLocationsBook(bookName);
+    const bookData = allBooks[bookName] || emptyLocationsBook(bookName);
+    allBooks[bookName] = bookData;
     bookData.entries = asObject(bookData.entries);
 
     let rootEntry = findArchitectMapEntry(bookData.entries, site, requestedSite, hostContext);
@@ -172,7 +198,7 @@ export function persistArchitectMap({
             addMemo: true,
             order: Number(settings.routerDefaultOrder) || 100,
             position: Number(settings.routerDefaultPosition) || 0,
-            disable: true,
+            disable: false,
             probability: 100,
             useProbability: false,
             depth: Number(settings.routerDefaultDepth) || 4,
@@ -189,7 +215,7 @@ export function persistArchitectMap({
         : clone(mapDocument);
 
     if (hostContext) {
-        const hostRow = findEntryByReference(bookName, bookData.entries, hostContext.hostEntryId);
+        const hostRow = hostBook ? findEntryByReference(hostBook, allBooks[hostBook].entries, hostContext.hostEntryId) : null;
         const hostEntry = hostRow?.entry;
         const hostAttachment = getDungeonMapAttachment(hostEntry);
         if (!hostEntry || !hostAttachment || String(hostEntry.comment || '').trim() !== hostContext.hostSite) {
@@ -215,9 +241,14 @@ export function persistArchitectMap({
         }
         persistedDocument.site = site;
         persistedDocument = stampHostedPeerDocument(persistedDocument, hostDocument, hostAsset);
-        reparentHostedLocationEntries(bookData.entries, rootEntry, site, requestedSite);
+        const locationIds = new Set(lore.catalog({ scopeId }).filter(row => row.category === 'LOC').map(row => row.id));
+        const scopedEntries = Object.fromEntries(Object.entries(allBooks).flatMap(([name, book]) =>
+            Object.entries(book.entries)
+                .filter(([uid, entry]) => entry === rootEntry || getDungeonMapAttachment(entry)
+                    || locationIds.has(getEntryReference(name, uid, entry)))
+                .map(([uid, entry]) => [name + '/' + uid, entry])));
+        reparentHostedLocationEntries(scopedEntries, rootEntry, site, requestedSite);
         hostEntry.content = replaceDungeonMapSection(hostEntry.content, serializeDungeonMapDocument(hostDocument));
-        hostEntry.disable = true;
     }
 
     if (existingAttachment) {
@@ -234,23 +265,35 @@ export function persistArchitectMap({
             throw new Error(`Could not attach the generated map to "${site}".`);
         }
     }
-    rootEntry.disable = true;
 
-    lore.replaceBook(bookName, bookData, {
-        expectedRevision: listed ? lore.getBookRevision(listed.name) : 0,
-        scopeId: String(scopeId || ''),
-    });
-    const saved = lore.getBook(bookName);
-    const savedUid = Object.keys(asObject(saved?.entries)).find(uid => {
-        const entry = saved.entries[uid];
-        return entry === rootEntry
-            || Number(entry?.uid) === Number(rootEntry.uid)
-            || dungeonSiteRootsMatch(String(entry?.comment || ''), site);
-    });
-    const savedEntry = saved?.entries?.[savedUid] || rootEntry;
+    const operations = [];
+    const expectedBookRevisions = {};
+    let createdRoot = null;
+    for (const [name, book] of Object.entries(allBooks)) {
+        const original = snapshot.books[name];
+        for (const [uid, entry] of Object.entries(book.entries)) {
+            const before = original?.data.entries[uid];
+            if (before && JSON.stringify(before) === JSON.stringify(entry)) continue;
+            expectedBookRevisions[name] = original?.revision || 0;
+            if (!before) {
+                if (entry === rootEntry) createdRoot = operations.length;
+                operations.push({ op: 'create', book: name, entry, category: 'LOC' });
+            } else {
+                const id = getEntryReference(name, uid, before);
+                if (before.content !== entry.content) operations.push({ op: 'replace', id, content: entry.content });
+                operations.push({ op: 'patch', id, label: entry.comment, keys: entry.key, secondaryKeys: entry.keysecondary, extensions: entry.extensions });
+            }
+        }
+    }
+    const scope = lore.getScopeState(scopeId);
+    const result = lore.commitEntries({ scopeId, mutationId: crypto.randomUUID(), operations,
+        expectedScopeRevision: scope.revision, expectedBookRevisions,
+        scopeState: { ...scope.value, campaignBooks: [...new Set([...(scope.value.campaignBooks || []), ...Object.keys(allBooks)])] } });
+    const entryId = createdRoot === null ? getEntryReference(bookName, rootEntry.uid, rootEntry)
+        : result.created.find(item => item.operationIndex === createdRoot)?.id;
     return {
         bookName,
-        entryId: getEntryReference(bookName, savedUid || rootEntry.uid, savedEntry),
+        entryId,
         created: !existingAttachment,
         existing: !!existingAttachment,
         document: persistedDocument,

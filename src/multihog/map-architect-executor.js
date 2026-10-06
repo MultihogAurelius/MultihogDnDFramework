@@ -116,12 +116,6 @@ function threatBrief(threat, kind) {
     }[threat] || 'Threat is site danger, not party level.';
 }
 
-function legacyBriefDescription(prompt, site) {
-    const value = String(prompt || '').replace(/\s+/g, ' ').trim();
-    if (!value) return `${site} is a mapped site.`;
-    return value.match(/^.*?[.!?](?:\s|$)/)?.[0]?.trim() || value;
-}
-
 function findExistingArchitectSite(sites, requestedSite, hostContext = null) {
     const records = Object.values(sites || {});
     if (!hostContext) {
@@ -355,23 +349,19 @@ async function runCreateAreaMap(rawArgs, context) {
     const args = {
         site: text(rawArgs?.site),
         entrance: text(rawArgs?.entrance),
-        prompt: text(rawArgs?.prompt || rawArgs?.premise),
-        briefDescription: text(rawArgs?.brief_description || rawArgs?.briefDescription),
+        prompt: text(rawArgs?.prompt),
+        briefDescription: text(rawArgs?.brief_description),
         kind: normalizeMapSiteKind(rawArgs?.kind),
         scale: text(rawArgs?.scale || 'MEDIUM').toUpperCase(),
         threat: normalizeMapSiteThreat(rawArgs?.threat, defaultMapSiteThreat(rawArgs?.kind)),
         attachTo: normalizeMapAttachment(rawArgs?.attachTo),
     };
-    if (!args.site || !args.entrance || !args.prompt) {
-        throw mapArchitectFailure('site, entrance, and prompt are required. Establish those facts before a later attempt.');
+    if (!args.site || !args.entrance || !args.prompt || !args.briefDescription) {
+        throw mapArchitectFailure('site, entrance, prompt, and brief_description are required. Establish those facts before a later attempt.');
     }
-    if (!args.briefDescription) args.briefDescription = legacyBriefDescription(args.prompt, args.site);
     if (!['SMALL', 'MEDIUM', 'LARGE'].includes(args.scale)) args.scale = 'MEDIUM';
-    if (!text(settings.routerCampaignPrefix)) {
-        throw mapArchitectFailure('No campaign prefix is available, so there is no safe Locations lorebook target. Nothing was generated or saved.');
-    }
-
-    const loaded = loadArchitectSites(lore, settings.routerCampaignPrefix);
+    const loaded = loadArchitectSites(lore, settings.lorebookScopeId || run.chatId,
+        settings.routerCampaignPrefix ? `${settings.routerCampaignPrefix}_Locations` : 'Locations');
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const currentLocation = findLatestDungeonLocation(messages);
     const hostContext = resolveHostedCreationContext(loaded, currentLocation, args);
@@ -389,6 +379,7 @@ async function runCreateAreaMap(rawArgs, context) {
                 hostContext,
                 scopeId: String(settings.lorebookScopeId || run.chatId),
                 settings,
+                inspected: loaded,
             });
             return successResult(saved, args, hostContext);
         }
@@ -501,10 +492,6 @@ async function runCreateAreaMap(rawArgs, context) {
     if (!completedMap) {
         throw mapArchitectFailure(`The architect produced valid topology but could not place valid contents after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(placementIssues)}`);
     }
-    if (!isLocationMappingEnabled(architectSettings(repository, run))) {
-        throw mapArchitectFailure('Persistent Maps was disabled while the map was being generated. Nothing was saved.');
-    }
-
     const saved = persistArchitectMap({
         lore,
         prefix: settings.routerCampaignPrefix,
@@ -514,6 +501,7 @@ async function runCreateAreaMap(rawArgs, context) {
         hostContext,
         scopeId: String(settings.lorebookScopeId || run.chatId),
         settings,
+        inspected: loaded,
     });
     return successResult(saved, args, hostContext);
 }

@@ -3,7 +3,9 @@ import { getJobGenerationRun } from './derived-rebuild.js';
 import {
     syncDungeonRealityState,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
-import { extractStateTrackerRelationshipCommands } from '../../public/scripts/extensions/multihog/src/state/relationship-commands.js';
+import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
+import { shouldProcessRegexRelationshipUpdates } from '../../public/scripts/extensions/multihog/src/state/relationship-prompts.js';
+import { buildRelationshipEffects, extractNarratorRelationshipCommands } from './relationship-effects.js';
 
 export const DETERMINISTIC_POST_TURN_KINDS = Object.freeze([
     'map-and-relationships',
@@ -46,24 +48,7 @@ function scanText(user, assistant) {
     return [user?.mes, assistant?.mes].filter(Boolean).join('\n');
 }
 
-function applyRelationshipDeltas(values, commands, loreEntries) {
-    const next = { ...asObject(values) };
-    let applied = 0;
-    for (const command of commands) {
-        const npc = String(command.npc || '').trim().toLowerCase();
-        const entry = loreEntries.find(item => String(item.id).toLowerCase() === npc
-            || String(item.label || '').toLowerCase() === npc);
-        const id = entry?.id || command.npc;
-        if (!id) continue;
-        const current = { friendship: 0, affection: 0, ...asObject(next[id]) };
-        current[command.field] = Number(current[command.field] || 0) + command.delta;
-        next[id] = current;
-        applied++;
-    }
-    return { values: next, applied };
-}
-
-function executeMapAndRelationships({ repository, chats, lore, job, run }) {
+function executeMapAndRelationships({ repository, chats, lore, run }) {
     const { messages, assistant } = turnMessages(chats, run);
     const map = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.MAP);
     const existing = asObject(map.value.dungeonReality);
@@ -72,41 +57,45 @@ function executeMapAndRelationships({ repository, chats, lore, job, run }) {
     if (captured.changed && captured.state) {
         operations.push({ type: 'set', path: 'dungeonReality', value: captured.state });
     }
-    if (operations.length) {
-        repository.commitComponent({
-            scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.MAP,
-            expectedRevision: map.revision, mutationId: `post-turn-map:${job.id}`, operations,
-            variantId: run.selectedVariantId,
-        });
-    }
-
-    const { commands } = extractStateTrackerRelationshipCommands(String(assistant?.mes || ''));
+    const componentWrites = operations.length ? [{
+        component: MULTIHOG_COMPONENTS.MAP, expectedRevision: map.revision, operations,
+    }] : [];
+    // Use the policy frozen for this turn, not whatever configuration is visible now.
+    const components = run.promptSnapshot?.components || {};
+    const settings = hydrateRuntimeView({
+        ...asObject(components['global-config']?.value),
+        ...asObject(components['campaign-config']?.value),
+        ...asObject(components.tracker?.value),
+    });
+    const commands = extractNarratorRelationshipCommands(assistant?.mes);
     let relationshipApplied = 0;
-    if (commands.length) {
+    let unresolvedRelationships = [];
+    if (commands.length && shouldProcessRegexRelationshipUpdates(settings)) {
         const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
-        const catalog = lore?.catalog?.({ scopeId: run.chatId }) || [];
-        const applied = applyRelationshipDeltas(tracker.value.npcRelationshipValues, commands, catalog);
+        const catalog = lore?.catalog?.({ scopeId: settings.lorebookScopeId || run.chatId }) || [];
+        const applied = buildRelationshipEffects(tracker.value, commands, catalog, settings, 'narrator');
         relationshipApplied = applied.applied;
+        unresolvedRelationships = applied.unresolved;
         if (applied.applied) {
-            repository.commitComponent({
-                scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.TRACKER,
-                expectedRevision: tracker.revision, mutationId: `post-turn-rel:${job.id}`,
-                operations: [{ type: 'set', path: 'npcRelationshipValues', value: applied.values }],
-                variantId: run.selectedVariantId,
+            componentWrites.push({
+                component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: tracker.revision,
+                operations: applied.operations,
             });
         }
     }
-    return {
+    const output = {
         capturedMaps: Number(captured.capturedChunks || 0),
         mapChanged: Boolean(captured.changed),
         relationshipCommands: commands.length,
         relationshipApplied,
+        unresolvedRelationships,
         errors: captured.errors || [],
     };
+    return { output, componentWrites };
 }
 
-function executeKeywordActivation({ lore, chats, run, job }) {
-    if (!lore) return { matched: [], skipped: 'lore-repository-unavailable' };
+function executeKeywordActivation({ lore, chats, run }) {
+    if (!lore) return { output: { matched: [], skipped: 'lore-repository-unavailable' } };
     const config = run.promptSnapshot?.components?.['campaign-config']?.value
         || {};
     const scopeId = String(config.lorebookScopeId || run.chatId);
@@ -117,21 +106,16 @@ function executeKeywordActivation({ lore, chats, run, job }) {
     for (const entry of catalog) {
         if ((entry.keys || []).some(key => keywordHits(haystack, key))) matched.push(entry.id);
     }
-    if (!matched.length) return { matched: [], scopeId };
+    if (!matched.length) return { output: { matched: [], scopeId } };
     const current = lore.getScopeState(scopeId);
     const keywordActivatedKeys = [...new Set([
         ...(current.value.keywordActivatedKeys || []),
         ...matched,
     ])];
-    lore.saveScopeState({
-        scopeId,
-        mutationId: `keyword-activation:${job.id}`,
-        expectedRevision: current.revision,
-        state: { ...current.value, keywordActivatedKeys },
-        variantId: run.selectedVariantId,
-        chatId: run.chatId,
-    });
-    return { matched, scopeId, keywordActivatedKeys };
+    // No revision churn if every matching key is already present.
+    const scopeWrite = keywordActivatedKeys.length === (current.value.keywordActivatedKeys || []).length ? null
+        : { expectedRevision: current.revision, state: { ...current.value, keywordActivatedKeys } };
+    return { output: { matched, scopeId, keywordActivatedKeys }, scopeWrite };
 }
 
 function executeCombatRng({ repository, run }) {
@@ -150,10 +134,10 @@ export function executePostTurnJob({ repository, chats, lore, job }) {
         return executeMapAndRelationships({ repository, chats, lore, job, run });
     }
     if (job.kind === 'keyword-activation') {
-        return executeKeywordActivation({ lore, chats, run, job });
+        return executeKeywordActivation({ lore, chats, run });
     }
     if (job.kind === 'combat-rng') {
-        return executeCombatRng({ repository, run });
+        return { output: executeCombatRng({ repository, run }) };
     }
     throw new Error(`No server handler for post-turn job kind: ${job.kind}`);
 }

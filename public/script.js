@@ -1801,6 +1801,9 @@ export async function sendTextareaMessage({ inputText } = {}) {
     // message was sent from a character (not the user or the system).
     const hasProgrammaticInput = typeof inputText === 'string';
     const textareaText = hasProgrammaticInput ? inputText : String($('#send_textarea').val());
+    // Native chat commands are actions, not Narrator input. Execute them before
+    // profile resolution or queuing so failures cannot append command text as a turn.
+    if (generateType === 'normal' && await processCommands(textareaText)) return;
     const lastMessage = chat[chat.length - 1];
     if (power_user.continue_on_send &&
         !hasPendingFileAttachment() &&

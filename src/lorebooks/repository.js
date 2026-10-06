@@ -7,6 +7,7 @@ import { userStateDatabasePath } from '../user-state/paths.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { isSelectedVariantForChat, recordLoreEffect } from '../multihog/variant-effects.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
+import { sanitizeScopeState, writeScopeStateWithinTransaction } from './scope-state.js';
 
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -25,13 +26,6 @@ const RECEIPT_GLOBAL_RETENTION = 1000;
 const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const HISTORY_RETENTION = 5;
 const HISTORY_RETENTION_BYTES = 16 * 1024 * 1024;
-const SCOPE_LOG_RETENTION = 250;
-const SCOPE_LOG_RETENTION_BYTES = 1024 * 1024;
-const SCOPE_STATE_KEYS = Object.freeze([
-    'activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys',
-    'campaignBooks', 'routerLog',
-]);
-const SCOPE_ID_PATTERN = /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/;
 const PUBLIC_ID_PATTERN = /^([A-Z][A-Z0-9_]{0,31}):([1-9]\d*)$/;
 const LORE_RECOVERY_TABLES = Object.freeze([
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
@@ -54,25 +48,6 @@ function loreRecoveryTables(database) {
 
 function json(value) {
     return JSON.stringify(value ?? null);
-}
-
-function sanitizeScopeState(state) {
-    const source = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
-    const clean = {};
-    for (const key of SCOPE_STATE_KEYS) {
-        if (!Object.hasOwn(source, key)) continue;
-        if (key === 'campaignBooks') {
-            clean[key] = [...new Set((Array.isArray(source[key]) ? source[key] : [])
-                .map(value => String(value || '').trim().slice(0, 255)).filter(Boolean))].slice(0, 1024);
-        } else if (key === 'routerLog') {
-            clean[key] = structuredClone(Array.isArray(source[key]) ? source[key].slice(0, SCOPE_LOG_RETENTION) : []);
-            while (clean[key].length && Buffer.byteLength(json(clean[key])) > SCOPE_LOG_RETENTION_BYTES) clean[key].pop();
-        } else {
-            clean[key] = [...new Set((Array.isArray(source[key]) ? source[key] : [])
-                .map(value => String(value || '').trim()).filter(value => SCOPE_ID_PATTERN.test(value)))];
-        }
-    }
-    return clean;
 }
 
 function checksum(value) {
@@ -570,10 +545,7 @@ export class LorebookRepository {
     }
 
     #writeScopeStateWithinTransaction(scopeId, state, now) {
-        this.database.prepare(`INSERT INTO scope_state(scope_id, state_json, revision, updated_at)
-            VALUES (?, ?, 1, ?) ON CONFLICT(scope_id) DO UPDATE SET state_json = excluded.state_json,
-            revision = scope_state.revision + 1, updated_at = excluded.updated_at`)
-            .run(scopeId, json(sanitizeScopeState(state)), now);
+        writeScopeStateWithinTransaction(this.database, scopeId, state, now);
     }
 
     catalog({ scopeId = '', bookNames = [], excludeIds = [] } = {}) {

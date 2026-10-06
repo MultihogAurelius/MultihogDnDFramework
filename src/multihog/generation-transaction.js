@@ -9,7 +9,7 @@ const TABLES = Object.freeze([
     'multihog_stale_waivers', 'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_lifecycle_events',
     'chat_stream_drafts',
     'campaign_history', 'campaign_redo', 'history_blobs',
-    'entries', 'lorebooks',
+    'entries', 'lorebooks', 'scope_state',
     'multihog_generation_receipts', 'user_commit_ledger',
 ]);
 const MAX_RECEIPTS = 1_000;

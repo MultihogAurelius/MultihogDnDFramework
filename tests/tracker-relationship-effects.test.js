@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { buildRelationshipEffects } from '../src/multihog/relationship-effects.js';
+import { buildRelationshipEffects, extractNarratorRelationshipCommands } from '../src/multihog/relationship-effects.js';
 
 const catalog = [{ id: 'NPC:1', category: 'NPC', label: '[Active] Sera Venn', keys: ['Captain Venn'] },
     { id: 'NPC:2', category: 'NPC', label: 'Ser Holdyn', keys: ['Holdyn'] },
@@ -8,6 +8,14 @@ const commands = (npc, delta = 5, field = 'friendship') => [{ npc, delta, field 
 const settings = { npcRelationshipMax: 10 };
 
 describe('scoped Tracker relationship effects', () => {
+    test('parses the actual Narrator inline awards without inferring changes from prose', () => {
+        expect(extractNarratorRelationshipCommands('*(Friendship: Sera Venn +10 — saved her life)*\n'
+            + '*(Affection: Captain Venn -2)*\nFriendship grew. (Friendship: Nobody 7)\n'
+            + '[RELATIONS]\nfriendship+3 Missing\n[/RELATIONS]')).toEqual([
+            { field: 'friendship', npc: 'Sera Venn', delta: 10, reason: 'saved her life' },
+            { field: 'affection', npc: 'Captain Venn', delta: -2 },
+        ]);
+    });
     test.each(['NPC:1', 'Sera Venn', 'Captain Venn', 'Sera'])('resolves %s to an immutable NPC ID', npc => {
         const result = buildRelationshipEffects({}, commands(npc), catalog, settings, 'state_tracker', 100);
         expect(result.applied).toBe(1);

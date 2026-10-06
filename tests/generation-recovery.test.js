@@ -8,6 +8,7 @@ import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { executePostTurnJob } from '../src/multihog/post-turn-executor.js';
 import { MultihogMutationReuseError } from '../src/multihog/errors.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
@@ -53,6 +54,38 @@ describe('durable generation bookkeeping', () => {
         return chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'queue-turn', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
+
+    test('acknowledged keyword effects and job success survive primary corruption together', async () => {
+        const book = lore.replaceBook('NPCs', { entries: { 0: { uid: 0, comment: 'Mira', key: ['Mira'],
+            content: 'Ferry keeper.', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
+        const id = book.data.entries[0].extensions.multihogStableId;
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'keyword-recovery-finalize', payload: { mes: 'Mira welcomes you.', is_user: false } });
+        const map = multihog.claimNextJob({ kinds: ['map-and-relationships'] });
+        multihog.completeJob({ jobId: map.id, leaseToken: map.leaseToken,
+            ...executePostTurnJob({ repository: multihog, chats, lore, job: map }) });
+        await maintainRecoveryBases(chats);
+        const keyword = multihog.claimNextJob({ kinds: ['keyword-activation'] });
+        multihog.completeJob({ jobId: keyword.id, leaseToken: keyword.leaseToken,
+            ...executePostTurnJob({ repository: multihog, chats, lore, job: keyword }) });
+        const expected = lore.getScopeState(chat.chatId);
+        expect(expected.value.keywordActivatedKeys).toEqual([id]);
+        const effect = multihog.database.prepare('SELECT * FROM multihog_variant_effect_sets WHERE variant_id = ?')
+            .get(multihog.getGenerationRun(queued.runId).selectedVariantId);
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable keyword DB');
+        recoverUserStateDatabase(directories);
+        open();
+        expect(lore.getScopeState(chat.chatId)).toEqual(expected);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.id === keyword.id).status).toBe('succeeded');
+        expect(multihog.database.prepare('SELECT * FROM multihog_variant_effect_sets WHERE variant_id = ?')
+            .get(multihog.getGenerationRun(queued.runId).selectedVariantId)).toEqual(effect);
+        expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(multihog.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
 
     test.each(['beforeRedo', 'afterRedo', 'beforeCommit', 'afterCommit'])(
         'queue retries across %s retain exactly one user message, run, and draft', boundary => {

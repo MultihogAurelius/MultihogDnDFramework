@@ -74,6 +74,8 @@ describe('first-party runtime', () => {
         expect(core).toContain('createGenerationSession');
         expect(core).toContain("from './scripts/generation-client.js'");
         expect(send).toContain('submitThroughServerGeneration');
+        expect(send.indexOf('await processCommands(textareaText)')).toBeGreaterThan(-1);
+        expect(send.indexOf('await processCommands(textareaText)')).toBeLessThan(send.indexOf('submitThroughServerGeneration'));
         expect(core).toContain('chatCompletionSettings: oai_settings');
         expect(core).toContain('clearSendTextarea()');
         expect(core).toContain('showStopButton()');

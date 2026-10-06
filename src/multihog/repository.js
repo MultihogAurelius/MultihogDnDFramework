@@ -12,7 +12,8 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { commitGenerationMutation } from './generation-transaction.js';
-import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
+import { isSelectedVariantForChat, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
+import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../lorebooks/scope-state.js';
 import { composePromptContributions } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { loadPromptSources } from './prompt-sources.js';
 import { measurePromptSnapshot } from './prompt-accounting.js';
@@ -1344,9 +1345,9 @@ export class MultihogRepository {
         }
     }
 
-    completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [] }) {
+    completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null }) {
         if (!Array.isArray(componentWrites) || componentWrites.length > 7
-            || (error && componentWrites.length) || new Set(componentWrites.map(write => write?.component)).size !== componentWrites.length) {
+            || (error && (componentWrites.length || scopeWrite)) || new Set(componentWrites.map(write => write?.component)).size !== componentWrites.length) {
             throw new MultihogStateError('Job component writes must be distinct, bounded and attached to a successful result.',
                 'INVALID_JOB_COMPONENT_WRITES', 400);
         }
@@ -1354,7 +1355,7 @@ export class MultihogRepository {
         const result = commitGenerationMutation(this, {
             mutationId: `job-complete:${jobId}:${leaseToken}`,
             request: { action: 'job.complete', jobId, leaseToken, output, error,
-                ...(componentWrites.length ? { componentWrites } : {}) }, apply: () => {
+                ...(componentWrites.length ? { componentWrites } : {}), ...(scopeWrite ? { scopeWrite } : {}) }, apply: () => {
                 const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
                 if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
                 if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
@@ -1370,6 +1371,32 @@ export class MultihogRepository {
                 }
                 if (!error) {
                     const run = this.getGenerationRun(job.run_id);
+                    let scopeRevision;
+                    if (scopeWrite) {
+                        if (job.kind !== 'keyword-activation' || !Number.isInteger(scopeWrite.expectedRevision)
+                            || scopeWrite.expectedRevision < 0) {
+                            throw new MultihogStateError('Only a keyword activation job may commit its scoped activation state.',
+                                'INVALID_JOB_SCOPE_WRITE', 400);
+                        }
+                        const scopeId = String(run.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id);
+                        const row = this.database.prepare('SELECT revision, state_json FROM scope_state WHERE scope_id = ?').get(scopeId);
+                        const revision = Number(row?.revision || 0);
+                        if (revision !== scopeWrite.expectedRevision) throw new MultihogRevisionConflictError(scopeWrite.expectedRevision, revision);
+                        const before = parse(row?.state_json, {});
+                        const after = sanitizeScopeState(scopeWrite.state);
+                        const withoutKeywords = value => Object.fromEntries(Object.entries(value)
+                            .filter(([key]) => key !== 'keywordActivatedKeys').sort(([a], [b]) => a.localeCompare(b)));
+                        if (serialize(withoutKeywords(before)) !== serialize(withoutKeywords(after))) {
+                            throw new MultihogStateError('Keyword activation cannot change other lore scope fields.',
+                                'INVALID_JOB_SCOPE_WRITE', 400);
+                        }
+                        writeScopeStateWithinTransaction(this.database, scopeId, after, now);
+                        scopeRevision = revision + 1;
+                        recordLoreEffect(this.database, { variantId: run.selectedVariantId, chatId: job.chat_id,
+                            scopeId, scopeBefore: before, scopeAfter: after, now });
+                        this.#recordRunLifecycle(job.run_id, 'lore:changed', `job-scope:${job.id}`,
+                            { action: 'scope.keyword-activation', scopeId, scopeRevision }, now);
+                    }
                     const componentRevisions = {};
                     for (const write of componentWrites) {
                         // Neither chat targets nor variant ownership come from the caller's write envelope.
@@ -1381,7 +1408,8 @@ export class MultihogRepository {
                         }, now);
                         componentRevisions[result.component] = result.revision;
                     }
-                    const committedOutput = componentWrites.length ? { ...output, componentRevisions } : output;
+                    const committedOutput = componentWrites.length || scopeWrite ? { ...output,
+                        ...(componentWrites.length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(serialize(committedOutput), now, now, job.id);

@@ -3,6 +3,14 @@ import { clampRelationshipValue, getNpcRelationshipMax }
 
 const normalize = value => String(value || '').replace(/^\[.*?\]\s*/, '').trim().toLowerCase();
 
+/** Interpret only the explicit inline awards requested by the Narrator prompt. */
+export function extractNarratorRelationshipCommands(text) {
+    return [...String(text || '').matchAll(/\((friendship|affection):\s*([^()\n]+?)\s+([+-]\d+)\s*(?:[—–-]\s*([^()\n]*))?\)/gi)]
+        .map(([, field, npc, delta, reason]) => ({ field: field.toLowerCase(), npc: npc.trim(), delta: Number(delta),
+            ...(reason?.trim() ? { reason: reason.trim() } : {}) }))
+        .filter(command => command.npc && Number.isSafeInteger(command.delta) && command.delta !== 0);
+}
+
 /** Resolve against one scoped catalog, never manufacture a relationship key or guess an ambiguous NPC. */
 function resolveNpc(query, catalog) {
     const needle = normalize(query);

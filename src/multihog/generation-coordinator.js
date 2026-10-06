@@ -109,13 +109,13 @@ export class GenerationCoordinator {
             const job = this.repository.claimNextJob({ kinds: DETERMINISTIC_POST_TURN_KINDS });
             if (!job) break;
             try {
-                const output = executePostTurnJob({
+                const completion = executePostTurnJob({
                     repository: this.repository,
                     chats: chatReaderForRebuild(this.chats, getJobGenerationRun(this.repository, job)),
                     lore: this.lore,
                     job,
                 });
-                this.repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output });
+                this.repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion });
             } catch (error) {
                 this.repository.completeJob({
                     jobId: job.id,

@@ -16,6 +16,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogMutationReuseError, MultihogRevisionConflictError } from '../src/multihog/errors.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { executePostTurnJob } from '../src/multihog/post-turn-executor.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { buildDefaultSettings } from '../public/scripts/extensions/multihog/src/state/defaults.js';
 
@@ -653,6 +654,117 @@ describe('first-party Multihog state', () => {
         }
         expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
+    });
+
+    function claimRelationshipTurn(mode = 'regex', bars = true) {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'relationship-policy', operations: [
+                { type: 'set', path: 'npcRelationshipBars', value: bars },
+            ] });
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 0, mutationId: 'relationship-global-policy', operations: [
+                { type: 'set', path: 'npcRelationshipUpdateMode', value: mode },
+                { type: 'set', path: 'npcRelationshipMaxDefault', value: 10 },
+            ] });
+        const book = lorebooks.replaceBook('NPCs', { entries: { 0: { uid: 0, key: ['Mira'], comment: 'Mira',
+            content: 'Ferry keeper.', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
+        const id = book.data.entries[0].extensions.multihogStableId;
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 0, mutationId: 'relationship-scale',
+            operations: [{ type: 'set', path: 'npcRelationshipMax', value: 10 }] });
+        const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: 1, loadToken: chat.loadToken,
+            mutationId: 'queue-relationship-turn', userMessage: { mes: 'Call to Mira.', is_user: true } });
+        const pre = multihog.claimNextJob();
+        multihog.completeJob({ jobId: pre.id, leaseToken: pre.leaseToken });
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'finalize-relationship-turn', payload: { name: 'Narrator', is_user: false,
+                mes: '<div hidden>Dungeon Site: Ford\nArea: Landing\nA ferry.</div>\n'
+                    + '*(Location: Ford, Landing)*\n*(Friendship: Mira +30 — helped her)*\n'
+                    + '*(Affection: Missing +5)*' } });
+        return { queued, id, job: multihog.claimNextJob({ kinds: ['map-and-relationships'] }) };
+    }
+
+    test('map capture, bounded relationship effects and acknowledgement commit together', () => {
+        const { queued, id, job } = claimRelationshipTurn();
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        expect(completion.componentWrites.map(write => write.component)).toEqual(['map', 'tracker']);
+        expect(multihog.getComponent('campaign', chat.chatId, 'map').revision).toBe(0);
+        const result = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion });
+        expect(result.jobs.find(item => item.id === job.id)).toMatchObject({ status: 'succeeded', output: {
+            relationshipApplied: 1, unresolvedRelationships: [{ npc: 'Missing', reason: 'unresolved' }],
+            componentRevisions: { map: 1, tracker: 2 },
+        } });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.npcRelationshipValues[id].friendship).toBe(10);
+        expect(multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion }).id).toBe(queued.runId);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(2);
+    });
+
+    test('failed completion leaves maps, relationships, variant effects and job unchanged', () => {
+        const { job } = claimRelationshipTurn();
+        const before = multihog.bootstrap(chat.chatId);
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        multihog.testHooks.beforeCommit = () => { throw new Error('injected post-turn failure'); };
+        expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion }))
+            .toThrow('injected post-turn failure');
+        delete multihog.testHooks.beforeCommit;
+        expect(multihog.bootstrap(chat.chatId).campaign).toEqual(before.campaign);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test.each([['state_tracker', true], ['regex', false]])('Narrator does not award relationships under %s policy with bars %s', (mode, bars) => {
+        const { job } = claimRelationshipTurn(mode, bars);
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        expect(completion.output.relationshipApplied).toBe(0);
+        expect(completion.componentWrites.map(write => write.component)).toEqual(['map']);
+    });
+
+    function claimKeywordTurn() {
+        const { queued, id, job } = claimRelationshipTurn('state_tracker', false);
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion });
+        return { queued, id, job: multihog.claimNextJob({ kinds: ['keyword-activation'] }) };
+    }
+
+    test('keyword activation is read-only until the atomic job completion and retries exactly once', () => {
+        const { id, job } = claimKeywordTurn();
+        const before = lorebooks.getScopeState(chat.chatId);
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        expect(lorebooks.getScopeState(chat.chatId)).toEqual(before);
+        const result = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion });
+        expect(result.jobs.find(item => item.id === job.id)).toMatchObject({ status: 'succeeded',
+            output: { matched: [id], scopeRevision: before.revision + 1 } });
+        expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([id]);
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion });
+        expect(lorebooks.getScopeState(chat.chatId).revision).toBe(before.revision + 1);
+    });
+
+    test('keyword activation and its acknowledgement roll back together', () => {
+        const { job } = claimKeywordTurn();
+        const before = lorebooks.getScopeState(chat.chatId);
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        const events = multihog.listEvents();
+        multihog.testHooks.beforeCommit = () => { throw new Error('injected keyword failure'); };
+        expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion })).toThrow('injected keyword failure');
+        delete multihog.testHooks.beforeCommit;
+        expect(lorebooks.getScopeState(chat.chatId)).toEqual(before);
+        expect(multihog.listEvents()).toEqual(events);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('a delayed keyword result cannot overwrite a hand edit or another scope field', () => {
+        const { job } = claimKeywordTurn();
+        const before = lorebooks.getScopeState(chat.chatId);
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion,
+            scopeWrite: { ...completion.scopeWrite, state: { ...completion.scopeWrite.state, activeRouterKeys: ['NPC:999'] } } }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_JOB_SCOPE_WRITE' }));
+        lorebooks.saveScopeState({ scopeId: chat.chatId, expectedRevision: before.revision,
+            mutationId: 'hand-pinned', state: { ...before.value, pinnedRouterKeys: ['NPC:999'] } });
+        expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion }))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(lorebooks.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual(['NPC:999']);
     });
 
     test('executes keyword activation first but holds combat and maps behind State Tracker', () => {

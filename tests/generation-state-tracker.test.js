@@ -8,7 +8,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
-import { composeStateTrackerMessages } from '../src/multihog/state-tracker-executor.js';
+import { composeStateTrackerMessages, executeStateTrackerJob } from '../src/multihog/state-tracker-executor.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
 
@@ -145,5 +145,79 @@ describe('server-owned State Tracker execution', () => {
             .toMatchObject({ status: 'succeeded', output: expect.objectContaining({ changed: false }) });
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
             .toContain('Day 1, 06:00');
+    });
+
+    function claimTracker() {
+        const queued = finalizeTurn();
+        new GenerationCoordinator(multihog, { chats, lore }).runOnce();
+        const job = multihog.claimNextJob({ kinds: ['state-tracker'], leaseMs: 180_000 });
+        expect(job).not.toBeNull();
+        return { queued, job };
+    }
+
+    test('cannot overwrite a memo edited while the provider was running', async () => {
+        const { queued, job } = claimTracker();
+        const provider = { async *dispatch() {
+            const live = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+            multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
+                component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: live.revision,
+                mutationId: 'concurrent-hand-edit',
+                operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nHand edit must survive\n[/TIME]' }] });
+            yield { type: 'delta', text: '[TIME]\nDay 1, 09:00\n[/TIME]' };
+        } };
+        await expect(executeStateTrackerJob({ repository: multihog, chats, lore, job, provider,
+            directories, readSecret })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
+            .toContain('Hand edit must survive');
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('rolls back memo, history and job acknowledgement together before commit', async () => {
+        const { queued, job } = claimTracker();
+        const before = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+        const history = multihog.listTrackerHistory(chat.chatId);
+        const events = multihog.listEvents();
+        multihog.testHooks.beforeCommit = () => { throw new Error('injected atomic completion failure'); };
+        await expect(executeStateTrackerJob({ repository: multihog, chats, lore, job,
+            provider: scriptedProvider([{ type: 'delta', text: '[TIME]\nDay 1, 09:00\n[/TIME]' }]),
+            directories, readSecret })).rejects.toThrow('injected atomic completion failure');
+        delete multihog.testHooks.beforeCommit;
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER)).toEqual(before);
+        expect(multihog.listTrackerHistory(chat.chatId)).toEqual(history);
+        expect(multihog.listEvents()).toEqual(events);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('one invalid owning-field write rolls back every component and job status', () => {
+        const { queued, job } = claimTracker();
+        const before = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+        expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { changed: true },
+            componentWrites: [
+                { component: 'tracker', expectedRevision: before.revision,
+                    operations: [{ type: 'set', path: 'currentMemo', value: 'must roll back' }] },
+                { component: 'map', expectedRevision: 0,
+                    operations: [{ type: 'set', path: 'currentMemo', value: 'wrong owner' }] },
+            ] })).toThrow('does not own currentMemo');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER)).toEqual(before);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('an interrupted acknowledgement retries the same committed result without rewriting state', () => {
+        const { queued, job } = claimTracker();
+        const before = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+        const request = { jobId: job.id, leaseToken: job.leaseToken, output: { changed: true },
+            componentWrites: [{ component: 'tracker', expectedRevision: before.revision,
+                operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nDay 1, 09:00\n[/TIME]' }] }] };
+        multihog.testHooks.afterCommit = () => { throw new Error('acknowledgement interrupted'); };
+        expect(() => multihog.completeJob(request)).toThrow('acknowledgement interrupted');
+        delete multihog.testHooks.afterCommit;
+        const committed = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+        const history = multihog.listTrackerHistory(chat.chatId);
+        const retried = multihog.completeJob(request);
+        expect(retried.id).toBe(queued.runId);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER)).toEqual(committed);
+        expect(multihog.listTrackerHistory(chat.chatId)).toEqual(history);
+        expect(retried.jobs.find(item => item.id === job.id)).toMatchObject({ status: 'succeeded',
+            output: { changed: true, componentRevisions: { tracker: before.revision + 1 } } });
     });
 });

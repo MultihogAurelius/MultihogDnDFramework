@@ -21,11 +21,11 @@ function text(value) {
     return String(value || '').trim();
 }
 
-function trackerSettings(repository, chatId) {
+function trackerSettings(repository, chatId, trackerDocument) {
     const defaults = buildDefaultSettings();
     const global = asObject(repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
     const campaign = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG).value);
-    const tracker = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.TRACKER).value);
+    const tracker = asObject(trackerDocument.value);
     const scheduler = asObject(repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER).value);
     return { ...defaults, ...global, ...campaign, ...tracker, ...scheduler };
 }
@@ -42,7 +42,8 @@ function turnLines(chats, run) {
 }
 
 export function composeStateTrackerMessages(repository, chats, run) {
-    const settings = trackerSettings(repository, run.chatId);
+    const trackerDocument = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
+    const settings = trackerSettings(repository, run.chatId, trackerDocument);
     const currentMemo = text(settings.currentMemo);
     const modulesText = buildModulesInstructionText(settings);
     const systemPrompt = String(settings.systemPromptTemplate || '')
@@ -58,6 +59,7 @@ export function composeStateTrackerMessages(repository, chats, run) {
     return {
         settings,
         currentMemo,
+        trackerDocument,
         messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
@@ -141,7 +143,7 @@ export async function executeStateTrackerJob({
 
     const { memo, commands } = extractStateTrackerRelationshipCommands(cleaned);
     const merged = mergeMemo(composed.currentMemo, memo);
-    const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
+    const tracker = composed.trackerDocument;
     const operations = [];
     if (merged !== composed.currentMemo) {
         operations.push({ type: 'set', path: 'currentMemo', value: merged });
@@ -153,20 +155,14 @@ export async function executeStateTrackerJob({
             operations.push({ type: 'set', path: 'npcRelationshipValues', value: applied.values });
         }
     }
-    if (operations.length) {
-        repository.commitComponent({
-            scope: 'campaign',
-            scopeId: run.chatId,
-            component: MULTIHOG_COMPONENTS.TRACKER,
-            expectedRevision: tracker.revision,
-            mutationId: `state-tracker:${job.id}`,
-            operations,
-            variantId: run.selectedVariantId,
-        });
-    }
     return repository.completeJob({
         jobId: job.id,
         leaseToken: job.leaseToken,
+        componentWrites: operations.length ? [{
+            component: MULTIHOG_COMPONENTS.TRACKER,
+            expectedRevision: tracker.revision,
+            operations,
+        }] : [],
         output: {
             changed: merged !== composed.currentMemo,
             relationshipCommands: commands.length,

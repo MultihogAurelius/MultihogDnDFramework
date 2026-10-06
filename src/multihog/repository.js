@@ -488,6 +488,89 @@ export class MultihogRepository {
         } });
     }
 
+    /** Apply validated owning-field writes inside the caller's synchronous transaction. */
+    #applyComponentWrite({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }, now) {
+        this.#assertTarget(scope, scopeId, component);
+        if (variantId && scope !== CAMPAIGN_SCOPE) {
+            throw new MultihogStateError('A message variant can own only campaign state.',
+                'VARIANT_TARGET_CONFLICT', 409, { variantId, scope });
+        }
+        if (!mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0 || !Array.isArray(operations) || !operations.length) {
+            throw new MultihogStateError('A mutationId, expectedRevision, and operations are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const current = this.database.prepare(`SELECT revision, payload FROM multihog_components
+            WHERE scope_type = ? AND scope_id = ? AND component_name = ?`).get(scope, scopeId, component);
+        const actualRevision = Number(current?.revision || 0);
+        if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
+        if (variantId && scope === CAMPAIGN_SCOPE && !isSelectedVariantForChat(this.database, variantId, scopeId)) {
+            throw new MultihogStateError('The owning swipe is no longer selected for this chat.',
+                'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId: scopeId });
+        }
+        const incomingCredentials = credentialConfigPaths(operations);
+        // Paths themselves also need checking: {type:'set', path:'openaiKey', value:...}.
+        const forbiddenPaths = operations.filter(op => op.type !== 'delete'
+            && credentialConfigPaths(Object.fromEntries(String(op.path || '').split('.').map(key => [key, true]))).length);
+        if (incomingCredentials.length || forbiddenPaths.length) {
+            throw new MultihogStateError('Credentials belong in the server secret authority, never Multihog configuration.',
+                'SECRET_VALUE_REJECTED', 400);
+        }
+        const value = applyOperations(stripRetiredConnections(parse(current?.payload, {})), operations);
+        if (serialize(value) !== serialize(stripRetiredConnections(value))) {
+            throw new MultihogStateError('Direct-provider connection fields are retired. Use a saved generation profile.',
+                'RETIRED_CONNECTION_FIELD', 400);
+        }
+        for (const operation of operations) {
+            const key = pathParts(operation.path)[0];
+            if (stateAuthorityForKey(key) !== component) {
+                throw new MultihogStateError(`The ${component} component does not own ${key}.`,
+                    'FIELD_AUTHORITY_MISMATCH', 400, { component, field: key });
+            }
+        }
+        const payload = serialize(value);
+        const bytes = Buffer.byteLength(payload);
+        if (bytes > MAX_COMPONENT_BYTES) {
+            throw new MultihogStateError('Multihog component exceeds the 16 MB limit.', 'COMPONENT_TOO_LARGE', 413, { bytes });
+        }
+        const payloadChecksum = checksum(payload);
+        const revision = actualRevision + 1;
+        const priorValue = parse(current?.payload, {});
+        let undoAvailable = false;
+        if (scope === CAMPAIGN_SCOPE && component === MULTIHOG_COMPONENTS.TRACKER
+            && Object.hasOwn(value, 'currentMemo') && value.currentMemo !== priorValue.currentMemo
+            && priorValue.currentMemo !== undefined) {
+            undoAvailable = this.#recordMemoHistoryWithinTransaction(scopeId, priorValue.currentMemo, now);
+        }
+        this.database.prepare(`INSERT INTO multihog_components(
+            scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(scope_type, scope_id, component_name) DO UPDATE SET
+            revision = excluded.revision, payload = excluded.payload, checksum = excluded.checksum,
+            mutation_id = excluded.mutation_id, updated_at = excluded.updated_at`)
+            .run(scope, scopeId, component, revision, payload, payloadChecksum, mutationId, now);
+        const eventType = scope === GLOBAL_SCOPE ? 'global:changed' : 'campaign:changed';
+        const revisions = { [component]: revision };
+        const variant = variantId ? this.database.prepare(`SELECT message_id, source_run_id
+            FROM multihog_message_variants WHERE id = ?`).get(variantId) : null;
+        const chat = scope === CAMPAIGN_SCOPE
+            ? this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
+        recordLifecycleEvent(this.database, {
+            type: eventType, chatId: scope === CAMPAIGN_SCOPE ? scopeId : null,
+            chatRevision: chat ? Number(chat.revision) : null, variantId: variantId || null,
+            messageId: variant?.message_id || null, generationId: variant?.source_run_id || null,
+            componentRevisions: revisions, mutationId,
+            payload: { component, operations: operations.map(operation => operation.type) }, now,
+        });
+        if (variantId && scope === CAMPAIGN_SCOPE) {
+            recordComponentEffect(this.database, {
+                variantId, chatId: scopeId, component, before: priorValue, after: value,
+                paths: operations.map(operation => operation.path), now,
+            });
+        }
+        const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false,
+            ...(component === MULTIHOG_COMPONENTS.TRACKER ? { undoAvailable } : {}) };
+        return response;
+    }
+
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
         if (variantId && scope !== CAMPAIGN_SCOPE) {
@@ -527,76 +610,8 @@ export class MultihogRepository {
                 committed = true;
                 return response;
             }
-            const current = this.database.prepare(`SELECT revision, payload FROM multihog_components
-                WHERE scope_type = ? AND scope_id = ? AND component_name = ?`).get(scope, scopeId, component);
-            const actualRevision = Number(current?.revision || 0);
-            if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
-            if (variantId && scope === CAMPAIGN_SCOPE && !isSelectedVariantForChat(this.database, variantId, scopeId)) {
-                throw new MultihogStateError('The owning swipe is no longer selected for this chat.',
-                    'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId: scopeId });
-            }
-            const incomingCredentials = credentialConfigPaths(operations);
-            // Paths themselves also need checking: {type:'set', path:'openaiKey', value:...}.
-            const forbiddenPaths = operations.filter(op => op.type !== 'delete'
-                && credentialConfigPaths(Object.fromEntries(String(op.path || '').split('.').map(key => [key, true]))).length);
-            if (incomingCredentials.length || forbiddenPaths.length) {
-                throw new MultihogStateError('Credentials belong in the server secret authority, never Multihog configuration.',
-                    'SECRET_VALUE_REJECTED', 400);
-            }
-            const value = applyOperations(stripRetiredConnections(parse(current?.payload, {})), operations);
-            if (serialize(value) !== serialize(stripRetiredConnections(value))) {
-                throw new MultihogStateError('Direct-provider connection fields are retired. Use a saved generation profile.',
-                    'RETIRED_CONNECTION_FIELD', 400);
-            }
-            for (const operation of operations) {
-                const key = pathParts(operation.path)[0];
-                if (stateAuthorityForKey(key) !== component) {
-                    throw new MultihogStateError(`The ${component} component does not own ${key}.`,
-                        'FIELD_AUTHORITY_MISMATCH', 400, { component, field: key });
-                }
-            }
-            const payload = serialize(value);
-            const bytes = Buffer.byteLength(payload);
-            if (bytes > MAX_COMPONENT_BYTES) {
-                throw new MultihogStateError('Multihog component exceeds the 16 MB limit.', 'COMPONENT_TOO_LARGE', 413, { bytes });
-            }
-            const payloadChecksum = checksum(payload);
-            const revision = actualRevision + 1;
-            const priorValue = parse(current?.payload, {});
-            let undoAvailable = false;
-            if (scope === CAMPAIGN_SCOPE && component === MULTIHOG_COMPONENTS.TRACKER
-                && Object.hasOwn(value, 'currentMemo') && value.currentMemo !== priorValue.currentMemo
-                && priorValue.currentMemo !== undefined) {
-                undoAvailable = this.#recordMemoHistoryWithinTransaction(scopeId, priorValue.currentMemo, now);
-            }
-            this.database.prepare(`INSERT INTO multihog_components(
-                scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(scope_type, scope_id, component_name) DO UPDATE SET
-                revision = excluded.revision, payload = excluded.payload, checksum = excluded.checksum,
-                mutation_id = excluded.mutation_id, updated_at = excluded.updated_at`)
-                .run(scope, scopeId, component, revision, payload, payloadChecksum, mutationId, now);
-            const eventType = scope === GLOBAL_SCOPE ? 'global:changed' : 'campaign:changed';
-            const revisions = { [component]: revision };
-            const variant = variantId ? this.database.prepare(`SELECT message_id, source_run_id
-                FROM multihog_message_variants WHERE id = ?`).get(variantId) : null;
-            const chat = scope === CAMPAIGN_SCOPE
-                ? this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
-            recordLifecycleEvent(this.database, {
-                type: eventType, chatId: scope === CAMPAIGN_SCOPE ? scopeId : null,
-                chatRevision: chat ? Number(chat.revision) : null, variantId: variantId || null,
-                messageId: variant?.message_id || null, generationId: variant?.source_run_id || null,
-                componentRevisions: revisions, mutationId,
-                payload: { component, operations: operations.map(operation => operation.type) }, now,
-            });
-            if (variantId && scope === CAMPAIGN_SCOPE) {
-                recordComponentEffect(this.database, {
-                    variantId, chatId: scopeId, component, before: priorValue, after: value,
-                    paths: operations.map(operation => operation.path), now,
-                });
-            }
-            const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false,
-                ...(component === MULTIHOG_COMPONENTS.TRACKER ? { undoAvailable } : {}) };
+            const response = this.#applyComponentWrite({ scope, scopeId, component, expectedRevision,
+                mutationId, operations, variantId }, now);
             const responseJson = serialize(response);
             this.database.prepare(`INSERT INTO multihog_mutation_receipts(
                 mutation_id, scope_type, scope_id, component_name, request_checksum,
@@ -1340,11 +1355,17 @@ export class MultihogRepository {
         }
     }
 
-    completeJob({ jobId, leaseToken, output = null, error = null, validated = false }) {
+    completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [] }) {
+        if (!Array.isArray(componentWrites) || componentWrites.length > 7
+            || (error && componentWrites.length) || new Set(componentWrites.map(write => write?.component)).size !== componentWrites.length) {
+            throw new MultihogStateError('Job component writes must be distinct, bounded and attached to a successful result.',
+                'INVALID_JOB_COMPONENT_WRITES', 400);
+        }
         const now = Date.now();
         const result = commitGenerationMutation(this, {
             mutationId: `job-complete:${jobId}:${leaseToken}`,
-            request: { action: 'job.complete', jobId, leaseToken, output, error }, apply: () => {
+            request: { action: 'job.complete', jobId, leaseToken, output, error,
+                ...(componentWrites.length ? { componentWrites } : {}) }, apply: () => {
                 const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
                 if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
                 if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
@@ -1359,9 +1380,22 @@ export class MultihogRepository {
                         'PROMPT_SNAPSHOT_REQUIRED', 409);
                 }
                 if (!error) {
+                    const run = this.getGenerationRun(job.run_id);
+                    const componentRevisions = {};
+                    for (const write of componentWrites) {
+                        // Neither chat targets nor variant ownership come from the caller's write envelope.
+                        const result = this.#applyComponentWrite({
+                            scope: CAMPAIGN_SCOPE, scopeId: job.chat_id, component: write?.component,
+                            expectedRevision: write?.expectedRevision, operations: write?.operations,
+                            mutationId: `job-component:${job.id}:${write?.component}`,
+                            variantId: run.selectedVariantId,
+                        }, now);
+                        componentRevisions[result.component] = result.revision;
+                    }
+                    const committedOutput = componentWrites.length ? { ...output, componentRevisions } : output;
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
-                    WHERE id = ?`).run(serialize(output), now, now, job.id);
+                    WHERE id = ?`).run(serialize(committedOutput), now, now, job.id);
                     const remaining = Number(this.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
                     WHERE run_id = ? AND required = 1 AND status NOT IN ('succeeded', 'waived', 'cancelled')`).get(job.run_id).count);
                     const runStatus = this.database.prepare('SELECT status FROM multihog_generation_runs WHERE id = ?').get(job.run_id)?.status;

@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import zlib from 'node:zlib';
 
 import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
@@ -23,7 +22,7 @@ import { ImageJobRepository } from './image-jobs.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
 import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
-import { captureTrackerMaps, historyChecksum, historyRows, recordTrackerHistory, replaceHistoryRows,
+import { captureTrackerMaps, historyChecksum, historyRows, readHistoryBlob, recordTrackerHistory, replaceHistoryRows,
     restoreTrackerMaps, storeHistoryPair } from './tracker-history.js';
 
 const GLOBAL_SCOPE = 'global';
@@ -330,17 +329,7 @@ export class MultihogRepository {
     }
 
     #readHistoryBlob(compressed, rawBytes, expectedChecksum) {
-        try {
-            if (!compressed || !Number.isSafeInteger(Number(rawBytes)) || Number(rawBytes) < 0
-                || Number(rawBytes) > MAX_COMPONENT_BYTES) throw new Error('Invalid history payload size.');
-            const raw = zlib.gunzipSync(compressed, { maxOutputLength: MAX_COMPONENT_BYTES });
-            if (raw.length !== Number(rawBytes) || checksum(raw.toString('utf8')) !== expectedChecksum) {
-                throw new Error('History checksum mismatch.');
-            }
-            return JSON.parse(raw.toString('utf8'));
-        } catch {
-            throw new MultihogStateError('Tracker history failed integrity verification.', 'HISTORY_CORRUPT', 503);
-        }
+        return readHistoryBlob(compressed, rawBytes, expectedChecksum);
     }
 
     #recordMemoHistoryWithinTransaction(chatId, priorMemo, now) {
@@ -1579,7 +1568,8 @@ export class MultihogRepository {
                 next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
                 completed_at = NULL, updated_at = ? WHERE run_id = ? AND status = 'failed'`).run(now, runId);
                 this.database.prepare(`UPDATE multihog_generation_runs SET
-                status = CASE WHEN selected_variant_id IS NULL THEN 'queued' ELSE 'streaming' END,
+                status = CASE WHEN selected_variant_id IS NULL AND coalesce(json_extract(prompt_snapshot_json, '$.mode'), '') <> 'manual'
+                    THEN 'queued' ELSE 'streaming' END,
                 error_json = NULL, updated_at = ?
                 WHERE id = ? AND status IN ('failed', 'barrier_failed')`).run(now, runId);
                 return { retried: Number(result.changes) };

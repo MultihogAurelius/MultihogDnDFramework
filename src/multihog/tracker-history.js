@@ -10,6 +10,23 @@ export function historyChecksum(value) {
     return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+/** Read bounded undo payloads fail-closed; these are features, never recovery authorities. */
+export function readHistoryBlob(compressed, rawBytes, expectedChecksum) {
+    const maxBytes = 16 * 1024 * 1024;
+    try {
+        if (!compressed || !Number.isSafeInteger(Number(rawBytes)) || Number(rawBytes) < 0
+            || Number(rawBytes) > maxBytes) throw new Error('Invalid history payload size.');
+        const raw = zlib.gunzipSync(compressed, { maxOutputLength: maxBytes });
+        if (raw.length !== Number(rawBytes)
+            || crypto.createHash('sha256').update(raw).digest('hex') !== expectedChecksum) {
+            throw new Error('History checksum mismatch.');
+        }
+        return JSON.parse(raw.toString('utf8'));
+    } catch {
+        throw new MultihogStateError('Tracker history failed integrity verification.', 'HISTORY_CORRUPT', 503);
+    }
+}
+
 export function captureTrackerMaps(database, chatId) {
     const config = database.prepare(`SELECT payload FROM multihog_components WHERE scope_type = 'campaign'
         AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);

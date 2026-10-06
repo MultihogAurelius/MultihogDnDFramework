@@ -15,6 +15,9 @@ function measure(value) {
     };
 }
 
+/** Reference text counts for explicit server-side prompt budgets, never provider billing estimates. */
+export function measurePromptText(value) { return measure(value); }
+
 /**
  * Frozen text accounting, not a provider billing/context-budget guarantee.
  * Tools, multimodal payloads, provider transforms and role framing are excluded.

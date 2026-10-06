@@ -155,6 +155,135 @@ describe('server-owned State Tracker execution', () => {
         return { queued, job };
     }
 
+    function manualRequest(options = { mode: 'direct', instruction: 'Set time to morning.' }) {
+        const profile = multihog.saveGenerationProfile({ name: 'Manual Tracker', provider: 'openrouter',
+            config: { model: 'manual/model' }, secretRefs: { apiKey: 'api_key_openrouter' },
+            expectedRevision: 0, mutationId: 'manual-profile' });
+        const identity = chats.getLoadIdentity(chat.chatId);
+        return { chatId: chat.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
+            profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'queue-manual', options };
+    }
+
+    test('queues one manual task idempotently without creating a chat message or draft', async () => {
+        const request = manualRequest();
+        const queued = chats.queueTrackerTask(request);
+        expect(chats.queueTrackerTask(request)).toEqual(queued);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(0);
+        expect(multihog.getGenerationRun(queued.runId)).toMatchObject({ mode: 'manual', draft: null,
+            assistantMessageId: null, status: 'streaming' });
+        const capture = {};
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: '[TIME]\nDay 1, 09:00\n[/TIME]' }], capture) });
+        await worker.waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(capture.last.messages[1].content).toContain('Set time to morning.');
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: request.expectedRevision, messages: [] });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('09:00');
+    });
+
+    test('freezes committed prompts and profile choices across restart', async () => {
+        const request = manualRequest();
+        const queued = chats.queueTrackerTask(request);
+        const frozen = multihog.getGenerationRun(queued.runId).promptSnapshot.manualPlan.system;
+        multihog.saveGenerationProfile({ id: request.profileId, name: 'Changed', provider: 'openrouter',
+            config: { model: 'changed/model' }, secretRefs: { apiKey: 'api_key_openrouter' },
+            expectedRevision: request.expectedProfileRevision, mutationId: 'change-manual-profile' });
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'change-manual-system',
+            operations: [{ type: 'set', path: 'systemPromptTemplate', value: 'New prompt for the next task.' }] });
+        close(); open();
+        const capture = {};
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: 'NO_CHANGES_DETECTED' }], capture) });
+        await worker.waitForIdle();
+        expect(capture.last.profile.config.model).toBe('manual/model');
+        expect(capture.last.messages[0].content).toBe(frozen);
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+    });
+
+    test('manual updates freeze verified bounded prior memo history', async () => {
+        let revision = multihog.getComponent('campaign', chat.chatId, 'tracker').revision;
+        for (const memo of ['[TIME]\nHistorical dawn\n[/TIME]', '[TIME]\nCurrent morning\n[/TIME]']) {
+            const result = multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+                expectedRevision: revision, mutationId: `memo-${revision}`,
+                operations: [{ type: 'set', path: 'currentMemo', value: memo }] });
+            revision = result.revision;
+        }
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 0, mutationId: 'prior-memo-count',
+            operations: [{ type: 'set', path: 'trackerHistoryCount', value: 2 }] });
+        const queued = chats.queueTrackerTask(manualRequest({ mode: 'update' }));
+        expect(multihog.getGenerationRun(queued.runId).promptSnapshot.manualPlan.priorMemos)
+            .toEqual(['[TIME]\nHistorical dawn\n[/TIME]']);
+        const capture = {};
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: 'NO_CHANGES_DETECTED' }], capture) });
+        await worker.waitForIdle();
+        expect(capture.last.messages[1].content).toContain('TRACKER STATE -1\n[TIME]\nHistorical dawn');
+        expect(capture.last.messages[1].content).toContain('Current morning');
+    });
+
+    test('corrupt history cannot become a manual prompt or partially queued job', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: multihog.getComponent('campaign', chat.chatId, 'tracker').revision, mutationId: 'history-before-corruption',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nMorning\n[/TIME]' }] });
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 0, mutationId: 'corrupt-history-count',
+            operations: [{ type: 'set', path: 'trackerHistoryCount', value: 2 }] });
+        multihog.database.prepare('UPDATE history_blobs SET compressed_payload = ?').run(Buffer.from('corrupt'));
+        expect(() => chats.queueTrackerTask(manualRequest({ mode: 'update' }))).toThrow('history failed integrity');
+        expect(multihog.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
+    });
+
+    test('a full audit processes immutable chunks chronologically from the last acknowledged memo', async () => {
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'audit-story', operations: Array.from({ length: 4 }, (_, i) => ({ type: 'message.append',
+                payload: { is_user: i % 2 === 0, mes: `Record ${i}: ${'narrative '.repeat(600)}` } })) });
+        chat = { ...chat, revision: seeded.revision, loadToken: seeded.loadToken };
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 0, mutationId: 'audit-budget', operations: [{ type: 'set', path: 'fullAuditMaxTokens', value: 4000 }] });
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'audit-template', operations: [{ type: 'set', path: 'systemPromptTemplate', value: 'Audit carefully.' }] });
+        const queued = chats.queueTrackerTask(manualRequest({ mode: 'audit' }));
+        expect(queued.chunks).toBeGreaterThan(1);
+        let chunk = 0;
+        const requests = [];
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: { async *dispatch(request) {
+                requests.push(request.messages[1].content);
+                chunk++;
+                yield { type: 'delta', text: `[TIME]\nAudited chunk ${chunk}\n[/TIME]` };
+            } } });
+        await worker.waitForIdle({ maxIterations: 100 });
+        expect(chunk).toBe(queued.chunks);
+        expect(requests[1]).toContain('Audited chunk 1');
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(4);
+    });
+
+    test('manual failures without an assistant variant remain required barriers, not discarded Narrator failures', () => {
+        const queued = chats.queueTrackerTask(manualRequest());
+        const job = multihog.claimNextJob({ kinds: ['state-tracker'] });
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+            error: { code: 'MANUAL_FAILED', message: 'Please retry.' } });
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed', attempt_count = 4 WHERE id = ?").run(job.id);
+        multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(queued.runId);
+        const identity = chats.getLoadIdentity(chat.chatId);
+        expect(() => chats.queueGeneration({ chatId: chat.chatId, expectedRevision: identity.revision,
+            loadToken: identity.loadToken, mutationId: 'blocked-after-manual', userMessage: { is_user: true, mes: 'Continue' } }))
+            .toThrow('Required post-turn work failed');
+        const retried = multihog.retryGeneration(queued.runId, { expectedRevision: identity.revision, mutationId: 'retry-manual' });
+        expect(retried.run.status).toBe('streaming');
+    });
+
+    test('rejects raw prompt overrides, stale profiles and missing chat load tokens', () => {
+        const request = manualRequest();
+        expect(() => chats.queueTrackerTask({ ...request, options: { systemPrompt: 'Browser override' } })).toThrow('Invalid manual Tracker options');
+        expect(() => chats.queueTrackerTask({ ...request, expectedProfileRevision: 900 })).toThrow('profile changed');
+        expect(() => chats.queueTrackerTask({ ...request, loadToken: null })).toThrow();
+        expect(multihog.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
+    });
+
     test('cannot overwrite a memo edited while the provider was running', async () => {
         const { queued, job } = claimTracker();
         const provider = { async *dispatch() {

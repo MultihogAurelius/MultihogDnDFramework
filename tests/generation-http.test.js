@@ -93,6 +93,26 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('manual Tracker route uses revisioned committed inputs and never adds chat messages', async () => {
+        const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'http-manual-tracker', profileId: 'http-profile', expectedProfileRevision: 1,
+            options: { mode: 'direct', instruction: 'Review the committed state.' } };
+        expect((await post('/tracker/start', { ...request, loadToken: null })).status).toBe(428);
+        const queued = await post('/tracker/start', request);
+        expect(queued.status).toBe(202);
+        expect((await post('/tracker/start', request)).body).toEqual(queued.body);
+        for (let i = 0; i < 100 && multihog.getGenerationRun(queued.body.runId).status !== 'finalized'; i++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        const result = await (await fetch(`${url}/${queued.body.runId}`)).json();
+        expect(result).toMatchObject({ mode: 'manual', status: 'finalized', assistantMessageId: null, draft: null });
+        expect(JSON.stringify(result)).not.toContain('Review the committed state.');
+        expect(JSON.stringify(result)).not.toContain('fixture-secret');
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(captures).toHaveLength(1);
+        expect(captures[0].purpose).toBe('state-tracker');
+    });
+
     test('active-turn discovery is chat-scoped, sanitized, and excludes completed turns', async () => {
         expect((await fetch(`${url}/active`)).status).toBe(400);
         expect((await fetch(`${url}/active?chatId=missing`)).status).toBe(404);

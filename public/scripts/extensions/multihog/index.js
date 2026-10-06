@@ -30,7 +30,7 @@ import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
 import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
-import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
+import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, refreshSavedThemesList, handleRecolor, undoThemeChange } from './theme-manager.js';
 import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo, activateSillyTavernPersona } from './character-creator.js';
@@ -2324,7 +2324,6 @@ function resetTrackerUi(opts = {}) {
 function applyServerCampaignRefresh({ components = [], loreScopeChanged = false } = {}) {
     const s = getSettings();
     if (components.includes('tracker')) {
-        s.currentMemo = applyQuestSyncAndStripMemo(s.currentMemo);
         runtimeState.historyViewIndex = -1;
         runtimeState.dungeonMapHistoryOverlay = null;
         const deltaPanel = document.getElementById('rpg-tracker-delta-content');
@@ -9254,7 +9253,6 @@ RULES:
         $('#rpg_tracker_btn_factory_reset').on('click', async function () {
             if (!confirm("Reset Multihog configuration?\n\nThis restores factory settings and clears the active campaign's tracker, maps, scheduler, visual references, Companion state, and memo undo history.\n\nChats, lorebooks, other campaigns, and managed image files are retained. Your SillyTavern Quick Prompt Main box is not changed. Proceed?")) return;
 
-            setPortraitMigrationLocked(true);
             try {
                 await resetLoadedStateToFactory();
                 clearExtensionLocalStorageUiState();
@@ -9266,7 +9264,6 @@ RULES:
             } catch (err) {
                 console.error('[RPG Tracker] Factory reset failed:', err);
                 toastr['error'](`Factory reset failed: ${err.message || err}`, 'RPG Tracker');
-                setPortraitMigrationLocked(false);
             }
         });
 

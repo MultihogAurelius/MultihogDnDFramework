@@ -1,6 +1,5 @@
 import { getRequestHeaders } from '../../../script.js';
 import { decodeHtml } from './memo-processor.js';
-export { isPortraitMigrationLocked, setPortraitMigrationLocked } from './src/app/portrait-migration-state.js';
 
 /** Subfolder under `user/images/` for all Multihog portrait files. */
 export const PORTRAIT_STORAGE_FOLDER = 'multihogframework_portraits';

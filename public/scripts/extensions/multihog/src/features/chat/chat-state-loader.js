@@ -1,25 +1,20 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { applyChatSetup } from '../../state/chat-setup.js';
-import { ensureDungeonMapHistory } from '../../state/dungeon-map-history.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
-import { isPortraitMigrationLocked } from '../../app/portrait-migration-state.js';
 
 /** Applies the active SQLite campaign document to dependent UI. */
 export function createChatStateLoader({
     applyChatNpcRelMaxSettings,
     applyChatTimeFormatSettings,
-    applyQuestSyncAndStripMemo,
     extractCurrentTimeStr,
     formatInWorldTime,
     getSettings,
     hydrateImmersionSceneArtPath,
     isAgentPanelVisible,
-    normalizeStockPromptOverrides,
     parseInWorldTime,
     refreshOrderList,
     resetAutoGenerationTracking,
-    sanitizeRouterState,
     scheduleAgentManifestRefresh,
     scheduleAutoApply,
     syncLocationImageDependentUi,
@@ -28,107 +23,14 @@ export function createChatStateLoader({
 }) {
     return function loadChatState(chatId) {
     if (!chatId) return false;
-    if (isPortraitMigrationLocked()) return false;
     resetAutoGenerationTracking();
     const s = getSettings();
     // SQLite has already loaded the requested campaign into the live campaign
     // view. Re-run the dependent UI/application steps without creating a second
     // browser-side campaign copy.
-    const saved = s;
-
-    if (s.chatSetupLinkEnabled) applyChatSetup(s, saved.setup);
-
-    s.currentMemo = saved.currentMemo ?? '';
-    s.combatDefeatedUi = JSON.parse(JSON.stringify(saved.combatDefeatedUi || []));
-    if (!/\[COMBAT\][\s\S]*?\[\/COMBAT\]/i.test(s.currentMemo)) {
-        s.combatDefeatedUi = [];
-    }
-    s.memoHistory = saved.memoHistory ?? [];
-    s.dungeonMapHistory = saved.dungeonMapHistory ?? [];
-    ensureDungeonMapHistory(s);
-    s.lastDelta = saved.lastDelta ?? '';
-    // When setup lock is off, campaign-level presentation fields remain direct.
-    if (!s.chatSetupLinkEnabled) {
-        if (saved.modules) s.modules = { ...s.modules, ...saved.modules };
-        if (saved.blockOrder) s.blockOrder = JSON.parse(JSON.stringify(saved.blockOrder));
-        if (saved.stockPrompts) s.stockPrompts = normalizeStockPromptOverrides(saved.stockPrompts);
-    }
-    // Custom tracker definitions remain global. Campaign setup stores activation.
-    s.customPortraits = JSON.parse(JSON.stringify(saved.customPortraits || {}));
-    s.customLocationImages = JSON.parse(JSON.stringify(saved.customLocationImages || {}));
-    // Restore persisted quests (incl. completed) so the UI can display them
-    s.quests = JSON.parse(JSON.stringify(saved.quests || []));
-    s.historyIndex = saved.historyIndex ?? -1;
-
-    s.activeRouterKeys = JSON.parse(JSON.stringify(saved.activeRouterKeys || []));
-    s.activeWorldKeys = JSON.parse(JSON.stringify(saved.activeWorldKeys || []));
-    s.keywordActivatedKeys = JSON.parse(JSON.stringify(saved.keywordActivatedKeys || []));
-    s.routerLog = JSON.parse(JSON.stringify(saved.routerLog || []));
-    sanitizeRouterState(s);
-    s.routerLookback = saved.routerLookback || 4;
-    s.routerLastRunChatLength = saved.routerLastRunChatLength ?? 0;
-    s.routerLastRunAt = saved.routerLastRunAt ?? 0;
-    s.mapUpdaterLastRunChatLength = saved.mapUpdaterLastRunChatLength ?? 0;
-    s.mapUpdaterLastRunAt = saved.mapUpdaterLastRunAt ?? 0;
-    s.mapUpdaterLastSiteRoot = saved.mapUpdaterLastSiteRoot || '';
-    s.mapUpdaterPendingExitRoot = saved.mapUpdaterPendingExitRoot || '';
-    s.mapEvolutionLastFiredBySite = JSON.parse(JSON.stringify(saved.mapEvolutionLastFiredBySite || {}));
-    s.mapEvolutionBacklogBySite = JSON.parse(JSON.stringify(saved.mapEvolutionBacklogBySite || {}));
-    s.mapEvolutionThreadsBySite = JSON.parse(JSON.stringify(saved.mapEvolutionThreadsBySite || {}));
-    s.dungeonMapRevealAll = !!saved.dungeonMapRevealAll;
-    s.mapEvolutionLastSiteRoot = saved.mapEvolutionLastSiteRoot || '';
-    s.mapEvolutionPendingExitRoot = saved.mapEvolutionPendingExitRoot || '';
-    s.mapEvolutionTickScope = saved.mapEvolutionTickScope || 'all';
-    s.mapEvolutionTickCount = saved.mapEvolutionTickCount ?? 2;
-    s.mapEvolutionTickRandomize = saved.mapEvolutionTickRandomize !== false;
-    s.mapEvolutionSelectedRoots = JSON.parse(JSON.stringify(saved.mapEvolutionSelectedRoots || []));
-    s.mapEvolutionIntervalHoursBySite = JSON.parse(JSON.stringify(saved.mapEvolutionIntervalHoursBySite || {}));
-    s.mapEvolutionWorldReportLookback = saved.mapEvolutionWorldReportLookback ?? 5;
-    s.mapEvolutionWorldReportApplications = JSON.parse(JSON.stringify(saved.mapEvolutionWorldReportApplications || {}));
-    s.pcCharacterBlockSeeded = !!saved.pcCharacterBlockSeeded;
-    s.routerDirectPrompt = saved.routerDirectPrompt || '';
-    s.stateTrackerDirectPrompt = saved.stateTrackerDirectPrompt || '';
-    s.mapUpdaterDirectPrompt = saved.mapUpdaterDirectPrompt || '';
-    s.mapUpdaterDirectLookback = saved.mapUpdaterDirectLookback ?? saved.routerLookback ?? 10;
-    s.mapUpdaterDirectPromptOpen = !!saved.mapUpdaterDirectPromptOpen;
-    s.mapEvolutionDirectPrompt = saved.mapEvolutionDirectPrompt || '';
-    s.mapEvolutionDirectLookback = saved.mapEvolutionDirectLookback ?? 10;
-    s.mapArchitectDirectPrompt = saved.mapArchitectDirectPrompt || '';
-    s.mapArchitectDirectLookback = saved.mapArchitectDirectLookback ?? 10;
-    s.worldProgressionLookback = saved.worldProgressionLookback ?? 20;
-    s.worldProgressionHistoryLookback = saved.worldProgressionHistoryLookback ?? 0;
-    s.worldProgressionInjectionPosition = saved.worldProgressionInjectionPosition ?? 4;
-    s.worldProgressionInjectionDepth = saved.worldProgressionInjectionDepth ?? 4;
-    s.worldProgressionInjectionRole = saved.worldProgressionInjectionRole ?? 0;
-    s.worldProgressionLocationsPerReport = saved.worldProgressionLocationsPerReport ?? 3;
-    s.worldProgressionLocationRandomize = saved.worldProgressionLocationRandomize !== false;
-    s.worldProgressionLocationLastAdvanced = JSON.parse(JSON.stringify(saved.worldProgressionLocationLastAdvanced || {}));
-    s.worldProgressionSkeletonFactions = saved.worldProgressionSkeletonFactions ?? 4;
-    s.worldProgressionSkeletonLocations = saved.worldProgressionSkeletonLocations ?? 4;
-    s.worldProgressionSkeletonConflicts = saved.worldProgressionSkeletonConflicts ?? 3;
-    s.worldProgressionSkeletonAtmosphereSummary = saved.worldProgressionSkeletonAtmosphereSummary ?? '';
-    s.worldProgressionSkeletonAtmosphereLookback = saved.worldProgressionSkeletonAtmosphereLookback ?? 30;
-    s.worldProgressionSkeletonUseExisting = saved.worldProgressionSkeletonUseExisting ?? true;
-    s.worldProgressionSkeletonUseLorebooks = saved.worldProgressionSkeletonUseLorebooks ?? false;
-    s.worldProgressionSkeletonLorebookFilter = JSON.parse(JSON.stringify(saved.worldProgressionSkeletonLorebookFilter || []));
-    s.worldProgressionSkeletonLorebookOnly = saved.worldProgressionSkeletonLorebookOnly ?? false;
-    s.worldProgressionExclusionList = saved.worldProgressionExclusionList ?? '';
-    s.worldProgressionLastFiredAtMinutes = saved.worldProgressionLastFiredAtMinutes ?? -1;
-    s.worldProgressionLastFiredPeriodLabel = saved.worldProgressionLastFiredPeriodLabel || '';
-    s.worldProgressionConsolidateEnabled = saved.worldProgressionConsolidateEnabled ?? false;
-    s.worldProgressionConsolidateInterval = saved.worldProgressionConsolidateInterval ?? 7;
-
-    // Global UI, connection, and auto-image preferences remain global.
-
-    applyChatTimeFormatSettings(saved);
-    applyChatNpcRelMaxSettings(saved);
-
-    if (Object.prototype.hasOwnProperty.call(saved, 'npcRelationshipValues')) {
-        s.npcRelationshipValues = JSON.parse(JSON.stringify(saved.npcRelationshipValues || {}));
-    }
-    if (Object.prototype.hasOwnProperty.call(saved, 'npcRelationshipLog')) {
-        s.npcRelationshipLog = JSON.parse(JSON.stringify(saved.npcRelationshipLog || {}));
-    }
+    if (s.chatSetupLinkEnabled) applyChatSetup(s, s.setup);
+    applyChatTimeFormatSettings(s);
+    applyChatNpcRelMaxSettings(s);
 
     // Update settings UI inputs if rendered
     $('#rpg_world_progression_skeleton_factions').val(s.worldProgressionSkeletonFactions ?? 4);
@@ -257,12 +159,7 @@ export function createChatStateLoader({
         }
     }
 
-    // The prefix remains derivable and is reconciled by onChatChanged.
-
     runtimeState.historyViewIndex = -1;
-
-    // Derive settings.quests from memo and strip archived quests from stored memo text.
-    s.currentMemo = applyQuestSyncAndStripMemo(s.currentMemo);
 
     const dp = document.getElementById('rpg-tracker-delta-content');
     if (dp) dp.innerHTML = s.lastDelta || '<span class="delta-empty">No changes yet.</span>';
@@ -290,7 +187,7 @@ export function createChatStateLoader({
     hydrateImmersionSceneArtPath(chatId);
 
     // Adventure Companion transcript belongs to this campaign document.
-    if (saved.adventureCompanion != null) applyAdventureCompanionSnapshot(saved.adventureCompanion);
+    if (s.adventureCompanion != null) applyAdventureCompanionSnapshot(s.adventureCompanion);
     else loadAdventureCompanionForChat(chatId);
 
     return true;

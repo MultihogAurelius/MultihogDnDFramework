@@ -24,18 +24,9 @@ describe('chat state loader', () => {
         expect(source).toContain('runtimeState.refreshImmersionView');
     });
 
-    it('restores per-chat relationship maps when the partition has them', () => {
+    it('does not rebuild campaign projections or clone committed state into itself', () => {
         const source = readFileSync(new URL('../src/features/chat/chat-state-loader.js', import.meta.url), 'utf8');
-        expect(source).toContain('s.npcRelationshipValues = JSON.parse(JSON.stringify(saved.npcRelationshipValues || {}))');
-        expect(source).toContain('s.npcRelationshipLog = JSON.parse(JSON.stringify(saved.npcRelationshipLog || {}))');
-        expect(source).toContain("hasOwnProperty.call(saved, 'npcRelationshipValues')");
-        expect(source).toContain("hasOwnProperty.call(saved, 'npcRelationshipLog')");
-    });
-
-    it('restores Map Updater exit bookkeeping from the active chat partition', () => {
-        const source = readFileSync(new URL('../src/features/chat/chat-state-loader.js', import.meta.url), 'utf8');
-        expect(source).toContain("s.mapUpdaterLastSiteRoot = saved.mapUpdaterLastSiteRoot || ''");
-        expect(source).toContain("s.mapUpdaterPendingExitRoot = saved.mapUpdaterPendingExitRoot || ''");
+        expect(source).not.toMatch(/const saved|JSON\.parse\(JSON\.stringify|s\.currentMemo\s*=|isPortraitMigrationLocked/);
     });
 
     it('keeps saved campaign configuration when setup linking is on and the campaign has no activation record', () => {
@@ -80,8 +71,10 @@ describe('chat state loader', () => {
         vi.stubGlobal('$', vi.fn(() => ui));
         const dispatchEvent = vi.fn();
         vi.stubGlobal('document', { getElementById: vi.fn(() => null), dispatchEvent });
-        const settings = { enabled: true, routerEnabled: enabled, currentMemo: 'Campaign memo',
-            activeRouterKeys: ['NPC:104'], activeWorldKeys: ['LOC:105'] };
+        const settings = Object.freeze({ enabled: true, routerEnabled: enabled, currentMemo: 'Campaign memo',
+            activeRouterKeys: ['NPC:104'], activeWorldKeys: ['LOC:105'],
+            customPortraits: {}, customLocationImages: {}, npcRelationshipValues: { Sera: 7 },
+            mapUpdaterPendingExitRoot: 'Old Wharf', quests: [] });
         const deferred = [];
         const dependencies = {
             applyChatNpcRelMaxSettings: vi.fn(), applyChatTimeFormatSettings: vi.fn(),
@@ -102,6 +95,10 @@ describe('chat state loader', () => {
         expect(deferred).toHaveLength(0);
         expect(settings.activeRouterKeys).toEqual(['NPC:104']);
         expect(settings.activeWorldKeys).toEqual(['LOC:105']);
+        expect(settings.npcRelationshipValues).toEqual({ Sera: 7 });
+        expect(settings.mapUpdaterPendingExitRoot).toBe('Old Wharf');
+        expect(settings.currentMemo).toBe('Campaign memo');
+        expect(dependencies.applyQuestSyncAndStripMemo).not.toHaveBeenCalled();
         expect(dependencies.scheduleAgentManifestRefresh).toHaveBeenCalledOnce();
         expect(dependencies.syncMemoView).toHaveBeenCalledOnce();
         expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'rt_lore_history_changed' }));

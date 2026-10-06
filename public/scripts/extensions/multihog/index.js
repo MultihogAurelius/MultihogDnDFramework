@@ -1,20 +1,20 @@
-import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, resolveTimePromptDisplayTag, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
-import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, saveChatState, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
+import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
 import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-templates.js';
-import { syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
+import { removeChatSetupCatalogEntries } from './src/state/chat-setup.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
 import { sendStateRequest, isCombatActive } from './llm-client.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { captureImageContext } from './portraits.js';
-import { getDiceToolName, getDiceCommandName, getDiceCommandAliases, doDiceRoll, registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, applyStateTrackerRelationshipCommands, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals, makeRngQueue, buildRngBlock, RNG_QUEUE_LEN } from './narrative-hooks.js';
-import { deduplicateMemo, mergeMemo, computeDelta, escapeHtml, escapeRegex, highlightParens, cleanToolCallMessage, cleanMessageContent, getLastUserAction, buildLorebookContext, buildModulesInstructionText, buildModuleFormatInstruction, parseQuestsFromMemo, syncQuestsFromMemo, syncQuestsToMemo, writeQuestsToMemo, getQuestMood, extractCurrentTimeStr, stripArchivedQuestsFromMemo, stripCompletedQuestsFromMemo, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForTrackerContext, memoForGmContext } from './memo-processor.js';
-import { renderSubFieldByRule, tryRenderMarker, renderCustomBlockLine, stripMemoHtml, escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, loadActiveTab, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
-import { unregisterLogQuestTool, checkQuestDeadlines, renderQuestsAsPlainText } from './quests.js';
+import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, applyStateTrackerRelationshipCommands, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
+import { mergeMemo, computeDelta, escapeHtml, cleanToolCallMessage, cleanMessageContent, buildLorebookContext, buildModulesInstructionText, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForTrackerContext, memoForGmContext } from './memo-processor.js';
+import { stripMemoHtml, escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
+import { unregisterLogQuestTool, checkQuestDeadlines } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
@@ -23,13 +23,14 @@ import { isMapUpdaterRunning, runMapUpdaterPass, stopMapUpdaterPass } from './ma
 import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSite, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
+import { appStateClient } from '../../app-state-client.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
-import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, getLinkedPlayerCharacter, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
+import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
-import { migrateAllEmbeddedPortraits, countEmbeddedPortraitDataUrls, purgeAllPortraitData, resolvePortraitDisplaySrc, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, isPortraitMigrationLocked, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
+import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, setPortraitMigrationLocked, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, refreshSavedThemesList, handleRecolor, undoThemeChange } from './theme-manager.js';
 import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo, activateSillyTavernPersona } from './character-creator.js';
@@ -38,8 +39,8 @@ import { bindCharacterCreationConnectionSettings, getCharacterCreationConnection
 import { bindQuickStartEvents } from './quickstart.js';
 import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion, flushAdventureCompanionForChat } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
-import { handleCategorySettings, openCustomFieldEditor, openPromptEditor, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
-import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, isSectionUnlocked, isEffectiveSectionEnabled } from './game-systems.js';
+import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
+import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, isSectionUnlocked } from './game-systems.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
 import {
     AGENT_CONNECTION_SETUPS,
@@ -60,11 +61,9 @@ import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
 import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
 import { scalePanelBackgroundImage, getPanelBgConfig, applyPanelBackgroundToDom, applyTrackerThemeToDom, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
 import {
-    saveStateDocuments,
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
-    markStateDirty,
     saveMemoDocument,
     saveSettingsFields,
     saveSettingsFieldsDebounced,
@@ -73,15 +72,15 @@ import {
     getActiveDatabaseCampaignId,
     refreshDatabaseCampaign,
     getBootstrapEventCursor,
+    resetLoadedStateToFactory,
+    clearTrackerDocument,
 } from './src/state/sqlite-state-store.js';
 import { createServerRunSync } from './src/features/generation/server-run-sync.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import {
-    clearMemoAndMapHistory,
     ensureDungeonMapHistory,
     getDungeonMapHistoryEntry,
-    shiftMemoAndMapHistory,
     sliceMemoAndMapHistory,
     unshiftMemoAndMapHistory,
 } from './src/state/dungeon-map-history.js';
@@ -91,7 +90,7 @@ import { broadcastStateTrackerStep } from './src/ui/panel/agent-terminal.js';
 import { createChatStateLoader } from './src/features/chat/chat-state-loader.js';
 import { stripDungeonMapSection } from './dungeon-reality.js';
 import { cloneCampaignStackToPrefix } from './src/features/chat/clone-campaign-stack.js';
-import { branchCampaignChat, isBranchSeedInProgress } from './src/features/chat/branch-campaign.js';
+import { branchCampaignChat } from './src/features/chat/branch-campaign.js';
 import {
     initSettingsOverlay,
     openSettingsOverlay,
@@ -821,54 +820,19 @@ async function syncCampaignPrefixAndWorldsForChat(newChatId, source) {
  * Centralized save helper that handles both global settings and
  * the Chat-Linked State for the active chat.
  */
-let _saveSettingsTimer = null;
-/** Re-entrancy guard: saveSettings → saveChatState must not call saveSettings again. */
-let _saveSettingsDrainPromise = null;
-/** If a save is requested while one is in flight, run again after (keeps deletes durable). */
-let _saveSettingsPending = false;
-
-/**
- * Flush the current revisioned global/campaign documents.
- * @returns {Promise<void>}
- */
-/**
- * @param {boolean} force Skip the debounce and save immediately.
- * @param {number} delay Debounce delay in ms when not forcing (default 0 = immediate).
- * @returns {Promise<void>|void}
- */
-export function saveSettings(force = false, delay = 0) {
-    // Keep UI synchronization immediate so toggle checkboxes and forms respond instantly
-    syncOnboardingUI();
-    markStateDirty();
-
-    try { syncChatSetupCatalogs(getSettings()); } catch { /* non-fatal */ }
-
-    const doSave = async () => {
-        _saveSettingsTimer = null;
-        if (_saveSettingsDrainPromise) {
-            _saveSettingsPending = true;
-            return _saveSettingsDrainPromise;
-        }
-        _saveSettingsDrainPromise = (async () => {
-            do {
-                _saveSettingsPending = false;
-                const s = getSettings();
-                await saveStateDocuments(s);
-            } while (_saveSettingsPending);
-        })().finally(() => {
-            _saveSettingsDrainPromise = null;
-        });
-        return _saveSettingsDrainPromise;
-    };
-
-    if (force || delay <= 0) {
-        if (_saveSettingsTimer) clearTimeout(_saveSettingsTimer);
-        _saveSettingsTimer = null;
-        return doSave();
+/** UI controller helper: explicit ownership is mandatory; there is no whole-state save. */
+async function commitUiFields(keys, options = {}) {
+    try {
+        await saveSettingsFields(keys, options);
+        syncOnboardingUI();
+    } catch (error) {
+        toastr.error(error.message || 'The change was not saved.', 'Multihog');
+        throw error;
     }
+}
 
-    if (_saveSettingsTimer) clearTimeout(_saveSettingsTimer);
-    _saveSettingsTimer = setTimeout(() => { void doSave(); }, delay);
+function queueUiFields(keys) {
+    void commitUiFields(keys).catch(() => {});
 }
 
 let _mapThemePreviewTimer = null;
@@ -924,12 +888,12 @@ function scheduleMapThemeSave(immediate = false) {
     if (_mapThemeSaveTimer) clearTimeout(_mapThemeSaveTimer);
     _mapThemeSaveTimer = null;
     if (immediate) {
-        saveSettings();
+        queueUiFields(['mapTheme', 'activeMapThemePresetId']);
         return;
     }
     _mapThemeSaveTimer = setTimeout(() => {
         _mapThemeSaveTimer = null;
-        saveSettings();
+        queueUiFields(['mapTheme', 'activeMapThemePresetId']);
     }, MAP_THEME_SAVE_DELAY_MS);
 }
 
@@ -1438,12 +1402,6 @@ export function syncTimeFormatSettingsUi(s) {
     }
 }
 
-/** Persist time/date format fields into the current chat snapshot when chat linking is on. */
-function persistChatTimeFormatIfLinked() {
-    const s = getSettings();
-    if (s.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
-}
-
 export function rebuildNpcInstructionIfNeeded() {
     const s = getSettings();
     rebuildAllModuleInstructions(s);
@@ -1469,7 +1427,7 @@ function setNpcRelationshipMaxForCurrentChat(val) {
 function setNpcRelationshipMaxDefault(val) {
     const s = getSettings();
     s.npcRelationshipMaxDefault = getNpcRelationshipMax({ npcRelationshipMax: val });
-    saveSettings();
+    queueUiFields(['npcRelationshipMaxDefault']);
     const defaultEl = document.getElementById('rpg_tracker_npc_rel_max_default');
     if (defaultEl) defaultEl.value = String(s.npcRelationshipMaxDefault);
 }
@@ -1510,8 +1468,7 @@ export function setUseDdMmYyFormat(isDate) {
     $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
     refreshOrderList();
     runtimeState.renderAgentModules();
-    saveSettings();
-    persistChatTimeFormatIfLinked();
+    queueUiFields(['useDdMmYyFormat', 'initialDate', 'routerModules', 'routerSystemPromptTemplate', 'routerModularPromptTemplate', 'stockPrompts']);
     syncTimeFormatSettingsUi(s);
     scheduleAutoApply();
 }
@@ -1535,8 +1492,7 @@ export function setUse24hTime(is24h) {
     $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
     refreshOrderList();
     runtimeState.renderAgentModules();
-    saveSettings();
-    persistChatTimeFormatIfLinked();
+    queueUiFields(['use24hTime', 'initialTime', 'routerModules', 'routerSystemPromptTemplate', 'routerModularPromptTemplate', 'stockPrompts']);
     syncTimeFormatSettingsUi(s);
     scheduleAutoApply();
 }
@@ -1550,8 +1506,7 @@ export function setUse24hTime(is24h) {
  */
 function setInitialDateValue(val, sourceInput = null) {
     getSettings().initialDate = val;
-    saveSettings();
-    persistChatTimeFormatIfLinked();
+    queueUiFields(['initialDate']);
     document.querySelectorAll('#rt-cr-start-date, #rt-onboarding-start-date').forEach(input => {
         if (input !== sourceInput) /** @type {HTMLInputElement} */ (input).value = val;
     });
@@ -1565,8 +1520,7 @@ function setInitialDateValue(val, sourceInput = null) {
  */
 function setInitialTimeValue(val, sourceInput = null) {
     getSettings().initialTime = val;
-    saveSettings();
-    persistChatTimeFormatIfLinked();
+    queueUiFields(['initialTime']);
     document.querySelectorAll('#rt-cr-start-time, #rt-onboarding-start-time').forEach(input => {
         if (input !== sourceInput) /** @type {HTMLInputElement} */ (input).value = val;
     });
@@ -1714,21 +1668,6 @@ export const _sectionPages = sectionPages;
 // ── Lorebook Agent nav state ──
 /** @type {Array<{prePassSnapshot: object, postPassState: object}>} */
 
-/**
- * Returns true if `bookName` belongs to the given `prefix`.
- * A book belongs when it is EITHER the prefix itself OR exactly
- * `prefix + '_' + <single-word suffix>` — the suffix must contain
- * no underscores so that "Assistant" never accidentally matches
- * "Assistant_2026_05_13_NPCs" (which belongs to a different, longer prefix).
- * @param {string} bookName
- * @param {string} prefix
- */
-function bookBelongsToPrefix(bookName, prefix) {
-    if (!prefix) return false;
-    if (bookName === prefix) return true;
-    const rest = bookName.startsWith(prefix + '_') ? bookName.slice(prefix.length + 1) : null;
-    return rest !== null && !rest.includes('_');
-}
 
 /**
  * Activates every lorebook that belongs to the current campaign in SillyTavern's
@@ -1748,7 +1687,7 @@ async function activateCampaignBooks(opts = {}) {
     const bookNames = payload.books;
     s.campaignBooks = bookNames;
     await persistLorebookScopeState();
-    saveSettings();
+    await commitUiFields(['lorebookScopeId']);
     _loreActivationDebugLast = {
         ts: new Date().toISOString(), source: debugSource,
         trackedChatId: runtimeState.currentChatId,
@@ -1889,80 +1828,6 @@ const loadChatState = createChatStateLoader({
     syncNpcPortraitDependentUi,
 });
 
-/**
- * Installs a transient prompt interceptor to inject active lore keys
- * into the main narrator's prompt. This is non-mutating and clean.
- */
-/**
- * Updates the persistent SillyTavern extension prompt with the currently active lore.
- * This is the preferred method for older/stable ST versions.
- */
-async function refreshExtensionPrompt() {
-    const ctx = SillyTavern.getContext();
-    const { setExtensionPrompt } = ctx;
-    if (typeof setExtensionPrompt !== 'function') return;
-
-    const s = getSettings();
-    if (!isLorebookAgentRuntimeActive(s) || (!s.activeRouterKeys?.length && !s.activeWorldKeys?.length)) {
-        setExtensionPrompt('rpg_tracker_lore', '', 0, 0); // Clear if disabled
-        return;
-    }
-
-    try {
-        let injectedContext = "";
-        const allActiveIds = [...(s.activeRouterKeys || []), ...(s.activeWorldKeys || [])];
-        const activeRows = await readLorebookEntryMap(allActiveIds);
-
-        for (const k of s.activeRouterKeys) {
-            if (k.startsWith('WORLD:')) continue;
-            const entry = activeRows.get(k)?.entry;
-            if (entry && entry.content) {
-                injectedContext += `### [${entry.key?.[0] || entry.comment || k}]\n${stripDungeonMapSection(entry.content)}\n\n`;
-            }
-        }
-
-        let worldBlock = "";
-        if (s.worldProgressionEnabled && s.activeWorldKeys?.length) {
-            const sortedKeys = [...s.activeWorldKeys].sort((a, b) => Number(a.split(':')[1]) - Number(b.split(':')[1]));
-            for (const k of sortedKeys) {
-                const entry = activeRows.get(k)?.entry;
-                if (entry && entry.content) {
-                    worldBlock += `### [${entry.key?.[0] || entry.comment || 'World Report'}]\n${entry.content}\n\n`;
-                }
-            }
-        }
-
-        if (injectedContext || worldBlock) {
-            let routerBlock = "";
-            if (injectedContext) {
-                routerBlock += `## ROUTER ACTIVE LORE\n${injectedContext.trim()}\n\n`;
-            }
-            if (worldBlock) {
-                routerBlock += `## WORLD PROGRESSION REPORTS\n${worldBlock.trim()}\n\n`;
-            }
-            routerBlock = routerBlock.trim();
-            // Set as an extension prompt using default active lore injection position and depth
-            const position = s.loreInjectionPosition ?? 0;
-            const depth = s.loreInjectionDepth ?? 0;
-            setExtensionPrompt('rpg_tracker_lore', routerBlock, position, depth);
-        } else {
-            setExtensionPrompt('rpg_tracker_lore', '', 0, 0);
-        }
-    } catch (e) {
-        console.error("[Router Agent] Failed to update extension prompt:", e);
-    }
-}
-
-/**
- * Sanitizes a ST chat ID into a filesystem/lorebook-safe prefix.
- * The chat ID is already unique per session, so it's used verbatim
- * with only unsafe characters replaced.
- * @param {string} chatId
- * @returns {string}
- */
-function derivePrefixFromChatId(chatId) {
-    return sanitizeCampaignPrefixString(chatId);
-}
 
 /**
  * Updates the campaign prefix readout in Extension settings and the Lorebook Agent panel.
@@ -2023,7 +1888,7 @@ function updateChatLinkUI() {
 async function applyChatLinkToggle(turningOn) {
     const s = getSettings();
     s.chatLinkEnabled = turningOn;
-    await Promise.resolve(saveSettings());
+    await commitUiFields(['chatLinkEnabled']);
     updateChatLinkUI();
     toastr[turningOn ? 'success' : 'info'](
         turningOn ? 'Chat Link behavior enabled.' : 'Chat Link behavior paused. Campaign data remains attached to this chat.',
@@ -2236,7 +2101,7 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
         // ── Per-chunk commit helper ──
         // Treats each chunk result as a full "turn": commits to settings, archives history,
         // updates UI, and saves — so the next chunk sees the committed state.
-        function commitChunkResult(merged, previousMemoSnapshot, mapSnapshot = null) {
+        async function commitChunkResult(merged, previousMemoSnapshot, mapSnapshot = null) {
             if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
                 return null;
             }
@@ -2271,11 +2136,7 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
             updateUIMemo(settings.currentMemo);
             syncMemoView();
             refreshRenderedView();
-            saveSettings();
-            // Queue the current campaign immediately so a same-session reload (F5) can never
-            // resurrect a stale/empty per-chat snapshot over this freshly-committed memo.
-            // Always pin to the originating chat — never the post-switch active id.
-            if (settings.chatLinkEnabled && passChatId) saveChatState(passChatId);
+            await commitUiFields(['currentMemo', 'lastDelta', 'quests', 'historyIndex', 'npcRelationshipValues', 'npcRelationshipLog'], { chatId: passChatId });
 
             if (/LEVEL_UP=true/i.test(merged)) {
                 handleLevelUp();
@@ -2364,7 +2225,7 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
                     abandonedForChatSwitch = true;
                     break;
                 }
-                lastDelta = commitChunkResult(merged, memoBeforeThisChunk, mapSnapshot);
+                lastDelta = await commitChunkResult(merged, memoBeforeThisChunk, mapSnapshot);
                 if (lastDelta == null) {
                     abandonedForChatSwitch = true;
                     break;
@@ -2768,8 +2629,7 @@ export async function sendDirectPrompt(message, options = {}) {
                 updateUIMemo(merged);
                 syncMemoView();
                 refreshRenderedView();
-                saveSettings();
-                if (settings.chatLinkEnabled && passChatId) saveChatState(passChatId);
+                await commitUiFields(['currentMemo', 'lastDelta', 'quests', 'historyIndex', 'npcRelationshipValues', 'npcRelationshipLog'], { chatId: passChatId });
                 broadcastStateTrackerStep('result', 'Memo updated from direct instruction.');
                 broadcastStateTrackerStep('finish', 'Direct State Tracker instruction complete.');
                 toastr['success']('Tracker updated.', 'RPG Tracker');
@@ -3810,7 +3670,7 @@ function syncOnboardingPersonaPrefsFromDom(el) {
     if (stPersonaCb) s.onboardingCreateSillyTavernPersona = !!stPersonaCb.checked;
     if (wordsSelect) s.onboardingPersonaWords = wordsSelect.value || '150';
     if (wordsCustom) s.onboardingPersonaWordsCustom = wordsCustom.value || '';
-    saveSettings();
+    queueUiFields(['onboardingCreatePersona', 'onboardingCreateSillyTavernPersona', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom']);
 }
 
 /**
@@ -4110,9 +3970,7 @@ function createPanel() {
         runRouterPass,
         runStateModelPass,
         sanitizeLorebookRecordContent,
-        saveChatState,
         saveNpcToLibrary,
-        saveSettings,
         scaleImageTo512Square,
         scaleImageToLandscape,
         sendDirectPrompt,
@@ -4433,7 +4291,7 @@ export async function fetchBaseSyspromptRaw(settingsOverride = null) {
 
 async function handleTrackerEnabledChange(settings, enabled) {
     settings.enabled = !!enabled;
-    saveSettings();
+    await commitUiFields(['enabled']);
     updatePanelStatus();
     if (settings.enabled) {
         await autoApplySysprompt(true);
@@ -4526,60 +4384,6 @@ async function bindFeatureConnectionSettings({ definition, settings }) {
         settings[keys.completionPresetId] = preset;
         void persistConnectionSettingsFields([keys.completionPresetId]);
     }, '-- Keep profile / current samplers --');
-}
-
-let _portraitMigrationDone = false;
-
-/** One-time migration of legacy base64 portraits to disk. Runs after chat bootstrap. */
-async function runPortraitMigrationIfNeeded() {
-    if (_portraitMigrationDone) return;
-
-    const portraitSettings = getSettings();
-    const embeddedPortraitCount = countEmbeddedPortraitDataUrls(portraitSettings);
-    if (embeddedPortraitCount === 0) {
-        if (!portraitSettings.portraitsFileStorageVersion) {
-            portraitSettings.portraitsFileStorageVersion = 1;
-        }
-        _portraitMigrationDone = true;
-        return;
-    }
-
-    toastr['info'](
-        `Migrating ${embeddedPortraitCount} embedded portrait(s) to disk… This may take a minute.`,
-        'RPG Tracker',
-        { timeOut: 15000 },
-    );
-
-    setPortraitMigrationLocked(true);
-    try {
-        const stats = await migrateAllEmbeddedPortraits(portraitSettings);
-        await saveSettings(true);
-
-        const remaining = countEmbeddedPortraitDataUrls(getSettings());
-        if (remaining === 0) {
-            _portraitMigrationDone = true;
-            if (stats.migrated > 0) {
-                toastr['success'](
-                    `Migrated ${stats.migrated} portrait(s) to user/images/${PORTRAIT_STORAGE_FOLDER}/. Your settings file should be much smaller now.`,
-                    'RPG Tracker',
-                    { timeOut: 10000 },
-                );
-            }
-        } else {
-            console.warn(`[RPG Tracker] Portrait migration finished but ${remaining} embedded portrait(s) remain.`);
-            if (stats.failed > 0) {
-                toastr['warning'](
-                    `${stats.failed} portrait(s) could not be migrated. Use Emergency: Purge All Portraits if problems persist.`,
-                    'RPG Tracker',
-                );
-            }
-        }
-    } catch (err) {
-        console.error('[RPG Tracker] Portrait migration failed:', err);
-        toastr['error']('Portrait migration failed — see browser console.', 'RPG Tracker');
-    } finally {
-        setPortraitMigrationLocked(false);
-    }
 }
 
 const CONNECTION_SETTINGS_UI = [
@@ -4714,7 +4518,6 @@ export const multihogReady = (async function init() {
     }
 
     configureRuntimeActions({
-        saveSettings,
         refreshRenderedView,
         refreshDayNightCycleFromCurrentMemo,
         autoApplySysprompt,
@@ -5185,12 +4988,20 @@ export const multihogReady = (async function init() {
                 };
             };
 
-            const acknowledgePromptDefaults = async (target) => {
+            const promptFieldsForCategories = ({ sysReset, trackerReset, loreReset, worldReset, sectionsReset }) => [
+                ...(sysReset ? ['customSysprompt', 'cyoaConfig'] : []),
+                ...(trackerReset ? ['systemPromptTemplate', 'userPromptSuffix', 'stockPrompts'] : []),
+                ...(sectionsReset ? ['npcCoreSections', 'pcCoreSections', 'routerModules'] : []),
+                ...(loreReset ? [...lorebookPromptTemplateKeys('all'), 'routerModules'] : []),
+                ...(worldReset ? ['mapArchitectSystemPrompt', 'mapUpdaterSystemPrompt', 'mapEvolutionSystemPrompt',
+                    'mapEvolutionCompressSystemPrompt', 'worldProgressionSystemPrompt', 'worldProgressionSkeletonSystemPrompt'] : []),
+            ];
+            const acknowledgePromptDefaults = async (target, changedFields = []) => {
                 persistPromptDefaultsAck(target);
                 // This acknowledgement controls whether the dialog reappears on
                 // the next load, so persist it immediately instead of relying on
                 // the host's debounced settings save.
-                await saveSettings(true);
+                await commitUiFields([...changedFields, 'autoResetPromptsOnUpdate', 'lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'promptDefaultsRelease']);
             };
 
             if (!settings.lastResetVersion) {
@@ -5282,7 +5093,9 @@ export const multihogReady = (async function init() {
                             $wpSkelPromptEl.val(sTemp.worldProgressionSkeletonSystemPrompt).trigger('input');
                         }
 
-                        await acknowledgePromptDefaults(fresh);
+                        await acknowledgePromptDefaults(fresh, promptFieldsForCategories({
+                            sysReset: true, trackerReset: true, loreReset: true, worldReset: true, sectionsReset: true,
+                        }));
                         toastr['info'](`Prompts auto-updated to latest defaults (v${currentVersion}).`, 'RPG Tracker');
                         console.log(`[RPG Tracker] Automatically reset all prompts/sections to defaults for version ${currentVersion}.`);
                     };
@@ -5437,7 +5250,6 @@ export const multihogReady = (async function init() {
                             }
 
                             // CUSTOM1 = snapshot current config as a named Game Cartridge, then update everything.
-                            let cartridgeBackupName = '';
                             if (confirmResult === POPUP_RESULT.CUSTOM1) {
                                 const saved = await promptAndSaveCurrentAsCartridge({
                                     title: '💾 Save Current Config as Game Cartridge',
@@ -5448,7 +5260,6 @@ export const multihogReady = (async function init() {
                                     toastr['info']('Cartridge save cancelled — prompts left unchanged. You\'ll be asked again next load.', 'RPG Tracker');
                                     return; // do NOT acknowledge fingerprint — ask again next time
                                 }
-                                cartridgeBackupName = saved.name || '';
                                 sysReset = true;
                                 trackerReset = true;
                                 loreReset = true;
@@ -5575,7 +5386,7 @@ export const multihogReady = (async function init() {
                                     console.log('[RPG Tracker] World and Map Architect prompts reset to defaults.');
                                 }
 
-                                await acknowledgePromptDefaults(fresh);
+                                await acknowledgePromptDefaults(fresh, promptFieldsForCategories({ sysReset, trackerReset, loreReset, worldReset, sectionsReset }));
                                 syncPromptDefaultsUpgradeButton();
 
                                 if (resetCount > 0) {
@@ -5597,59 +5408,25 @@ export const multihogReady = (async function init() {
                 }
             } else if (settings.lastResetVersion !== currentVersion) {
                 // Version-only bump — bundled defaults unchanged, no prompt dialog.
-                settings.lastResetVersion = currentVersion;
-                void saveSettings(true);
+                _runPromptDefaultsStartupAction = async () => {
+                    getSettings().lastResetVersion = currentVersion;
+                    await commitUiFields(['lastResetVersion']);
+                };
             }
         }
+
+        if (_runPromptDefaultsStartupAction) appStateClient.onStartupReady(() => {
+            void _runPromptDefaultsStartupAction().catch(error => {
+                console.error('[Multihog] Prompt release acknowledgement failed:', error);
+            });
+        });
 
         // --- Stock prompts bootstrap (NO sniff-and-replace on every load) ---
         // Prompt content upgrades happen ONLY via the post-update "Prompt Defaults Updated"
         // dialog (or Auto-Update Prompts on Upgrade). Silent sniff migrations wiped themed
         // customs (e.g. Warhammer COMBAT) every time the editor reopened.
         if (!settings.stockPrompts) settings.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
-        {
-            let changed = false;
-
-            // One-shot structural leftovers only (keys / dead formats — not content sniffing).
-            if (settings.stockPrompts.quests?.includes('"updates"')) {
-                // Old JSON/LogQuest format → plain-text quests prompt (one-time format break).
-                const migratedPrompt = (settings.stockPrompts.quests_legacy?.includes('OBJ_ACTIVE'))
-                    ? settings.stockPrompts.quests_legacy
-                    : DEFAULT_STOCK_PROMPTS.quests;
-                settings.stockPrompts.quests = migratedPrompt;
-                changed = true;
-            }
-            if (settings.stockPrompts.quests_legacy) {
-                delete settings.stockPrompts.quests_legacy;
-                changed = true;
-            }
-            if (settings.questLegacyMode !== undefined) {
-                delete settings.questLegacyMode;
-                changed = true;
-            }
-            if (settings.syspromptModules?.questsDifficulty !== undefined) {
-                delete settings.syspromptModules.questsDifficulty;
-                changed = true;
-            }
-
-            if (changed) {
-                saveSettings();
-            }
-
-            unregisterLogQuestTool();
-
-            // Retroactive Log Cleanup: replace generic messages with more descriptive ones
-            if (settings.routerLog && settings.routerLog.length > 0) {
-                let cleaned = false;
-                settings.routerLog.forEach(entry => {
-                    if (entry.reason === "Tag-based update.") {
-                        entry.reason = "Processed narrative entities (Legacy Log).";
-                        cleaned = true;
-                    }
-                });
-                if (cleaned) saveSettings();
-            }
-        }
+        unregisterLogQuestTool();
 
         $('#rpg_tracker_enabled').prop('checked', settings.enabled).on('change', function () {
             void handleTrackerEnabledChange(settings, !!$(this).prop('checked'));
@@ -6071,7 +5848,7 @@ export const multihogReady = (async function init() {
             } else {
                 toastr['info']('Setup scope bypass on — the current setup will carry between chats without changing saved item scopes.', 'RPG Tracker');
             }
-            saveSettings();
+            queueUiFields(['chatSetupLinkEnabled']);
             updateChatLinkUI();
         });
 
@@ -6120,7 +5897,7 @@ export const multihogReady = (async function init() {
             try {
                 await purgeAllPortraitData(s);
                 s.portraitsFileStorageVersion = 1;
-                await saveSettings(true, 0, 'purge-portraits');
+                await commitUiFields(['customPortraits', 'customLocationImages']);
                 refreshRenderedView();
                 toastr['success']('All portraits purged. Restart SillyTavern if the UI still feels sluggish.', 'RPG Tracker');
             } catch (err) {
@@ -6143,7 +5920,6 @@ export const multihogReady = (async function init() {
 
         // Migrate legacy base64 portraits after chat state is loaded so loadChatState
         // cannot overwrite freshly migrated paths before the synchronous disk flush.
-        await runPortraitMigrationIfNeeded();
 
         // Load immutable scope associations before the first prompt. Managed
         // books are never toggled in SillyTavern's global World Info state.
@@ -6522,7 +6298,7 @@ export const multihogReady = (async function init() {
                 enabled: true,
                 scope: 'chat'
             });
-            saveSettings(true);
+            queueUiFields(['customFields']);
             refreshOrderList();
         });
 
@@ -6702,7 +6478,7 @@ RULES:
                     enabled: true,
                     scope: 'chat'
                 });
-                saveSettings(true);
+                await commitUiFields(['customFields']);
                 refreshOrderList();
                 toastr['success'](`Custom field "${parsed.label}" created!`, 'AI Field Creator');
             } catch (err) {
@@ -6819,7 +6595,7 @@ RULES:
                     updateUIMemo(s.currentMemo);
                 }
 
-                saveSettings();
+                queueUiFields(['customFields', 'trackerModuleDatabase', 'blockOrder', 'modulePageSizes', 'currentMemo']);
                 refreshOrderList();
                 syncMemoView();
                 toastr['success']('All custom modules deleted.', 'RPG Tracker');
@@ -6830,7 +6606,7 @@ RULES:
             .prop('checked', !!settings.animateAllCustomBarChanges)
             .on('change', function () {
                 settings.animateAllCustomBarChanges = !!$(this).prop('checked');
-                saveSettings();
+                queueUiFields(['animateAllCustomBarChanges']);
                 refreshRenderedView();
             });
 
@@ -7776,7 +7552,7 @@ RULES:
             // Keep the full slot object intact: label and custom text are part of
             // the preset's definition and must round-trip exactly through export/import.
             config.presets[name] = parsed.slots.map(slot => slot?.type === 'roll' ? { ...slot, type: 'narrative' } : { ...slot });
-            saveSettings();
+            await commitUiFields(['cyoaConfig']);
             toastr.success(`CYOA preset "${name}" imported!`, 'CYOA');
             return { name, slots: config.presets[name] };
         }
@@ -7972,7 +7748,7 @@ RULES:
                     }
                 });
 
-                dlg.addEventListener('click', (e) => {
+                dlg.addEventListener('click', async (e) => {
                     if (e.target.id === 'cyoa-colors-reset') {
                         const setVal = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.value = val; };
                         const setChk = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.checked = val; };
@@ -8031,7 +7807,7 @@ RULES:
                         const freshS = getSettings();
                         if (!freshS.cyoaConfig.presets) freshS.cyoaConfig.presets = {};
                         freshS.cyoaConfig.presets[name] = readSlotsFromPopup(dlg);
-                        saveSettings();
+                        await commitUiFields(['cyoaConfig']);
                         toastr.success(`Preset "${name}" updated!`, 'CYOA');
                         refreshCyoaPresetSelect(dlg, name);
                     }
@@ -8042,7 +7818,7 @@ RULES:
                         if (!freshS.cyoaConfig.presets) freshS.cyoaConfig.presets = {};
                         if (freshS.cyoaConfig.presets[name] && !confirm(`Overwrite preset "${name}"?`)) return;
                         freshS.cyoaConfig.presets[name] = readSlotsFromPopup(dlg);
-                        saveSettings();
+                        await commitUiFields(['cyoaConfig']);
                         toastr.success(`Preset "${name}" saved!`, 'CYOA');
                         refreshCyoaPresetSelect(dlg, name);
                     }
@@ -8069,7 +7845,7 @@ RULES:
                         const freshS = getSettings();
                         if (freshS.cyoaConfig.presets) {
                             delete freshS.cyoaConfig.presets[name];
-                            saveSettings();
+                            await commitUiFields(['cyoaConfig']);
                             toastr.success(`Preset "${name}" deleted!`, 'CYOA');
                             sel.innerHTML = '<option value="">-- Select Preset --</option>' + Object.keys(freshS.cyoaConfig.presets).map(k => `<option value="${k}">${k}</option>`).join('');
                         }
@@ -8077,7 +7853,7 @@ RULES:
                 });
             }
 
-            popup.show().then((result) => {
+            popup.show().then(async (result) => {
                 if (result !== PR.YES && result !== 1) return;
 
                 // dlg is still valid (ST keeps the object alive) — read directly from it
@@ -8100,7 +7876,7 @@ RULES:
                     freshS.cyoaConfig.customPromptText = '';
                 }
 
-                saveSettings();
+                await commitUiFields(['cyoaConfig']);
                 updateCyoaStyle();
                 scheduleAutoApply();
             });
@@ -8145,7 +7921,7 @@ RULES:
                     refreshOrderList();
                 }
 
-                saveSettings();
+                queueUiFields(['syspromptModules', 'modules']);
                 scheduleAutoApply();
                 refreshRenderedView();
                 if (key === LOCATION_MAPPING_SECTION_TAG) {
@@ -8178,7 +7954,7 @@ RULES:
             const mode = String($(this).val());
             if (!validNarrativePacing.has(mode)) return;
             getSettings().narrativePacing = mode;
-            saveSettings();
+            queueUiFields(['narrativePacing']);
             scheduleAutoApply();
             refreshRenderedView();
         });
@@ -8236,7 +8012,7 @@ RULES:
                 ? RELATIONSHIP_UPDATE_MODES.STATE_TRACKER
                 : RELATIONSHIP_UPDATE_MODES.REGEX;
             settings.npcRelationshipStateTrackerPrompt = promptField?.value.trim() || '';
-            saveSettings();
+            await commitUiFields(['npcRelationshipUpdateMode', 'npcRelationshipStateTrackerPrompt']);
             scheduleAutoApply();
         }
         document.getElementById('rpg_relationship_settings_btn')?.addEventListener('click', () => void showRelationshipSettingsPopup());
@@ -8263,7 +8039,7 @@ RULES:
                 syncFrustrationVisibility();
                 refreshQuestPrompt(fresh);
                 refreshOrderList();
-                saveSettings();
+                queueUiFields(['syspromptModules', 'stockPrompts']);
                 scheduleAutoApply();
                 refreshRenderedView();
             });
@@ -8279,7 +8055,7 @@ RULES:
                 fresh.syspromptModules.questsFrustration = !!this.checked;
                 refreshQuestPrompt(fresh);
                 refreshOrderList();
-                saveSettings();
+                queueUiFields(['syspromptModules', 'stockPrompts']);
                 scheduleAutoApply();
                 refreshRenderedView();
             });
@@ -8293,7 +8069,7 @@ RULES:
                 const fresh = getSettings();
                 if (!fresh.syspromptModules) fresh.syspromptModules = {};
                 fresh.syspromptModules.questsShowArchive = !!this.checked;
-                saveSettings();
+                queueUiFields(['syspromptModules']);
                 refreshRenderedView();
             });
         }
@@ -8339,7 +8115,7 @@ RULES:
                 }
                 autoSelectRngToolsFromMode(fresh);
                 registerDiceFunctionTool();
-                saveSettings();
+                queueUiFields(['rngEnabled', 'diceFunctionTool', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100']);
                 scheduleAutoApply();
             });
         }
@@ -8347,7 +8123,7 @@ RULES:
         // Router Agent Settings
         $('#rpg_tracker_router_enabled').prop('checked', settings.routerEnabled).on('change', function () {
             settings.routerEnabled = !!$(this).prop('checked');
-            saveSettings();
+            queueUiFields(['routerEnabled']);
             if (typeof runtimeState.updateAgentPanelDisabledRef === 'function') {
                 runtimeState.updateAgentPanelDisabledRef();
             } else {
@@ -8384,7 +8160,7 @@ RULES:
             const ctx = SillyTavern.getContext();
             const chatId = runtimeState.currentChatId || ctx.getCurrentChatId?.() || ctx.chatId || '';
             settings.routerCampaignPrefix = getEffectiveRouterCampaignPrefix(chatId);
-            saveSettings();
+            queueUiFields(['routerCampaignPrefix', 'routerCampaignPrefixOverride', 'routerCampaignPrefixOverrideAnchorChatId']);
             updateSettingsLorePrefixReadout();
         });
 
@@ -8416,7 +8192,7 @@ RULES:
             const btn = $(this);
             btn.prop('disabled', true);
             try {
-                await branchCampaignChat({ saveSettings });
+                await branchCampaignChat();
             } finally {
                 btn.prop('disabled', false);
             }
@@ -8627,7 +8403,7 @@ RULES:
         $(document).on('change.rpgPortraitDisplay', '#rpg_tracker_npc_portraits', async function () {
             const s = getSettings();
             applyNpcPortraitSetting(s, !!$(this).prop('checked'));
-            saveSettings();
+            await commitUiFields(['npcPortraits', 'portraitAutoGenerateNpcs']);
             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
         });
         $(document).on('change.rpgPortraitDisplay', '#rpg_tracker_location_images', async function () {
@@ -8635,7 +8411,7 @@ RULES:
             const enabled = !!$(this).prop('checked');
             if (!enabled) stopRealtimeLocationGeneration();
             applyLocationImageSetting(s, enabled);
-            await saveSettings(true);
+            await commitUiFields(['locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations', 'portraitLocationIncludePresentNpcs', 'agentImmersionMode']);
             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
         });
         $('#rpg_tracker_npc_portraits').prop('checked', settings.npcPortraits !== false);
@@ -8654,7 +8430,7 @@ RULES:
             if (settings.routerModules?.npc) {
                 settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
             }
-            saveSettings();
+            queueUiFields(['npcMajorWords', 'routerModules']);
             runtimeState.renderAgentModules();
         });
         $('#rpg_tracker_npc_minor_words').val(settings.npcMinorWords ?? 135).on('change', function () {
@@ -8665,7 +8441,7 @@ RULES:
             if (settings.routerModules?.npc) {
                 settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
             }
-            saveSettings();
+            queueUiFields(['npcMinorWords', 'routerModules']);
             runtimeState.renderAgentModules();
         });
         const handleRelBarsChange = (val) => {
@@ -8677,7 +8453,7 @@ RULES:
             if (onbRel) onbRel.checked = val;
 
             rebuildAllModuleInstructions(settings);
-            saveSettings();
+            queueUiFields(['npcRelationshipBars', 'routerModules']);
             scheduleAutoApply();
             setTimeout(() => {
                 runtimeState.renderAgentModules();
@@ -8697,13 +8473,12 @@ RULES:
         });
         $('#rpg_tracker_npc_rel_toast').prop('checked', settings.npcRelationshipToast !== false).on('change', function () {
             settings.npcRelationshipToast = $(this).prop('checked');
-            saveSettings();
+            queueUiFields(['npcRelationshipToast']);
         });
         $('#rpg_tracker_npc_rel_max_default').val(getNpcRelationshipMaxDefault(settings)).on('change', function () {
             const raw = parseInt(String($(this).val() || ''), 10);
             const val = isNaN(raw) ? getNpcRelationshipMaxDefault(settings) : raw;
             setNpcRelationshipMaxDefault(val);
-            saveSettings();
         });
         // Note: experimentalNpcImport removed — NPC Creator button is always visible.
         $('#rpg_tracker_ignore_npc_limits').prop('checked', !!settings.ignoreNpcImportLimits).on('change', function () {
@@ -8711,7 +8486,7 @@ RULES:
             if (settings.routerModules?.npc) {
                 settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
             }
-            saveSettings();
+            queueUiFields(['ignoreNpcImportLimits', 'routerModules']);
             runtimeState.renderAgentModules();
         });
 
@@ -8724,7 +8499,7 @@ RULES:
             if (!$(this).prop('checked')) return;
             const newMode = $(this).val();
             settings.npcAddAsIsMode = newMode;
-            saveSettings();
+            queueUiFields(['npcAddAsIsMode']);
             // Sync quick-popup radios (name="rt-npc-add-as-is-mode") if they exist in the DOM
             $(`input[name="rt-npc-add-as-is-mode"][value="${newMode}"]`).prop('checked', true);
         });
@@ -8915,20 +8690,6 @@ RULES:
         });
 
         syncRouterPromptUi();
-
-        // One-time notice after migrating NPC word targets from per-section to overall totals.
-        if (settings.npcWordTargetRescaleNotice && typeof settings.npcWordTargetRescaleNotice === 'object') {
-            const notice = settings.npcWordTargetRescaleNotice;
-            delete settings.npcWordTargetRescaleNotice;
-            saveSettings();
-            toastr['info'](
-                `NPC word targets are now overall [CORE] totals (exactly N words). ` +
-                `Rescaled ${notice.fromMajor}→${notice.toMajor} major and ${notice.fromMinor}→${notice.toMinor} minor ` +
-                `(×${notice.sectionCount} sections).`,
-                'NPC Word Targets',
-                { timeOut: 12000 },
-            );
-        }
 
         // ── World Progression settings ─────────────────────────────────────────
         const $wpEnabled = $('#rpg_world_progression_enabled');
@@ -9528,19 +9289,14 @@ RULES:
             await runStateModelPass(lastAssistantMsg);
         });
 
-        $('#rpg_tracker_btn_clear').on('click', function () {
+        $('#rpg_tracker_btn_clear').on('click', async function () {
             if (confirm("Are you sure you want to clear the memory history and wipe the tracker?")) {
-                settings.currentMemo = "";
-                settings.prevMemo1 = "";
-                settings.prevMemo2 = "";
-                settings.memoHistory = [];
-                settings.dungeonMapHistory = [];
-                settings.lastDelta = "";
-                settings.quests = [];
-                settings.historyIndex = -1;
+                try { await clearTrackerDocument(); }
+                catch (error) {
+                    toastr.error(error.message || 'Tracker was not cleared.', 'Multihog');
+                    return;
+                }
                 runtimeState.historyViewIndex = -1;
-                saveSettings();
-                if (settings.chatLinkEnabled && runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);
                 updateUIMemo("");
                 refreshRenderedView();
                 const dp = document.getElementById('rpg-tracker-delta-content');
@@ -9550,18 +9306,15 @@ RULES:
         });
 
         $('#rpg_tracker_btn_factory_reset').on('click', async function () {
-            if (!confirm("⚠️ NUCLEAR OPTION ⚠️\n\nThis will wipe EVERYTHING and restore factory defaults:\n\n• All custom fields, game systems, and saved cartridges\n• Active campaign state (memo, portraits, and location images)\n• All custom portraits and location scene art files\n• All prompt and configuration changes\n\nYour SillyTavern Quick Prompt Main box is not changed. Proceed?")) return;
+            if (!confirm("Reset Multihog configuration?\n\nThis restores factory settings and clears the active campaign's tracker, maps, scheduler, visual references, Companion state, and memo undo history.\n\nChats, lorebooks, other campaigns, and managed image files are retained. Your SillyTavern Quick Prompt Main box is not changed. Proceed?")) return;
 
             setPortraitMigrationLocked(true);
             try {
-                await purgeAllPortraitData(getSettings());
+                await resetLoadedStateToFactory();
                 clearExtensionLocalStorageUiState();
-                applyFactoryReset({ [MODULE_NAME]: getSettings() });
-                getSettings();
                 updateUIMemo('');
                 resetAutoGenerationTracking();
                 resetImmersionSceneArtTracking();
-                await saveSettings(true, 0, 'factory-reset');
                 toastr['success']('Framework reset to factory defaults. Reloading in 2 seconds…', 'RPG Tracker');
                 setTimeout(() => location.reload(), 2000);
             } catch (err) {

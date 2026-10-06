@@ -712,9 +712,7 @@ export function createPanel(dependencies) {
         runRouterPass,
         runStateModelPass,
         sanitizeLorebookRecordContent,
-        saveChatState,
         saveNpcToLibrary,
-        saveSettings,
         scaleImageTo512Square,
         scaleImageToLandscape,
         sendDirectPrompt,
@@ -896,7 +894,6 @@ export function createPanel(dependencies) {
         getSettings,
         parseInWorldTime,
         persistLorebookScopeState,
-        saveSettings,
         setLorebookEntryPinned,
     })
 
@@ -1809,6 +1806,8 @@ export function createPanel(dependencies) {
                 // ── Player Character Rendering ──
                 if (runtimeState.currentChatId && s.playerCharacter) {
                     const pc = s.playerCharacter;
+                    const pcChatId = runtimeState.currentChatId;
+                    const persistPc = () => saveSettingsFields(['playerCharacter'], { chatId: pcChatId });
 
                     const desc = getCardAppearanceSynopsis(pc.bio || '');
                     const portraitSrc = resolvePortraitSrcForPlayerCharacter(s, pc.name);
@@ -1960,7 +1959,7 @@ export function createPanel(dependencies) {
 
                         saveBtn.addEventListener('click', async () => {
                             pc.bio = textarea.value;
-                            if (typeof saveChatState === 'function') saveChatState(runtimeState.currentChatId);
+                            await persistPc();
                             const newHtml = renderSectionsHtml(pc.bio, true) || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
                             sectionsDiv.innerHTML = newHtml;
                             showPane(viewPane);
@@ -2016,7 +2015,7 @@ export function createPanel(dependencies) {
 
                         aiApplyBtn.addEventListener('click', async () => {
                             pc.bio = aiPreviewText.value;
-                            if (typeof saveChatState === 'function') saveChatState(runtimeState.currentChatId);
+                            await persistPc();
                             const newHtml = renderSectionsHtml(pc.bio, true) || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
                             sectionsDiv.innerHTML = newHtml;
                             showPane(viewPane);
@@ -2032,7 +2031,7 @@ export function createPanel(dependencies) {
                         // Close while Edit Text is open should persist (Cancel discards; Close keeps).
                         if (editPane.style.display !== 'none' && textarea.value !== (pc.bio || '')) {
                             pc.bio = textarea.value;
-                            if (typeof saveChatState === 'function') saveChatState(runtimeState.currentChatId);
+                            await persistPc();
                             if (typeof refreshAgentManifestNow === 'function') refreshAgentManifestNow();
                             // @ts-ignore
                             if (typeof toastr !== 'undefined') toastr.success('Player Character saved.', 'Campaign Records');
@@ -2075,7 +2074,7 @@ export function createPanel(dependencies) {
                             e.stopPropagation();
                             if (confirm('Unlink this Player Character from the current chat?')) {
                                 delete s.playerCharacter;
-                                if (typeof saveChatState === 'function') saveChatState(runtimeState.currentChatId);
+                                await persistPc();
                                 if (typeof refreshAgentManifestNow === 'function') await refreshAgentManifestNow();
                             }
                         });
@@ -5030,7 +5029,7 @@ ${namingRule}`;
                         wordCount: existing?.wordCount || 150,
                         timestamp: Date.now(),
                     };
-                    if (typeof saveChatState === 'function') saveChatState(chatId);
+                    await saveSettingsFields(['playerCharacter'], { chatId });
                     await applyLibraryPortrait(rec.name, rec.portraitPath);
                     toastr['info'](`Setting "${rec.name}" as Player Card and updating [CHARACTER]…`, 'Library');
                     const result = await sendDirectPrompt(buildApplyLibraryCardAsPcPrompt(rec));

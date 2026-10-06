@@ -2,6 +2,7 @@ import { createBranch } from '../../../../../bookmarks.js';
 import { saveItemizedPrompts } from '../../../../../itemized-prompts.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { flushAdventureCompanionForChat } from '../../../adventure-companion.js';
+import { flushStateSaves } from '../../state/sqlite-state-store.js';
 import {
     cloneCampaignDocument,
     remapBookKeyedKey,
@@ -27,7 +28,7 @@ export function clearBranchSeedGuard(chatId) {
 }
 
 /** Create a transcript branch plus an independent SQLite campaign and lore scope. */
-export async function branchCampaignChat({ saveSettings }) {
+export async function branchCampaignChat() {
     const context = SillyTavern.getContext();
     const title = 'Branch Campaign';
     const sourceChatId = runtimeState.currentChatId
@@ -57,8 +58,8 @@ export async function branchCampaignChat({ saveSettings }) {
     if (!confirmed) return null;
 
     runtimeState.flushRawMemoChanges();
-    flushAdventureCompanionForChat(sourceChatId);
-    await Promise.resolve(saveSettings(true));
+    await flushAdventureCompanionForChat(sourceChatId);
+    await flushStateSaves();
 
     let targetChatId = null;
     try {

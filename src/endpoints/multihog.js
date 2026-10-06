@@ -36,6 +36,16 @@ router.post('/bootstrap', (request, response) => {
     }
 });
 
+router.post('/tracker/clear', (request, response) => {
+    try { response.json(repositoryFor(request).clearTracker(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/configuration/reset', (request, response) => {
+    try { response.json(repositoryFor(request).resetConfiguration(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/global/commit', (request, response) => {
     try {
         response.json(repositoryFor(request).commitComponent({

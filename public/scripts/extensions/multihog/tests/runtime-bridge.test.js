@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     configureRuntimeActions,
-    saveSettings,
+    refreshRenderedView,
     sectionPages,
 } from '../src/app/runtime-bridge.js';
 import { bindRenderedCardEvents } from '../src/ui/panel/card-events.js';
@@ -40,13 +40,13 @@ describe('runtime bridge', () => {
     it('delegates feature-module actions to the configured application action', () => {
         const calls = [];
         configureRuntimeActions({
-            saveSettings: (...args) => {
+            refreshRenderedView: (...args) => {
                 calls.push(args);
                 return 'saved';
             },
         });
 
-        expect(saveSettings(true, 250)).toBe('saved');
+        expect(refreshRenderedView(true, 250)).toBe('saved');
         expect(calls).toEqual([[true, 250]]);
     });
 

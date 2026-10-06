@@ -37,7 +37,6 @@ export function getRuntimeActions() {
     });
 }
 
-export const saveSettings = (...args) => invoke('saveSettings', args);
 export const refreshRenderedView = (...args) => invoke('refreshRenderedView', args);
 export const autoApplySysprompt = (...args) => invoke('autoApplySysprompt', args);
 export const fetchBaseSyspromptRaw = (...args) => invoke('fetchBaseSyspromptRaw', args);

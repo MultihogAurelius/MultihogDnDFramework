@@ -31,7 +31,8 @@ describe('State Tracker chat-switch affinity', () => {
         expect(indexSource).toContain("import { canCommitPassForChat } from './src/state/pass-affinity.js';");
         expect(indexSource).toContain('const passChatId = runtimeState.currentChatId;');
         expect(indexSource).toContain('Stopped because the active chat changed.');
-        expect(indexSource).toContain('if (settings.chatLinkEnabled && passChatId) saveChatState(passChatId);');
+        expect(indexSource).toContain("'npcRelationshipLog'], { chatId: passChatId });");
+        expect(indexSource).not.toContain('saveChatState(');
         expect(indexSource).toMatch(
             /function commitChunkResult\([\s\S]*?canCommitPassForChat\(passChatId, runtimeState\.currentChatId/,
         );
@@ -44,7 +45,7 @@ describe('State Tracker chat-switch affinity', () => {
         expect(directSlice).toContain('const passChatId = runtimeState.currentChatId;');
         expect(directSlice).toContain('canCommitPassForChat(passChatId, runtimeState.currentChatId');
         expect(directSlice).toContain("status: signal.aborted ? 'cancelled' : 'chat_changed'");
-        expect(directSlice).toContain('if (settings.chatLinkEnabled && passChatId) saveChatState(passChatId);');
+        expect(directSlice).toContain("'npcRelationshipLog'], { chatId: passChatId });");
     });
 
     it('guards State Tracker relationship applies against a post-await chat switch', () => {

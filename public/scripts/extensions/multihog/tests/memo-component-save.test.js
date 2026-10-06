@@ -732,6 +732,58 @@ describe('tracker-only memo persistence', () => {
         expect(getStateStoreStatus().unsafe).toBe(true);
     });
 
+    it('blocks subsequent owned writes after a revision conflict until explicit bootstrap', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const originalPost = appStateClient.post.getMockImplementation();
+        appStateClient.post.mockImplementation(async (url, body) => url.endsWith('/commit')
+            ? new Response(JSON.stringify({ code: 'REVISION_CONFLICT' }), { status: 409 }) : originalPost(url, body));
+        getRuntimeSettings().routerLastRunAt = 20;
+        await expect(saveCampaignFields('routerLastRunAt')).rejects.toThrow('another tab');
+        appStateClient.post.mockImplementation(originalPost);
+        getRuntimeSettings().enabled = false;
+        await expect(saveGlobalFields('enabled')).rejects.toThrow('another tab');
+        expect(globalDocument.enabled).toBeUndefined();
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().enabled = false;
+        await saveGlobalFields('enabled');
+        expect(globalDocument.enabled).toBe(false);
+    });
+
+    it('captures owned global fields before a media upload yields', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const originalPost = appStateClient.post.getMockImplementation();
+        let release;
+        appStateClient.post.mockImplementation(async (url, body) => {
+            if (url === '/api/multihog/media/store') await new Promise(resolve => { release = resolve; });
+            return originalPost(url, body);
+        });
+        const settings = getRuntimeSettings();
+        settings.panelBgImage = 'data:image/png;base64,b2xk';
+        settings.npcMajorWords = 111;
+        const saving = saveGlobalFields(['panelBgImage', 'npcMajorWords']);
+        settings.panelBgImage = 'data:image/png;base64,bmV3';
+        settings.npcMajorWords = 222;
+        release();
+        await saving;
+        expect(globalDocument.npcMajorWords).toBe(111);
+        expect(globalDocument.panelBgImage).toBe('/user/files/multihog-map-test.png');
+        expect(settings.panelBgImage).toBe('data:image/png;base64,bmV3');
+        expect(settings.npcMajorWords).toBe(222);
+    });
+
+    it('does not read or commit unrelated theme presets when saving one theme', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const settings = getRuntimeSettings();
+        settings.mapTheme = { backgroundImage: '/user/files/theme.png' };
+        Object.defineProperty(settings, 'savedMapThemePresets', { configurable: true, get() { throw new Error('Unowned read'); } });
+        try {
+            await saveGlobalFields(['mapTheme']);
+            expect(requests.at(-1).body.operations.some(operation => operation.path === 'savedMapThemePresets')).toBe(false);
+        } finally {
+            delete settings.savedMapThemePresets;
+        }
+    });
+
     it('commits the chat activation record alongside the live catalog arrays', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();

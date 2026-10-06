@@ -7,7 +7,6 @@
  */
 
 import { getSettings } from './settings.js';
-import { saveSettings as requestSettingsSave } from '../app/runtime-bridge.js';
 import { runtimeState } from '../app/runtime-state.js';
 import { saveCampaignFields, saveMemoDocument } from './sqlite-state-store.js';
 
@@ -105,14 +104,4 @@ export function persistDungeonRevealState(chatId = getActiveChatId()) {
 
 export function persistMapUpdaterDirectSettings(chatId = getActiveChatId()) {
     return persistFields(MAP_UPDATER_DIRECT_FIELDS, chatId);
-}
-
-/**
- * Queue the live campaign for its revisioned SQLite save.
- * `skipDiskWrite` remains for nested-save call-site compatibility.
- */
-export function saveChatState(chatId, options = {}) {
-    if (!chatId) return;
-    runtimeState.flushRawMemoChanges();
-    if (!options.skipDiskWrite) void requestSettingsSave();
 }

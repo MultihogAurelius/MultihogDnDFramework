@@ -13,7 +13,6 @@ import {
     mergeCampaignComponents,
     MULTIHOG_COMPONENTS,
     NORMALIZED_HISTORY_STATE_KEYS,
-    splitCampaignComponents,
 } from '../../../../multihog/schema-registry.js';
 
 /** Fields owned by the active campaign document. */
@@ -40,8 +39,6 @@ let campaignValues = {};
 const campaignRevisions = new Map();
 let globalQueue = Promise.resolve();
 const campaignQueues = new Map();
-let pendingSnapshot = null;
-let drainPromise = null;
 let pendingMemo = null;
 let memoTimer = null;
 let memoDrainPromise = null;
@@ -52,7 +49,6 @@ const pendingOwnedFields = new Map();
 let ownedFieldTimer = null;
 let ownedFieldDrainPromise = null;
 let ownedFieldGeneration = null;
-let removeStartupReadyListener = null;
 let dirty = false;
 let failed = null;
 let revisionConflict = null;
@@ -65,7 +61,7 @@ const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringi
 
 function refreshDirtyFlag() {
     dirty = Boolean(
-        pendingSnapshot || pendingMemo || pendingDraftFields.size || pendingOwnedFields.size
+        pendingMemo || pendingDraftFields.size || pendingOwnedFields.size
         || memoTimer || draftTimer || ownedFieldTimer,
     );
 }
@@ -260,6 +256,7 @@ async function postOperations(url, operations, expectedRevision, extra = {}) {
         if (response.status === 409) {
             const error = new Error('Multihog state changed in another tab. Reload before making more changes.');
             error.code = 'REVISION_CONFLICT';
+            revisionConflict = error;
             throw error;
         }
         if (!response.ok) throw new Error(result.error || `Multihog save failed with HTTP ${response.status}.`);
@@ -271,30 +268,6 @@ async function postOperations(url, operations, expectedRevision, extra = {}) {
         statusListener({ unsafe: true, error: error.message });
         throw error;
     }
-}
-
-function topLevelOperations(previous, next) {
-    const operations = [];
-    for (const key of new Set([...Object.keys(previous || {}), ...Object.keys(next || {})])) {
-        if (!Object.hasOwn(next || {}, key)) {
-            operations.push({ type: 'delete', path: key });
-        } else if (JSON.stringify(previous?.[key]) !== JSON.stringify(next[key])) {
-            operations.push({ type: 'set', path: key, value: clone(next[key]) });
-        }
-    }
-    return operations;
-}
-
-function enqueueGlobal(value) {
-    globalQueue = globalQueue.then(async () => {
-        const operations = topLevelOperations(globalValue, value);
-        if (!operations.length) return;
-        const result = await postOperations('/api/multihog/global/commit', operations, globalRevision);
-        globalRevision = Number(result.revision);
-        globalValue = clone(result.value || value);
-        notifyManagedMainChanged();
-    });
-    return globalQueue;
 }
 
 function enqueueGlobalFieldOperations(snapshot) {
@@ -326,23 +299,6 @@ function enqueueGlobalFieldOperations(snapshot) {
         notifyManagedMainChanged();
     });
     return globalQueue;
-}
-
-function enqueueCampaignComponent(chatId, component, value) {
-    const queueKey = `${chatId}\u0000${component}`;
-    const prior = campaignQueues.get(queueKey) || Promise.resolve();
-    const queued = prior.then(async () => {
-        if (!chatId) return;
-        const operations = topLevelOperations(campaignValues[component] || {}, value);
-        if (!operations.length) return;
-        const result = await postOperations('/api/multihog/campaign/commit', operations,
-            Number(campaignRevisions.get(component) || 0), { chatId, component });
-        campaignRevisions.set(component, Number(result.revision));
-        campaignValues[component] = clone(result.value || value);
-        notifyManagedMainChanged();
-    });
-    campaignQueues.set(queueKey, queued);
-    return queued;
 }
 
 function enqueueCampaignFieldOperations(chatId, component, snapshot) {
@@ -443,43 +399,6 @@ function ensureDraftDrain() {
     return draftDrainPromise;
 }
 
-async function persistSnapshot(settings) {
-    await externalizeMapThemeImages(settings);
-    await externalizePanelBackgroundImages(settings);
-    const { global, campaign } = splitRuntimeState(settings);
-    const saves = [enqueueGlobal(global)];
-    if (activeCampaignId) {
-        for (const [component, value] of Object.entries(splitCampaignComponents(campaign))) {
-            saves.push(enqueueCampaignComponent(activeCampaignId, component, value));
-        }
-    }
-    await Promise.all(saves);
-    failed = null;
-    statusListener({ unsafe: false });
-}
-
-function ensureSaveDrain() {
-    if (drainPromise) return drainPromise;
-    drainPromise = (async () => {
-        while (pendingSnapshot) {
-            const snapshot = pendingSnapshot;
-            pendingSnapshot = null;
-            try {
-                await persistSnapshot(snapshot);
-            } catch (error) {
-                // Preserve the newest unsaved state in memory. A later snapshot may
-                // already supersede this one, in which case it remains authoritative.
-                if (!pendingSnapshot) pendingSnapshot = snapshot;
-                throw error;
-            }
-        }
-        refreshDirtyFlag();
-    })().finally(() => {
-        drainPromise = null;
-    });
-    return drainPromise;
-}
-
 async function cleanupRetiredBrowserAuthorities() {
     try {
         await new Promise(resolve => {
@@ -505,7 +424,7 @@ export async function initializeSqliteStateStore(options) {
         clearTimeout(draftTimer);
         clearTimeout(ownedFieldTimer);
         memoTimer = draftTimer = ownedFieldTimer = null;
-        pendingMemo = pendingSnapshot = null;
+        pendingMemo = null;
         pendingOwnedFields.clear();
         pendingDraftFields.clear();
         campaignQueues.clear();
@@ -533,11 +452,6 @@ export async function initializeSqliteStateStore(options) {
     for (const [component, document] of Object.entries(data.campaign || {})) {
         campaignRevisions.set(component, Number(document?.revision || 0));
     }
-    removeStartupReadyListener?.();
-    removeStartupReadyListener = appStateClient.onStartupReady(() => {
-        if (!pendingSnapshot) return;
-        return ensureSaveDrain();
-    });
     appStateClient.markMultihogLoaded();
     notifyManagedMainChanged();
     await cleanupRetiredBrowserAuthorities();
@@ -545,7 +459,6 @@ export async function initializeSqliteStateStore(options) {
     return { source: 'sqlite', revision: globalRevision, campaignCount: data.summary?.campaignCount || 0, needsCheckpoint: false };
 }
 
-export function markStateDirty() { dirty = true; }
 /** Queue only the tracker memo field; no other component is cloned or compared. */
 export function saveMemoDocument(value, delay = 600) {
     dirty = true;
@@ -769,21 +682,23 @@ export async function saveGlobalFields(keys) {
         if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
     }
     if (!requested.length) return;
+    // Capture only these owned values before media work yields. A late upload must
+    // neither serialize the next editor's fields nor persist a new campaign view.
+    const captured = Object.fromEntries(requested.map(key => [key, clone(key === 'cyoaVisualConfig'
+        ? runtimeSettings.cyoaConfig : runtimeSettings[key])]));
     if (requested.some(key => key === 'mapTheme' || key === 'savedMapThemePresets')) {
-        await externalizeMapThemeImages(runtimeSettings);
-        if (!requested.includes('mapTheme')) requested.push('mapTheme');
-        if (!requested.includes('savedMapThemePresets')) requested.push('savedMapThemePresets');
+        await externalizeMapThemeImages(captured);
     }
     if (requested.some(key => PANEL_BACKGROUND_FIELDS.includes(key))) {
-        await externalizePanelBackgroundImages(runtimeSettings);
+        await externalizePanelBackgroundImages(captured);
     }
     const snapshot = {};
     for (const key of requested) {
         const value = key === 'cyoaVisualConfig'
-            ? cyoaVisualOverrides(runtimeSettings.cyoaConfig, defaults.cyoaConfig)
+            ? cyoaVisualOverrides(captured.cyoaVisualConfig, defaults.cyoaConfig)
             : key === 'gameCartridges'
-                ? sparseCartridges(runtimeSettings.gameCartridges)
-                : runtimeSettings[key];
+                ? sparseCartridges(captured.gameCartridges)
+                : captured[key];
         if (JSON.stringify(value) === JSON.stringify(defaults[key]) || value === undefined) {
             snapshot[key] = { present: false };
         } else {
@@ -821,6 +736,40 @@ export function saveSettingsFields(keys, options = {}) {
 }
 export function getRuntimeSettings() { return runtimeSettings; }
 
+/** Explicit user-requested reset, never called by ordinary settings saves or bootstrap. */
+export async function clearTrackerDocument() {
+    await flushStateSaves();
+    const chatId = activeCampaignId;
+    if (!chatId) throw new Error('No campaign is loaded.');
+    const result = await postOperations('/api/multihog/tracker/clear', [],
+        Number(campaignRevisions.get(MULTIHOG_COMPONENTS.TRACKER) || 0), { chatId });
+    if (activeCampaignId !== chatId) return;
+    campaignValues[MULTIHOG_COMPONENTS.TRACKER] = clone(result.value);
+    campaignRevisions.set(MULTIHOG_COMPONENTS.TRACKER, result.revision);
+    Object.assign(runtimeSettings, result.value, { memoHistory: [], dungeonMapHistory: [], prevMemo1: '', prevMemo2: '' });
+    notifyManagedMainChanged();
+}
+
+export async function resetLoadedStateToFactory() {
+    await flushStateSaves();
+    const chatId = activeCampaignId;
+    const expectedRevisions = { [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: globalRevision };
+    if (chatId) for (const [component, revision] of campaignRevisions) expectedRevisions[component] = revision;
+    appStateClient.beginWrite();
+    try {
+        const response = await appStateClient.post('/api/multihog/configuration/reset', {
+            chatId, expectedRevisions, mutationId: crypto.randomUUID(),
+        });
+        const result = await response.json();
+        if (!response.ok) throw Object.assign(new Error(result.error || 'Configuration reset failed.'), { code: result.code });
+        appStateClient.finishWrite();
+    } catch (error) {
+        appStateClient.failWrite(error);
+        throw error;
+    }
+    await initializeSqliteStateStore({ chatId, onStatus: statusListener });
+}
+
 /** Read an acknowledged revision without serializing the settings facade. */
 export function getCampaignComponentRevision(chatId, component) {
     if (!chatId || chatId !== activeCampaignId) throw new Error('The requested campaign is not loaded.');
@@ -832,23 +781,10 @@ export function getCommittedPromptValues() {
     return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });
 }
 export function getStateStoreStatus() {
-    return { unsafe: Boolean(failed), dirty, pending: Boolean(drainPromise), error: failed?.message || null };
-}
-
-export function saveStateDocuments(settings) {
-    dirty = true;
-    pendingSnapshot = clone(settings);
-    // Extension startup can legitimately mutate defaults before native settings
-    // has finished loading. Keep only the newest snapshot and let the shared
-    // readiness notification start the drain; awaiting readiness here would
-    // deadlock the extension loader that ultimately marks native settings ready.
-    if (!appStateClient.startupReady) return Promise.resolve();
-    return ensureSaveDrain();
+    return { unsafe: Boolean(failed), dirty, pending: Boolean(memoDrainPromise || draftDrainPromise || ownedFieldDrainPromise), error: failed?.message || null };
 }
 
 export async function flushStateSaves() {
-    if (drainPromise) await drainPromise;
-    if (pendingSnapshot) await ensureSaveDrain();
     if (memoTimer) {
         clearTimeout(memoTimer);
         memoTimer = null;
@@ -862,8 +798,7 @@ export async function flushStateSaves() {
     if (draftDrainPromise) await draftDrainPromise;
     if (pendingDraftFields.size) await ensureDraftDrain();
     await drainOwnedFieldsNow();
-    await Promise.all([...campaignQueues.values()]);
-    if (dirty && runtimeSettings) await saveStateDocuments(runtimeSettings);
+    await Promise.all([...campaignQueues.values(), globalQueue]);
 }
 
 export async function ensureDatabaseCampaignLoaded(chatId) {
@@ -903,7 +838,6 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     if (id !== activeCampaignId) return unchanged;
     const epoch = campaignLoadEpoch;
     if (revisionConflict) throw revisionConflict;
-    if (drainPromise) await drainPromise;
     await Promise.all([...campaignQueues.values(), globalQueue]);
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
     const data = await response.json().catch(() => ({}));
@@ -924,7 +858,7 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     const globalChanged = includeGlobal && (force ? incomingGlobalRevision !== globalRevision : incomingGlobalRevision > globalRevision);
     const changed = Object.entries(data.campaign || {}).filter(([component, document]) => force
         || Number(document?.revision || 0) > Number(campaignRevisions.get(component) || 0));
-    const overlaps = pendingSnapshot || changed.some(([component]) => componentKeys(component).some(key => pending.has(key)))
+    const overlaps = changed.some(([component]) => componentKeys(component).some(key => pending.has(key)))
         || (globalChanged && [...pending].some(key => !campaignComponentForKey(key)));
     if (overlaps && (changed.length || globalChanged)) {
         revisionConflict = new Error('Committed state changed while local edits were pending. Reload before editing.');

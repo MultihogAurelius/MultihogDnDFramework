@@ -43,13 +43,17 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).not.toContain("indexedDB.open('multihog-durable-persistence'");
     });
 
-    it('queues startup mutations until both database documents are loaded', () => {
+    it('requires loaded database documents without retaining a whole-state startup snapshot queue', () => {
         const client = readFileSync(new URL('../../../app-state-client.js', import.meta.url), 'utf8');
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
         expect(client).toContain('onStartupReady(listener)');
-        expect(store).toContain('appStateClient.onStartupReady');
-        expect(store).toMatch(/if \(!appStateClient\.startupReady\) return Promise\.resolve\(\);/);
-        expect(store).toMatch(/if \(!pendingSnapshot\) pendingSnapshot = snapshot;/);
+        expect(store).toContain('appStateClient.beginWrite()');
+        for (const retired of ['pendingSnapshot', 'persistSnapshot', 'saveStateDocuments', 'markStateDirty']) {
+            expect(store).not.toContain(retired);
+        }
+        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        expect(index).not.toMatch(/\bsaveSettings\(/);
+        expect(index).not.toMatch(/\bsaveChatState\(/);
     });
 
     it('stores activation and pinning only in lorebook scope state', () => {
@@ -296,7 +300,8 @@ describe('SQLite-only persistence architecture', () => {
         expect(visuals).toContain("persistVisualSettingsFields(['portraitStoryLookback'], 600)");
         expect(visuals).toContain("'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt'");
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
-        expect(store).toContain('externalizePanelBackgroundImages(runtimeSettings)');
+        expect(store).toContain('externalizePanelBackgroundImages(captured)');
+        expect(store).not.toContain('externalizePanelBackgroundImages(runtimeSettings)');
         const inventoryAndCombat = source.slice(
             source.indexOf("$('#rpg_tracker_inventory_worth_mode').val("),
             source.indexOf('// RNG Help Popup Trigger (Settings)', source.indexOf("$('#rpg_tracker_inventory_worth_mode').val(")),

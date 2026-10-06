@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getActiveChatId, saveChatState } from '../src/state/chat-persistence.js';
-import { configureRuntimeActions } from '../src/app/runtime-bridge.js';
+import { getActiveChatId } from '../src/state/chat-persistence.js';
 import { runtimeState } from '../src/app/runtime-state.js';
 
 describe('SQLite campaign persistence facade', () => {
@@ -13,15 +12,13 @@ describe('SQLite campaign persistence facade', () => {
         });
     });
 
-    it('uses the active campaign id and queues a database save without creating a partition', () => {
-        const flush = vi.fn();
-        const save = vi.fn();
-        configureRuntimeActions({ saveSettings: save });
-        runtimeState.flushRawMemoChanges = flush;
+    it('uses the active campaign id without retaining a generic campaign-save bridge', () => {
+        runtimeState.currentChatId = 'campaign-a';
         expect(getActiveChatId()).toBe('campaign-a');
-        saveChatState('campaign-a');
-        expect(flush).toHaveBeenCalledOnce();
-        expect(save).toHaveBeenCalledOnce();
+        const source = readFileSync(new URL('../src/state/chat-persistence.js', import.meta.url), 'utf8');
+        expect(source).not.toContain('requestSettingsSave');
+        expect(source).not.toContain('saveChatState');
+        runtimeState.currentChatId = null;
     });
 
     it('contains no browser recovery, winner selection, timestamps, or chatStates writes', () => {

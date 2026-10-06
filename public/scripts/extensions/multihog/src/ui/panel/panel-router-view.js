@@ -13,7 +13,6 @@ export function createRouterViewRenderer({
     getSettings,
     parseInWorldTime,
     persistLorebookScopeState,
-    saveSettings,
     setLorebookEntryPinned,
     readLorebookEntries = readLorebookEntryRows,
 }) {

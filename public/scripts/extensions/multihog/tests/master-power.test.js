@@ -107,6 +107,7 @@ describe('master framework power button', () => {
         expect(panelBuilderSource).toContain('sidebarCheck.checked = !!s.routerEnabled');
         expect(indexSource).toContain('isLorebookAgentRuntimeActive(settings) && bootChatId');
         expect(indexSource).toContain('if (!isLorebookAgentRuntimeActive(s2))');
-        expect(indexSource).toContain('if (!isLorebookAgentRuntimeActive(s) || (!s.activeRouterKeys?.length && !s.activeWorldKeys?.length))');
+        expect(indexSource).not.toContain('refreshExtensionPrompt');
+        expect(indexSource).not.toContain("setExtensionPrompt('rpg_tracker_lore'");
     });
 });

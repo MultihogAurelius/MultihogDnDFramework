@@ -89,6 +89,57 @@ describe('first-party Multihog state', () => {
         })).toThrow(MultihogRevisionConflictError);
     });
 
+    test('resets configuration and active campaign atomically without changing other campaigns or scope ownership', () => {
+        const other = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Other', messages: [], mutationId: 'other-chat' });
+        for (const [scope, scopeId, component, path, value] of [
+            ['global', 'current', 'global-config', 'enabled', false],
+            ['campaign', chat.chatId, 'campaign-config', 'lorebookScopeId', 'persistent-scope'],
+            ['campaign', chat.chatId, 'tracker', 'currentMemo', 'Before'],
+            ['campaign', other.chatId, 'tracker', 'currentMemo', 'Other memo'],
+        ]) multihog.commitComponent({ scope, scopeId, component, expectedRevision: 0,
+            mutationId: `setup-${scopeId}-${component}`, operations: [{ type: 'set', path, value }] });
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 1,
+            mutationId: 'second-memo', operations: [{ type: 'set', path: 'currentMemo', value: 'After' }] });
+        const before = multihog.bootstrap(chat.chatId);
+        const expectedRevisions = Object.fromEntries(Object.entries(before.campaign).map(([key, doc]) => [key, doc.revision]));
+        expectedRevisions['global-config'] = before.global.revision;
+        const request = { chatId: chat.chatId, mutationId: 'reset-config', expectedRevisions };
+        multihog.testHooks = { beforeCommit() { throw new Error('injected reset failure'); } };
+        expect(() => multihog.resetConfiguration(request)).toThrow('injected reset failure');
+        expect(multihog.bootstrap(chat.chatId)).toEqual(before);
+        multihog.testHooks = {};
+        const result = multihog.resetConfiguration(request);
+        expect(multihog.resetConfiguration(request)).toEqual(result);
+        const after = multihog.bootstrap(chat.chatId);
+        expect(after.global.value).toEqual({});
+        expect(after.campaign.tracker.value).toEqual({});
+        expect(after.campaign['campaign-config'].value).toEqual({ lorebookScopeId: 'persistent-scope' });
+        expect(after.history.memoHistory).toEqual([]);
+        expect(multihog.bootstrap(other.chatId).campaign.tracker.value).toEqual({ currentMemo: 'Other memo' });
+        expect(() => multihog.resetConfiguration({ ...request, mutationId: 'stale-reset' })).toThrow(MultihogRevisionConflictError);
+        expect(multihog.bootstrap(chat.chatId)).toEqual(after);
+    });
+
+    test('clear tracker deletes durable undo data, preserves relationships, and rolls back on failure', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'tracker-initial', operations: [{ type: 'set', path: 'currentMemo', value: 'Before' },
+                { type: 'set', path: 'npcRelationshipValues', value: { 'NPC:1': { friendship: 3 } } }] });
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 1,
+            mutationId: 'tracker-second', operations: [{ type: 'set', path: 'currentMemo', value: 'After' }] });
+        const before = multihog.bootstrap(chat.chatId);
+        const request = { chatId: chat.chatId, expectedRevision: 2, mutationId: 'clear-tracker' };
+        multihog.testHooks = { beforeCommit() { throw new Error('clear failure'); } };
+        expect(() => multihog.clearTracker(request)).toThrow('clear failure');
+        expect(multihog.bootstrap(chat.chatId)).toEqual(before);
+        multihog.testHooks = {};
+        const result = multihog.clearTracker(request);
+        expect(multihog.clearTracker(request)).toEqual(result);
+        expect(result.value).toMatchObject({ currentMemo: '', quests: [], npcRelationshipValues: { 'NPC:1': { friendship: 3 } } });
+        expect(multihog.bootstrap(chat.chatId).history.memoHistory).toEqual([]);
+        expect(multihog.database.prepare('SELECT count(*) AS n FROM history_blobs').get().n).toBe(0);
+        expect(() => multihog.clearTracker({ ...request, mutationId: 'stale-clear' })).toThrow(MultihogRevisionConflictError);
+    });
+
     test('makes mutations idempotent and bounds append operations', () => {
         const request = {
             scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.TRACKER,

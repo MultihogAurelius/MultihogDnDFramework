@@ -621,10 +621,9 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ saveSettings, refreshRenderedView, refreshDayNightCycleFromCurrentMemo, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, runRouterPass, isRouterRunning, refreshAgentManifestNow, sync…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, refreshDayNightCycleFromCurrentMemo, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, runRouterPass, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSett…",
       "occurrenceIndex": 0,
       "boundSymbols": [
-        "saveSettings",
         "refreshRenderedView",
         "refreshDayNightCycleFromCurrentMemo",
         "autoApplySysprompt",
@@ -761,30 +760,6 @@
       "feature": "Onboarding quickstart: Apply the managed system prompt",
       "owningController": "sysprompt",
       "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:src-state-chat-persistence-js:module:saveSettings:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/src/state/chat-persistence.js",
-      "enclosingName": "(module)",
-      "symbol": "saveSettings",
-      "role": "import",
-      "feature": "Campaign persistence façade: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "saveSettings as requestSettingsSave",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-state-chat-persistence-js:savechatstate:saveSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/state/chat-persistence.js",
-      "enclosingName": "saveChatState",
-      "symbol": "saveSettings",
-      "role": "reader",
-      "feature": "Campaign persistence façade: Persist settings through the entry-owned save path",
-      "owningController": "settings-persistence",
-      "sourceMatch": "requestSettingsSave()",
       "occurrenceIndex": 0
     },
     {
@@ -3365,30 +3340,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:index-js:persistchattimeformatiflinked:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "persistChatTimeFormatIfLinked",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:persistchattimeformatiflinked:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "persistChatTimeFormatIfLinked",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:index-js:setuseddmmyyformat:renderAgentModules:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -4877,30 +4828,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:rpg-tracker-btn-clear:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_tracker_btn_clear",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) saveChatState(runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:rpg-tracker-btn-clear:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_tracker_btn_clear",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:index-js:syncsettingsui:syncPanelBgSettingsUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -6089,18 +6016,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-state-chat-persistence-js:savechatstate:flushRawMemoChanges:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/state/chat-persistence.js",
-      "enclosingName": "saveChatState",
-      "symbol": "flushRawMemoChanges",
-      "role": "reader",
-      "feature": "Campaign persistence façade: Flush in-progress memo edits",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.flushRawMemoChanges()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:openCyoaSettings:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -6641,42 +6556,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:openpcpopup:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "openPcPopup",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:openpcpopup:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "openPcPopup",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:openpcpopup:currentChatId:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "openPcPopup",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
-      "occurrenceIndex": 2
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:openPcDetail:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -6697,7 +6576,7 @@
       "role": "reader",
       "feature": "Tracker panel builder: Loaded chat identity",
       "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId);",
+      "sourceMatch": "runtimeState.currentChatId;",
       "occurrenceIndex": 1
     },
     {

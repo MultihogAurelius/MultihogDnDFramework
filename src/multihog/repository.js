@@ -346,6 +346,89 @@ export class MultihogRepository {
         )`);
     }
 
+    clearTracker({ chatId, expectedRevision, mutationId }) {
+        if (!mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+            throw new MultihogStateError('Tracker revision and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'tracker-clear', chatId, expectedRevision }, apply: () => {
+            const current = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
+            if (current.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, current.revision);
+            this.#assertCampaignIdle(chatId);
+            const value = { ...current.value, currentMemo: '', lastDelta: '', quests: [], historyIndex: -1 };
+            const payload = serialize(value);
+            const revision = current.revision + 1;
+            const now = Date.now();
+            this.database.prepare(`INSERT INTO multihog_components
+                (scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at)
+                VALUES ('campaign', ?, 'tracker', ?, ?, ?, ?, ?) ON CONFLICT(scope_type, scope_id, component_name)
+                DO UPDATE SET revision=excluded.revision, payload=excluded.payload, checksum=excluded.checksum,
+                    mutation_id=excluded.mutation_id, updated_at=excluded.updated_at`)
+                .run(chatId, revision, payload, checksum(payload), mutationId, now);
+            this.#clearCampaignHistory(chatId);
+            recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
+                componentRevisions: { tracker: revision }, payload: { action: 'tracker-clear' }, now });
+            return { revision, value };
+        } });
+    }
+
+    #assertCampaignIdle(chatId) {
+        if (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
+            AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(chatId)
+            || this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
+                AND status NOT IN ('succeeded', 'waived', 'cancelled') LIMIT 1`).get(chatId)) {
+            throw new MultihogStateError('Finish or cancel this campaign\'s jobs before resetting.', 'GENERATION_IN_PROGRESS', 409);
+        }
+    }
+
+    #clearCampaignHistory(chatId) {
+        this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(chatId);
+        this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(chatId);
+        this.database.exec(`DELETE FROM history_blobs WHERE checksum NOT IN (
+            SELECT memo_checksum FROM campaign_history UNION SELECT map_checksum FROM campaign_history WHERE map_checksum IS NOT NULL
+            UNION SELECT memo_checksum FROM campaign_redo UNION SELECT map_checksum FROM campaign_redo WHERE map_checksum IS NOT NULL)`);
+    }
+
+    resetConfiguration({ chatId = '', expectedRevisions, mutationId }) {
+        const targets = [{ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID, component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG }];
+        if (chatId) {
+            for (const component of Object.values(MULTIHOG_COMPONENTS)) {
+                if (component !== MULTIHOG_COMPONENTS.GLOBAL_CONFIG) targets.push({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component });
+            }
+        }
+        if (!mutationId || !expectedRevisions || targets.some(({ component }) =>
+            !Number.isInteger(expectedRevisions[component]) || expectedRevisions[component] < 0)) {
+            throw new MultihogStateError('All component revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'configuration-reset', chatId, expectedRevisions }, apply: () => {
+            if (chatId) this.#assertCampaignIdle(chatId);
+            const now = Date.now();
+            const revisions = {};
+            for (const target of targets) {
+                const current = this.getComponent(target.scope, target.scopeId, target.component);
+                if (current.revision !== expectedRevisions[target.component]) {
+                    throw new MultihogRevisionConflictError(expectedRevisions[target.component], current.revision);
+                }
+                // Scope ownership survives a configuration reset. Books and chats are not deleted.
+                const value = target.component === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG && current.value.lorebookScopeId
+                    ? { lorebookScopeId: current.value.lorebookScopeId } : {};
+                const payload = serialize(value);
+                const revision = current.revision + 1;
+                this.database.prepare(`INSERT INTO multihog_components
+                    (scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(scope_type, scope_id, component_name)
+                    DO UPDATE SET revision=excluded.revision, payload=excluded.payload, checksum=excluded.checksum,
+                        mutation_id=excluded.mutation_id, updated_at=excluded.updated_at`)
+                    .run(target.scope, target.scopeId, target.component, revision, payload, checksum(payload), mutationId, now);
+                revisions[target.component] = revision;
+            }
+            if (chatId) this.#clearCampaignHistory(chatId);
+            recordLifecycleEvent(this.database, { type: 'global:changed', mutationId,
+                componentRevisions: { [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: revisions[MULTIHOG_COMPONENTS.GLOBAL_CONFIG] }, now });
+            if (chatId) recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId, componentRevisions: revisions, now });
+            return { chatId, revisions };
+        } });
+    }
+
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
         if (variantId && scope !== CAMPAIGN_SCOPE) {

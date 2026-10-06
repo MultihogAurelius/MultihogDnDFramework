@@ -134,7 +134,7 @@ function dueForPass(messages, settings) {
     return { due: userTurns >= Math.max(1, Number(settings.routerRunEvery) || 1), watermark, userTurns };
 }
 
-function applyCommit(lore, run, job, args, settings, catalog) {
+function prepareCommit(lore, run, args, settings, catalog) {
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     const scope = lore.getScopeState(scopeId);
     const scopeBooks = lore.listScopeBooks(scopeId);
@@ -197,30 +197,27 @@ function applyCommit(lore, run, job, args, settings, catalog) {
             record: createdRefs, delete: args.delete_ids || [], reason: 'Server-owned Lorebook Agent pass.',
         }].slice(-100),
     };
-    return lore.commitEntries({
-        scopeId, mutationId: `lorebook-agent:${job.id}`, operations,
+    return {
+        operations,
         scopeState: nextState, expectedScopeRevision: scope.revision,
-        variantId: run.selectedVariantId, chatId: run.chatId,
-    });
+    };
 }
 
-function stampWatermark(repository, run, job, messages) {
-    const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
-    repository.commitComponent({
-        scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.SCHEDULER,
-        expectedRevision: scheduler.revision, mutationId: `lorebook-agent-watermark:${job.id}`,
-        variantId: run.selectedVariantId,
+function watermarkWrite(scheduler, messages) {
+    return {
+        component: MULTIHOG_COMPONENTS.SCHEDULER, expectedRevision: scheduler.revision,
         operations: [
             { type: 'set', path: 'routerLastRunChatLength', value: messages.length },
             { type: 'set', path: 'routerLastRunAt', value: Date.now() },
         ],
-    });
+    };
 }
 
 /** Run one scheduled, server-owned Lorebook Agent pass with the complete inactive keyring. */
 export async function executeLorebookAgentJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
     const settings = runtimeSettings(repository, run);
+    const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     const messages = chats.getChat(run.chatId).messages || [];
     if (settings.routerEnabled === false) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'disabled' } });
@@ -275,12 +272,10 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             const call = calls[0];
             const args = parseArguments(call);
             if (call.name === 'commit') {
-                const result = applyCommit(lore, run, job, args, settings, catalog);
-                stampWatermark(repository, run, job, messages);
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
-                    output: { changed: result.affectedIds.length > 0, affectedIds: result.affectedIds,
-                        undoAvailable: result.undoAvailable, projection: result.projection },
+                    loreRepository: lore, loreWrite: prepareCommit(lore, run, args, settings, catalog),
+                    componentWrites: [watermarkWrite(scheduler, messages)], output: {},
                 });
             }
             let observation;

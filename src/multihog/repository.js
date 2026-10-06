@@ -1346,9 +1346,10 @@ export class MultihogRepository {
         }
     }
 
-    completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null }) {
+    completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null,
+        loreWrite = null, loreRepository = null }) {
         if (!Array.isArray(componentWrites) || componentWrites.length > 7
-            || (error && (componentWrites.length || scopeWrite)) || new Set(componentWrites.map(write => write?.component)).size !== componentWrites.length) {
+            || (error && (componentWrites.length || scopeWrite || loreWrite)) || new Set(componentWrites.map(write => write?.component)).size !== componentWrites.length) {
             throw new MultihogStateError('Job component writes must be distinct, bounded and attached to a successful result.',
                 'INVALID_JOB_COMPONENT_WRITES', 400);
         }
@@ -1356,7 +1357,8 @@ export class MultihogRepository {
         const result = commitGenerationMutation(this, {
             mutationId: `job-complete:${jobId}:${leaseToken}`,
             request: { action: 'job.complete', jobId, leaseToken, output, error,
-                ...(componentWrites.length ? { componentWrites } : {}), ...(scopeWrite ? { scopeWrite } : {}) }, apply: () => {
+                ...(componentWrites.length ? { componentWrites } : {}), ...(scopeWrite ? { scopeWrite } : {}),
+                ...(loreWrite ? { loreWrite } : {}) }, apply: () => {
                 const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
                 if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
                 if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
@@ -1372,8 +1374,39 @@ export class MultihogRepository {
                 }
                 if (!error) {
                     const run = this.getGenerationRun(job.run_id);
-                    const effectTarget = componentWrites.length || scopeWrite
+                    const effectTarget = componentWrites.length || scopeWrite || loreWrite
                         ? getJobGenerationRun(this, run.jobs.find(item => item.id === job.id)) : run;
+                    let loreResult;
+                    if (loreWrite) {
+                        if (!['lorebook-agent', 'world-progression', 'world-progression-recheck'].includes(job.kind)
+                            || !loreRepository || scopeWrite || !Number.isInteger(loreWrite.expectedScopeRevision)) {
+                            throw new MultihogStateError('Invalid atomic job lore write.', 'INVALID_JOB_LORE_WRITE', 400);
+                        }
+                        const scopeId = String(effectTarget.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id);
+                        if (!Array.isArray(loreWrite.operations)) {
+                            throw new MultihogStateError('Atomic lore operations must be an array.', 'INVALID_JOB_LORE_WRITE', 400);
+                        }
+                        const scopedEntry = this.database.prepare(`SELECT 1 FROM entries e JOIN scope_books s
+                            ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.public_id = ? COLLATE NOCASE`);
+                        for (const operation of loreWrite.operations) {
+                            const ids = [operation?.id, operation?.survivorId, ...(operation?.targetIds || [])].filter(Boolean);
+                            for (const id of ids) if (!scopedEntry.get(scopeId, id)) {
+                                throw new MultihogStateError('An agent cannot mutate lore outside its queued scope.',
+                                    'JOB_LORE_SCOPE_CONFLICT', 409, { id });
+                            }
+                            if (operation?.op === 'create') {
+                                const book = this.database.prepare(`SELECT b.id, s.scope_id FROM lorebooks b LEFT JOIN scope_books s
+                                    ON s.lorebook_id = b.id AND s.scope_id = ? WHERE b.name = ? COLLATE NOCASE`).get(scopeId, operation.book);
+                                if (book && !book.scope_id) throw new MultihogStateError('The requested book belongs outside this lore scope.',
+                                    'JOB_LORE_SCOPE_CONFLICT', 409);
+                            }
+                        }
+                        loreResult = loreRepository.withTransaction(this.database, view => view.commitEntries({
+                            scopeId, mutationId: `job-lore:${job.id}`, operations: loreWrite.operations,
+                            scopeState: loreWrite.scopeState, expectedScopeRevision: loreWrite.expectedScopeRevision,
+                            variantId: effectTarget.selectedVariantId, chatId: job.chat_id,
+                        }));
+                    }
                     let scopeRevision;
                     if (scopeWrite) {
                         if (job.kind !== 'keyword-activation' || !Number.isInteger(scopeWrite.expectedRevision)
@@ -1411,7 +1444,9 @@ export class MultihogRepository {
                         }, now);
                         componentRevisions[result.component] = result.revision;
                     }
-                    const committedOutput = componentWrites.length || scopeWrite ? { ...output,
+                    const committedOutput = componentWrites.length || scopeWrite || loreWrite ? { ...output,
+                        ...(loreResult ? { changed: loreResult.affectedIds.length > 0, affectedIds: loreResult.affectedIds,
+                            undoAvailable: loreResult.undoAvailable, projection: loreResult.projection } : {}),
                         ...(componentWrites.length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
@@ -1438,6 +1473,7 @@ export class MultihogRepository {
                 }
                 return { runId: job.run_id };
             } });
+        if (loreWrite && loreRepository) loreRepository.reconcileProjections();
         return this.getGenerationRun(result.runId);
     }
 

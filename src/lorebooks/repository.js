@@ -21,6 +21,7 @@ import {
 } from './errors.js';
 
 const STABLE_ID_EXTENSION = 'multihogStableId';
+const TRANSACTION_DATABASE = Symbol('transaction-database');
 const RECEIPT_RETENTION = 100;
 const RECEIPT_GLOBAL_RETENTION = 1000;
 const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -160,12 +161,19 @@ function prepareSearchQuery(query) {
 }
 
 export class LorebookRepository {
+    #transactionDatabase = null;
+
     constructor(userRoot, options = {}) {
         this.userRoot = userRoot;
         this.worldsDirectory = options.worldsDirectory || path.join(userRoot, 'worlds');
         this.databasePath = options.databasePath || userStateDatabasePath(userRoot);
         this.testHooks = options.testHooks || {};
         this.projectionError = null;
+        if (options[TRANSACTION_DATABASE]) {
+            this.database = options[TRANSACTION_DATABASE];
+            this.#transactionDatabase = this.database;
+            return;
+        }
         fs.mkdirSync(this.worldsDirectory, { recursive: true });
         this.database = new DatabaseSync(this.databasePath, {
             allowExtension: false,
@@ -331,7 +339,28 @@ export class LorebookRepository {
     }
 
     close() {
+        if (this.#transactionDatabase) throw new TypeError('A transaction view cannot close its owner database.');
         this.database.close();
+    }
+
+    /** Synchronous unit of work on the caller's unified transaction; never publishes files. */
+    withTransaction(database, callback) {
+        this.#assertWritable();
+        if (!database.isTransaction || path.resolve(database.location()) !== path.resolve(this.databasePath)) {
+            throw new TypeError('Lore writes require an active transaction on this user database.');
+        }
+        const view = new LorebookRepository(this.userRoot, {
+            worldsDirectory: this.worldsDirectory, databasePath: this.databasePath,
+            [TRANSACTION_DATABASE]: database,
+        });
+        try {
+            const result = callback(view);
+            if (result?.then) throw new TypeError('Lore transaction callbacks must not yield.');
+            return result;
+        } finally {
+            view.database = null;
+            view.#transactionDatabase = null;
+        }
     }
 
     getStatus() {
@@ -689,6 +718,7 @@ export class LorebookRepository {
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (receipt) {
             if (receipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            if (this.#transactionDatabase) return { ...JSON.parse(receipt.response_json), idempotent: true, projection: 'dirty' };
             this.#ensureRecoveryCommit(mutationId);
             if (this.getStatus().dirtyBooks || this.getStatus().tombstones) this.reconcileProjections();
             return { ...JSON.parse(receipt.response_json), idempotent: true, projection: this.getStatus() };
@@ -1102,7 +1132,10 @@ export class LorebookRepository {
                     || Number(book.projected_revision) !== Number(book.revision)
                     || book.projection_checksum !== renderedChecksum
                     || currentChecksum !== renderedChecksum;
-                if (requiresWrite) writeFileAtomicSync(destination, rendered, 'utf8');
+                if (requiresWrite) {
+                    this.testHooks.beforeProjectionPublish?.({ bookId: Number(book.id), destination });
+                    writeFileAtomicSync(destination, rendered, 'utf8');
+                }
                 if (requiresWrite || Number(book.projection_dirty) === 1) {
                     this.#recoveryTransaction(() => {
                         this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0, projected_revision = revision,
@@ -1170,6 +1203,13 @@ export class LorebookRepository {
     }
 
     #projectedTransaction(callback, affectedBookIds, requestedMutationId = '', eventDetails = {}) {
+        if (this.#transactionDatabase) {
+            if (!this.database.isTransaction) throw new TypeError('The owning lore transaction has ended.');
+            const result = callback();
+            const revisions = [...affectedBookIds].map(id => this.database.prepare(
+                'SELECT name, revision FROM lorebooks WHERE id = ?').get(id)).filter(Boolean);
+            return { ...result, revisions, projection: 'dirty', projectionWarnings: [] };
+        }
         const temporaryFiles = [];
         let result;
         const recovery = getRegisteredRecoveryLog(this.userRoot);

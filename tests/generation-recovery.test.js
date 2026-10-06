@@ -55,6 +55,43 @@ describe('durable generation bookkeeping', () => {
             loadToken: chat.loadToken, mutationId: 'queue-turn', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('atomic lore completion recovers new books, keywords, scope, undo and scheduler after primary corruption', async () => {
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'lore-recovery-finalize', payload: { mes: 'Mira welcomes you.', is_user: false } });
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> 'lorebook-agent'")
+            .run(queued.runId);
+        const job = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
+        await maintainRecoveryBases(chats);
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, loreRepository: lore,
+            loreWrite: { expectedScopeRevision: 0, operations: [{ op: 'create', book: 'Recovered NPCs',
+                category: 'NPC', label: 'Mira', keys: ['Mira', 'Ferry keeper'], content: 'She keeps the river crossing.' }],
+                scopeState: { activeRouterKeys: ['$created:0'], campaignBooks: ['Recovered NPCs'] } },
+            componentWrites: [{ component: 'scheduler', expectedRevision: 0,
+                operations: [{ type: 'set', path: 'routerLastRunChatLength', value: 2 }] }] });
+        const expectedBook = lore.getBook('Recovered NPCs');
+        const expectedScope = lore.getScopeState(chat.chatId);
+        const expectedHistory = lore.listHistory(chat.chatId);
+        const expectedScheduler = multihog.getComponent('campaign', chat.chatId, 'scheduler');
+        const variantId = multihog.getGenerationRun(queued.runId).selectedVariantId;
+        const expectedEffect = multihog.database.prepare('SELECT * FROM multihog_variant_effect_sets WHERE variant_id = ?').get(variantId);
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable atomic lore DB');
+        recoverUserStateDatabase(directories);
+        open();
+        expect(lore.getBook('Recovered NPCs')).toEqual(expectedBook);
+        expect(lore.getScopeState(chat.chatId)).toEqual(expectedScope);
+        expect(lore.listHistory(chat.chatId)).toEqual(expectedHistory);
+        expect(multihog.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(expectedScheduler);
+        expect(multihog.database.prepare('SELECT * FROM multihog_variant_effect_sets WHERE variant_id = ?').get(variantId)).toEqual(expectedEffect);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('succeeded');
+        expect(lore.searchEntries('river crossing', { scopeId: chat.chatId })).toHaveLength(1);
+        expect(lore.verifySearchIndex()).toBe(true);
+        expect(lore.getStatus().dirtyBooks).toBe(0);
+    });
+
     test('acknowledged keyword effects and job success survive primary corruption together', async () => {
         const book = lore.replaceBook('NPCs', { entries: { 0: { uid: 0, comment: 'Mira', key: ['Mira'],
             content: 'Ferry keeper.', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });

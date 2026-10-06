@@ -78,6 +78,96 @@ describe('complete server-owned modeled-agent pipeline', () => {
         return queued;
     }
 
+    function claimLoreCompletion(kind = 'lorebook-agent') {
+        const queued = finalizedTurn();
+        // Isolate completion from provider execution and the earlier jobs in this fixture.
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> ?")
+            .run(queued.runId, kind);
+        const job = multihog.claimNextJob({ kinds: [kind] });
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        return { queued, job, scheduler, request: { jobId: job.id, leaseToken: job.leaseToken, loreRepository: lore,
+            loreWrite: { expectedScopeRevision: 0, operations: [{ op: 'create', book: 'Atomic NPCs', category: 'NPC',
+                label: 'Mira', keys: ['Mira'], content: 'A ferry keeper.' }],
+                scopeState: { activeRouterKeys: ['$created:0'], campaignBooks: ['Atomic NPCs'] } },
+            componentWrites: [{ component: MULTIHOG_COMPONENTS.SCHEDULER, expectedRevision: scheduler.revision,
+                operations: [{ type: 'set', path: 'routerLastRunChatLength', value: 2 }] }] } };
+    }
+
+    test('lore rows, scope, history, watermark and job success roll back and retry together', () => {
+        const { queued, job, scheduler, request } = claimLoreCompletion();
+        multihog.testHooks.beforeCommit = () => { throw new Error('atomic lore failure'); };
+        expect(() => multihog.completeJob(request)).toThrow('atomic lore failure');
+        delete multihog.testHooks.beforeCommit;
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+        expect(lore.getScopeState(chat.chatId).revision).toBe(0);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+        expect(fs.existsSync(path.join(directories.worlds, 'Atomic NPCs.json'))).toBe(false);
+        const result = multihog.completeJob(request);
+        const committed = result.jobs.find(item => item.id === job.id);
+        expect(committed.status).toBe('succeeded');
+        expect(committed.output).toMatchObject({ changed: true, affectedIds: [expect.stringMatching(/^NPC:/)] });
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toEqual(committed.output.affectedIds);
+        expect(lore.getStatus().dirtyBooks).toBe(0);
+        expect(multihog.completeJob(request).jobs.find(item => item.id === job.id)).toEqual(committed);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(lore.verifySearchIndex()).toBe(true);
+    });
+
+    test('a concurrent scheduler edit rejects the complete lore pass without partial lore writes', () => {
+        const { job, request } = claimLoreCompletion();
+        commit(MULTIHOG_COMPONENTS.SCHEDULER, [{ type: 'set', path: 'routerLastRunChatLength', value: 42 }], 'hand-edit');
+        expect(() => multihog.completeJob(request)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.routerLastRunChatLength).toBe(42);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('projection failure does not undo acknowledged lore and a retry repairs it without applying twice', () => {
+        const { request, job } = claimLoreCompletion();
+        lore.testHooks.beforeProjectionPublish = () => { throw new Error('projection publication failure'); };
+        const committed = multihog.completeJob(request);
+        expect(committed.jobs.find(item => item.id === job.id).status).toBe('succeeded');
+        expect(lore.getStatus()).toMatchObject({ dirtyBooks: 1, writable: false });
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        delete lore.testHooks.beforeProjectionPublish;
+        multihog.completeJob(request);
+        expect(lore.getStatus()).toMatchObject({ dirtyBooks: 0, writable: true });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+    });
+
+    test('a job cannot redirect lore mutations into another scope or take over its book name', () => {
+        const foreign = lore.replaceBook('Foreign NPCs', { entries: { 0: { uid: 0, comment: 'Keep me', content: 'Untouched' } } },
+            { scopeId: 'foreign-scope' });
+        const id = foreign.data.entries[0].extensions.multihogStableId;
+        const { request } = claimLoreCompletion();
+        for (const operations of [[{ op: 'replace', id, content: 'Wrong campaign' }],
+            [{ op: 'create', book: 'Foreign NPCs', label: 'Wrong campaign', category: 'NPC', content: 'Wrong' }]]) {
+            expect(() => multihog.completeJob({ ...request, loreWrite: { ...request.loreWrite, operations } }))
+                .toThrow(expect.objectContaining({ code: 'JOB_LORE_SCOPE_CONFLICT' }));
+        }
+        expect(lore.getBook('Foreign NPCs')).toEqual(foreign.data);
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+    });
+
+    test('lore transaction views reject unowned databases and cannot escape their synchronous callback', () => {
+        expect(() => lore.withTransaction(multihog.database, () => {})).toThrow('active transaction');
+        multihog.database.exec('BEGIN IMMEDIATE');
+        let view;
+        try {
+            lore.withTransaction(multihog.database, transaction => {
+                view = transaction;
+                expect(() => transaction.close()).toThrow('cannot close');
+            });
+            expect(() => view.catalog({ scopeId: chat.chatId })).toThrow();
+            expect(() => lore.withTransaction(multihog.database, () => Promise.resolve())).toThrow('must not yield');
+        } finally { multihog.database.exec('ROLLBACK'); }
+    });
+
     test('runs every scheduled pass and gives Lorebook Agent the complete inactive catalog', async () => {
         const book = lore.replaceBook('Campaign_NPCs', { entries: { 0: {
             uid: 0, key: ['Sera', 'Captain Venn'], comment: 'Sera Venn', content: 'Captain of the watch.',

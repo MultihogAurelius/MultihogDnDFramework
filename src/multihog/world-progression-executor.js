@@ -29,23 +29,20 @@ function currentTime(settings) {
     return extractCurrentTimeStr(block);
 }
 
-function complete(repository, job, output) {
-    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output });
+function complete(repository, job, output, componentWrites = []) {
+    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites });
 }
 
-function stamp(repository, run, job, periodLabel, selectedLocations) {
-    const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
-    repository.commitComponent({
-        scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.SCHEDULER,
-        expectedRevision: scheduler.revision, mutationId: `world-progression-watermark:${job.id}`,
-        variantId: run.selectedVariantId,
+function watermarkWrite(scheduler, periodLabel, selectedLocations) {
+    return {
+        component: MULTIHOG_COMPONENTS.SCHEDULER, expectedRevision: scheduler.revision,
         operations: [
             { type: 'set', path: 'worldProgressionLastFiredPeriodLabel', value: periodLabel },
             { type: 'set', path: 'worldProgressionLastFiredAtMinutes', value: parseInWorldTime(periodLabel) },
             { type: 'set', path: 'worldProgressionLocationLastAdvanced', value:
                 stampLocationAdvancement(scheduler.value.worldProgressionLocationLastAdvanced, selectedLocations, periodLabel) },
         ],
-    });
+    };
 }
 
 function locationDossiers(lore, catalog) {
@@ -71,6 +68,7 @@ function recentNarrative(chats, run, lookback) {
 export async function executeWorldProgressionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
     const settings = settingsFor(repository, run);
+    const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     if (!settings.worldProgressionEnabled || settings.routerEnabled === false) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }
@@ -81,8 +79,8 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     }
     const lastLabel = String(settings.worldProgressionLastFiredPeriodLabel || '').trim();
     if (!lastLabel) {
-        stamp(repository, run, job, formatInWorldTime(nowMinutes), []);
-        return complete(repository, job, { changed: false, skipped: 'baseline' });
+        return complete(repository, job, { changed: false, skipped: 'baseline' },
+            [watermarkWrite(scheduler, formatInWorldTime(nowMinutes), [])]);
     }
     const lastMinutes = parseInWorldTime(lastLabel);
     const interval = Math.max(1, Number(settings.worldProgressionIntervalHours) || 24) * 60;
@@ -129,16 +127,15 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const keep = Math.max(1, Number(settings.worldProgressionKeepActive) || 1);
     const prior = worldRows.map(row => row.id);
     const activeWorldKeys = [...(keep > 1 ? prior.slice(-(keep - 1)) : []), '$created:0'];
-    const result = lore.commitEntries({
-        scopeId, mutationId: `world-progression:${job.id}`, expectedScopeRevision: scope.revision,
-        variantId: run.selectedVariantId, chatId: run.chatId,
+    const loreWrite = {
+        expectedScopeRevision: scope.revision,
         operations: [{ op: 'create', book, category: 'WORLD', label: periodLabel,
             keys: ['world progression', 'world report', periodLabel.toLowerCase()], content: report.trim(),
             extensions: { rpgWorldProgression: { periodLabel, selectedLocations: locations } } }],
         scopeState: { ...scope.value, activeWorldKeys,
             campaignBooks: [...new Set([...(scope.value.campaignBooks || []), book])] },
-    });
-    stamp(repository, run, job, periodLabel, locations);
-    return complete(repository, job, { changed: true, affectedIds: result.affectedIds,
-        periodLabel, selectedLocations: locations, projection: result.projection });
+    };
+    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+        loreWrite, loreRepository: lore, componentWrites: [watermarkWrite(scheduler, periodLabel, locations)],
+        output: { periodLabel, selectedLocations: locations } });
 }

@@ -129,3 +129,9 @@ export function promoteNarratorToolEffects(database, { runId, chatId, variantId,
     }
     database.prepare('UPDATE multihog_narrator_tools SET effects = NULL, effects_checksum = NULL, effects_bytes = 0 WHERE run_id = ?').run(runId);
 }
+
+/** A stopped reply has no variant. Its acknowledged tools remain committed lore
+ * (and ordinary bounded lore undo), not effects waiting for a nonexistent reply. */
+export function releaseAbortedNarratorToolEffects(database, runId) {
+    database.prepare('UPDATE multihog_narrator_tools SET effects = NULL, effects_checksum = NULL, effects_bytes = 0 WHERE run_id = ?').run(runId);
+}

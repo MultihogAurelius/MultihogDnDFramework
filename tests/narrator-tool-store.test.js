@@ -158,4 +158,16 @@ describe('durable first-party Narrator tools', () => {
         finalize();
         expect(repository.getStatus().pendingNarratorEffectBytes).toBe(0);
     });
+
+    test('Stop releases pending reply effects but preserves the already acknowledged map and bounded undo', () => {
+        const result = commitNarratorTool(repository, request());
+        const revision = chats.getChat(chat.chatId).revision;
+        repository.abortGeneration(queued.runId, { expectedRevision: revision, mutationId: 'stop' });
+        expect(repository.getGenerationRun(queued.runId).status).toBe('aborted');
+        expect(repository.getStatus().pendingNarratorEffectBytes).toBe(0);
+        expect(lore.readEntries([result.saved])[0].entry.comment).toBe('Old Hall');
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        expect(readNarratorToolResults(repository.database, queued.runId)).toEqual([{ call, result }]);
+        expect(chats.getChat(chat.chatId).drafts).toEqual([]);
+    });
 });

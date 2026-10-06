@@ -130,8 +130,8 @@ export function loadArchitectSites(lore, scopeId, preferredName = 'Locations') {
 }
 
 /**
- * Commit only affected scoped entries. Host, child and descendant edits may
- * span books, but share one revision-checked lore transaction.
+ * Prepare only affected scoped entries without writing. Host, child and descendant
+ * edits may span books, but share one revision-checked lore transaction at commit.
  */
 export function prepareArchitectMap({
     lore,
@@ -144,6 +144,7 @@ export function prepareArchitectMap({
     scopeId = '',
     settings = {},
     inspected,
+    includeManifest = [],
 }) {
     const requestedSite = text(siteRoot);
     const site = text(hostContext?.peerSite || requestedSite);
@@ -167,6 +168,7 @@ export function prepareArchitectMap({
     let rootEntry = findArchitectMapEntry(bookData.entries, site, requestedSite, hostContext);
     const existingAttachment = rootEntry ? getDungeonMapAttachment(rootEntry) : null;
     if (existingAttachment && !hostContext) {
+        if (includeManifest.length) throw new Error('include[] cannot modify an existing settlement map.');
         return {
             bookName,
             entryId: getEntryReference(bookName, rootEntry.uid, rootEntry),
@@ -264,6 +266,36 @@ export function prepareArchitectMap({
         })) {
             throw new Error(`Could not attach the generated map to "${site}".`);
         }
+    }
+
+    if (includeManifest.length && (existingAttachment || hostContext || normalizeMapSiteKind(persistedDocument.kind) !== 'SETTLEMENT')) {
+        throw new Error('include[] is valid only for a new standalone SETTLEMENT map.');
+    }
+    for (const included of includeManifest) {
+        const peer = Object.entries(allBooks).flatMap(([name, book]) =>
+            Object.values(book.entries).filter(entry => getEntryReference(name, entry.uid, entry) === included.entryId));
+        if (peer.length !== 1 || peer[0].comment !== included.site) throw new Error(`Included peer "${included.site}" changed identity.`);
+        const peerEntry = peer[0];
+        const attachment = getDungeonMapAttachment(peerEntry);
+        if (!attachment) throw new Error(`Included peer "${included.site}" no longer has a map.`);
+        const peerDocument = parseDungeonMapDocument(attachment.content, included.site).document;
+        if (peerDocument.kind !== included.kind || peerDocument.hostSite || !['DUNGEON', 'INTERIOR'].includes(peerDocument.kind)) {
+            throw new Error(`Included peer "${included.site}" must remain a standalone DUNGEON or INTERIOR.`);
+        }
+        const assets = persistedDocument.assets.filter(asset => asset.name === included.site);
+        if (assets.length !== 1 || assets[0].kind !== included.assetKind) {
+            throw new Error(`Settlement must contain exactly one ${included.assetKind} named "${included.site}".`);
+        }
+        const hostedSite = buildHostedPeerSitePath(persistedDocument, assets[0]);
+        const stamped = stampHostedPeerDocument(peerDocument, persistedDocument, assets[0]);
+        stamped.site = hostedSite;
+        const scopedLocations = Object.fromEntries(Object.entries(allBooks).flatMap(([name, book]) =>
+            Object.values(book.entries).filter(entry => entry === peerEntry || getDungeonMapAttachment(entry)
+                || getEntryReference(name, entry.uid, entry)?.startsWith('LOC:'))
+                .map(entry => [name + '/' + entry.uid, entry])));
+        reparentHostedLocationEntries(scopedLocations, peerEntry, hostedSite, included.site);
+        peerEntry.content = ensureHostCoreMirror(peerEntry.content, stamped.hostSite, stamped.hostBrief);
+        peerEntry.content = replaceDungeonMapSection(peerEntry.content, serializeDungeonMapDocument(stamped));
     }
 
     const operations = [];

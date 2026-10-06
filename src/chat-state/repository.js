@@ -22,7 +22,7 @@ import { queueDerivedRebuild, rebuildProfile, rewindDerivedTimeline } from '../m
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
 import { queuePostTurnPipeline } from '../multihog/post-turn-pipeline.js';
-import { promoteNarratorToolEffects } from '../multihog/narrator-tool-store.js';
+import { promoteNarratorToolEffects, releaseAbortedNarratorToolEffects } from '../multihog/narrator-tool-store.js';
 import { composeManualTrackerPlan, validateManualTrackerOptions } from '../multihog/manual-tracker-plan.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1236,6 +1236,7 @@ export class ChatStateRepository {
             this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
                 WHERE id = ? AND selected_variant_id IS NULL
                 AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
+            releaseAbortedNarratorToolEffects(this.database, runId);
             this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
                 lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
                 AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);

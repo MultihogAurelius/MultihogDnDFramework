@@ -28,6 +28,7 @@ import { normalizeMapAttachment, resolveHostedCreationContext } from '../../publ
 import { extractCurrentTimeStr } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { loadArchitectSites, prepareArchitectMap, resolveArchitectResult } from './map-architect-persist.js';
 import { commitNarratorTool } from './narrator-tool-store.js';
+import { resolveArchitectInclusions, architectInclusionPrompt, architectInclusionErrors } from './map-architect-inclusions.js';
 import { NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -197,7 +198,7 @@ function lockedTopologyForPrompt(document) {
     };
 }
 
-function assetsUserPrompt(args, topology, context, currentTime = '', hostContext = null) {
+function assetsUserPrompt(args, topology, context, currentTime = '', hostContext = null, includeManifest = []) {
     return `POPULATE ONE LOCKED PRIVATE MAP
 Exact site root: ${args.site}
 Kind: ${args.kind} (${kindBrief(args.kind)})
@@ -206,6 +207,7 @@ Threat: ${args.threat} (${threatBrief(args.threat, args.kind)})
 PRIVATE MAP-GENERATION PROMPT (does not grant player knowledge):
 ${args.prompt}
 ${hostContext?.promptContext || ''}
+${architectInclusionPrompt(includeManifest)}
 Current in-world time (authoritative): ${currentTime || 'Unknown'}
 
 LOCKED TOPOLOGY — copy area IDs exactly; do not alter or reproduce this structure in the response:
@@ -220,7 +222,7 @@ USER-SELECTED REFERENCE CONTEXT
 Output exactly {"assets":[...]} and nothing else.`;
 }
 
-function assetsCorrectionPrompt(args, topology, context, priorOutput, parseError, errors, attempt, currentTime = '', hostContext = null) {
+function assetsCorrectionPrompt(args, topology, context, priorOutput, parseError, errors, attempt, currentTime = '', hostContext = null, includeManifest = []) {
     const issues = parseError
         ? [{ code: 'INVALID_JSON', path: '$', hint: parseError }]
         : errors.map(({ code, path, hint }) => ({ code, path, hint }));
@@ -234,6 +236,7 @@ Threat: ${args.threat} (${threatBrief(args.threat, args.kind)})
 PRIVATE MAP-GENERATION PROMPT (does not grant player knowledge):
 ${args.prompt}
 ${hostContext?.promptContext || ''}
+${architectInclusionPrompt(includeManifest)}
 Current in-world time: ${currentTime || 'Unknown'}
 
 LOCKED TOPOLOGY
@@ -344,9 +347,6 @@ async function runCreateAreaMap(rawArgs, context) {
     const include = Array.isArray(rawArgs?.include)
         ? [...new Set(rawArgs.include.map(item => text(item)).filter(Boolean))]
         : [];
-    if (include.length) {
-        throw mapArchitectFailure('include[] settlement absorption is not available on the server-owned CreateAreaMap path yet.');
-    }
     const args = {
         site: text(rawArgs?.site),
         entrance: text(rawArgs?.entrance),
@@ -368,6 +368,7 @@ async function runCreateAreaMap(rawArgs, context) {
     const hostContext = resolveHostedCreationContext(loaded, currentLocation, args);
     const entranceKnowledge = hostContext?.explicit ? 'UNREVEALED' : 'VISITED';
     const existing = findExistingArchitectSite(loaded.sites, args.site, hostContext);
+    const includeManifest = resolveArchitectInclusions(include, loaded.sites, { kind: args.kind, existing, hostContext });
     if (existing?.mapChunks?.length) {
         if (hostContext) {
             const existingDocument = parseDungeonMapDocument(existing.mapChunks[0], existing.siteRoot).document;
@@ -455,7 +456,7 @@ async function runCreateAreaMap(rawArgs, context) {
     }
 
     const placementSystem = text(settings.mapArchitectSystemPrompt) || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT;
-    let placementPrompt = assetsUserPrompt(args, topology, story, currentTime, hostContext);
+    let placementPrompt = assetsUserPrompt(args, topology, story, currentTime, hostContext, includeManifest);
     let completedMap = null;
     let placementIssues = [];
     for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
@@ -480,15 +481,16 @@ async function runCreateAreaMap(rawArgs, context) {
         const validation = candidate
             ? validateDungeonMapArchitecture(candidate, architectureOpts)
             : { valid: false, errors: [] };
-        if (validation.valid) {
+        const inclusionErrors = validation.valid ? architectInclusionErrors(validation.document, includeManifest) : [];
+        if (validation.valid && !inclusionErrors.length) {
             completedMap = validation.document;
             break;
         }
         placementIssues = parsed.error
             ? [{ code: 'INVALID_JSON', path: '$', hint: parsed.error }]
-            : [...envelope, ...validation.errors];
+            : [...envelope, ...validation.errors, ...inclusionErrors];
         if (attempt < MAX_CORRECTION_ATTEMPTS) {
-            placementPrompt = assetsCorrectionPrompt(args, topology, story, output, parsed.error, placementIssues, attempt + 1, currentTime, hostContext);
+            placementPrompt = assetsCorrectionPrompt(args, topology, story, output, parsed.error, placementIssues, attempt + 1, currentTime, hostContext, includeManifest);
         }
     }
     if (!completedMap) {
@@ -504,6 +506,7 @@ async function runCreateAreaMap(rawArgs, context) {
         scopeId: String(settings.lorebookScopeId || run.chatId),
         settings,
         inspected: loaded,
+        includeManifest,
     });
     return commitNarratorTool(repository, { job, call: context.toolCall, lore, loreWrite: plan.loreWrite,
         renderResult: result => successResult(resolveArchitectResult(plan, result), args, hostContext) });

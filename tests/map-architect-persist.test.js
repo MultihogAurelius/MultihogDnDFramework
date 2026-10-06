@@ -6,6 +6,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { loadArchitectSites, persistArchitectMap } from '../src/multihog/map-architect-persist.js';
 import { extractDungeonMapSection, parseDungeonMapDocument } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveArchitectInclusions, architectInclusionErrors } from '../src/multihog/map-architect-inclusions.js';
 
 describe('scoped Map Architect row persistence', () => {
     let root, app, lore;
@@ -104,5 +105,75 @@ describe('scoped Map Architect row persistence', () => {
             .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
         expect(lore.getBook('Locations')).toEqual(before);
         expect(lore.listScopeBooks('campaign')).toEqual([]);
+    });
+
+    function settlement() {
+        return { ...document('Riverton', 'SETTLEMENT'), assets: [
+            { id: 'hall', name: 'Old Hall', kind: 'SUBDUNGEON', location: 'landing', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'A hall.' },
+            { id: 'cellar', name: 'Cellar', kind: 'SUBINTERIOR', location: 'landing', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'A cellar.' },
+        ] };
+    }
+
+    test('settlement absorption atomically rebases exact cross-book peers and only location descendants', () => {
+        const hall = seed('Atlas', 'Old Hall');
+        const cellar = seed('Buildings', 'Cellar');
+        lore.replaceBook('Details', { entries: {
+            0: { uid: 0, comment: 'Cellar :: Cache', content: 'Keep.', extensions: { rpgCategory: 'LOC' } },
+            1: { uid: 1, comment: 'Cellar :: Rival', content: 'Not a location.', extensions: { rpgCategory: 'NPC' } },
+        } }, { scopeId: 'campaign' });
+        const inspected = loadArchitectSites(lore, 'campaign');
+        const includeManifest = resolveArchitectInclusions(['Old Hall', 'Cellar'], inspected.sites, { kind: 'SETTLEMENT' });
+        expect(architectInclusionErrors(settlement(), includeManifest)).toEqual([]);
+        const saved = persistArchitectMap({ lore, scopeId: 'campaign', siteRoot: 'Riverton',
+            mapDocument: settlement(), inspected, includeManifest });
+        expect(saved.entryId).not.toBe(hall);
+        expect(lore.readEntries([hall])[0].entry).toMatchObject({ comment: 'Riverton :: Landing :: Old Hall', disable: false });
+        const child = lore.readEntries([cellar])[0].entry;
+        expect(child).toMatchObject({ comment: 'Riverton :: Landing :: Cellar', customField: { retained: true }, disable: false });
+        expect(parseDungeonMapDocument(extractDungeonMapSection(child.content), child.comment).document.hostSite).toBe('Riverton');
+        expect(lore.getBook('Details').entries[0].comment).toBe('Riverton :: Landing :: Cellar :: Cache');
+        expect(lore.getBook('Details').entries[1].comment).toBe('Cellar :: Rival');
+        expect(lore.listHistory('campaign')).toHaveLength(1);
+        expect(lore.verifySearchIndex()).toBe(true);
+    });
+
+    test('a stale absorbed peer rolls back the new settlement and all other peer edits', () => {
+        seed('Atlas', 'Old Hall'); seed('Buildings', 'Cellar');
+        const inspected = loadArchitectSites(lore, 'campaign');
+        const includeManifest = resolveArchitectInclusions(['Old Hall', 'Cellar'], inspected.sites, { kind: 'SETTLEMENT' });
+        const edited = lore.getBook('Buildings'); edited.entries[0].content += '\nHand edit.';
+        lore.replaceBook('Buildings', edited);
+        const before = lore.getBook('Atlas');
+        expect(() => persistArchitectMap({ lore, scopeId: 'campaign', siteRoot: 'Riverton',
+            mapDocument: settlement(), inspected, includeManifest }))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(lore.getBook('Atlas')).toEqual(before);
+        expect(lore.getBook('Buildings')).toEqual(edited);
+        expect(lore.catalog({ scopeId: 'campaign' })).toHaveLength(2);
+        expect(lore.listHistory('campaign')).toHaveLength(0);
+    });
+
+    test('absorption rejects inexact names, wrong hosts and missing or wrong-kind gateway assets', () => {
+        seed('Atlas', 'Old Hall');
+        const inspected = loadArchitectSites(lore, 'campaign');
+        expect(() => resolveArchitectInclusions(['old hall'], inspected.sites, { kind: 'SETTLEMENT' })).toThrow();
+        expect(() => resolveArchitectInclusions(['Old Hall'], inspected.sites, { kind: 'DUNGEON' })).toThrow();
+        expect(() => resolveArchitectInclusions(['Old Hall'], inspected.sites, { kind: 'SETTLEMENT', existing: {} })).toThrow();
+        const manifest = resolveArchitectInclusions(['Old Hall'], inspected.sites, { kind: 'SETTLEMENT' });
+        expect(architectInclusionErrors({ assets: [] }, manifest)).toHaveLength(1);
+        expect(architectInclusionErrors({ assets: [{ name: 'Old Hall', kind: 'BUILDING' }] }, manifest)).toHaveLength(1);
+    });
+
+    test('absorption refuses a peer subtree that would exceed the mapped-depth limit', () => {
+        const sites = {};
+        for (const [site, hostSite] of [['Hall', null], ['Hall :: Cellar', 'Hall'], ['Hall :: Cellar :: Vault', 'Hall :: Cellar']]) {
+            sites[site] = { siteRoot: site, entryId: 'LOC:' + Object.keys(sites).length,
+                mapChunks: [JSON.stringify({ ...document(site), ...(hostSite ? { hostSite, hostBrief: 'Exit to parent.' } : {}) })] };
+        }
+        expect(() => resolveArchitectInclusions(['Hall'], sites, { kind: 'SETTLEMENT' }))
+            .toThrow('three mapped-level limit');
+        delete sites['Hall :: Cellar :: Vault'];
+        expect(resolveArchitectInclusions(['Hall'], sites, { kind: 'SETTLEMENT' })).toHaveLength(1);
+        expect(() => resolveArchitectInclusions(['Hall :: Cellar'], sites, { kind: 'SETTLEMENT' })).toThrow('standalone');
     });
 });

@@ -330,4 +330,38 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
             .toMatchObject({ payload: { clientToolCall: { name: 'browser_tool' } } });
     });
+
+    test('the native tool loop absorbs a scoped peer into a newly generated settlement', async () => {
+        lore.replaceBook('Older sites', { entries: { 0: { uid: 0, comment: SITE, key: [SITE],
+            content: `[CORE]\nThe cistern.\n[/CORE]\n[MAP]\n${JSON.stringify(TOPOLOGY)}\n[/MAP]`,
+            extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        const peerId = lore.catalog({ scopeId: chat.chatId })[0].id;
+        const queued = queue();
+        const requests = [];
+        let called = false;
+        const provider = { async *dispatch(request) {
+            requests.push(request);
+            if (request.purpose === 'map-architect:topology') {
+                yield { type: 'delta', text: JSON.stringify({ ...TOPOLOGY, site: 'Riverton', kind: 'SETTLEMENT' }) };
+            } else if (request.purpose === 'map-architect:placement') {
+                yield { type: 'delta', text: JSON.stringify({ assets: [{ id: 'cistern', name: SITE, kind: 'SUBDUNGEON',
+                    location: 'outer-hall', state: 'ACTIVE', knowledge: 'UNREVEALED', origin: 'INITIAL_MAP', detail: 'The old cistern.' }] }) };
+            } else if (!called) {
+                called = true;
+                yield { type: 'tool_call', id: 'settlement-map', name: 'CreateAreaMap',
+                    arguments: JSON.stringify({ ...TOOL_ARGS, site: 'Riverton', kind: 'SETTLEMENT', include: [SITE] }) };
+            } else yield { type: 'delta', text: 'Riverton surrounds the cistern.' };
+            yield { type: 'done', finishReason: 'stop' };
+        } };
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider }).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('succeeded');
+        const toolResponse = requests.find(request => request.messages.some(message => message.role === 'tool'));
+        expect(toolResponse.messages.at(-1).content).toContain('MAP_ARCHITECT_RESULT');
+        expect(requests.find(request => request.purpose === 'map-architect:placement').messages.at(-1).content)
+            .toContain('INCLUDED EXISTING PEERS (LOCKED)');
+        expect(lore.readEntries([peerId])[0].entry.comment).toBe(`Riverton :: Outer Hall :: ${SITE}`);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(2);
+        expect(multihog.getStatus().pendingNarratorEffectBytes).toBe(0);
+    });
 });

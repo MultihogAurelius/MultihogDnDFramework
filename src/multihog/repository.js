@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { releaseAbortedNarratorToolEffects } from './narrator-tool-store.js';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -1714,6 +1715,7 @@ export class MultihogRepository {
                 }
                 const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
                 WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
+                if (result.changes && !run.selectedVariantId) releaseAbortedNarratorToolEffects(this.database, runId);
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
                 lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
                 AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);

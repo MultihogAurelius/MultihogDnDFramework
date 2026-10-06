@@ -42,6 +42,13 @@ router.post('/tracker/clear', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/evolution/sandbox/commit', (request, response) => {
+    try {
+        response.json(repositoryFor(request).commitEvolutionSandbox(request.body || {},
+            getLorebookRepository(request.user.directories.root, request.user.directories.worlds)));
+    } catch (error) { sendError(response, error); }
+});
+
 router.post('/tracker/history/list', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).listTrackerHistory(String(request.body?.chatId || ''))); }
     catch (error) { sendError(response, error); }

@@ -4708,30 +4708,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:map-evolution-debug-js:commitsandboxtransaction:refreshTrackerViewRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/map-evolution-debug.js",
-      "enclosingName": "commitSandboxTransaction",
-      "symbol": "refreshTrackerViewRef",
-      "role": "reader",
-      "feature": "Map Evolution debug: Refresh tracker cards callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.refreshTrackerViewRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:map-evolution-debug-js:commitsandboxtransaction:refreshTrackerViewRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/map-evolution-debug.js",
-      "enclosingName": "commitSandboxTransaction",
-      "symbol": "refreshTrackerViewRef",
-      "role": "reader",
-      "feature": "Map Evolution debug: Refresh tracker cards callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.refreshTrackerViewRef()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:narrative-hooks-js:synclocationmappingruntime:hasActiveDungeonMap:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/narrative-hooks.js",

@@ -782,6 +782,23 @@ export function getCampaignComponentRevision(chatId, component) {
     return Number(campaignRevisions.get(component) || 0);
 }
 
+/** Testing Ground submits deterministic intent; SQLite owns the complete edit. */
+export async function commitEvolutionSandboxCommand(command, { chatId = activeCampaignId, siteId, expectedBookRevision } = {}) {
+    const epoch = campaignLoadEpoch;
+    const intent = clone(command);
+    await flushStateSaves();
+    if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) {
+        throw new Error('The Testing Ground campaign changed before the edit could be queued.');
+    }
+    const expectedRevisions = Object.fromEntries(['tracker', 'map', 'scheduler', 'campaign-config']
+        .map(component => [component, getCampaignComponentRevision(chatId, component)]));
+    const result = await postOperations('/api/multihog/evolution/sandbox/commit', [], 0,
+        { chatId, expectedRevisions, command: intent, siteId, expectedBookRevision });
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
+    await refreshDatabaseCampaign(chatId);
+    return result;
+}
+
 /** A detached committed view for derived prompts; pending UI edits never enter it. */
 export function getCommittedPromptValues() {
     return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });

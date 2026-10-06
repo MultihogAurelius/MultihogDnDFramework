@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
 import { ensureDatabaseCampaignLoaded, getRuntimeSettings, initializeSqliteStateStore,
-    refreshTrackerHistory, restoreTrackerHistory, saveMemoDocument } from '../src/state/sqlite-state-store.js';
+    refreshTrackerHistory, restoreTrackerHistory, saveMemoDocument, commitEvolutionSandboxCommand,
+    getCampaignComponentRevision } from '../src/state/sqlite-state-store.js';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status,
     headers: { 'Content-Type': 'application/json' } });
@@ -34,6 +35,46 @@ describe('database-owned Tracker history', () => {
         await initializeSqliteStateStore({ chatId: 'chat-a' });
     });
     afterEach(() => vi.restoreAllMocks());
+
+    it('Testing Ground submits only captured intent and revisions then adopts committed state', async () => {
+        const original = appStateClient.post.getMockImplementation();
+        appStateClient.post.mockImplementation(async (url, body) => {
+            if (url.endsWith('/sandbox/commit')) {
+                requests.push({ url, body }); revision++;
+                return json({ ok: true, chatId: body.chatId, componentRevisions: { tracker: revision } });
+            }
+            if (url.endsWith('/bootstrap') && revision === 4) return json({ global: { revision: 0, value: {} },
+                campaign: { tracker: { revision, value: { currentMemo: 'Committed time' } } }, history: {}, summary: {} });
+            return original(url, body);
+        });
+        expect(await commitEvolutionSandboxCommand({ type: 'advance-time', minutes: 60 })).toMatchObject({ ok: true });
+        const write = requests.find(request => request.url.endsWith('/sandbox/commit')).body;
+        expect(write).toMatchObject({ chatId: 'chat-a', command: { type: 'advance-time', minutes: 60 },
+            expectedRevisions: { tracker: 3, map: 0, scheduler: 0, 'campaign-config': 0 }, mutationId: expect.any(String) });
+        expect(JSON.stringify(write)).not.toContain('Live');
+        expect(getCampaignComponentRevision('chat-a', 'tracker')).toBe(4);
+        expect(getRuntimeSettings().currentMemo).toBe('Committed time');
+    });
+
+    it('a sandbox acknowledgement after navigation never refreshes another campaign', async () => {
+        const original = appStateClient.post.getMockImplementation();
+        let release, entered;
+        const started = new Promise(resolve => { entered = resolve; });
+        appStateClient.post.mockImplementation(async (url, body) => {
+            if (url.endsWith('/sandbox/commit')) {
+                entered(); await new Promise(resolve => { release = resolve; });
+                return json({ ok: true, chatId: body.chatId });
+            }
+            return original(url, body);
+        });
+        const pending = commitEvolutionSandboxCommand({ type: 'advance-time', minutes: 60 });
+        await started;
+        await ensureDatabaseCampaignLoaded('chat-b');
+        const reads = requests.length; release();
+        expect(await pending).toMatchObject({ ok: false, detached: true, chatId: 'chat-a' });
+        expect(requests).toHaveLength(reads);
+        expect(getCampaignComponentRevision('chat-b', 'tracker')).toBe(3);
+    });
 
     it('loads only a read-only history view and restores with the inspected token and revision', async () => {
         await refreshTrackerHistory();

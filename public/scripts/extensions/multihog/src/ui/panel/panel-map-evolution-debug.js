@@ -334,18 +334,18 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
             await reload(event.target.value);
         });
         popup.querySelector('[data-debug-action="set-time"]')?.addEventListener('click', async () => {
-            const result = setCampaignTimeLabel(popup.querySelector('[data-debug="set-time"]')?.value);
+            const result = await setCampaignTimeLabel(popup.querySelector('[data-debug="set-time"]')?.value);
             setStatus(result.ok ? `Time set to ${result.timeLabel}.` : result.error);
             if (result.ok) await reload();
         });
         popup.querySelector('[data-debug-action="advance-hours"]')?.addEventListener('click', async () => {
             const hours = Number(popup.querySelector('[data-debug="hours"]')?.value) || 12;
-            const result = advanceCampaignTime(hours * 60);
+            const result = await advanceCampaignTime(hours * 60);
             setStatus(result.ok ? `Advanced to ${result.timeLabel}.` : result.error);
             if (result.ok) await reload();
         });
         popup.querySelector('[data-debug-action="advance-day"]')?.addEventListener('click', async () => {
-            const result = advanceCampaignTime(1440);
+            const result = await advanceCampaignTime(1440);
             setStatus(result.ok ? `Advanced to ${result.timeLabel}.` : result.error);
             if (result.ok) await reload();
         });
@@ -404,7 +404,7 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
             const root = sandbox.siteRoot;
             const confirmed = window.confirm(`Clear evolution backlog and causal threads for "${root}"?\n\nThe map occupancy, [TIME], and Last Evolved clock stay as they are. This only removes prompt history so a later Evolution pass is not biased by ticks from a previous prompt.`);
             if (!confirmed) return;
-            const result = debugClearEvolutionHistory(root);
+            const result = await debugClearEvolutionHistory(root);
             setStatus(result.ok ? `Cleared evolution history for ${root}.` : result.error);
             if (result.ok) await reload();
         });

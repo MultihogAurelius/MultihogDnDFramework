@@ -861,6 +861,7 @@ export async function loadAllMappedSiteContexts() {
     const books = await loadScopedLorebookSnapshots();
     const sites = listScopedMappedDocuments(books).map(site => ({
         ...site,
+        bookRevision: lorebookSnapshotTargets.get(books[site.bookName])?.revision,
         prefix,
         currentLocation,
     }));

@@ -1,0 +1,130 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
+import { maintainRecoveryBases } from '../src/app-state/backup.js';
+import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+
+describe('atomic deterministic Evolution Testing Ground commands', () => {
+    let root, app, chats, lore, state, chat, siteId;
+    function open() {
+        app = new AppStateRepository(root); lore = new LorebookRepository(root);
+        chats = new ChatStateRepository({ root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+            groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') }, { reconcileProjections: false });
+        state = new MultihogRepository(root);
+    }
+    function close() { state?.close(); chats?.close(); lore?.close(); app?.close(); }
+    function field(component, key, value, mutationId = key) {
+        state.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component,
+            expectedRevision: state.getComponent('campaign', chat.chatId, component).revision,
+            mutationId, operations: [{ type: 'set', path: key, value }] });
+    }
+    function request(command, mutationId = 'sandbox') {
+        return { chatId: chat.chatId, expectedRevisions: Object.fromEntries(['tracker', 'map', 'scheduler', 'campaign-config']
+            .map(component => [component, state.getComponent('campaign', chat.chatId, component).revision])),
+        mutationId, command, siteId, expectedBookRevision: lore.getBookRevision('Human atlas') };
+    }
+    const transaction = { operation_id: 'sandbox-add', operations: [{ op: 'ADD_ASSET', evidence: 'CONFIRMED',
+        name: 'Raven', kind: 'CREATURE', location: 'square', state: 'ACTIVE', knowledge: 'UNREVEALED',
+        origin: 'DEBUG_SANDBOX', cause: 'Flew in from the forest.' }] };
+    beforeEach(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'evolution-sandbox-')); open();
+        chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Sandbox', mutationId: 'chat' });
+        field('tracker', 'currentMemo', '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]\n[QUESTS]\nKeep me.\n[/QUESTS]');
+        lore.replaceBook('Human atlas', { entries: { 0: { uid: 0, comment: 'Old Ward', key: ['Old Ward'],
+            custom: 'keep', extensions: { rpgCategory: 'LOC', custom: 'keep' }, content: '[CORE]\nKeep this core.\n[/CORE]\n[MAP]\n'
+                + JSON.stringify({ version: 3, site: 'Old Ward', kind: 'SETTLEMENT', areas: [{ id: 'square',
+                    name: 'Square', knowledge: 'KNOWN', connections: [], geometry: ['Empty square.'] }], assets: [] }) + '\n[/MAP]' } } },
+        { scopeId: chat.chatId });
+        siteId = lore.catalog({ scopeId: chat.chatId })[0].id;
+    });
+    afterEach(() => { close(); fs.rmSync(root, { recursive: true, force: true }); });
+
+    test('time edits are acknowledged, idempotent and preserve unrelated memo sections', () => {
+        const input = request({ type: 'advance-time', minutes: 60 });
+        const result = state.commitEvolutionSandbox(input, lore);
+        expect(result).toMatchObject({ ok: true, timeLabel: 'Day 2, 07:00 AM' });
+        expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('Keep me.');
+        expect(state.listTrackerHistory(chat.chatId).history.memoHistory).toHaveLength(1);
+        expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
+    });
+
+    test('map, causal memory and bounded lore history commit together and preserve extensions', () => {
+        const result = state.commitEvolutionSandbox(request({ type: 'map-transaction', transaction }), lore);
+        expect(result).toMatchObject({ affectedIds: [siteId], undoAvailable: true });
+        expect(result.createdAssets).toHaveLength(1);
+        expect(lore.readEntries([siteId])[0].entry).toMatchObject({ custom: 'keep', extensions: { custom: 'keep' } });
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('Keep this core.');
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite['old ward']).toHaveLength(1);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+    });
+
+    test('a commit fault rolls back map, memory and undo together', () => {
+        const before = lore.getBook('Human atlas');
+        const memory = state.getComponent('campaign', chat.chatId, 'map');
+        state.testHooks.beforeCommit = () => { throw new Error('injected sandbox fault'); };
+        expect(() => state.commitEvolutionSandbox(request({ type: 'map-transaction', transaction }), lore)).toThrow('injected sandbox fault');
+        delete state.testHooks.beforeCommit;
+        expect(lore.getBook('Human atlas')).toEqual(before);
+        expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(memory);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+    });
+
+    test('stale component/book revisions and foreign compact IDs cannot overwrite state', () => {
+        const input = request({ type: 'map-transaction', transaction });
+        field('tracker', 'lastDelta', 'Hand edit.');
+        expect(() => state.commitEvolutionSandbox(input, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        const fresh = request({ type: 'map-transaction', transaction });
+        expect(() => state.commitEvolutionSandbox({ ...fresh, expectedBookRevision: 999 }, lore)).toThrow();
+        expect(() => state.commitEvolutionSandbox({ ...fresh, siteId: 'LOC:999' }, lore)).toThrow(expect.objectContaining({ code: 'MAP_SCOPE_CONFLICT' }));
+        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('Raven');
+    });
+
+    test('clearing causal memory preserves map occupancy, campaign time and clocks', () => {
+        state.commitEvolutionSandbox(request({ type: 'map-transaction', transaction }), lore);
+        field('scheduler', 'mapEvolutionLastFiredBySite', { 'old ward': '06:00 AM, Day 2' });
+        const entry = lore.readEntries([siteId]);
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        state.commitEvolutionSandbox(request({ type: 'clear-memory' }, 'clear-memory'), lore);
+        expect(lore.readEntries([siteId])).toEqual(entry);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite['old ward']).toBeUndefined();
+    });
+
+    test('an open generation barrier blocks deterministic sandbox edits', () => {
+        chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'open-turn', userMessage: { is_user: true, mes: 'Wait.' } });
+        expect(() => state.commitEvolutionSandbox(request({ type: 'advance-time', minutes: 60 }), lore))
+            .toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
+    });
+
+    test('malformed or snapshot-shaped commands do not enter the recovery chain', () => {
+        for (const command of [{ type: 'advance-time', minutes: Infinity }, { type: 'set-time', timeLabel: 'nonsense' },
+            { type: 'set-time', timeLabel: '07:00 AM, Day 2', currentMemo: 'overwrite' }, { type: 'restore-book', book: {} },
+            { type: 'map-transaction', transaction: {} }]) {
+            expect(() => state.commitEvolutionSandbox(request(command), lore)).toThrow();
+        }
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
+    });
+
+    test('acknowledged map and memory recover together from a verified base plus redo', async () => {
+        await maintainRecoveryBases(chats);
+        const input = request({ type: 'map-transaction', transaction });
+        const result = state.commitEvolutionSandbox(input, lore);
+        const expected = state.getComponent('campaign', chat.chatId, 'map');
+        close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'deliberately corrupt primary');
+        recoverUserStateDatabase({ root }); open();
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('Raven');
+        expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(expected);
+        expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
+        expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(state.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
+});

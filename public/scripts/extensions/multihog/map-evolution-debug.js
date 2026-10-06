@@ -8,7 +8,8 @@ import {
     persistMapEvolutionState,
 } from './state-manager.js';
 import { runtimeState } from './src/app/runtime-state.js';
-import { saveMemoDocument } from './src/state/sqlite-state-store.js';
+import { saveMemoDocument, commitEvolutionSandboxCommand } from './src/state/sqlite-state-store.js';
+import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import {
     extractCurrentTimeStr,
     formatInWorldTime,
@@ -17,26 +18,19 @@ import {
 } from './memo-processor.js';
 import {
     MAP_ASSET_KINDS,
-    applyDungeonMapTransaction,
     normalizeDungeonLabel,
     normalizeMapSiteKind,
 } from './dungeon-reality.js';
 import {
-    appendEvolutionBacklogEntry,
-    appendEvolutionThreads,
-    clearEvolutionHistoryForSite,
     describeEvolutionBacklog,
     describeEvolutionMemoryUsage,
     describeEvolutionThreads,
     describeEvolutionTimeWindow,
     MAX_MAP_EVOLUTION_THREADS,
-    summarizeEvolutionDigest,
-    threadsFromMapTransaction,
     applyTestingGroundWorldState,
     cloneTestingGroundWorldState,
 } from './map-evolution-lib.js';
 import {
-    applyDungeonMapCommit,
     isRouterRunning,
     loadAllMappedSiteContexts,
     restoreCampaignLocationsBook,
@@ -117,7 +111,7 @@ function persistMemo(nextMemo) {
     }
 }
 
-export function setCampaignTimeLabel(timeLabel) {
+export async function setCampaignTimeLabel(timeLabel) {
     const label = String(timeLabel || '').trim();
     if (!label) return { ok: false, error: 'Supply an in-world time label.' };
     const minutes = parseInWorldTime(label);
@@ -125,19 +119,17 @@ export function setCampaignTimeLabel(timeLabel) {
         return { ok: false, error: `Could not parse in-world time: ${label}` };
     }
     const formatted = formatInWorldTime(minutes);
-    persistMemo(replaceMemoCurrentTime(getSettings().currentMemo || '', formatted));
-    return { ok: true, timeLabel: formatted, minutes };
+    try { return await commitEvolutionSandboxCommand({ type: 'set-time', timeLabel: formatted }); }
+    catch (error) { return { ok: false, error: error.message }; }
 }
 
-export function advanceCampaignTime(deltaMinutes) {
+export async function advanceCampaignTime(deltaMinutes) {
     const delta = Math.floor(Number(deltaMinutes) || 0);
     if (!Number.isFinite(delta) || delta === 0) {
         return { ok: false, error: 'Advance time by a non-zero number of in-world minutes.' };
     }
-    const current = currentCampaignTimeMinutes();
-    if (current < 0) return { ok: false, error: 'No parseable [TIME] block in the current memo.' };
-    const next = Math.max(0, current + delta);
-    return setCampaignTimeLabel(formatInWorldTime(next));
+    try { return await commitEvolutionSandboxCommand({ type: 'advance-time', minutes: delta }); }
+    catch (error) { return { ok: false, error: error.message }; }
 }
 
 export async function describeEvolutionSandbox(siteRoot = '') {
@@ -178,65 +170,26 @@ export async function describeEvolutionSandbox(siteRoot = '') {
     };
 }
 
-function debugOperationId(suffix) {
-    const stamp = String(Date.now());
-    const slug = String(suffix || 'op').replace(/[^A-Za-z0-9._:-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'op';
-    return `debug-${stamp}-${slug}`.slice(0, 120);
+function debugOperationId() {
+    return `debug-${crypto.randomUUID()}`;
+}
+
+async function commitSandboxCommand(siteRoot, command) {
+    const identity = getChatIdentity(), signal = getChatViewSignal();
+    try {
+        const loaded = await loadAllMappedSiteContexts();
+        if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return { ok: false, skipped: 'detached' };
+        const site = (loaded?.sites || []).find(candidate =>
+            normalizeDungeonLabel(candidate.siteRoot) === normalizeDungeonLabel(siteRoot));
+        if (!site?.entryId) return { ok: false, error: 'Select an existing scoped map.' };
+        const result = await commitEvolutionSandboxCommand(command,
+            { chatId: identity.chatId, siteId: site.entryId, expectedBookRevision: site.bookRevision });
+        return result.detached ? { ...result, ok: false, skipped: 'detached' } : result;
+    } catch (error) { return { ok: false, error: error.message }; }
 }
 
 async function commitSandboxTransaction(siteRoot, transaction) {
-    const loaded = await loadAllMappedSiteContexts();
-    const site = (loaded?.sites || []).find(candidate =>
-        normalizeDungeonLabel(candidate.siteRoot) === normalizeDungeonLabel(siteRoot),
-    );
-    if (!site) return { ok: false, error: `No mapped site named ${siteRoot}.` };
-    const timeLabel = currentCampaignTimeLabel();
-    const validation = applyDungeonMapTransaction(site.document, transaction, { currentTime: timeLabel });
-    if (!validation.ok) {
-        return {
-            ok: false,
-            error: (validation.errors || []).map(issue => `${issue.code}: ${issue.hint}`).join('; ') || 'Invalid map transaction.',
-            errors: validation.errors,
-        };
-    }
-    const result = await applyDungeonMapCommit(transaction, site, loaded.books, timeLabel, {
-        requireActive: false,
-    });
-    if (!result.ok) {
-        return {
-            ok: false,
-            error: (result.errors || []).map(issue => `${issue.code}: ${issue.hint}`).join('; ') || 'Map commit failed.',
-            errors: result.errors,
-        };
-    }
-    const settings = getSettings();
-    settings.mapEvolutionThreadsBySite = appendEvolutionThreads(
-        settings.mapEvolutionThreadsBySite,
-        site.siteRoot,
-        threadsFromMapTransaction(transaction, {
-            at: timeLabel,
-            createdAssets: result.createdAssets || validation.createdAssets || [],
-        }),
-    );
-    const digestLine = summarizeEvolutionDigest(site.siteRoot, transaction);
-    if (digestLine) {
-        settings.mapEvolutionBacklogBySite = appendEvolutionBacklogEntry(
-            settings.mapEvolutionBacklogBySite,
-            site.siteRoot,
-            {
-                kind: 'commit',
-                at: timeLabel,
-                elapsedMinutes: -1,
-                operationId: transaction.operation_id,
-                summary: digestLine,
-            },
-        );
-    }
-    persistMapEvolutionState();
-    if (typeof runtimeState.refreshTrackerViewRef === 'function') {
-        runtimeState.refreshTrackerViewRef();
-    }
-    return { ok: true, result, createdAssets: result.createdAssets || validation.createdAssets || [] };
+    return commitSandboxCommand(siteRoot, { type: 'map-transaction', transaction });
 }
 
 export async function debugAddAsset({
@@ -344,7 +297,7 @@ async function runSimulateTicks({
         if (evolutionAgentsBusy()) {
             return { ok: false, skipped: 'busy', error: 'An agent is already running.', results };
         }
-        const advanced = advanceCampaignTime(hours * 60);
+        const advanced = await advanceCampaignTime(hours * 60);
         if (!advanced.ok) return { ...advanced, results };
         if (typeof onTick === 'function') {
             onTick({ index, count, timeLabel: advanced.timeLabel, phase: 'time' });
@@ -354,8 +307,9 @@ async function runSimulateTicks({
         if (typeof onTick === 'function') {
             onTick({ index, count, timeLabel: advanced.timeLabel, phase: 'evolved', evolved });
         }
-        if (evolved?.skipped === 'busy' || evolved?.skipped === 'stopped') {
-            return { ok: false, skipped: evolved.skipped, results };
+        if (!evolved?.ok) {
+            return { ok: false, skipped: evolved?.skipped, error: evolved?.error || 'Evolution tick failed.',
+                failedTick: index + 1, results };
         }
     }
     return { ok: true, ticks: count, hoursPerTick: hours, results };
@@ -422,19 +376,8 @@ export async function debugRedoLastEvolutionPass({ onTick = null } = {}) {
  * Wipe this site's Evolution backlog, causal threads, and considered World
  * Report bookkeeping. Map occupancy and Last Evolved clocks stay put.
  */
-export function debugClearEvolutionHistory(siteRoot) {
+export async function debugClearEvolutionHistory(siteRoot) {
     const root = String(siteRoot || '').trim();
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
-    const settings = getSettings();
-    const cleared = clearEvolutionHistoryForSite({
-        backlogBySite: settings.mapEvolutionBacklogBySite,
-        threadsBySite: settings.mapEvolutionThreadsBySite,
-        reportApplicationsBySite: settings.mapEvolutionWorldReportApplications,
-    }, root);
-    if (!cleared.cleared) return { ok: false, error: 'Could not resolve that site.' };
-    settings.mapEvolutionBacklogBySite = cleared.backlogBySite;
-    settings.mapEvolutionThreadsBySite = cleared.threadsBySite;
-    settings.mapEvolutionWorldReportApplications = cleared.reportApplicationsBySite;
-    persistMapEvolutionState();
-    return { ok: true, siteRoot: root };
+    return commitSandboxCommand(root, { type: 'clear-memory' });
 }

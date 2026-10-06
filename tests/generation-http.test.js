@@ -10,6 +10,7 @@ setConfigFilePath(path.resolve('../default/config.yaml'));
 const { initializeAppStateRoot, closeAppStateRepository } = await import('../src/app-state/registry.js');
 const { initializeChatStateRoot, closeChatStateRepository } = await import('../src/chat-state/registry.js');
 const { initializeMultihogRoot, closeMultihogRepository } = await import('../src/multihog/registry.js');
+const { closeLorebookRepository } = await import('../src/lorebooks/registry.js');
 const { router } = await import('../src/endpoints/generation.js');
 const { router: multihogRouter } = await import('../src/endpoints/multihog.js');
 const { createLifecycleFeed } = await import('../public/scripts/multihog/lifecycle-client.js');
@@ -50,6 +51,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
     function close() {
         closeMultihogRepository(directories.root);
         closeChatStateRepository(directories.root);
+        closeLorebookRepository(directories.root);
         lore?.close(); lore = null;
         closeAppStateRepository(directories.root);
     }
@@ -140,6 +142,26 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(JSON.stringify(result)).not.toMatch(/fixture-secret|Review the empty square/);
         expect(chats.getChat(chat.chatId).messages).toEqual([]);
         expect(captures.map(capture => capture.purpose)).toEqual(['map-evolution']);
+    });
+
+    test('Testing Ground HTTP time writes require revisions and retry without applying twice', async () => {
+        const target = url.replace(/\/generation$/, '/multihog/evolution/sandbox/commit');
+        const send = async body => {
+            const response = await fetch(target, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        const request = { chatId: chat.chatId, mutationId: 'sandbox-http',
+            expectedRevisions: { tracker: 0, map: 0, scheduler: 0, 'campaign-config': 0 },
+            command: { type: 'set-time', timeLabel: '06:00 AM, Day 2' } };
+        expect((await send({ ...request, expectedRevisions: null })).status).toBe(428);
+        const result = await send(request);
+        expect(result.status).toBe(200);
+        expect(result.body).toMatchObject({ ok: true, componentRevisions: { tracker: 1 } });
+        expect(await send(request)).toEqual(result);
+        expect((await send({ ...request, mutationId: 'stale-sandbox' })).status).toBe(409);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(captures).toEqual([]);
     });
 
     test('active-turn discovery is chat-scoped, sanitized, and excludes completed turns', async () => {

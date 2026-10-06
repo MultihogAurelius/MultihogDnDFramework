@@ -1138,10 +1138,13 @@ describe('Map Evolution', () => {
         expect(debug).toContain('No Evolution pass to undo');
         expect(debug).toContain('snapshotCampaignLocationsBook');
         expect(debug).toContain('restoreCampaignLocationsBook');
-        expect(debug).toContain('export function debugClearEvolutionHistory');
+        expect(debug).toContain('export async function debugClearEvolutionHistory');
         expect(debug).toContain("origin: 'DEBUG_SANDBOX'");
-        expect(debug).toContain('appendEvolutionBacklogEntry');
-        expect(debug).toContain('summarizeEvolutionDigest');
+        expect(debug).toContain('commitEvolutionSandboxCommand');
+        expect(debug).not.toContain('applyDungeonMapCommit');
+        const sandboxServer = readFileSync(new URL('../../../../../src/multihog/evolution-sandbox.js', import.meta.url), 'utf8');
+        expect(sandboxServer).toContain('appendEvolutionBacklogEntry');
+        expect(sandboxServer).toContain('summarizeEvolutionDigest');
         expect(debug).toContain('advanceCampaignTime');
         expect(debug).toContain('lookback: MAX_MAP_EVOLUTION_THREADS');
         expect(debug).toContain('describeEvolutionMemoryUsage');

@@ -12,6 +12,7 @@ import {
     MultihogStateError,
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
+import { EVOLUTION_SANDBOX_COMPONENTS, prepareEvolutionSandbox } from './evolution-sandbox.js';
 import { commitGenerationMutation } from './generation-transaction.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { isSelectedVariantForChat, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
@@ -395,6 +396,40 @@ export class MultihogRepository {
                     payload: { scopeId: result.scopeId, affectedIds: result.affectedIds, action: `tracker-history-${action}` }, now });
                 return { chatId, revision, value, ...result };
             } });
+    }
+
+    commitEvolutionSandbox({ chatId, expectedRevisions, mutationId, command, siteId, expectedBookRevision }, lore) {
+        if (!mutationId || !expectedRevisions || EVOLUTION_SANDBOX_COMPONENTS.some(component =>
+            !Number.isInteger(expectedRevisions[component]) || expectedRevisions[component] < 0)) {
+            throw new MultihogStateError('Campaign component revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const result = commitGenerationMutation(this, { mutationId,
+            request: { action: 'evolution-sandbox', chatId, expectedRevisions, command, siteId, expectedBookRevision }, apply: () => {
+                if (!this.database.prepare('SELECT 1 FROM chats WHERE id = ? AND deleted_at IS NULL').get(String(chatId || ''))) {
+                    throw new MultihogStateError('Load an existing campaign before editing.', 'CHAT_NOT_FOUND', 404);
+                }
+                this.#assertCampaignIdle(chatId);
+                for (const component of EVOLUTION_SANDBOX_COMPONENTS) {
+                    const actual = this.getComponent(CAMPAIGN_SCOPE, chatId, component).revision;
+                    if (actual !== expectedRevisions[component]) throw new MultihogRevisionConflictError(expectedRevisions[component], actual);
+                }
+                const prepared = prepareEvolutionSandbox(this, lore, { chatId, command, siteId, expectedBookRevision });
+                const now = Date.now();
+                const componentRevisions = {};
+                let loreResult;
+                if (prepared.loreWrite) loreResult = lore.withTransaction(this.database, view => view.commitEntries({
+                    ...prepared.loreWrite, mutationId: `sandbox-lore:${mutationId}`, chatId,
+                }));
+                for (const write of prepared.componentWrites) {
+                    const changed = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
+                        ...write, mutationId: `sandbox:${mutationId}:${write.component}` }, now);
+                    componentRevisions[write.component] = changed.revision;
+                }
+                return { ok: true, chatId, ...prepared.result, componentRevisions,
+                    affectedIds: loreResult?.affectedIds || [], undoAvailable: loreResult?.undoAvailable || false };
+            } });
+        if (result.affectedIds.length) lore.reconcileProjections();
+        return result;
     }
 
     clearTracker({ chatId, expectedRevision, mutationId }) {

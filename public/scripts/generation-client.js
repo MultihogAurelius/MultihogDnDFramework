@@ -211,11 +211,11 @@ export async function resolvePreferredProfileId({
     connection,
     mutationId,
 } = {}) {
+    const draft = connection ? buildGenerationProfileDraft(connection) : null;
     const response = await fetchImpl('/api/multihog/profiles', { headers });
     const result = await readJson(response);
     if (!response.ok) throw requestError(result, response.status, 'Generation profiles could not be loaded.');
     const profiles = Array.isArray(result.profiles) ? result.profiles : [];
-    const draft = connection ? buildGenerationProfileDraft(connection) : null;
     const snapshot = profiles.find(profile => profile.id === ST_CONNECTION_PROFILE_ID);
     // A saved agent profile must never become the Narrator merely because it was first in a list.
     const preferred = snapshot || null;
@@ -372,29 +372,36 @@ export async function resolveUtilityGenerationProfile({
     fetchImpl = globalThis.fetch, profileKey = 'utility',
 } = {}) {
     const requestHeaders = headers || context?.getRequestHeaders?.() || {};
-    const profiles = await listGenerationProfiles({ headers: requestHeaders, fetchImpl });
-    const saved = new Map(profiles.map(profile => [profile.id, profile]));
     const source = String(settings.connectionSource || 'default');
-    let draft;
-    if (source === 'profile') {
-        const selected = saved.get(String(settings.connectionProfileId || ''));
-        if (!selected) throw new Error('The selected saved generation profile no longer exists. Select a profile in Connections.');
-        if (!settings.completionPresetId && !settings.maxTokens) return selected;
-        draft = { ...selected, config: applyCompletionPreset(selected.config,
-            namedCompletionPreset(context, settings.completionPresetId)) };
-        if (settings.maxTokens) draft.config.max_tokens = Number(settings.maxTokens);
-    } else if (source === 'default') {
+    const selectedId = String(settings.connectionProfileId || '');
+    const presetId = String(settings.completionPresetId || '');
+    const maxTokens = settings.maxTokens;
+    const sampler = captureCompletionSampler(namedCompletionPreset(context, presetId));
+    let nativeDraft = null;
+    if (source === 'default') {
         if (!context) throw new Error('The native connection is unavailable.');
         const live = asObject(context.chatCompletionSettings);
-        draft = buildGenerationProfileDraft({
+        nativeDraft = buildGenerationProfileDraft({
             mainApi: context.mainApi, chatCompletionSettings: live,
             chatCompletionSource: live.chat_completion_source,
             model: context.getChatCompletionModel?.(live) || '',
-            max_tokens: settings.maxTokens || live.openai_max_tokens,
+            max_tokens: maxTokens || live.openai_max_tokens,
         });
-        if (!draft) throw new Error('The active connection is not supported by server-owned generation.');
-        draft.config = applyCompletionPreset(draft.config, namedCompletionPreset(context, settings.completionPresetId));
-        if (settings.maxTokens) draft.config.max_tokens = Number(settings.maxTokens);
+        if (!nativeDraft) throw new Error('The active connection is not supported by server-owned generation.');
+    }
+    const profiles = await listGenerationProfiles({ headers: requestHeaders, fetchImpl });
+    const saved = new Map(profiles.map(profile => [profile.id, profile]));
+    let draft;
+    if (source === 'profile') {
+        const selected = saved.get(selectedId);
+        if (!selected) throw new Error('The selected saved generation profile no longer exists. Select a profile in Connections.');
+        if (!presetId && !maxTokens) return selected;
+        draft = { ...selected, config: applyCompletionPreset(selected.config, sampler) };
+        if (maxTokens) draft.config.max_tokens = Number(maxTokens);
+    } else if (source === 'default') {
+        draft = nativeDraft;
+        draft.config = applyCompletionPreset(draft.config, sampler);
+        if (maxTokens) draft.config.max_tokens = Number(maxTokens);
     } else {
         throw new Error('The ' + source + ' browser connection mode is not available to server-owned generation. Select Default or a saved profile.');
     }
@@ -410,6 +417,18 @@ function numericSetting(source, key) {
 }
 
 const SERVER_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const COMPLETION_SAMPLER_KEYS = Object.freeze([
+    'temp_openai', 'openai_max_tokens', 'pres_pen_openai', 'freq_pen_openai', 'top_p_openai',
+    'top_k_openai', 'min_p_openai', 'top_a_openai', 'repetition_penalty_openai', 'seed',
+    'reasoning_effort', 'show_thoughts', 'openrouter_providers', 'openrouter_allow_fallbacks',
+]);
+
+/** Capture only sampler policy, never a preset's prompts, credentials or connection identity. */
+function captureCompletionSampler(preset) {
+    if (!preset) return null;
+    return Object.fromEntries(COMPLETION_SAMPLER_KEYS.filter(key => Object.hasOwn(preset, key))
+        .map(key => [key, structuredClone(preset[key])]));
+}
 
 /** Translate SillyTavern's reasoning selector into the provider-normalized server contract. */
 export function normalizeServerReasoningEffort(value) {
@@ -457,18 +476,20 @@ export async function resolveNarratorGenerationProfile({
     const combatRequested = settings.enabled === true && settings.paused !== true
         && settings.combatProfileAutoSwitch === true && isCombatMemoActive(settings.currentMemo);
     if (!combatRequested) return resolvePreferredProfileId({ headers, fetchImpl, connection });
+    const profileId = settings.combatConnectionProfileId;
+    const presetName = String(settings.combatCompletionPresetId || '');
+    const preset = presetName ? captureCompletionSampler(presetsByName[presetName]) : null;
     const profiles = await listGenerationProfiles({ headers, fetchImpl });
-    const selected = profiles.find(profile => profile.id === settings.combatConnectionProfileId);
+    const selected = profiles.find(profile => profile.id === profileId);
     if (!selected) {
         const error = new Error('The selected combat generation profile no longer exists.');
         error.code = 'COMBAT_PROFILE_NOT_FOUND'; throw error;
     }
-    const presetName = String(settings.combatCompletionPresetId || '');
     if (!presetName) return selected.id;
-    if (!presetsByName[presetName]) throw new Error('The selected combat completion preset no longer exists.');
+    if (!preset) throw new Error('The selected combat completion preset no longer exists.');
     const draft = { ...selected, id: 'st-combat-narrator',
         name: 'Combat Narrator: ' + selected.name,
-        config: { ...applyCompletionPreset(selected.config, presetsByName[presetName]), stream: true } };
+        config: { ...applyCompletionPreset(selected.config, preset), stream: true } };
     return (await saveProfileDraft(draft, profiles.find(profile => profile.id === draft.id), { headers, fetchImpl })).id;
 }
 
@@ -476,23 +497,26 @@ export async function resolveNarratorGenerationProfile({
 export async function syncAgentGenerationProfiles({
     settings = {}, connection, presetsByName = {}, headers = {}, fetchImpl = globalThis.fetch,
 } = {}) {
+    const requested = Object.entries(AGENT_CONNECTION_BINDINGS).map(([kind, [sourceKey, profileKey, presetKey]]) => {
+        const presetName = String(settings[presetKey] || '');
+        return { kind, source: String(settings[sourceKey] || 'default'), profileId: String(settings[profileKey] || ''),
+            presetName, preset: presetName ? captureCompletionSampler(presetsByName[presetName]) : null };
+    });
+    const nativeDraft = buildGenerationProfileDraft(connection || {});
     const profiles = await listGenerationProfiles({ headers, fetchImpl });
     const saved = new Map(profiles.map(profile => [profile.id, profile]));
     const bindings = {};
-    for (const [kind, [sourceKey, profileKey, presetKey]] of Object.entries(AGENT_CONNECTION_BINDINGS)) {
-        const source = String(settings[sourceKey] || 'default');
-        const presetName = String(settings[presetKey] || '');
+    for (const { kind, source, profileId, presetName, preset } of requested) {
         if (source === 'default' && !presetName) continue;
         if (!['default', 'profile'].includes(source)) {
             throw new Error('The configured ' + kind + ' ' + source + ' connection is not available to server-owned generation.');
         }
-        const selected = source === 'profile' ? saved.get(String(settings[profileKey] || ''))
-            : buildGenerationProfileDraft(connection || {});
+        const selected = source === 'profile' ? saved.get(profileId) : nativeDraft;
         if (!selected) throw new Error('The assigned ' + kind + ' generation profile no longer exists or is unsupported.');
         if (!presetName) { bindings[kind] = selected.id; continue; }
-        if (!presetsByName[presetName]) throw new Error('The assigned ' + kind + ' completion preset no longer exists.');
+        if (!preset) throw new Error('The assigned ' + kind + ' completion preset no longer exists.');
         const id = 'st-agent-' + kind;
-        const draft = { ...selected, id, config: applyCompletionPreset(selected.config, presetsByName[presetName]) };
+        const draft = { ...selected, id, config: applyCompletionPreset(selected.config, preset) };
         bindings[kind] = (await saveProfileDraft(draft, saved.get(id), { headers, fetchImpl })).id;
     }
     return bindings;

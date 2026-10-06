@@ -584,6 +584,59 @@ describe('browser generation subscriber', () => {
         expect(JSON.stringify(requests[1].body)).not.toContain('sk-');
     });
 
+    test('freezes native utility connection and samplers before profile discovery yields', async () => {
+        const native = { chat_completion_source: 'openrouter', openrouter_model: 'original/model', temp_openai: 0.8 };
+        const preset = { temp_openai: 0.2, reasoning_effort: 'auto' };
+        Object.defineProperty(preset, 'prompts', { enumerable: true, get() { throw new Error('Do not copy unrelated preset payloads'); } });
+        const settings = { completionPresetId: 'Original', maxTokens: 900 };
+        let saved;
+        await resolveUtilityGenerationProfile({ settings, context: {
+            mainApi: 'openai', chatCompletionSettings: native,
+            getChatCompletionModel: value => value.openrouter_model,
+            getPresetManager: () => ({ getCompletionPresetByName: () => preset }),
+        }, fetchImpl: async (url, init) => {
+            if (url === '/api/multihog/profiles') {
+                native.openrouter_model = 'new/model'; preset.temp_openai = 1.5;
+                settings.maxTokens = 12; settings.connectionSource = 'profile'; settings.connectionProfileId = 'cm-1';
+                return jsonResponse(200, { profiles: SERVER_PROFILES });
+            }
+            saved = JSON.parse(init.body); return jsonResponse(200, { ...saved, revision: 1 });
+        } });
+        expect(saved.config).toMatchObject({ model: 'original/model', temperature: 0.2, max_tokens: 900 });
+        expect(saved.config).not.toHaveProperty('reasoning');
+    });
+
+    test.each(['narrator', 'agents'])('freezes %s selections and samplers across connection discovery', async kind => {
+        const settings = { enabled: true, combatProfileAutoSwitch: true, currentMemo: '[COMBAT] Enemy [/COMBAT]',
+            combatConnectionProfileId: 'combat-fast', combatCompletionPresetId: 'Original',
+            routerConnectionSource: 'profile', routerConnectionProfileId: 'cm-router', routerCompletionPresetId: 'Original' };
+        const presetsByName = { Original: { temp_openai: 0.2 } };
+        let saved;
+        const fetchImpl = async (url, init) => {
+            if (url === '/api/multihog/profiles') {
+                settings.combatConnectionProfileId = 'missing'; settings.routerConnectionProfileId = 'missing';
+                settings.routerConnectionSource = 'default'; presetsByName.Original.temp_openai = 1.5;
+                return jsonResponse(200, { profiles: SERVER_PROFILES });
+            }
+            saved = JSON.parse(init.body); return jsonResponse(200, { ...saved, revision: 1 });
+        };
+        if (kind === 'narrator') await resolveNarratorGenerationProfile({ settings, presetsByName, fetchImpl });
+        else await syncAgentGenerationProfiles({ settings, presetsByName, fetchImpl });
+        expect(saved.config).toMatchObject({ model: kind === 'narrator' ? 'fast/model' : 'small/model', temperature: 0.2 });
+    });
+
+    test('freezes the preferred native connection before loading saved profiles', async () => {
+        const connection = { mainApi: 'openai', chatCompletionSource: 'openrouter', model: 'original/model' };
+        let saved;
+        await resolvePreferredProfileId({ connection, fetchImpl: async (url, init) => {
+            if (url === '/api/multihog/profiles') {
+                connection.model = 'new/model'; return jsonResponse(200, { profiles: [] });
+            }
+            saved = JSON.parse(init.body); return jsonResponse(200, { ...saved, revision: 1 });
+        } });
+        expect(saved.config.model).toBe('original/model');
+    });
+
     test('normalizes SillyTavern reasoning values for server-owned agent profiles', () => {
         expect(normalizeServerReasoningEffort('auto')).toBe('');
         expect(normalizeServerReasoningEffort('min')).toBe('minimal');

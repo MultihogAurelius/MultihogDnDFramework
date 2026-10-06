@@ -12,6 +12,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { commitGenerationMutation } from './generation-transaction.js';
+import { getJobGenerationRun } from './derived-rebuild.js';
 import { isSelectedVariantForChat, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../lorebooks/scope-state.js';
 import { composePromptContributions } from '../../public/scripts/multihog/prompt-snapshot.js';
@@ -1371,6 +1372,8 @@ export class MultihogRepository {
                 }
                 if (!error) {
                     const run = this.getGenerationRun(job.run_id);
+                    const effectTarget = componentWrites.length || scopeWrite
+                        ? getJobGenerationRun(this, run.jobs.find(item => item.id === job.id)) : run;
                     let scopeRevision;
                     if (scopeWrite) {
                         if (job.kind !== 'keyword-activation' || !Number.isInteger(scopeWrite.expectedRevision)
@@ -1378,7 +1381,7 @@ export class MultihogRepository {
                             throw new MultihogStateError('Only a keyword activation job may commit its scoped activation state.',
                                 'INVALID_JOB_SCOPE_WRITE', 400);
                         }
-                        const scopeId = String(run.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id);
+                        const scopeId = String(effectTarget.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id);
                         const row = this.database.prepare('SELECT revision, state_json FROM scope_state WHERE scope_id = ?').get(scopeId);
                         const revision = Number(row?.revision || 0);
                         if (revision !== scopeWrite.expectedRevision) throw new MultihogRevisionConflictError(scopeWrite.expectedRevision, revision);
@@ -1392,10 +1395,10 @@ export class MultihogRepository {
                         }
                         writeScopeStateWithinTransaction(this.database, scopeId, after, now);
                         scopeRevision = revision + 1;
-                        recordLoreEffect(this.database, { variantId: run.selectedVariantId, chatId: job.chat_id,
+                        recordLoreEffect(this.database, { variantId: effectTarget.selectedVariantId, chatId: job.chat_id,
                             scopeId, scopeBefore: before, scopeAfter: after, now });
                         this.#recordRunLifecycle(job.run_id, 'lore:changed', `job-scope:${job.id}`,
-                            { action: 'scope.keyword-activation', scopeId, scopeRevision }, now);
+                            { action: 'scope.keyword-activation', scopeId, scopeRevision }, now, effectTarget);
                     }
                     const componentRevisions = {};
                     for (const write of componentWrites) {
@@ -1404,7 +1407,7 @@ export class MultihogRepository {
                             scope: CAMPAIGN_SCOPE, scopeId: job.chat_id, component: write?.component,
                             expectedRevision: write?.expectedRevision, operations: write?.operations,
                             mutationId: `job-component:${job.id}:${write?.component}`,
-                            variantId: run.selectedVariantId,
+                            variantId: effectTarget.selectedVariantId,
                         }, now);
                         componentRevisions[result.component] = result.revision;
                     }
@@ -1455,13 +1458,13 @@ export class MultihogRepository {
             } });
     }
 
-    #recordRunLifecycle(runId, type, mutationId, payload, now) {
+    #recordRunLifecycle(runId, type, mutationId, payload, now, effectTarget = null) {
         const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(runId);
         if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
         recordLifecycleEvent(this.database, {
             type, chatId: run.chat_id, generationId: run.id,
-            messageId: run.assistant_message_id || run.user_message_id || null,
-            variantId: run.selected_variant_id || null,
+            messageId: effectTarget?.assistantMessageId || effectTarget?.userMessageId || run.assistant_message_id || run.user_message_id || null,
+            variantId: effectTarget?.selectedVariantId || run.selected_variant_id || null,
             chatRevision: Number(this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(run.chat_id)?.revision || 0),
             componentRevisions: Object.fromEntries(this.database.prepare(`SELECT component_name, revision
                 FROM multihog_components WHERE (scope_type = 'global' AND scope_id = 'current')

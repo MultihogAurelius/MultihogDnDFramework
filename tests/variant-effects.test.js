@@ -136,8 +136,38 @@ describe('variant-owned derived state', () => {
         expect(JSON.stringify(prompts[0].messages)).not.toContain('Future reply');
         expect(JSON.stringify(prompts[1].messages)).toContain('Future reply');
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('04:00 PM');
+        expect(effectRow(chats.database, history.incoming).effect.components.tracker.fields.currentMemo.after.value)
+            .toContain('03:00 PM');
+        const futureVariant = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.futureId }).selectedVariantId;
+        expect(effectRow(chats.database, futureVariant).effect.components.tracker.fields.currentMemo.after.value)
+            .toContain('04:00 PM');
         expect(chats.getChat(chat.chatId).messages[2].message_id).toBe(history.futureId);
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
+    test('historical keyword replay uses the committed scope and each turn owns its own effects', async () => {
+        const history = historicalTimeline();
+        const scopeId = 'independent-history-scope';
+        commitField('campaign-config', 'lorebookScopeId', scopeId, { mutationId: 'rebuild-scoped-config', revision: 0 });
+        const book = lorebooks.replaceBook('History NPCs', { entries: {
+            0: { uid: 0, comment: 'Alternate', key: ['Alternate'], content: 'Earlier NPC.', extensions: { rpgCategory: 'NPC' } },
+            1: { uid: 1, comment: 'Future', key: ['Future'], content: 'Later NPC.', extensions: { rpgCategory: 'NPC' } },
+        } }, { scopeId });
+        const earlier = book.data.entries[0].extensions.multihogStableId;
+        const later = book.data.entries[1].extensions.multihogStableId;
+        const selected = chats.selectMessageVariant({ chatId: chat.chatId, messageId: history.messageId,
+            variantId: history.incoming, expectedRevision: history.last.revision,
+            loadToken: history.last.loadToken, mutationId: 'scoped-historical-rebuild' });
+        const provider = { async *dispatch() { yield { type: 'delta', text: 'NO_CHANGES_DETECTED' }; } };
+        await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
+        expect(multihog.getGenerationRun(selected.rebuild.runId).status).toBe('finalized');
+        expect(lorebooks.getScopeState(scopeId).value.keywordActivatedKeys).toEqual([earlier, later]);
+        expect(lorebooks.getScopeState(chat.chatId).value).toEqual({});
+        expect(effectRow(chats.database, history.incoming).effect.lore.scopeFields.keywordActivatedKeys.after.value).toEqual([earlier]);
+        const future = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.futureId }).selectedVariantId;
+        expect(effectRow(chats.database, future).effect.lore.scopeFields.keywordActivatedKeys.after.value).toEqual([earlier, later]);
+        const events = multihog.listEvents().filter(event => event.type === 'lore:changed' && event.generationId === selected.rebuild.runId);
+        expect(events.map(event => event.variantId)).toEqual(expect.arrayContaining([history.incoming, future]));
     });
 
     test('a historical hand-edit conflict leaves the message, effects and job queue untouched', () => {

@@ -4732,30 +4732,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:map-evolution-js:runmapevolutionpass:updateMapEvolutionScheduleDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/map-evolution.js",
-      "enclosingName": "runMapEvolutionPass",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:map-evolution-js:runmapevolutionpass:updateMapEvolutionScheduleDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/map-evolution.js",
-      "enclosingName": "runMapEvolutionPass",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:narrative-hooks-js:synclocationmappingruntime:hasActiveDungeonMap:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/narrative-hooks.js",

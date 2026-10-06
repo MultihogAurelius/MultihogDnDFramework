@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { createTrackerTaskController } from '../public/scripts/multihog/tracker-task-controller.js';
+import { createManualTaskController } from '../public/scripts/multihog/manual-task-controller.js';
 import { registerTrackerTaskController, submitTrackerTask } from '../public/scripts/chat-submission-service.js';
 import { runManualTracker } from '../public/scripts/multihog/tracker-actions.js';
 
@@ -16,6 +17,28 @@ function fixture() {
 }
 
 describe('manual Tracker controller', () => {
+    test('Evolution controller captures intent, refuses navigation and stops only its own task', async () => {
+        const f = fixture();
+        const submitTask = jest.fn(async () => ({ status: 'finalized', chatId: 'A' }));
+        const controller = createManualTaskController({ ...f.deps, submitTask,
+            kind: 'map-evolution', label: 'Map Evolution' });
+        const options = { siteIds: ['LOC:1'], instruction: 'Original' };
+        f.deps.flush.mockImplementation(async () => { options.siteIds.push('LOC:2'); });
+        await controller.submit({ options });
+        expect(submitTask).toHaveBeenCalledWith({ options: { siteIds: ['LOC:1'], instruction: 'Original' },
+            profileId: 'tracker', expectedProfileRevision: 4 });
+        expect(f.deps.refresh).toHaveBeenCalledWith('A');
+        f.deps.session.run = { mode: 'manual', agentKind: 'state-tracker' };
+        expect(await controller.stop()).toBe(false);
+        expect(f.deps.session.act).not.toHaveBeenCalled();
+        f.deps.session.run = { mode: 'manual', agentKind: 'map-evolution' };
+        await controller.stop();
+        expect(f.deps.session.act).toHaveBeenCalledWith('stop');
+        f.deps.resolveProfile.mockImplementation(async () => { f.navigate('B'); return { id: 'evolution', revision: 1 }; });
+        expect(await controller.submit({ options: {} })).toEqual({ detached: true, chatId: 'A' });
+        expect(submitTask).toHaveBeenCalledTimes(1);
+    });
+
     test('flushes owned edits before capturing profiles; refreshes only acknowledged state', async () => {
         const f = fixture();
         const result = await f.controller.submit({ options: { mode: 'audit' } });
@@ -61,7 +84,7 @@ describe('manual Tracker controller', () => {
     test('Stop acts on manual tasks only; stopping never masquerades as a successful update', async () => {
         const f = fixture();
         expect(await f.controller.stop()).toBe(false);
-        f.deps.session.run = { mode: 'manual' };
+        f.deps.session.run = { mode: 'manual', agentKind: 'state-tracker' };
         await f.controller.stop(); expect(f.deps.session.act).toHaveBeenCalledWith('stop');
         const cleanup = registerTrackerTaskController({ submit: async () => ({ status: 'aborted', changed: true }), stop: async () => true });
         try { expect(await runManualTracker()).toMatchObject({ success: false, status: 'cancelled', changed: true }); }

@@ -31,7 +31,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             provider: { async *dispatch(request) {
                 captures.push({ purpose: request.purpose, profile: request.profile, messages: request.messages });
                 if (request.purpose !== 'narrator') {
-                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    yield { type: 'delta', text: request.purpose === 'map-evolution' ? '{"noop":true}' : 'NO_CHANGES_DETECTED' };
                     yield { type: 'done' };
                     return;
                 }
@@ -111,6 +111,35 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(chats.getChat(chat.chatId).messages).toEqual([]);
         expect(captures).toHaveLength(1);
         expect(captures[0].purpose).toBe('state-tracker');
+    });
+
+    test('manual Evolution HTTP queue uses scoped IDs, revision guards and no Narrator message', async () => {
+        lore.replaceBook('Atlas', { entries: { 0: { uid: 0, comment: 'Old Ward', key: ['Old Ward'],
+            extensions: { rpgCategory: 'LOC' }, content: '[MAP]\n' + JSON.stringify({ version: 3,
+                site: 'Old Ward', kind: 'SETTLEMENT', areas: [{ id: 'square', name: 'Square',
+                    knowledge: 'KNOWN', geometry: ['Empty square.'], connections: [] }], assets: [] }) + '\n[/MAP]' } } },
+        { scopeId: chat.chatId });
+        const siteId = lore.catalog({ scopeId: chat.chatId })[0].id;
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 0, mutationId: 'seed-time', operations: [{ type: 'set', path: 'currentMemo',
+                value: '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]' }] });
+        const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'http-evolution', profileId: 'http-profile', expectedProfileRevision: 1,
+            options: { siteIds: [siteId], instruction: 'Review the empty square.' } };
+        expect((await post('/evolution/start', { ...request, loadToken: null })).status).toBe(428);
+        expect((await post('/evolution/start', { ...request, expectedProfileRevision: 99 })).status).toBe(409);
+        const queued = await post('/evolution/start', request);
+        expect(queued.status).toBe(202);
+        expect((await post('/evolution/start', request)).body).toEqual(queued.body);
+        for (let i = 0; i < 100 && multihog.getGenerationRun(queued.body.runId).status !== 'finalized'; i++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        const result = await (await fetch(`${url}/${queued.body.runId}`)).json();
+        expect(result).toMatchObject({ mode: 'manual', agentKind: 'map-evolution', status: 'finalized',
+            assistantMessageId: null, draft: null });
+        expect(JSON.stringify(result)).not.toMatch(/fixture-secret|Review the empty square/);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(captures.map(capture => capture.purpose)).toEqual(['map-evolution']);
     });
 
     test('active-turn discovery is chat-scoped, sanitized, and excludes completed turns', async () => {

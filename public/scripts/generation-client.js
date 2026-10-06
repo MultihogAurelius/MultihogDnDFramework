@@ -1,5 +1,6 @@
 import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './chat-state-client.js';
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
+import { isCombatMemoActive } from './multihog/combat-state.js';
 
 const TERMINAL_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
 const EVENT_TYPES = Object.freeze([
@@ -234,12 +235,7 @@ export async function resolvePreferredProfileId({
 }
 
 /** True when the committed tracker memo declares an active combat block. */
-export function isCombatMemoActive(memo) {
-    const match = String(memo || '').match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i);
-    if (!match) return false;
-    const body = match[1].trim();
-    return body.length > 0 && !/^END_COMBAT$/i.test(body);
-}
+export { isCombatMemoActive };
 
 function asChatMessageText(value) {
     return typeof value === 'string' ? value : '';
@@ -715,16 +711,28 @@ export async function startServerTrackerTask({ profileId, expectedProfileRevisio
     mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,
     signal = getChatViewSignal() } = {}) {
+    return startServerManualTask('/api/generation/tracker/start', { profileId, expectedProfileRevision, options,
+        mutationId, headers, fetchImpl, eventSourceFactory, pollIntervalMs, barrierPollIntervalMs, signal });
+}
+
+export function startServerEvolutionTask(options = {}) {
+    return startServerManualTask('/api/generation/evolution/start', options);
+}
+
+async function startServerManualTask(queueUrl, { profileId, expectedProfileRevision, options = {},
+    mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
+    eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,
+    signal = getChatViewSignal() } = {}) {
     const identity = getChatIdentity();
-    if (!canStartServerGeneration(identity)) throw Object.assign(new Error('A loaded chat is required to run the Tracker.'),
+    if (!canStartServerGeneration(identity)) throw Object.assign(new Error('A loaded chat is required to run the agent.'),
         { code: 'LOAD_TOKEN_REQUIRED' });
     const body = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
         mutationId, profileId, expectedProfileRevision, options };
     assertBarrierTarget(body, signal);
     let queued;
-    try { queued = await postJson('/api/generation/tracker/start', body, { headers, fetchImpl }); }
+    try { queued = await postJson(queueUrl, body, { headers, fetchImpl }); }
     catch (error) { queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl,
-        barrierPollIntervalMs, signal, queueUrl: '/api/generation/tracker/start' }); }
+        barrierPollIntervalMs, signal, queueUrl }); }
     const stream = signal.aborted ? { close() {}, async *events() {} } : followGenerationEvents(queued.runId,
         { eventSourceFactory, fetchImpl, headers, pollIntervalMs });
     return { ...queued, mode: 'manual', ...stream };

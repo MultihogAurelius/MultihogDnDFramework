@@ -4,7 +4,6 @@ import { getJobGenerationRun } from './derived-rebuild.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     findLatestDungeonLocation,
-    formatDungeonMapForEvolution,
     listMappedSiteDocuments,
     normalizeDungeonLabel,
     pickActiveSiteForLocation,
@@ -12,7 +11,9 @@ import {
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
 import {
     appendEvolutionBacklogEntry,
+    appendEvolutionThreads,
     describeEvolutionBacklog,
+    describeEvolutionThreads,
     describeEvolutionTimeWindow,
     evolutionIntervalHoursForSettings,
     formatMapEvolutionRecentStory,
@@ -21,13 +22,18 @@ import {
     resolvePlayerBubble,
     stampEvolutionLastFired,
     summarizeEvolutionDigest,
+    threadsFromMapTransaction,
 } from '../../public/scripts/extensions/multihog/map-evolution-lib.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/map-evolution-prompt.js';
+import { selectMapEvolutionSystemPrompt } from '../../public/scripts/extensions/multihog/map-evolution-direct-prompt.js';
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { prepareDungeonMapTransaction } from './dungeon-map-context.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
+import { initialUserPrompt, correctionPrompt, EVOLUTION_AUTHORITY_CONTRACT } from '../../public/scripts/extensions/multihog/map-evolution-prompt-builder.js';
+import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
+import { scopedEvolutionReports, pendingEvolutionReports, stampEvolutionReports, compressEvolutionThreads } from './evolution-memory.js';
 
 export const MAP_EVOLUTION_JOB_KIND = 'map-evolution';
 export const MAP_EVOLUTION_LEASE_MS = 3 * 60 * 1000;
@@ -110,36 +116,36 @@ async function collectText(provider, request) {
     return output;
 }
 
-function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel) {
-    const window = describeEvolutionTimeWindow(lastLabel, currentTime);
-    const backlog = describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, site.siteRoot, window.elapsedMinutes);
-    const active = normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(
-        pickActiveSiteForLocation([site], currentLocation)?.siteRoot,
-    );
-    const bubble = resolvePlayerBubble(site.document, currentLocation);
-    return `EVOLVE THIS MAP\nExact site root: ${site.siteRoot}\nTrigger: scheduled\n\n`
-        + `## EVOLUTION TIME WINDOW\nLast Evolved: ${window.lastEvolved}\nCurrent Time: ${window.currentTime}`
-        + `\nElapsed: ${window.elapsed}\n\n## ACCUMULATED EVOLUTION BACKLOG\n${backlog.entries.length
-            ? backlog.entries.map(row => `- ${row.at}: ${row.summary}`).join('\n')
-            : 'None.'}\nRepresented elapsed: ${backlog.representedElapsed}\nQuiet elapsed: ${backlog.quietElapsed}`
-        + `\n\n## PLAYER BUBBLE\n${active
-            ? `The party is currently within ${site.siteRoot}. Frozen area IDs: ${bubble.frozenAreaIds.join(', ') || '(unresolved)'}.`
-            : 'The party is not on this map. Frozen area IDs: none.'}`
-        + `\n\n## CURRENT LOCATION\n${currentLocation || 'Unknown'}\n\n## CURRENT MAP\n${formatDungeonMapForEvolution(site.document, currentLocation)}`
-        + `\n\n## RECENT STORY\n${formatMapEvolutionRecentStory(messages, settings) || '(none)'}`
-        + '\n\nOutput only the required JSON object.';
+function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest) {
+    const partyIsHere = normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(
+        pickActiveSiteForLocation([site], currentLocation)?.siteRoot);
+    const bubble = partyIsHere ? resolvePlayerBubble(site.document, currentLocation, {
+        combatActive: isCombatMemoActive(settings.currentMemo),
+    }) : { frozenAreaIds: [], combatActive: false, area: null };
+    const timeWindow = describeEvolutionTimeWindow(lastLabel, currentTime);
+    return { bubble, options: {
+        site, trigger: manual ? 'manual' : 'interval', worldReports: reports, digest,
+        bubble, currentLocation, partyIsHere,
+        onSitePreset: settings.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic',
+        timeWindow, backlog: describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, site.siteRoot, timeWindow.elapsedMinutes),
+        threads: describeEvolutionThreads(settings.mapEvolutionThreadsBySite, site.siteRoot),
+        directInstruction: manual?.instruction || '',
+        recentStory: formatMapEvolutionRecentStory(messages, settings, manual?.lookback),
+    } };
 }
 
 /** Advance every due mapped site selected for this turn and persist its per-site clock. */
 export async function executeMapEvolutionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
+    const manual = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
+        ? run.promptSnapshot.manualEvolution : null;
     const settings = runtimeSettings(repository, run);
     const documents = Object.fromEntries([MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER]
         .map(component => [component, repository.getComponent('campaign', run.chatId, component)]));
     const stateOperations = [];
     const loreOperations = [];
     const expectedBookRevisions = {};
-    if (settings.mapEvolutionEnabled === false || settings.routerEnabled === false) {
+    if (!manual && (settings.mapEvolutionEnabled === false || settings.routerEnabled === false)) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }
     if (!isLocationMappingEnabled(settings)) {
@@ -147,19 +153,24 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
     const scopeId = String(settings.lorebookScopeId || run.chatId);
+    if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued map scope is unavailable.', 'MAP_SCOPE_CONFLICT', 409);
     const sites = mappedSites(lore, scopeId);
+    if (manual && manual.siteIds.some(id => !sites.some(site => site.entryId === id))) {
+        throw new MultihogStateError('A queued map was deleted or moved outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
+    }
     if (!sites.length) return complete(repository, job, { changed: false, skipped: 'no_maps' });
     const messages = chats.getChat(run.chatId).messages || [];
     const currentLocation = findLatestDungeonLocation(messages);
     const currentTime = memoTime(settings);
     const currentMinutes = parseInWorldTime(currentTime);
     if (!currentTime || !Number.isFinite(currentMinutes) || currentMinutes < 0) {
+        if (manual) throw new MultihogStateError('Set a valid campaign time before running Map Evolution.', 'MAP_TIME_REQUIRED', 409);
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
     const currentRoot = pickActiveSiteForLocation(sites, currentLocation)?.siteRoot || '';
     let fired = asObject(settings.mapEvolutionLastFiredBySite);
     const intervalHoursFor = evolutionIntervalHoursForSettings(settings, currentRoot);
-    const selection = pickSitesForEvolutionTick(sites, {
+    const selection = manual ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
         scope: settings.mapEvolutionTickScope,
         count: settings.mapEvolutionTickCount,
         randomize: settings.mapEvolutionTickRandomize !== false,
@@ -182,33 +193,40 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
     const results = [];
+    const reports = scopedEvolutionReports(lore, scopeId);
+    const digest = [];
     try {
         for (const site of selection.due) {
             const key = normalizeDungeonLabel(site.siteRoot);
             const lastLabel = fired[key] || '';
-            const raw = await collectText(provider, {
-                purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets,
-                messages: [
-                    { role: 'system', content: settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT },
-                    { role: 'user', content: promptFor(site, settings, messages, currentLocation, currentTime, lastLabel) },
-                ],
-            });
-            const parsed = parseMapArchitectResponse(raw);
-            if (!parsed.value) throw new MultihogStateError(parsed.error || 'Map Evolution returned invalid JSON.',
-                'MAP_EVOLUTION_INVALID_RESPONSE', 502);
-            const transaction = { ...parsed.value };
-            delete transaction.report_outcomes;
-            let committed = { ok: true, alreadyApplied: false };
-            if (!isEvolutionNoop(transaction)) {
-                committed = prepareDungeonMapTransaction({
-                    lore, context: contextFor(site, currentLocation), transaction, currentTime, scopeId,
-                });
-                loreOperations.push(...(committed.operations || []));
-                Object.assign(expectedBookRevisions, committed.expectedBookRevisions || {});
-                if (!committed.ok) throw new MultihogStateError(
-                    committed.errors?.[0]?.hint || 'Map Evolution transaction was rejected.',
-                    committed.errors?.[0]?.code || 'MAP_EVOLUTION_COMMIT_FAILED', 502, committed.errors);
+            const pressures = manual?.instruction ? [] : pendingEvolutionReports(reports, settings, site.siteRoot);
+            const prompt = promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, pressures, digest.join('\n'));
+            const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
+            let userPrompt = `EVOLVE THIS MAP\n${initialUserPrompt(prompt.options)}`;
+            let transaction, committed, rawOutcomes;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const raw = await collectText(provider, { ...request, messages: [
+                    { role: 'system', content: selectMapEvolutionSystemPrompt(manual?.instruction,
+                        `${settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT}\n\n${EVOLUTION_AUTHORITY_CONTRACT}`) },
+                    { role: 'user', content: userPrompt },
+                ] });
+                const parsed = parseMapArchitectResponse(raw);
+                transaction = parsed.value ? { ...parsed.value } : null;
+                rawOutcomes = transaction?.report_outcomes;
+                if (transaction) delete transaction.report_outcomes;
+                committed = !transaction ? { ok: false, errors: [{ code: 'MAP_EVOLUTION_INVALID_RESPONSE', path: '$', hint: parsed.error || 'Invalid JSON.' }] }
+                    : isEvolutionNoop(transaction) ? { ok: true, alreadyApplied: false }
+                    : prepareDungeonMapTransaction({ lore, context: contextFor(site, currentLocation), transaction,
+                        currentTime, frozenAreaIds: prompt.bubble.frozenAreaIds });
+                if (committed.ok) break;
+                const error = committed.errors?.[0];
+                if (committed.retryable === false || attempt === 2) throw new MultihogStateError(error?.hint || 'Map Evolution transaction was rejected.',
+                    error?.code || 'MAP_EVOLUTION_COMMIT_FAILED', 502, committed.errors);
+                userPrompt = correctionPrompt({ ...prompt.options, priorOutput: raw, errors: committed.errors, attempt: attempt + 1 });
+                repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
             }
+            loreOperations.push(...(committed.operations || []));
+            Object.assign(expectedBookRevisions, committed.expectedBookRevisions || {});
             const elapsed = describeEvolutionTimeWindow(lastLabel, currentTime).elapsedMinutes;
             fired = stampEvolutionLastFired(fired, [site.siteRoot], currentTime);
             const backlog = appendEvolutionBacklogEntry(settings.mapEvolutionBacklogBySite, site.siteRoot, {
@@ -218,12 +236,26 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     || 'No material map change was committed.',
             });
             settings.mapEvolutionBacklogBySite = backlog;
+            const siteDigest = summarizeEvolutionDigest(site.siteRoot, transaction);
+            if (siteDigest) digest.push(siteDigest);
+            if (!isEvolutionNoop(transaction) && !committed.alreadyApplied) {
+                settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.siteRoot,
+                    threadsFromMapTransaction(transaction, { at: currentTime, createdAssets: committed.createdAssets || [] }));
+            }
+            const compressed = await compressEvolutionThreads({ settings, siteRoot: site.siteRoot, request,
+                collectText: input => collectText(provider, input) });
+            if (compressed) settings.mapEvolutionThreadsBySite = compressed;
+            settings.mapEvolutionWorldReportApplications = stampEvolutionReports(settings, site.siteRoot, rawOutcomes, pressures,
+                { noop: isEvolutionNoop(transaction), digest: siteDigest, currentTime });
             stateOperations.push(
                 { type: 'set', path: 'mapEvolutionLastFiredBySite', value: fired },
                 { type: 'set', path: 'mapEvolutionBacklogBySite', value: backlog },
+                { type: 'set', path: 'mapEvolutionThreadsBySite', value: settings.mapEvolutionThreadsBySite || {} },
+                { type: 'set', path: 'mapEvolutionWorldReportApplications', value: settings.mapEvolutionWorldReportApplications },
             );
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
-            results.push({ siteRoot: site.siteRoot, changed: !isEvolutionNoop(transaction), operationId: committed.operationId || null });
+            results.push({ siteRoot: site.siteRoot, changed: !isEvolutionNoop(transaction) && !committed.alreadyApplied,
+                operationId: committed.operationId || null });
         }
     } catch (error) {
         if (error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') throw error;

@@ -242,14 +242,14 @@ describe('complete server-owned modeled-agent pipeline', () => {
             expect(lore.getBook('Atlas 0')).toEqual(before[0]);
             expect(lore.getBook('Atlas 1')).toEqual(before[1]);
             expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
-            yield { type: 'delta', text: calls === 2 ? 'Invalid second map response' : JSON.stringify({
+            yield { type: 'delta', text: calls >= 2 ? 'Invalid second map response' : JSON.stringify({
                 operation_id: 'evolution-first', operations: [{ op: 'SET_AREA', area_id: 'square',
                     geometry_append: ['A ration notice.'], evidence: 'EVOLVED', cause: 'New restrictions.' }] }) };
         } };
         const args = { repository: multihog, chats, lore, job, directories,
             readSecret: () => SECRET, provider };
         await expect(executeMapEvolutionJob(args)).rejects.toMatchObject({ code: 'MAP_EVOLUTION_INVALID_RESPONSE' });
-        expect(calls).toBe(2);
+        expect(calls).toBe(4);
         expect(lore.getBook('Atlas 0')).toEqual(before[0]); expect(lore.getBook('Atlas 1')).toEqual(before[1]);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP)).toEqual(mapState);

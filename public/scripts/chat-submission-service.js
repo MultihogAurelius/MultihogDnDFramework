@@ -1,6 +1,23 @@
 let submitter = null;
 let trackerSubmitter = null;
 let trackerStopper = null;
+let evolutionController = null;
+
+export function registerEvolutionTaskController(controller) {
+    if (typeof controller?.submit !== 'function' || typeof controller?.stop !== 'function') throw new TypeError('Evolution submit and stop handlers are required.');
+    evolutionController = controller;
+    return () => { if (evolutionController === controller) evolutionController = null; };
+}
+
+export function submitEvolutionTask(options = {}) {
+    if (!evolutionController) return Promise.reject(new Error('The Evolution task controller is not ready.'));
+    return evolutionController.submit({ options: structuredClone(options) });
+}
+
+export function stopEvolutionTask() {
+    if (!evolutionController) return Promise.reject(new Error('The Evolution task controller is not ready.'));
+    return evolutionController.stop();
+}
 
 /** Direct first-party Tracker controller; no extension action bridge or synthetic clicks. */
 export function registerTrackerTaskController({ submit, stop }) {

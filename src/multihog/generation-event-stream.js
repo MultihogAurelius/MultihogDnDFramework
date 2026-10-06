@@ -18,6 +18,7 @@ export function publicGenerationRun(run, chatIdentity = null) {
         status: snapshot.status,
         updatedAt: Number(snapshot.updatedAt || 0),
         ...(['swipe', 'rebuild', 'manual'].includes(snapshot.mode) ? { mode: snapshot.mode } : {}),
+        ...(snapshot.mode === 'manual' ? { agentKind: snapshot.promptSnapshot?.agentKind } : {}),
         userMessageId: snapshot.userMessageId,
         assistantMessageId: snapshot.assistantMessageId,
         selectedVariantId: snapshot.selectedVariantId,

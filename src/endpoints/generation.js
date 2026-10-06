@@ -49,6 +49,13 @@ router.post('/tracker/start', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.post('/evolution/start', (request, response) => {
+    try {
+        const result = getChatStateRepository(request.user.directories).queueEvolutionTask(request.body || {});
+        response.status(202).json(result);
+    } catch (error) { sendError(response, error); }
+});
+
 router.get('/active', (request, response) => {
     try {
         const chatId = String(request.query.chatId || '');

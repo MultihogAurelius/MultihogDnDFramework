@@ -2,7 +2,7 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import {
     abortServerGeneration, applyRunSnapshotToChatIdentity, continueServerGenerationStale,
     followGenerationEvents, getActiveServerGeneration, getServerGeneration, isNarratorCommitted,
-    isTerminalGenerationStatus, retryServerGeneration, startServerGeneration, startServerTrackerTask,
+    isTerminalGenerationStatus, retryServerGeneration, startServerGeneration, startServerTrackerTask, startServerEvolutionTask,
 } from '../generation-client.js';
 
 const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required && job.status === 'failed');
@@ -17,7 +17,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
     const failed = REQUIRED_FAILURES(run);
     if (run.status === 'barrier_failed') {
         return { kind: 'blocked', text: run.mode === 'manual'
-            ? 'Manual State Tracker work failed. Retry it or stop the remaining work.'
+            ? `Manual ${(run.jobs || []).some(job => job.kind === 'map-evolution') ? 'Map Evolution' : 'State Tracker'} work failed. Retry it or stop the remaining work.`
             : isNarratorCommitted(run)
             ? run.mode === 'rebuild' ? 'Campaign rebuild failed; the next generation is blocked.'
                 : 'Reply saved. Required turn processing failed; the next generation is blocked.'
@@ -34,7 +34,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         && !['succeeded', 'waived', 'cancelled'].includes(job.status));
     const names = [...new Set(jobs.map(job => job.kind))];
     if (run.mode === 'manual') return { kind: 'working',
-        text: `State Tracker is working: ${jobs.length} required jobs remain.`,
+        text: `${names.includes('map-evolution') ? 'Map Evolution' : 'State Tracker'} is working: ${jobs.length} required jobs remain.`,
         actions: ['stop'], disabled: acting };
     if (run.mode === 'rebuild') return { kind: 'working',
         text: `Rebuilding campaign state: ${jobs.length} required jobs remain${names.length ? ' (' + names.join(', ') + ')' : ''}.`,
@@ -48,6 +48,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
 export function createGenerationSession({
     view = {}, getIdentity = getChatIdentity, getViewSignal = getChatViewSignal,
     discover = getActiveServerGeneration, start = startServerGeneration, startTracker = startServerTrackerTask, follow = followGenerationEvents,
+    startEvolution = startServerEvolutionTask,
     read = getServerGeneration, abort = abortServerGeneration, retry = retryServerGeneration,
     waive = continueServerGenerationStale, adoptIdentity = applyRunSnapshotToChatIdentity,
     requestOptions = () => ({}),
@@ -87,6 +88,7 @@ export function createGenerationSession({
             assistantMessageId: run?.assistantMessageId, ...(run?.mode === 'manual' ? {
                 status: run.status, changed: (run.jobs || []).some(job => job.output?.changed),
                 levelUp: (run.jobs || []).some(job => job.output?.levelUp),
+                jobResults: (run.jobs || []).map(job => ({ kind: job.kind, output: job.output })),
             } : {}) };
     }
     function snapshot(session, run) {
@@ -168,7 +170,8 @@ export function createGenerationSession({
             { code: 'GENERATION_RECONNECT_REQUIRED' }));
         const session = capture();
         if (!session) return Promise.reject(new Error('A loaded chat is required.'));
-        if (starter === startTracker) session.run = { mode: 'manual', chatId: session.chatId };
+        if (starter !== start) session.run = { mode: 'manual', chatId: session.chatId,
+            agentKind: starter === startEvolution ? 'map-evolution' : 'state-tracker' };
         session.preparing = true;
         busy(session, true);
         status(session);
@@ -233,6 +236,7 @@ export function createGenerationSession({
             return false;
         } finally { if (owns(session)) { session.acting = false; status(session); } }
     }
-    return { open, submit, submitTracker: options => submit(options, startTracker), detach, act,
+    return { open, submit, submitTracker: options => submit(options, startTracker),
+        submitEvolution: options => submit(options, startEvolution), detach, act,
         get run() { return active?.run || null; } };
 }

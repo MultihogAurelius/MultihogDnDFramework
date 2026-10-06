@@ -127,34 +127,6 @@
       "scope": "campaign"
     },
     {
-      "id": "map-evolution-compress",
-      "feature": "Map Evolution history compression",
-      "sourceFile": "public/scripts/extensions/multihog/map-evolution.js",
-      "enclosingName": "maybeCompressSiteThreads",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest( req, attempt ? `${systemPrompt}\\n\\nPrevious output was not valid digest JSON. ${lastError}` : systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Map Evolution', callerId: 'map-evolution-compress', scope: 'campaign' }, )",
-      "promptType": "map-evolution-compress-json",
-      "streaming": "required",
-      "structuredOutput": "prompt-json",
-      "cancellation": "AbortController _mapEvolutionController",
-      "connectionSettings": "map-evolution-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "map-evolution-pass",
-      "feature": "Map Evolution",
-      "sourceFile": "public/scripts/extensions/multihog/map-evolution.js",
-      "enclosingName": "evolveOneSite",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(requestSettings(settings), systemPrompt, prompt, signal, { stream: true, debugSource: 'Map Evolution', callerId: 'map-evolution-pass', scope: 'campaign' })",
-      "promptType": "map-evolution-json",
-      "streaming": "required",
-      "structuredOutput": "prompt-json",
-      "cancellation": "AbortController _mapEvolutionController",
-      "connectionSettings": "map-evolution-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "map-updater-pass",
       "feature": "Map Updater",
       "sourceFile": "public/scripts/extensions/multihog/map-updater.js",

@@ -25,6 +25,7 @@ import { queuePostTurnPipeline } from '../multihog/post-turn-pipeline.js';
 import { promoteNarratorToolEffects, releaseAbortedNarratorToolEffects } from '../multihog/narrator-tool-store.js';
 import { composeManualTrackerPlan, validateManualTrackerOptions } from '../multihog/manual-tracker-plan.js';
 import { captureBranchBaseline, cloneBranchState } from '../multihog/branch-state.js';
+import { composeManualEvolutionPlan, validateManualEvolutionOptions } from '../multihog/manual-evolution-plan.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1259,14 +1260,24 @@ export class ChatStateRepository {
 
     /** Queue a durable manual Tracker task without appending or regenerating any chat message. */
     queueTrackerTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, options = {} }) {
+        return this.#queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision,
+            kind: 'state-tracker', intent: validateManualTrackerOptions(options) });
+    }
+
+    queueEvolutionTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, options = {} }) {
+        return this.#queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision,
+            kind: 'map-evolution', intent: validateManualEvolutionOptions(options) });
+    }
+
+    #queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, kind, intent }) {
         const id = String(chatId || '');
-        const intent = validateManualTrackerOptions(options);
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !profileId
             || !Number.isSafeInteger(expectedProfileRevision) || expectedProfileRevision < 1) {
             throw new ChatStateError('Loaded chat and profile revisions are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         return this.#mutation({ mutationId, chatId: id,
-            payload: { action: 'tracker.queue', chatId: id, expectedRevision, profileId, expectedProfileRevision, options: intent },
+            payload: { action: kind === 'state-tracker' ? 'tracker.queue' : `${kind}.queue`,
+                chatId: id, expectedRevision, profileId, expectedProfileRevision, options: intent },
             apply: () => {
                 this.#verifyLoadToken(loadToken, id, expectedRevision);
                 const chat = this.#chatRow(id);
@@ -1275,11 +1286,17 @@ export class ChatStateRepository {
                 const profile = this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId);
                 if (!profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
                 if (Number(profile.revision) !== expectedProfileRevision) {
-                    throw new ChatStateError('The selected generation profile changed. Reload before running the Tracker.', 'REVISION_CONFLICT', 409);
+                    throw new ChatStateError('The selected generation profile changed. Reload before running the agent.', 'REVISION_CONFLICT', 409);
                 }
                 const snapshot = { id: profile.id, name: profile.name, provider: profile.provider,
                     revision: Number(profile.revision), config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}) };
-                const plan = composeManualTrackerPlan(this.database, id, intent);
+                const plan = kind === 'state-tracker' ? composeManualTrackerPlan(this.database, id, intent)
+                    : composeManualEvolutionPlan(this.database, id, intent);
+                const chunks = kind === 'state-tracker' ? plan.chunks.length : 1;
+                const components = Object.fromEntries(this.database.prepare(`SELECT component_name, revision, payload FROM multihog_components
+                    WHERE (scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config')
+                    OR (scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config')`).all(id)
+                    .map(row => [row.component_name, { revision: Number(row.revision), value: parse(row.payload, {}) }]));
                 const runId = crypto.randomUUID();
                 const now = Date.now();
                 const selected = this.database.prepare(`SELECT s.variant_id FROM chat_messages m
@@ -1290,21 +1307,22 @@ export class ChatStateRepository {
                 this.database.prepare(`INSERT INTO multihog_generation_runs(id, chat_id, selected_variant_id, status,
                     profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at)
                     VALUES (?, ?, ?, 'streaming', ?, ?, ?, ?, ?, ?)`).run(runId, id, selected?.variant_id || null,
-                    json(snapshot), json({ mode: 'manual', agentKind: 'state-tracker', manualPlan: plan }),
+                    json(snapshot), json({ mode: 'manual', agentKind: kind, components,
+                        ...(kind === 'state-tracker' ? { manualPlan: plan } : { manualEvolution: plan }) }),
                     json(inputRevisions), mutationId, now, now);
                 let predecessor = null;
-                for (let index = 0; index < plan.chunks.length; index++) {
+                for (let index = 0; index < chunks; index++) {
                     const jobId = crypto.randomUUID();
                     this.database.prepare(`INSERT INTO multihog_generation_jobs(id, run_id, chat_id, kind, required, status,
                         dependencies_json, input_revisions_json, payload_json, attempt_count, created_at, updated_at)
-                        VALUES (?, ?, ?, 'state-tracker', 1, 'queued', ?, ?, ?, 0, ?, ?)`).run(jobId, runId, id,
+                        VALUES (?, ?, ?, ?, 1, 'queued', ?, ?, ?, 0, ?, ?)`).run(jobId, runId, id, kind,
                         json(predecessor ? [predecessor] : []), json(inputRevisions), json({ manualChunk: index }), now, now);
                     predecessor = jobId;
                 }
                 recordLifecycleEvent(this.database, { type: 'generation:queued', chatId: id, generationId: runId,
                     variantId: selected?.variant_id || null, chatRevision: expectedRevision, mutationId,
-                    payload: { mode: 'manual', kind: 'state-tracker', chunks: plan.chunks.length }, now });
-                return { runId, chatId: id, revision: expectedRevision, chunks: plan.chunks.length,
+                    payload: { mode: 'manual', kind, chunks }, now });
+                return { runId, chatId: id, revision: expectedRevision, chunks,
                     ...this.#loadResponseIdentity(id, expectedRevision) };
             } });
     }

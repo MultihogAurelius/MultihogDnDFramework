@@ -302,7 +302,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerTrackerTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -313,6 +313,7 @@ import {
 } from './scripts/generation-client.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
+import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
 import { renderGenerationStatus } from './scripts/multihog/generation-session-view.js';
 import { notifyMessageRendered } from './scripts/message-render-service.js';
 import { AudioPlayer } from './scripts/audio-player.js';
@@ -1985,6 +1986,22 @@ registerUserMessageSubmitter(async ({ text, source }) => {
 registerTrackerTaskController(createTrackerTaskController({
     session: generationSession, flush: flushFirstPartyMultihogState, getSettings: getFirstPartyMultihogSettings,
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-tracker',
+        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
+            getChatCompletionModel, getPresetManager } }),
+    refresh: refreshFirstPartyCampaign,
+}));
+
+registerEvolutionTaskController(createManualTaskController({
+    session: generationSession, submitTask: options => generationSession.submitEvolution(options), label: 'Map Evolution', kind: 'map-evolution',
+    flush: flushFirstPartyMultihogState,
+    getSettings: async () => {
+        const settings = await getFirstPartyMultihogSettings();
+        return { connectionSource: settings.mapEvolutionConnectionSource || 'default',
+            connectionProfileId: settings.mapEvolutionConnectionProfileId || '',
+            completionPresetId: settings.mapEvolutionCompletionPresetId || '',
+            maxTokens: Math.max(1000, Number(settings.mapEvolutionMaxTokens) || 25000) };
+    },
+    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-evolution',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
     refresh: refreshFirstPartyCampaign,

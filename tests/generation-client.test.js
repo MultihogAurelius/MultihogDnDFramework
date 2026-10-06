@@ -16,6 +16,7 @@ import {
     resolveUtilityGenerationProfile,
     startServerGeneration,
     startServerTrackerTask,
+    startServerEvolutionTask,
     syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
 import { beginChatLoad, clearChatIdentity, getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
@@ -69,11 +70,14 @@ describe('browser generation subscriber', () => {
         expect(canStartServerGeneration()).toBe(false);
     });
 
-    test('manual Tracker barrier waiting retries its own endpoint with the same identity and mutation', async () => {
+    test.each([
+        ['Tracker', startServerTrackerTask, '/api/generation/tracker/start'],
+        ['Evolution', startServerEvolutionTask, '/api/generation/evolution/start'],
+    ])('manual %s barrier waiting retries its own endpoint with the same identity and mutation', async (_label, startTask, endpoint) => {
         setLoadedChatIdentity({ chatId: 'chat-1', revision: 2, loadToken: 'token-2' });
         const calls = [];
         let attempt = 0;
-        const queued = await startServerTrackerTask({ profileId: 'tracker-profile', expectedProfileRevision: 3,
+        const queued = await startTask({ profileId: 'tracker-profile', expectedProfileRevision: 3,
             options: { mode: 'audit' }, mutationId: 'one-task', pollIntervalMs: 0, barrierPollIntervalMs: 0,
             eventSourceFactory: fakeEventSource, fetchImpl: async (url, options) => {
                 calls.push({ url, body: options?.body ? JSON.parse(options.body) : null });
@@ -81,8 +85,8 @@ describe('browser generation subscriber', () => {
                 return ++attempt === 1 ? jsonResponse(409, { code: 'TURN_BARRIER_PENDING', error: 'Wait' })
                     : jsonResponse(202, { runId: 'manual-run', chatId: 'chat-1', revision: 2 });
             } });
-        expect(calls.map(call => call.url)).toEqual(['/api/generation/tracker/start',
-            '/api/multihog/jobs/status?chatId=chat-1', '/api/generation/tracker/start']);
+        expect(calls.map(call => call.url)).toEqual([endpoint,
+            '/api/multihog/jobs/status?chatId=chat-1', endpoint]);
         expect(calls[0].body).toEqual(calls[2].body);
         expect(calls[0].body).toEqual({ chatId: 'chat-1', expectedRevision: 2, loadToken: 'token-2', mutationId: 'one-task',
             profileId: 'tracker-profile', expectedProfileRevision: 3, options: { mode: 'audit' } });

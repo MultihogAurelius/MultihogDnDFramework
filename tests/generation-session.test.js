@@ -229,19 +229,22 @@ describe('foreground generation session', () => {
         ] } })).toMatchObject({ text: 'Manual State Tracker work failed. Retry it or stop the remaining work.', actions: ['retry', 'stop'] });
     });
 
-    test('manual submission waits for all required chunks, never adds or redraws a Narrator message', async () => {
+    test.each([
+        ['startTracker', 'submitTracker', 'state-tracker'],
+        ['startEvolution', 'submitEvolution', 'map-evolution'],
+    ])('%s waits for all required work, never adds or redraws a Narrator message', async (startMethod, submitMethod, kind) => {
         const updates = stream();
         const manual = { ...committed(), mode: 'manual', assistantMessageId: null, assistantMessage: null,
-            jobs: [{ kind: 'state-tracker', required: true, status: 'running' }] };
-        const f = fixture({ startTracker: jest.fn(async () => ({ ...manual, runId: manual.id, ...updates })) });
+            agentKind: kind, jobs: [{ kind, required: true, status: 'running' }] };
+        const f = fixture({ [startMethod]: jest.fn(async () => ({ ...manual, runId: manual.id, ...updates })) });
         let settled = false;
-        const pending = f.session.submitTracker({ options: { mode: 'audit' } }).then(result => { settled = true; return result; });
+        const pending = f.session[submitMethod]({ options: {} }).then(result => { settled = true; return result; });
         await tick(); updates.push(manual); await tick();
         expect(settled).toBe(false);
         expect(f.view.onQueued).not.toHaveBeenCalled();
         expect(f.view.onSnapshot).toHaveBeenLastCalledWith(manual, { renderMessage: false });
         updates.push({ ...manual, status: 'finalized', jobs: [
-            { kind: 'state-tracker', required: true, status: 'succeeded', output: { changed: true } },
+            { kind, required: true, status: 'succeeded', output: { changed: true } },
         ] });
         expect(await pending).toMatchObject({ status: 'finalized', changed: true });
         expect(f.view.onBusy.mock.calls.map(call => call[0])).toEqual([true, false]);

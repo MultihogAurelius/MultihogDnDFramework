@@ -117,6 +117,7 @@ export function prepareDungeonMapTransaction({
     context,
     transaction,
     currentTime = '',
+    frozenAreaIds = [],
 }) {
     if (!context?.bookName) {
         return {
@@ -168,7 +169,7 @@ export function prepareDungeonMapTransaction({
             }],
         };
     }
-    const applied = applyDungeonMapTransaction(parsed.document, transaction, { currentTime });
+    const applied = applyDungeonMapTransaction(parsed.document, transaction, { currentTime, frozenAreaIds });
     if (!applied.ok) return applied;
     rootEntry.content = replaceDungeonMapSection(rootEntry.content, serializeDungeonMapDocument(applied.document));
     rootEntry.extensions = asObject(rootEntry.extensions);

@@ -59,9 +59,12 @@ describe('map evolution direct prompt', () => {
 
     it('injects directInstruction into Map Evolution passes', () => {
         const evolution = readFileSync(new URL('../map-evolution.js', import.meta.url), 'utf8');
-        expect(evolution).toContain('selectMapEvolutionSystemPrompt');
+        const executor = readFileSync(new URL('../../../../../src/multihog/map-evolution-executor.js', import.meta.url), 'utf8');
+        const prompt = readFileSync(new URL('../map-evolution-prompt-builder.js', import.meta.url), 'utf8');
+        expect(executor).toContain('selectMapEvolutionSystemPrompt');
         expect(evolution).toContain('directInstruction = \'\'');
-        expect(evolution).toContain('DIRECT INSTRUCTION (THIS PASS ONLY)');
-        expect(evolution).toContain('directInstruction: instruction');
+        expect(prompt).toContain('DIRECT INSTRUCTION (THIS PASS ONLY)');
+        expect(evolution).toContain('instruction: String(directInstruction');
+        expect(evolution).not.toContain('sendStateRequest');
     });
 });

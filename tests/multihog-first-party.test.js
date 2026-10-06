@@ -4,6 +4,8 @@ import path from 'node:path';
 
 import {
     assertCampaignRegistryExhaustive,
+    assertStateRegistryExhaustive,
+    stateAuthorityForKey,
     CAMPAIGN_STATE_KEYS,
     MULTIHOG_COMPONENTS,
 } from '../public/scripts/multihog/schema-registry.js';
@@ -13,6 +15,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogMutationReuseError, MultihogRevisionConflictError } from '../src/multihog/errors.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
+import { buildDefaultSettings } from '../public/scripts/extensions/multihog/src/state/defaults.js';
 
 function makeDirectories() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-first-party-'));
@@ -69,6 +72,24 @@ describe('first-party Multihog state', () => {
             expect(component).toMatchObject({ revision: 0, value: {} });
         }
         expect(fs.existsSync(path.join(directories.root, 'backups', 'user-state', 'user-state-pre-stage-1d.sqlite3'))).toBe(false);
+    });
+
+    test('assigns every default exactly one authority and rejects unknown or misplaced writes', () => {
+        expect(assertStateRegistryExhaustive(Object.keys(buildDefaultSettings()))).toBe(true);
+        expect(() => assertStateRegistryExhaustive(['futureUnclassifiedField'])).toThrow('Unassigned Multihog fields');
+        expect(stateAuthorityForKey('currentMemo')).toBe('tracker');
+        for (const [component, field] of [['tracker', 'enabled'], ['global-config', 'currentMemo'],
+            ['tracker', 'activeRouterKeys'], ['tracker', 'memoHistory'], ['global-config', 'renderedViewActive'],
+            ['tracker', 'futureUnclassifiedField']]) {
+            expect(() => multihog.commitComponent({
+                scope: component === 'global-config' ? 'global' : 'campaign',
+                scopeId: component === 'global-config' ? 'current' : chat.chatId,
+                component, expectedRevision: 0, mutationId: `bad-${component}-${field}`,
+                operations: [{ type: 'set', path: field, value: true }],
+            })).toThrow(expect.objectContaining({ code: 'FIELD_AUTHORITY_MISMATCH' }));
+        }
+        expect(multihog.bootstrap(chat.chatId).global.revision).toBe(0);
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.revision).toBe(0);
     });
 
     test('writes only one owning component and enforces optimistic revisions', () => {
@@ -211,7 +232,7 @@ describe('first-party Multihog state', () => {
 
     test('drops retired direct-provider fields from reads and the next valid configuration write', () => {
         const initial = multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
-            mutationId: 'valid-config', expectedRevision: 0, operations: [{ type: 'set', path: 'customPrompt', value: 'Preserve exactly' }] });
+            mutationId: 'valid-config', expectedRevision: 0, operations: [{ type: 'set', path: 'portraitNpcSystemPrompt', value: 'Preserve exactly' }] });
         const obsolete = { ...initial.value, openaiKey: 'obsolete-key', ollamaModel: 'obsolete-model',
             gameCartridges: [{ payload: { routerOpenaiKey: 'obsolete-key', customModules: { 'Secret Bob': 'Keep me' } } }] };
         multihog.database.prepare("UPDATE multihog_components SET payload = ? WHERE scope_type = 'global'").run(JSON.stringify(obsolete));
@@ -219,8 +240,8 @@ describe('first-party Multihog state', () => {
         expect(JSON.stringify(loaded)).not.toContain('obsolete-');
         expect(loaded.value.gameCartridges[0].payload.customModules).toEqual({ 'Secret Bob': 'Keep me' });
         const saved = multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
-            mutationId: 'clean-config', expectedRevision: loaded.revision, operations: [{ type: 'set', path: 'debug', value: true }] });
-        expect(saved.value.customPrompt).toBe('Preserve exactly');
+            mutationId: 'clean-config', expectedRevision: loaded.revision, operations: [{ type: 'set', path: 'debugMode', value: true }] });
+        expect(saved.value.portraitNpcSystemPrompt).toBe('Preserve exactly');
         expect(multihog.database.prepare("SELECT payload FROM multihog_components WHERE scope_type = 'global'").get().payload)
             .not.toContain('obsolete-');
         expect(() => multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,

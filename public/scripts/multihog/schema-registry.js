@@ -78,6 +78,65 @@ const COMPONENT_KEYS = Object.freeze({
     ]),
 });
 
+/** Explicit global authority. Adding defaults requires an intentional registry assignment. */
+export const GLOBAL_CONFIG_KEYS = Object.freeze([
+    '_activePreset_npcSectionPresets', '_activePreset_pcSectionPresets', 'activeMapThemePresetId', 'activePortraitPromptPresetId',
+    'adventureCompanionCompletionPresetId', 'adventureCompanionConnectionProfileId', 'adventureCompanionConnectionSource', 'adventureCompanionMaxTokens',
+    'agentFontSize', 'agentImmersionMode', 'agentPanelBgImage', 'agentPanelBgImageNight',
+    'agentPanelBgOverlayStrength', 'animateAllCustomBarChanges', 'apiSetupGateSeen', 'autoResetPromptsOnUpdate',
+    'barColors', 'categoryRenderOptions', 'characterCreationCompletionPresetId', 'characterCreationConnectionProfileId',
+    'characterCreationConnectionSource', 'characterCreatorDraft', 'characterCreatorPanelOpen', 'characterCreatorPresets',
+    'chatLinkEnabled', 'chatSetupCatalogVersion', 'chatSetupLinkEnabled', 'closeCount',
+    'combatCompletionPresetId', 'combatConnectionProfileId', 'combatProfileAutoSwitch', 'completionPresetId',
+    'connectionProfileId', 'connectionSource', 'ctxWorldInfo', 'customFields',
+    'customSysprompt', 'customSyspromptLibrary', 'customTheme', 'cyoaVisualConfig',
+    'dayNightCycleEnabled', 'debugMode', 'directPromptContext', 'displayGroups',
+    'displayGroupsEnabled', 'displayGroupsShowGaps', 'enablePortraits', 'enabled',
+    'experimentalNpcImport', 'fontSize', 'fullAuditMaxTokens', 'fullReviewStateMode',
+    'fullViewSections', 'gameCartridges', 'gameSystemDatabase', 'gameSystemWizardCompletionPresetId',
+    'gameSystemWizardConnectionProfileId', 'gameSystemWizardConnectionSource', 'gameSystemWizardInjectLore', 'gameSystemWizardInjectMemo',
+    'gameSystemWizardInjectModulePrompts', 'gameSystemWizardLookback', 'gameSystemWizardLookbackAll', 'gameSystemWizardModuleExampleKeys',
+    'gameSystemWizardSystemPrompt', 'gameSystems', 'hideImageGenToasts', 'ignoreNpcImportLimits',
+    'inventoryWorthMode', 'lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'legacyDiceNaming',
+    'locationImages', 'lookbackMessages', 'lookbackSinceLastUser', 'lorebookFilter',
+    'mapArchitectCompletionPresetId', 'mapArchitectConnectionProfileId', 'mapArchitectConnectionSource', 'mapArchitectLookback',
+    'mapArchitectMaxTokens', 'mapArchitectOpener', 'mapArchitectSystemPrompt', 'mapEvolutionCompletionPresetId',
+    'mapEvolutionCompressEnabled', 'mapEvolutionCompressSystemPrompt', 'mapEvolutionCompressThreshold', 'mapEvolutionConnectionProfileId',
+    'mapEvolutionConnectionSource', 'mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionLookback',
+    'mapEvolutionMaxTokens', 'mapEvolutionNarratorCommitTokens', 'mapEvolutionOnSiteIntervalHours', 'mapEvolutionOnSiteIntervalMinutes',
+    'mapEvolutionOnSitePreset', 'mapEvolutionSystemPrompt', 'mapRuntimeCompletionPresetId', 'mapRuntimeConnectionProfileId',
+    'mapRuntimeConnectionSource', 'mapTheme', 'mapUpdaterEnabled', 'mapUpdaterMaxTokens',
+    'mapUpdaterRunEvery', 'mapUpdaterSystemPrompt', 'maxTokens', 'npcAddAsIsMode',
+    'npcCoreSections', 'npcLibrary', 'npcMajorWords', 'npcMinorWords',
+    'npcPortraits', 'npcRelationshipMaxDefault', 'npcRelationshipStateTrackerPrompt', 'npcRelationshipToast',
+    'npcRelationshipUpdateMode', 'npcSectionPresets', 'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona',
+    'onboardingCustomInstructions', 'onboardingGearTier', 'onboardingGenre', 'onboardingInstantActionRandomLevel',
+    'onboardingLevel', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage',
+    'onboardingUseCombatScalingGuide', 'openaiMaxTokens', 'panelBgImage', 'panelBgImageNight',
+    'panelBgOverlayStrength', 'panelLayoutMode', 'paused', 'pcCoreSections',
+    'pcSectionPresets', 'pollinationsModel', 'portraitAutoGenerateEnemies', 'portraitAutoGenerateLocations',
+    'portraitAutoGenerateNpcs', 'portraitAutoGenerateParty', 'portraitAutoGeneratePlayer', 'portraitAutoGenerateSceneView',
+    'portraitCharacterSystemPrompt', 'portraitCompletionPresetId', 'portraitConnectionProfileId', 'portraitConnectionSource',
+    'portraitGeneratorSource', 'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt', 'portraitNpcSystemPrompt',
+    'portraitPromptWordTarget', 'portraitRealtimeEveryNOutputs', 'portraitRealtimeTriggerMode', 'portraitRegenerateVisitedLocations',
+    'portraitSkipPromptDialog', 'portraitStoryLookback', 'portraitUseStoryLookback', 'portraitsFileStorageVersion',
+    'promptDefaultsRelease', 'routerAgentSharedContextTemplate', 'routerAutoPassRestrictionTemplate', 'routerBasicMode',
+    'routerBasicSystemPromptTemplate', 'routerCampaignPrefixOverride', 'routerCampaignPrefixOverrideAnchorChatId', 'routerCleanupEvery',
+    'routerCleanupTokenThreshold', 'routerCleanupUseThreshold', 'routerCombatProfileGuidanceAgentTemplate', 'routerCombatProfileGuidanceBasicTemplate',
+    'routerCompletionPresetId', 'routerConnectionProfileId', 'routerConnectionSource', 'routerCustomTags',
+    'routerEnabled', 'routerExistingNpcNudgeTemplate', 'routerIncludeHidden', 'routerLookbackSinceLastRun',
+    'routerLookbackSinceLastUser', 'routerManualPassRestrictionTemplate', 'routerMaxActivations', 'routerMaxKeywordOverflow',
+    'routerMaxTokens', 'routerMaxTurns', 'routerModularPromptTemplate', 'routerModules',
+    'routerNativeKeywordActivation', 'routerPaused', 'routerPromptForPrefix', 'routerRelSectionAgentTemplate',
+    'routerRelSectionBasicTemplate', 'routerRunEvery', 'routerSwipeRollback', 'routerSystemPromptTemplate',
+    'routerUndockHintShown', 'routerWatermarkBaselinePending', 'savedMapThemePresets', 'savedPortraitPromptPresets',
+    'savedThemes', 'settingsOverlayAppearance', 'stateTrackerRunEvery', 'stateTrackerSwipeRollback',
+    'syspromptSnippetDatabase', 'trackerHistoryCount', 'trackerModuleDatabase', 'trackerTheme',
+    'worldCompletionPresetId', 'worldConnectionProfileId', 'worldConnectionSource', 'worldProgressionEnabled',
+    'worldProgressionIntervalHours', 'worldProgressionKeepActive', 'worldProgressionSkeletonSystemPrompt', 'worldProgressionSystemPrompt',
+    'xpBarAtBottom', 'factoryVersion', 'customizedPaths',
+]);
+
 const KEY_AUTHORITIES = new Map();
 for (const [component, keys] of Object.entries(COMPONENT_KEYS)) {
     for (const key of keys) {
@@ -96,6 +155,7 @@ export function campaignComponentForKey(key) {
 }
 
 export function componentKeys(component) {
+    if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG) return GLOBAL_CONFIG_KEYS;
     return COMPONENT_KEYS[component] || Object.freeze([]);
 }
 
@@ -106,7 +166,8 @@ export function splitCampaignComponents(value = {}) {
     for (const [key, item] of Object.entries(value || {})) {
         if (LORE_SCOPE_STATE_KEYS.includes(key) || BROWSER_UI_STATE_KEYS.includes(key)
             || NORMALIZED_HISTORY_STATE_KEYS.includes(key)) continue;
-        const component = campaignComponentForKey(key) || MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG;
+        const component = campaignComponentForKey(key);
+        if (!component) throw new TypeError(`No campaign component owns ${key}.`);
         components[component][key] = item;
     }
     return components;
@@ -126,5 +187,23 @@ export function assertCampaignRegistryExhaustive(keys) {
         && !LORE_SCOPE_STATE_KEYS.includes(key) && !BROWSER_UI_STATE_KEYS.includes(key)
         && !NORMALIZED_HISTORY_STATE_KEYS.includes(key));
     if (unknown.length) throw new Error(`Unassigned Multihog campaign fields: ${unknown.join(', ')}`);
+    return true;
+}
+
+export function stateAuthorityForKey(key) {
+    if (GLOBAL_CONFIG_KEYS.includes(key)) return MULTIHOG_COMPONENTS.GLOBAL_CONFIG;
+    if (campaignComponentForKey(key)) return campaignComponentForKey(key);
+    if (LORE_SCOPE_STATE_KEYS.includes(key)) return 'lore-scope';
+    if (NORMALIZED_HISTORY_STATE_KEYS.includes(key)) return 'history';
+    if (BROWSER_UI_STATE_KEYS.includes(key)) return 'browser-ui';
+    return null;
+}
+
+export function assertStateRegistryExhaustive(keys) {
+    const authorities = [GLOBAL_CONFIG_KEYS, ...Object.values(COMPONENT_KEYS), LORE_SCOPE_STATE_KEYS,
+        NORMALIZED_HISTORY_STATE_KEYS, BROWSER_UI_STATE_KEYS].flat();
+    if (new Set(authorities).size !== authorities.length) throw new Error('Duplicate Multihog field authority.');
+    const unknown = [...new Set(keys)].filter(key => !stateAuthorityForKey(key));
+    if (unknown.length) throw new Error(`Unassigned Multihog fields: ${unknown.join(', ')}`);
     return true;
 }

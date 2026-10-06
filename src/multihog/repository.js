@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 
-import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import {
@@ -486,6 +486,13 @@ export class MultihogRepository {
             if (serialize(value) !== serialize(stripRetiredConnections(value))) {
                 throw new MultihogStateError('Direct-provider connection fields are retired. Use a saved generation profile.',
                     'RETIRED_CONNECTION_FIELD', 400);
+            }
+            for (const operation of operations) {
+                const key = pathParts(operation.path)[0];
+                if (stateAuthorityForKey(key) !== component) {
+                    throw new MultihogStateError(`The ${component} component does not own ${key}.`,
+                        'FIELD_AUTHORITY_MISMATCH', 400, { component, field: key });
+                }
             }
             const payload = serialize(value);
             const bytes = Buffer.byteLength(payload);

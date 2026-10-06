@@ -84,10 +84,6 @@ export function buildDefaultSettings() {
         /** Resolved combatants retained for display only; never injected into model context. */
         combatDefeatedUi: [],
 
-        prevMemo1: "",
-
-        prevMemo2: "",
-
         memoHistory: [],
         dungeonMapHistory: [],
 

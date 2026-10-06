@@ -13,6 +13,7 @@ import {
     mergeCampaignComponents,
     MULTIHOG_COMPONENTS,
     NORMALIZED_HISTORY_STATE_KEYS,
+    stateAuthorityForKey,
 } from '../../../../multihog/schema-registry.js';
 
 /** Fields owned by the active campaign document. */
@@ -680,6 +681,7 @@ export async function saveGlobalFields(keys) {
         if (CAMPAIGN_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to campaign state.`);
         if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
         if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
+        if (stateAuthorityForKey(key) !== MULTIHOG_COMPONENTS.GLOBAL_CONFIG) throw new TypeError(`No global authority owns ${key}.`);
     }
     if (!requested.length) return;
     // Capture only these owned values before media work yields. A late upload must
@@ -746,7 +748,7 @@ export async function clearTrackerDocument() {
     if (activeCampaignId !== chatId) return;
     campaignValues[MULTIHOG_COMPONENTS.TRACKER] = clone(result.value);
     campaignRevisions.set(MULTIHOG_COMPONENTS.TRACKER, result.revision);
-    Object.assign(runtimeSettings, result.value, { memoHistory: [], dungeonMapHistory: [], prevMemo1: '', prevMemo2: '' });
+    Object.assign(runtimeSettings, result.value, { memoHistory: [], dungeonMapHistory: [] });
     notifyManagedMainChanged();
 }
 

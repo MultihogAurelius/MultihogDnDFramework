@@ -2130,8 +2130,6 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
             if (deltaPanel) deltaPanel.innerHTML = delta;
 
             // Commit to settings
-            settings.prevMemo2 = settings.prevMemo1;
-            settings.prevMemo1 = previousMemoSnapshot;
             settings.currentMemo = applyQuestSyncAndStripMemo(merged);
             updateUIMemo(settings.currentMemo);
             syncMemoView();
@@ -2622,8 +2620,6 @@ export async function sendDirectPrompt(message, options = {}) {
                 const dp = document.getElementById('rpg-tracker-delta-content');
                 if (dp) dp.innerHTML = delta;
 
-                settings.prevMemo2 = settings.prevMemo1;
-                settings.prevMemo1 = sanitizedCurrentFull;
                 settings.currentMemo = merged;
 
                 updateUIMemo(merged);

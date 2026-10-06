@@ -32,7 +32,7 @@ describe('panel builder', () => {
             "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
             "'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView'",
             "persistOwnedFieldsNow(['currentMemo', 'historyIndex'], 'Tracker history')",
-            "['currentMemo', 'prevMemo1', 'prevMemo2', 'historyIndex', 'lastDelta']",
+            'await clearTrackerDocument();',
         ]) {
             expect(source).toContain(call);
         }
@@ -44,7 +44,7 @@ describe('panel builder', () => {
         expect(source).toContain('await persistLorebookScopeState();');
         expect(source).toContain("localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));");
         expect(source).toContain('s.currentMemo = snapshot;');
-        expect(source).toContain('clearMemoAndMapHistory(settings);');
+        expect(source).not.toContain('clearMemoAndMapHistory(settings);');
         const history = source.slice(source.indexOf('s.currentMemo = snapshot;'), source.indexOf('bindAdventureCompanion'));
         expect(history).not.toContain('saveChatState');
         expect(history).not.toContain('saveSettings');

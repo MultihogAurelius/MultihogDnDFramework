@@ -1,4 +1,4 @@
-import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { MULTIHOG_COMPONENTS, campaignComponentForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
@@ -77,13 +77,24 @@ function lastMinutes(lastFiredBySite, siteRoot) {
 
 function persistMapState(repository, run, job, operations, suffix) {
     if (!operations.length) return;
-    const component = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.MAP);
-    repository.commitComponent({
-        scope: 'campaign', scopeId: run.chatId, component: MULTIHOG_COMPONENTS.MAP,
-        expectedRevision: component.revision, mutationId: `map-evolution-${suffix}:${job.id}`,
-        variantId: run.selectedVariantId,
-        operations,
-    });
+    const groups = new Map();
+    for (const operation of operations) {
+        const owner = campaignComponentForKey(operation.path.split('.')[0]);
+        if (![MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER].includes(owner)) {
+            throw new Error(`Map Evolution does not own ${operation.path}.`);
+        }
+        if (!groups.has(owner)) groups.set(owner, []);
+        groups.get(owner).push(operation);
+    }
+    for (const [owner, ownedOperations] of groups) {
+        const component = repository.getComponent('campaign', run.chatId, owner);
+        repository.commitComponent({
+            scope: 'campaign', scopeId: run.chatId, component: owner,
+            expectedRevision: component.revision, mutationId: `map-evolution-${suffix}:${job.id}:${owner}`,
+            variantId: run.selectedVariantId,
+            operations: ownedOperations,
+        });
+    }
 }
 
 function contextFor(site, currentLocation) {

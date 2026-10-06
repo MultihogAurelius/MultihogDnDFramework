@@ -23,8 +23,8 @@ import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
-import { clearMemoAndMapHistory, getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
-import { saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced } from '../../state/sqlite-state-store.js';
+import { getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
+import { clearTrackerDocument, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced } from '../../state/sqlite-state-store.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName, getNpcLibrary, sanitizeNpcLibraryRecords } from '../../../npc-library-lib.js';
@@ -6888,21 +6888,16 @@ ${namingRule}`;
     // Clear memo button
     panel.querySelector('#rpg-tracker-memo-clear').addEventListener('click', async () => {
         if (confirm("Are you sure you want to clear the memory history and wipe the tracker?")) {
-            settings.currentMemo = "";
-            settings.prevMemo1 = "";
-            settings.prevMemo2 = "";
-            clearMemoAndMapHistory(settings);
-            settings.historyIndex = -1;
-            settings.lastDelta = "";
+            try { await clearTrackerDocument(); }
+            catch (error) {
+                toastr.error(error.message || 'Tracker was not cleared.', 'Multihog');
+                return;
+            }
             runtimeState.historyViewIndex = -1;
-            const saved = await persistOwnedFieldsNow(
-                ['currentMemo', 'prevMemo1', 'prevMemo2', 'historyIndex', 'lastDelta'],
-                'Tracker memory',
-            );
             syncMemoView();
             const dp = document.getElementById('rpg-tracker-delta-content');
             if (dp) dp.innerHTML = '<span class="delta-empty">Log cleared.</span>';
-            if (saved) toastr['success']("RPG Tracker logic wiped.", "RPG Tracker");
+            toastr['success']("RPG Tracker logic wiped.", "RPG Tracker");
         }
     });
 

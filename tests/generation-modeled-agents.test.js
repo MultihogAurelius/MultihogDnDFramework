@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 
-import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
+import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../public/scripts/multihog/schema-registry.js';
 import { extractDungeonMapSection, parseDungeonMapDocument } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
@@ -44,9 +44,20 @@ describe('complete server-owned modeled-agent pipeline', () => {
     });
 
     function commit(component, operations, mutationId) {
-        const current = multihog.getComponent('campaign', chat.chatId, component);
-        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component,
-            expectedRevision: current.revision, mutationId, operations });
+        const groups = new Map();
+        for (const operation of operations) {
+            const owner = stateAuthorityForKey(operation.path.split('.')[0]);
+            if (!owner) throw new Error(`Unassigned test field ${operation.path}`);
+            if (!groups.has(owner)) groups.set(owner, []);
+            groups.get(owner).push(operation);
+        }
+        for (const [owner, ownedOperations] of groups) {
+            const scope = owner === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? 'global' : 'campaign';
+            const scopeId = scope === 'global' ? 'current' : chat.chatId;
+            const current = multihog.getComponent(scope, scopeId, owner);
+            multihog.commitComponent({ scope, scopeId, component: owner,
+                expectedRevision: current.revision, mutationId: `${mutationId}-${owner}`, operations: ownedOperations });
+        }
     }
 
     function finalizedTurn(agentProfileIds = {}) {

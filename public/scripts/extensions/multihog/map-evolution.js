@@ -66,7 +66,7 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
 
 /** Compact mapped-site list for settings checklists and the on-demand picker. */
 export async function listMappedEvolutionSites() {
-    if (!isLocationMappingEnabled(getSettings())) return [];
+    if (getChatIdentity().state !== 'loaded' || !isLocationMappingEnabled(getSettings())) return [];
     const loaded = await loadAllMappedSiteContexts();
     const annotated = annotateEvolutionSitePresence(loaded?.sites || [], loaded?.currentLocation || '');
     return annotated.sites.map(site => ({
@@ -77,7 +77,7 @@ export async function listMappedEvolutionSites() {
 
 /** Reload one mapped site after an acknowledged on-demand Evolution pass. */
 export async function loadMappedEvolutionSite(siteRoot) {
-    if (!isLocationMappingEnabled(getSettings())) return null;
+    if (getChatIdentity().state !== 'loaded' || !isLocationMappingEnabled(getSettings())) return null;
     const wanted = normalizeDungeonLabel(siteRoot);
     if (!wanted) return null;
     const loaded = await loadAllMappedSiteContexts();

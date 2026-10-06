@@ -19,14 +19,6 @@ function normalizeEntityName(name) {
 }
 
 export { normalizeEntityName };
-// Campaign loading already swaps the complete portrait maps. These compatibility
-// hooks intentionally do nothing; there is no second partition or mutation epoch.
-export function snapshotPortraitMapsForChat() {}
-export function loadPortraitMapsForChat() { return false; }
-export function migrateLegacyPortraitMapsToChat() { return false; }
-export function notePortraitMapsMutated() {}
-export function noteAllPortraitMapsMutated() {}
-export function getPortraitMapMutationEpoch() { return 0; }
 
 /** Resolve a stored portrait ref for an entity label (handles HTML entities + class suffix). */
 export function lookupCustomPortraitSrc(settings, entityName, portraitsMap) {
@@ -221,5 +213,4 @@ export async function purgeAllPortraitData(settings) {
 
     settings.customPortraits = {};
     settings.customLocationImages = {};
-    noteAllPortraitMapsMutated(settings);
 }

@@ -23,6 +23,10 @@ describe('SQLite-only persistence architecture', () => {
     it('has no runtime import or request for retired recovery authorities', () => {
         const source = javascriptFiles(root).map(url => readFileSync(url, 'utf8')).join('\n');
         for (const retired of [
+            'snapshotPortraitMapsForChat', 'loadPortraitMapsForChat', 'migrateLegacyPortraitMapsToChat',
+            'notePortraitMapsMutated', 'noteAllPortraitMapsMutated', 'getPortraitMapMutationEpoch',
+        ]) expect(source).not.toContain(retired);
+        for (const retired of [
             'durable-persistence.js', 'durable-persistence-storage.js', 'durable-checkpoint-codec.js',
             'memo-recovery.js', 'critical-settings-backup.js', 'main-sysprompt-backup.js',
             'portrait-chat-scope.js', 'local-chat-map.js',

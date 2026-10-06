@@ -16,8 +16,6 @@ import {
     resolvePortraitDisplaySrc,
     normalizeEntityName,
     lookupCustomPortraitSrc,
-    snapshotPortraitMapsForChat,
-    notePortraitMapsMutated,
 } from './portrait-storage.js';
 import { buildPortraitStoryContext, portraitStoryLookbackCount } from './src/state/portrait-story-lookback.js';
 import { SECRET_KEYS, secret_state, writeSecret } from '../../secrets.js';
@@ -68,17 +66,14 @@ export async function applyPortraitData(entityName, src) {
     const chatId = getActiveChatId();
     const previous = s.customPortraits[normName];
 
-    notePortraitMapsMutated(chatId);
     if (!src) {
         delete s.customPortraits[normName];
-        snapshotPortraitMapsForChat(s, chatId);
         if (previous && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
             await deletePortraitFile(previous);
         }
     } else {
         const stored = await persistPortraitSrc(src, chatId, normName);
         s.customPortraits[normName] = stored;
-        snapshotPortraitMapsForChat(s, chatId);
 
         if (previous && previous !== stored && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
             await deletePortraitFile(previous);
@@ -109,9 +104,6 @@ function migratePortraitMapKey(oldName, newName) {
     const displaced = s.customPortraits[newKey] || null;
     s.customPortraits[newKey] = src;
     delete s.customPortraits[oldKey];
-    const chatId = getActiveChatId();
-    notePortraitMapsMutated(chatId);
-    snapshotPortraitMapsForChat(s, chatId);
 
     return { moved: true, displaced: displaced && displaced !== src ? displaced : null, src };
 }
@@ -1479,17 +1471,14 @@ export async function applyLocationImageData(locationPath, src) {
     const previous = s.customLocationImages[normPath];
     const storageKey = `loc__${normPath}`;
 
-    notePortraitMapsMutated(chatId);
     if (!src) {
         delete s.customLocationImages[normPath];
-        snapshotPortraitMapsForChat(s, chatId);
         if (previous && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
             await deletePortraitFile(previous);
         }
     } else {
         const stored = await persistPortraitSrc(src, chatId, storageKey);
         s.customLocationImages[normPath] = stored;
-        snapshotPortraitMapsForChat(s, chatId);
 
         if (previous && previous !== stored && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
             await deletePortraitFile(previous);

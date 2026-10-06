@@ -62,7 +62,7 @@
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
       "enclosingName": "sendWizardStateRequest",
       "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest( getGameSystemWizardConnectionSettings(settings), systemPrompt, userPrompt, signal, { preserveUserMacro: true, userMacroNames: names, callerId: 'game-systems-wizard', scope: 'global' }, )",
+      "sourceMatch": "sendStateRequest( getGameSystemWizardConnectionSettings(settings), systemPrompt, userPrompt, signal, { outputCleanup: 'template-persona', templatePersonaNames: names, callerId: 'game-systems-wizard', scope: 'global' }, )",
       "promptType": "mechanic-definition",
       "streaming": "off",
       "structuredOutput": "prompt-json",

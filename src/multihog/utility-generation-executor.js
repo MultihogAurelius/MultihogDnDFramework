@@ -1,5 +1,6 @@
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { normalizeTemplateOutput } from '../../public/scripts/multihog/template-persona.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -77,6 +78,9 @@ export async function executeUtilityGeneration({
             output.structuredFallback = true;
         }
         if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
+        if (policy.outputCleanup === 'template-persona') {
+            output.content = normalizeTemplateOutput(output.content, policy.templatePersonaNames || []);
+        }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {
         if (signal?.aborted) return { id: run.id, status: 'interrupted' };

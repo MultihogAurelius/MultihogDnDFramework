@@ -117,6 +117,15 @@ function validateUtilityPayload(messages, tools, policy) {
         throw new MultihogStateError('structuredOutput must be none, prefer, or required.',
             'INVALID_UTILITY_POLICY', 400);
     }
+    if ((policy.macroExpansion != null && policy.macroExpansion !== 'literal')
+        || (policy.outputCleanup != null && !['none', 'template-persona'].includes(policy.outputCleanup))
+        || (policy.templatePersonaNames != null && (!Array.isArray(policy.templatePersonaNames)
+            || policy.templatePersonaNames.length > 16
+            || policy.templatePersonaNames.some(name => typeof name !== 'string' || name.length > 128)))
+        || (policy.templatePersonaNames?.length && policy.outputCleanup !== 'template-persona')) {
+        throw new MultihogStateError('Utility macro and output cleanup policy is invalid.',
+            'INVALID_UTILITY_POLICY', 400);
+    }
     const bytes = Buffer.byteLength(serialize({ messages, tools, policy }));
     if (bytes > MAX_UTILITY_REQUEST_BYTES) {
         throw new MultihogStateError('Utility generation input is limited to 2 MB.', 'UTILITY_REQUEST_TOO_LARGE', 413);

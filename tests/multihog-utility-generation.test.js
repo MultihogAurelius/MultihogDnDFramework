@@ -9,6 +9,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
+import { normalizeTemplateOutput, normalizeTemplatePersona } from '../public/scripts/multihog/template-persona.js';
 
 describe('server-owned utility generation', () => {
     let directories;
@@ -110,6 +111,46 @@ describe('server-owned utility generation', () => {
         });
         expect(capture.request.secrets).toEqual({ apiKey: 'secret-value' });
         expect(multihog.getStatus()).toMatchObject({ utilityRuns: 1 });
+    });
+
+    test('persists declared template cleanup without expanding input macros or changing JSON keys', async () => {
+        const queued = multihog.queueUtilityRun(request({
+            messages: [{ role: 'user', content: '{{user}} remains literal' }],
+            policy: { macroExpansion: 'literal', outputCleanup: 'template-persona', templatePersonaNames: ['Alice', 'Åke'] },
+        }));
+        let input;
+        const provider = { async *dispatch(payload) {
+            input = payload.messages;
+            yield { type: 'delta', text: JSON.stringify({ Alice: "Give Alice's notes to Åke.", enabled: true, values: ['Alice', 3] }) };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, {
+            chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000,
+        });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(input).toEqual([{ role: 'user', content: '{{user}} remains literal' }]);
+        const output = multihog.getUtilityRun(queued.runId).output.content;
+        expect(JSON.parse(output)).toEqual({ Alice: "Give {{user}}'s notes to {{user}}.", enabled: true, values: ['{{user}}', 3] });
+        multihog.close(); multihog = new MultihogRepository(directories.root);
+        expect(multihog.getUtilityRun(queued.runId).output.content).toBe(output);
+    });
+
+    test.each([
+        { macroExpansion: 'native' }, { outputCleanup: 'guess' },
+        { outputCleanup: 'template-persona', templatePersonaNames: [7] },
+        { outputCleanup: 'template-persona', templatePersonaNames: Array(17).fill('Alice') },
+        { outputCleanup: 'template-persona', templatePersonaNames: ['x'.repeat(129)] },
+        { outputCleanup: 'none', templatePersonaNames: ['Alice'] },
+    ])('rejects invalid utility cleanup policy %j before queuing', policy => {
+        expect(() => multihog.queueUtilityRun(request({ policy }))).toThrow('Utility macro and output cleanup policy is invalid.');
+        expect(multihog.getStatus().utilityRuns).toBe(0);
+    });
+
+    test('template normalization preserves Unicode boundaries, macros and quoted names', () => {
+        expect(normalizeTemplatePersona('Åke, XÅke, ÅkeX; {{user}} user', ['Åke', 'user']))
+            .toBe('{{user}}, XÅke, ÅkeX; {{user}} {{user}}');
+        expect(JSON.parse(normalizeTemplateOutput(JSON.stringify({ 'A"B': 'A"B', nested: ['{{user}}'] }), ['A"B', 'user'])))
+            .toEqual({ 'A"B': '{{user}}', nested: ['{{user}}'] });
     });
 
     test('retries failures four times without blocking the chat turn barrier', async () => {

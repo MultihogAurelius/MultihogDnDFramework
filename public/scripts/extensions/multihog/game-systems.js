@@ -13,7 +13,8 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { getSettings, removeChatSetupCatalogEntries, getChatSetupItemScope, setChatSetupItemScope, setChatSetupItemEnabled } from './state-manager.js';
-import { sendStateRequest, restoreUserMacro } from './llm-client.js';
+import { sendStateRequest } from './llm-client.js';
+import { normalizeTemplatePersona } from '../../multihog/template-persona.js';
 import { escapeHtml, memoForGmContext } from './memo-processor.js';
 import { renderMemoAsCards } from './renderer.js';
 import { refreshOrderList } from './ui-editors.js';
@@ -248,10 +249,10 @@ async function getPlayerMacroReplacementNames() {
 }
 
 function sanitizeWizardMacroContent(content, names = []) {
-    return restoreUserMacro(content, names);
+    return normalizeTemplatePersona(content, names);
 }
 
-/** Wizard LLM call — shields {{user}} from ST macro substitution, then restores it in output. */
+/** Wizard output is a portable template; the durable worker normalizes persona names. */
 async function sendWizardStateRequest(settings, systemPrompt, userPrompt, signal = null) {
     const names = await getPlayerMacroReplacementNames();
     const raw = await sendStateRequest(
@@ -259,7 +260,7 @@ async function sendWizardStateRequest(settings, systemPrompt, userPrompt, signal
         systemPrompt,
         userPrompt,
         signal,
-        { preserveUserMacro: true, userMacroNames: names, callerId: 'game-systems-wizard', scope: 'global' },
+        { outputCleanup: 'template-persona', templatePersonaNames: names, callerId: 'game-systems-wizard', scope: 'global' },
     );
     return { raw, names };
 }

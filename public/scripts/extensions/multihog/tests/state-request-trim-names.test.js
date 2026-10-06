@@ -88,6 +88,8 @@ describe('server-owned Multihog utility requests', () => {
             { scope: 'global', callerId: 'theme-wizard', jsonSchema: { name: 'theme', value: { type: 'object' } } },
         )).resolves.toBe('{"ok":true}');
         expect(capture.start.policy).toEqual({
+            macroExpansion: 'literal',
+            outputCleanup: 'none',
             providerStreaming: true,
             structuredOutput: 'prefer',
             jsonSchema: { type: 'object' },
@@ -99,13 +101,37 @@ describe('server-owned Multihog utility requests', () => {
     it('preserves literal user macros because the server does not run ST substitution', async () => {
         const capture = {};
         globalThis.SillyTavern.getContext = () => serverContext();
-        globalThis.fetch = utilityFetch({ content: 'Give Alice\'s history to Alice.' }, capture);
+        globalThis.fetch = utilityFetch({ content: "Give {{user}}'s history to {{user}}." }, capture);
         await expect(sendStateRequest(
             { connectionSource: 'default' }, '{{user}} must remain literal', 'Write {{user}}', null,
-            { scope: 'global', preserveUserMacro: true, userMacroNames: ['Alice'] },
+            { scope: 'global', outputCleanup: 'template-persona', templatePersonaNames: ['Alice'] },
         )).resolves.toBe("Give {{user}}'s history to {{user}}.");
         expect(capture.start.messages[0].content).toBe('{{user}} must remain literal');
         expect(capture.start.messages[1].content).toBe('Write {{user}}');
+        expect(capture.start.policy).toMatchObject({ macroExpansion: 'literal',
+            outputCleanup: 'template-persona', templatePersonaNames: ['Alice'] });
+    });
+
+    it.each(['state', 'agent'])('captures the original campaign before %s profile resolution yields', async kind => {
+        const capture = {};
+        globalThis.SillyTavern.getContext = () => serverContext();
+        const respond = utilityFetch({ content: 'original result' }, capture);
+        globalThis.fetch = vi.fn(async (url, init) => {
+            if (url === '/api/multihog/profiles') {
+                setLoadedChatIdentity({ chatId: 'chat-new', name: 'New', revision: 20, loadToken: 'new' });
+            }
+            return respond(url, init);
+        });
+        setLoadedChatIdentity({ chatId: 'chat-original', name: 'Original', revision: 4, loadToken: 'original' });
+        if (kind === 'state') await sendStateRequest({}, 'system', 'user', null, { scope: 'campaign' });
+        else await sendAgentTurn({}, [{ role: 'user', content: 'user' }], null, null, { scope: 'campaign' });
+        expect(capture.start).toMatchObject({ chatId: 'chat-original', expectedChatRevision: 4 });
+    });
+
+    it('does not present reasoning as a utility answer', async () => {
+        globalThis.SillyTavern.getContext = () => serverContext();
+        globalThis.fetch = utilityFetch({ content: '', reasoning: 'Private deliberation, not output.' });
+        await expect(sendStateRequest({}, 'system', 'user', null, { scope: 'global' })).resolves.toBe('');
     });
 
     it('returns normalized tool calls for multi-turn agent utilities', async () => {

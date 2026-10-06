@@ -10,9 +10,6 @@ import { isCombatMemoActive, resolveUtilityGenerationProfile } from '../../gener
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runUtilityGeneration } from '../../multihog/utility-generation-client.js';
 
-/** Sentinel used to restore literal {{user}} after a utility response. */
-export const RT_USER_MACRO_SENTINEL = '__RT_USER_MACRO__';
-
 function parseToolCallArguments(rawArguments) {
     if (typeof rawArguments !== 'string') {
         return { args: rawArguments ?? {}, argumentError: null };
@@ -21,24 +18,6 @@ function parseToolCallArguments(rawArguments) {
     return parsed.ok
         ? { args: parsed.value, argumentError: null }
         : { args: {}, argumentError: parsed.error };
-}
-
-/**
- * Restores {{user}} after an LLM call and rewrites any leaked persona/player names.
- * @param {string} text
- * @param {string[]} [names] Persona or player names to replace with {{user}}
- */
-export function restoreUserMacro(text, names = []) {
-    if (!text) return text;
-    let out = String(text).split(RT_USER_MACRO_SENTINEL).join('{{user}}');
-    const unique = [...new Set((names || []).map(n => String(n).trim()).filter(n => n.length >= 2))];
-    unique.sort((a, b) => b.length - a.length);
-    for (const name of unique) {
-        const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        out = out.replace(new RegExp(`\\b${esc}'s\\b`, 'gi'), "{{user}}'s");
-        out = out.replace(new RegExp(`\\b${esc}\\b`, 'g'), '{{user}}');
-    }
-    return out;
 }
 
 /** True when the memo contains an active [COMBAT] block. */
@@ -66,10 +45,8 @@ export async function sendStateRequest(settings, systemPrompt, userPrompt, signa
     const context = SillyTavern.getContext();
     const headers = context.getRequestHeaders?.() || {};
     const callerId = utilityCallerId(options);
-    const profile = await resolveUtilityGenerationProfile({ settings, context, headers, profileKey: callerId });
     const identity = utilityRequestIdentity(options);
-    const preserveUserMacro = options.preserveUserMacro === true;
-    const userMacroNames = Array.isArray(options.userMacroNames) ? options.userMacroNames : [];
+    const profile = await resolveUtilityGenerationProfile({ settings, context, headers, profileKey: callerId });
     const purpose = String(options.debugSource || options.purpose || callerId).slice(0, 160);
     const run = await runUtilityGeneration({
         callerId,
@@ -82,6 +59,9 @@ export async function sendStateRequest(settings, systemPrompt, userPrompt, signa
             { role: 'user', content: String(userPrompt || '') },
         ],
         policy: {
+            macroExpansion: 'literal',
+            outputCleanup: options.outputCleanup || 'none',
+            ...(options.templatePersonaNames ? { templatePersonaNames: options.templatePersonaNames } : {}),
             providerStreaming: options.stream !== false,
             structuredOutput: options.jsonSchema ? 'prefer' : 'none',
             jsonSchema: options.jsonSchema?.value || options.jsonSchema || null,
@@ -91,8 +71,7 @@ export async function sendStateRequest(settings, systemPrompt, userPrompt, signa
         signal,
         headers,
     });
-    let text = String(run.output?.content || run.output?.reasoning || '');
-    if (preserveUserMacro) text = restoreUserMacro(text, userMacroNames);
+    const text = String(run.output?.content || '');
     logTransaction(options.debugSource || 'Utility', [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
@@ -105,10 +84,10 @@ export async function sendAgentTurn(settings, messages, tools = null, signal = n
     const context = SillyTavern.getContext();
     const headers = context.getRequestHeaders?.() || {};
     const callerId = utilityCallerId({ callerId: options.callerId || 'multihog-agent-turn', debugSource: options.debugSource });
+    const identity = utilityRequestIdentity(options);
     const profile = await resolveUtilityGenerationProfile({
         settings, context, headers, profileKey: callerId,
     });
-    const identity = utilityRequestIdentity(options);
     const purpose = String(options.debugSource || options.purpose || callerId).slice(0, 160);
     const run = await runUtilityGeneration({
         callerId,
@@ -118,7 +97,7 @@ export async function sendAgentTurn(settings, messages, tools = null, signal = n
         expectedProfileRevision: Number(profile.revision),
         messages,
         tools: tools || [],
-        policy: { providerStreaming: true, structuredOutput: 'none' },
+        policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true, structuredOutput: 'none' },
         signal,
         headers,
     });

@@ -26,7 +26,8 @@ import {
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
 import { normalizeMapAttachment, resolveHostedCreationContext } from '../../public/scripts/extensions/multihog/map-hosting-context.js';
 import { extractCurrentTimeStr } from '../../public/scripts/extensions/multihog/memo-processor.js';
-import { loadArchitectSites, persistArchitectMap } from './map-architect-persist.js';
+import { loadArchitectSites, prepareArchitectMap, resolveArchitectResult } from './map-architect-persist.js';
+import { commitNarratorTool } from './narrator-tool-store.js';
 import { NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -370,7 +371,7 @@ async function runCreateAreaMap(rawArgs, context) {
     if (existing?.mapChunks?.length) {
         if (hostContext) {
             const existingDocument = parseDungeonMapDocument(existing.mapChunks[0], existing.siteRoot).document;
-            const saved = persistArchitectMap({
+            const plan = prepareArchitectMap({
                 lore,
                 prefix: settings.routerCampaignPrefix,
                 siteRoot: args.site,
@@ -381,7 +382,8 @@ async function runCreateAreaMap(rawArgs, context) {
                 settings,
                 inspected: loaded,
             });
-            return successResult(saved, args, hostContext);
+            return commitNarratorTool(repository, { job, call: context.toolCall, lore, loreWrite: plan.loreWrite,
+                renderResult: result => successResult(resolveArchitectResult(plan, result), args, hostContext) });
         }
         return existingResult(existing);
     }
@@ -492,7 +494,7 @@ async function runCreateAreaMap(rawArgs, context) {
     if (!completedMap) {
         throw mapArchitectFailure(`The architect produced valid topology but could not place valid contents after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(placementIssues)}`);
     }
-    const saved = persistArchitectMap({
+    const plan = prepareArchitectMap({
         lore,
         prefix: settings.routerCampaignPrefix,
         siteRoot: args.site,
@@ -503,7 +505,8 @@ async function runCreateAreaMap(rawArgs, context) {
         settings,
         inspected: loaded,
     });
-    return successResult(saved, args, hostContext);
+    return commitNarratorTool(repository, { job, call: context.toolCall, lore, loreWrite: plan.loreWrite,
+        renderResult: result => successResult(resolveArchitectResult(plan, result), args, hostContext) });
 }
 
 export function createCreateAreaMapTool() {

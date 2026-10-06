@@ -22,6 +22,7 @@ import { queueDerivedRebuild, rebuildProfile, rewindDerivedTimeline } from '../m
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
 import { queuePostTurnPipeline } from '../multihog/post-turn-pipeline.js';
+import { promoteNarratorToolEffects } from '../multihog/narrator-tool-store.js';
 import { composeManualTrackerPlan, validateManualTrackerOptions } from '../multihog/manual-tracker-plan.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -39,6 +40,7 @@ const RECOVERY_TABLES = Object.freeze([
     'chat_projection_tombstones',
     'chat_mutation_receipts', 'user_commit_ledger',
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants', 'multihog_rebuild_profiles',
+    'multihog_narrator_tools',
     'multihog_utility_runs', 'multihog_image_jobs',
     'multihog_variant_selection', 'multihog_variant_slots', 'multihog_variant_tombstones',
     'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_stale_waivers',
@@ -1678,6 +1680,7 @@ export class ChatStateRepository {
                     .get(run.assistant_message_id);
                 this.database.prepare('UPDATE multihog_message_variants SET source_run_id = ? WHERE id = ?')
                     .run(runId, selected.variant_id);
+                promoteNarratorToolEffects(this.database, { runId, chatId: chat.id, variantId: selected.variant_id, now });
                 this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
                 const nextRevision = Number(chat.revision) + 1;
                 this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)

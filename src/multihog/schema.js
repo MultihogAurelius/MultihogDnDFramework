@@ -118,6 +118,21 @@ export function ensureMultihogSchema(database) {
             ON multihog_generation_jobs(status, next_attempt_at, created_at);
         CREATE INDEX IF NOT EXISTS multihog_jobs_chat
             ON multihog_generation_jobs(chat_id, required, status, created_at);
+        CREATE TABLE IF NOT EXISTS multihog_narrator_tools (
+            run_id TEXT NOT NULL REFERENCES multihog_generation_runs(id) ON DELETE CASCADE,
+            call_id TEXT NOT NULL,
+            ordinal INTEGER NOT NULL,
+            call_json TEXT NOT NULL CHECK (json_valid(call_json)),
+            call_checksum TEXT NOT NULL,
+            result_json TEXT NOT NULL CHECK (json_valid(result_json)),
+            result_checksum TEXT NOT NULL,
+            effects BLOB,
+            effects_checksum TEXT,
+            effects_bytes INTEGER NOT NULL DEFAULT 0,
+            committed_at INTEGER NOT NULL,
+            PRIMARY KEY (run_id, call_id),
+            UNIQUE (run_id, ordinal)
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_utility_runs (
             id TEXT PRIMARY KEY,
             caller_id TEXT NOT NULL,

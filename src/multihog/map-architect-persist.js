@@ -133,7 +133,7 @@ export function loadArchitectSites(lore, scopeId, preferredName = 'Locations') {
  * Commit only affected scoped entries. Host, child and descendant edits may
  * span books, but share one revision-checked lore transaction.
  */
-export function persistArchitectMap({
+export function prepareArchitectMap({
     lore,
     prefix,
     siteRoot,
@@ -286,16 +286,30 @@ export function persistArchitectMap({
         }
     }
     const scope = lore.getScopeState(scopeId);
-    const result = lore.commitEntries({ scopeId, mutationId: crypto.randomUUID(), operations,
-        expectedScopeRevision: scope.revision, expectedBookRevisions,
-        scopeState: { ...scope.value, campaignBooks: [...new Set([...(scope.value.campaignBooks || []), ...Object.keys(allBooks)])] } });
-    const entryId = createdRoot === null ? getEntryReference(bookName, rootEntry.uid, rootEntry)
-        : result.created.find(item => item.operationIndex === createdRoot)?.id;
     return {
         bookName,
-        entryId,
-        created: !existingAttachment,
-        existing: !!existingAttachment,
-        document: persistedDocument,
+        entryId: createdRoot === null ? getEntryReference(bookName, rootEntry.uid, rootEntry) : '$created:' + createdRoot,
+        created: !existingAttachment, existing: !!existingAttachment, document: persistedDocument,
+        loreWrite: { operations, expectedScopeRevision: scope.revision, expectedBookRevisions,
+            scopeState: { ...scope.value, campaignBooks: [...new Set([...(scope.value.campaignBooks || []), ...Object.keys(allBooks)])] } },
     };
+}
+
+
+export function resolveArchitectResult(plan, result) {
+    const saved = { ...plan };
+    delete saved.loreWrite;
+    if (saved.entryId.startsWith('$created:')) {
+        const index = Number(saved.entryId.slice('$created:'.length));
+        saved.entryId = result.created.find(item => item.operationIndex === index)?.id;
+        if (!saved.entryId) throw new Error('The committed map identity is unavailable.');
+    }
+    return saved;
+}
+
+export function persistArchitectMap(options) {
+    const plan = prepareArchitectMap(options);
+    if (!plan.loreWrite) return plan;
+    const result = options.lore.commitEntries({ ...plan.loreWrite, scopeId: options.scopeId, mutationId: crypto.randomUUID() });
+    return resolveArchitectResult(plan, result);
 }

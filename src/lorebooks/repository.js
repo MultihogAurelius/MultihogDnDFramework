@@ -664,6 +664,13 @@ export class LorebookRepository {
         };
     }
 
+    captureEntryEffects(ids) {
+        return Object.fromEntries([...new Set(ids)].map(id => {
+            const row = this.database.prepare('SELECT * FROM entries WHERE public_id = ? COLLATE NOCASE').get(id);
+            return [row?.public_id || id, this.#snapshotEntry(row)];
+        }));
+    }
+
     #snapshotBookByName(name) {
         const row = this.database.prepare(`SELECT name, metadata_json AS metadataJson, created_at AS createdAt
             FROM lorebooks WHERE name = ? COLLATE NOCASE`).get(name);

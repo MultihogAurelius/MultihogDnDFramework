@@ -1,4 +1,5 @@
 import { MultihogStateError } from './errors.js';
+import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
 import {
     composeNarratorMessages,
     redactSecrets,
@@ -50,7 +51,7 @@ function appendToolMessages(messages, call, result) {
         ...messages,
         {
             role: 'assistant',
-            content: '',
+            content: call.assistantContent || '',
             tool_calls: [{
                 id: call.id || call.name,
                 type: 'function',
@@ -93,6 +94,9 @@ export async function executeNarratorJob({
     const invoke = (name) => testHooks[name]?.();
 
     let messages = composeNarratorMessages(run.promptSnapshot);
+    for (const stored of readNarratorToolResults(repository.database, run.id)) {
+        messages = appendToolMessages(messages, stored.call, stored.result);
+    }
     if (job.payload?.clientToolResult && job.payload?.clientToolCall) {
         messages = appendToolMessages(messages, job.payload.clientToolCall, job.payload.clientToolResult);
     }
@@ -166,10 +170,12 @@ export async function executeNarratorJob({
             signal,
         };
         const pendingTools = [];
+        let assistantContent = '';
         try {
             for await (const event of provider.dispatch(request)) {
                 if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
                 if (event.type === 'delta' && event.text) {
+                    assistantContent += event.text;
                     streamed = true;
                     payload = { ...payload, mes: `${payload.mes || ''}${event.text}` };
                     pendingBytes += Buffer.byteLength(String(event.text));
@@ -202,7 +208,8 @@ export async function executeNarratorJob({
             throw new MultihogStateError('Narrator exceeded its tool-turn limit.', 'NARRATOR_TOOL_LIMIT', 502);
         }
 
-        for (const call of pendingTools) {
+        for (const [toolIndex, pending] of pendingTools.entries()) {
+            const call = { ...pending, id: pending.id || `${run.id}:${round}:${toolIndex}`, assistantContent };
             const handler = tools[call.name];
             if (!handler || typeof handler.execute !== 'function') {
                 return repository.pauseForClientTool({
@@ -211,9 +218,10 @@ export async function executeNarratorJob({
                     toolCall: { id: call.id, name: call.name, arguments: parseToolArguments(call.arguments) },
                 });
             }
-            const result = await handler.execute(parseToolArguments(call.arguments), {
-                run, job, chats, repository, lore, provider, directories, readSecret, signal,
+            const returned = await handler.execute(parseToolArguments(call.arguments), {
+                run, job, chats, repository, lore, provider, directories, readSecret, signal, toolCall: call,
             });
+            const result = commitNarratorTool(repository, { job, call, lore, renderResult: () => returned });
             signal?.throwIfAborted();
             messages = appendToolMessages(messages, call, result);
         }

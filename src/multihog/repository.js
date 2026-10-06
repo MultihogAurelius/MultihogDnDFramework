@@ -684,6 +684,7 @@ export class MultihogRepository {
         for (const row of compactable) {
             compactRun.run(row.id);
             compactJobs.run(row.id);
+            this.database.prepare('DELETE FROM multihog_narrator_tools WHERE run_id = ?').run(row.id);
         }
         return { removed: removable.length, compacted: compactable.length };
     }
@@ -1758,6 +1759,11 @@ export class MultihogRepository {
                 + coalesce(length(error_json), 0)
             ), 0) AS bytes FROM multihog_generation_runs`).get().bytes),
             generationJobs: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_jobs').get().count),
+            narratorToolRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_narrator_tools').get().count),
+            narratorToolBytes: Number(this.database.prepare(`SELECT coalesce(sum(length(CAST(call_json AS BLOB))
+                + length(CAST(result_json AS BLOB)) + coalesce(length(effects), 0)), 0) AS bytes
+                FROM multihog_narrator_tools`).get().bytes),
+            pendingNarratorEffectBytes: Number(this.database.prepare('SELECT coalesce(sum(effects_bytes), 0) AS bytes FROM multihog_narrator_tools').get().bytes),
             generationJobBytes: Number(this.database.prepare(`SELECT coalesce(sum(
                 length(dependencies_json) + length(input_revisions_json) + length(payload_json)
                 + coalesce(length(output_json), 0) + coalesce(length(error_json), 0)

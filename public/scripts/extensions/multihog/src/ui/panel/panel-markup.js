@@ -478,6 +478,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                         <button class="rpg-tracker-nav-btn" id="rpg-tracker-nav-back" title="View previous snapshot">←</button>
                         <span class="rpg-tracker-nav-label" id="rpg-tracker-nav-label">Live</span>
                         <button class="rpg-tracker-nav-btn" id="rpg-tracker-nav-fwd" title="View next snapshot">→</button>
+                        <button class="rpg-tracker-nav-btn" id="rpg-tracker-history-redo" title="Redo the last Tracker restore">↻</button>
                     </div>
                 </div>
                 <div class="flex-container gap-1 alignitemscenter rt-rng-footer-group" style="display:none;">

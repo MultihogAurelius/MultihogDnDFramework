@@ -262,6 +262,33 @@ describe('durable generation bookkeeping', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The acknowledged reply.');
     });
 
+    test('acknowledged Tracker undo restores both lore maps and history after primary corruption', async () => {
+        lore.replaceBook('Arbitrary map title', { entries: { 0: { comment: '[LOC] Mine',
+            content: '[CORE]Keep this.[/CORE]\n[MAP]\nold occupancy\n[/MAP]' } } }, { scopeId: chat.chatId });
+        for (let revision = 0; revision < 2; revision++) multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
+            component: 'tracker', expectedRevision: revision, mutationId: `history-source-${revision}`,
+            operations: [{ type: 'set', path: 'currentMemo', value: revision ? 'After' : 'Before' }] });
+        const book = lore.getBook('Arbitrary map title');
+        book.entries[0].content = '[CORE]Keep this.[/CORE]\n[MAP]\nnew occupancy\n[/MAP]';
+        lore.replaceBook('Arbitrary map title', book, { scopeId: chat.chatId, expectedRevision: lore.getBookRevision('Arbitrary map title') });
+        await maintainRecoveryBases(chats);
+        const view = multihog.listTrackerHistory(chat.chatId);
+        const request = { chatId: chat.chatId, expectedRevision: view.revision, token: view.token,
+            mutationId: 'covered-map-undo', action: 'undo' };
+        const result = multihog.changeTrackerHistory(request);
+        const before = multihog.listTrackerHistory(chat.chatId);
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable history DB');
+        recoverUserStateDatabase(directories);
+        open();
+        expect(multihog.listTrackerHistory(chat.chatId)).toEqual(before);
+        expect(multihog.changeTrackerHistory(request)).toEqual(result);
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.value.currentMemo).toBe('Before');
+        expect(lore.getBook('Arbitrary map title').entries[0].content).toContain('old occupancy');
+        expect(lore.verifySearchIndex()).toBe(true);
+        expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
     test('aborting a checkpointed run is included in corrupt-primary recovery', async () => {
         const queued = queue();
         chats.checkpointStream({ draftId: queued.draftId, expectedDraftRevision: 1,

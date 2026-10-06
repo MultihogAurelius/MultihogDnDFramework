@@ -22,6 +22,8 @@ import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
 import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
+import { captureTrackerMaps, historyChecksum, historyRows, recordTrackerHistory, replaceHistoryRows,
+    restoreTrackerMaps, storeHistoryPair } from './tracker-history.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -311,6 +313,7 @@ export class MultihogRepository {
             LEFT JOIN history_blobs map ON map.checksum = h.map_checksum
             WHERE h.campaign_key = ? ORDER BY h.position`).all(chatId);
         return {
+            historyIndex: -1,
             memoHistory: rows.map(row => this.#readHistoryBlob(row.memo_payload, row.memo_bytes, row.memo_checksum)),
             dungeonMapHistory: rows.map(row => row.map_checksum
                 ? this.#readHistoryBlob(row.map_payload, row.map_bytes, row.map_checksum) : null),
@@ -332,32 +335,65 @@ export class MultihogRepository {
     }
 
     #recordMemoHistoryWithinTransaction(chatId, priorMemo, now) {
-        const serializedMemo = serialize(priorMemo ?? '');
-        const memoChecksum = checksum(serializedMemo);
-        const mapRow = this.database.prepare(`SELECT payload FROM multihog_components
-            WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'map'`).get(chatId);
-        const mapValue = parse(mapRow?.payload, {})?.dungeonReality ?? null;
-        let mapChecksum = null;
-        this.database.prepare(`INSERT INTO history_blobs(checksum, compressed_payload, raw_bytes, created_at)
-            VALUES (?, ?, ?, ?) ON CONFLICT(checksum) DO NOTHING`)
-            .run(memoChecksum, zlib.gzipSync(serializedMemo), Buffer.byteLength(serializedMemo), now);
-        if (mapValue !== null) {
-            const serializedMap = serialize(mapValue);
-            mapChecksum = checksum(serializedMap);
-            this.database.prepare(`INSERT INTO history_blobs(checksum, compressed_payload, raw_bytes, created_at)
-                VALUES (?, ?, ?, ?) ON CONFLICT(checksum) DO NOTHING`)
-                .run(mapChecksum, zlib.gzipSync(serializedMap), Buffer.byteLength(serializedMap), now);
+        return recordTrackerHistory(this.database, chatId, priorMemo, now, this.memoHistoryRetentionBytes);
+    }
+
+    listTrackerHistory(chatId) {
+        const tracker = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
+        const undo = historyRows(this.database, chatId);
+        const redo = historyRows(this.database, chatId, true);
+        return { chatId, revision: tracker.revision, history: this.#campaignHistory(chatId), redoCount: redo.length,
+            token: historyChecksum({ chatId, revision: tracker.revision, undo, redo, maps: captureTrackerMaps(this.database, chatId) }) };
+    }
+
+    changeTrackerHistory({ chatId, expectedRevision, mutationId, token, action, index = 0 }) {
+        if (!mutationId || !token || !Number.isInteger(expectedRevision) || expectedRevision < 0
+            || !['undo', 'redo', 'clear'].includes(action) || !Number.isInteger(index) || index < 0 || index >= 10) {
+            throw new MultihogStateError('History token, revision, mutationId and a valid action are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        const existing = this.database.prepare(`SELECT memo_checksum, map_checksum, created_at FROM campaign_history
-            WHERE campaign_key = ? ORDER BY position LIMIT 9`).all(chatId);
-        this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(chatId);
-        const insert = this.database.prepare(`INSERT INTO campaign_history(
-            campaign_key, position, memo_checksum, map_checksum, created_at) VALUES (?, ?, ?, ?, ?)`);
-        insert.run(chatId, 0, memoChecksum, mapChecksum, now);
-        existing.forEach((row, index) => insert.run(chatId, index + 1,
-            row.memo_checksum, row.map_checksum, Number(row.created_at)));
-        this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(chatId);
-        pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
+        return commitGenerationMutation(this, { mutationId,
+            request: { action: `tracker-history-${action}`, chatId, expectedRevision, token, index }, apply: () => {
+                const current = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
+                if (current.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, current.revision);
+                this.#assertCampaignIdle(chatId);
+                if (this.listTrackerHistory(chatId).token !== token) {
+                    throw new MultihogStateError('Tracker history or map state changed. Reload before restoring.', 'HISTORY_CONFLICT', 409);
+                }
+                const now = Date.now();
+                if (action === 'clear') {
+                    this.#clearCampaignHistory(chatId);
+                    recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
+                        componentRevisions: { tracker: current.revision }, payload: { historyChanged: true }, now });
+                    return { chatId, revision: current.revision, loreChanged: false };
+                }
+                const redo = action === 'redo';
+                const rows = historyRows(this.database, chatId, redo);
+                const target = rows[index];
+                if (!target) throw new MultihogStateError('Tracker history step no longer exists.', 'HISTORY_NOT_FOUND', 404);
+                const read = hash => {
+                    const row = this.database.prepare('SELECT compressed_payload, raw_bytes FROM history_blobs WHERE checksum = ?').get(hash);
+                    return this.#readHistoryBlob(row?.compressed_payload, row?.raw_bytes, hash);
+                };
+                const memo = read(target.memo_checksum);
+                if (typeof memo !== 'string') throw new MultihogStateError('Invalid historical memo.', 'HISTORY_CORRUPT', 503);
+                const maps = read(target.map_checksum);
+                const live = storeHistoryPair(this.database, current.value.currentMemo ?? '', captureTrackerMaps(this.database, chatId), now);
+                const result = restoreTrackerMaps(this.database, chatId, maps, now);
+                replaceHistoryRows(this.database, chatId, rows.slice(index + 1), redo);
+                replaceHistoryRows(this.database, chatId,
+                    [...rows.slice(0, index).reverse(), live, ...historyRows(this.database, chatId, !redo)], !redo);
+                pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
+                const value = { ...current.value, currentMemo: memo, lastDelta: '', historyIndex: -1 };
+                const revision = current.revision + 1;
+                this.database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = ?, mutation_id = ?, updated_at = ?
+                    WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`)
+                    .run(serialize(value), checksum(value), revision, mutationId, now, chatId);
+                recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
+                    componentRevisions: { tracker: revision }, payload: { historyChanged: true }, now });
+                if (result.loreChanged) recordLifecycleEvent(this.database, { type: 'lore:changed', chatId, mutationId,
+                    payload: { scopeId: result.scopeId, affectedIds: result.affectedIds, action: `tracker-history-${action}` }, now });
+                return { chatId, revision, value, ...result };
+            } });
     }
 
     clearTracker({ chatId, expectedRevision, mutationId }) {
@@ -518,10 +554,11 @@ export class MultihogRepository {
             const payloadChecksum = checksum(payload);
             const revision = actualRevision + 1;
             const priorValue = parse(current?.payload, {});
+            let undoAvailable = false;
             if (scope === CAMPAIGN_SCOPE && component === MULTIHOG_COMPONENTS.TRACKER
                 && Object.hasOwn(value, 'currentMemo') && value.currentMemo !== priorValue.currentMemo
                 && priorValue.currentMemo !== undefined) {
-                this.#recordMemoHistoryWithinTransaction(scopeId, priorValue.currentMemo, now);
+                undoAvailable = this.#recordMemoHistoryWithinTransaction(scopeId, priorValue.currentMemo, now);
             }
             this.database.prepare(`INSERT INTO multihog_components(
                 scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at
@@ -549,7 +586,8 @@ export class MultihogRepository {
                     paths: operations.map(operation => operation.path), now,
                 });
             }
-            const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false };
+            const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false,
+                ...(component === MULTIHOG_COMPONENTS.TRACKER ? { undoAvailable } : {}) };
             const responseJson = serialize(response);
             this.database.prepare(`INSERT INTO multihog_mutation_receipts(
                 mutation_id, scope_type, scope_id, component_name, request_checksum,

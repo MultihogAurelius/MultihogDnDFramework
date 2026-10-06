@@ -195,7 +195,7 @@ describe('first-party Multihog state', () => {
             component: 'tracker', expectedRevision: i, mutationId: `history-${i}`,
             operations: [{ type: 'set', path: 'currentMemo', value: String(i % 2) }] });
         expect(multihog.bootstrap(chat.chatId).history.memoHistory).toHaveLength(10);
-        expect(multihog.database.prepare('SELECT count(*) AS n FROM history_blobs').get().n).toBe(2);
+        expect(multihog.database.prepare('SELECT count(*) AS n FROM history_blobs').get().n).toBe(3);
         const hash = multihog.database.prepare('SELECT memo_checksum FROM campaign_history LIMIT 1').get().memo_checksum;
         multihog.database.prepare('UPDATE history_blobs SET compressed_payload = ?, raw_bytes = ? WHERE checksum = ?')
             .run(zlib.gzipSync('"tampered"'), 10, hash);
@@ -210,6 +210,59 @@ describe('first-party Multihog state', () => {
         expect(multihog.bootstrap(chat.chatId).campaign.tracker).toMatchObject({ revision: 1, value: { currentMemo: 'Committed' } });
         multihog.testHooks = {};
         expect(multihog.commitComponent(request)).toMatchObject({ revision: 1, idempotent: true });
+    });
+
+    test('undo and redo restore memo and scoped maps together, preserve core edits, and survive restart', () => {
+        lorebooks.replaceBook('A freely named atlas', { entries: { 0: { comment: '[LOC] Harbor',
+            content: '[CORE]Original description[/CORE]\n[MAP]\nold occupancy\n[/MAP]' } } }, { scopeId: chat.chatId });
+        const id = lorebooks.catalog({ scopeId: chat.chatId })[0].id;
+        const writeMemo = (value, expectedRevision, mutationId) => multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
+            component: 'tracker', expectedRevision, mutationId, operations: [{ type: 'set', path: 'currentMemo', value }] });
+        writeMemo('Before', 0, 'map-before');
+        writeMemo('After', 1, 'map-after');
+        multihog.database.prepare('UPDATE entries SET content = ?, revision = revision + 1 WHERE public_id = ?')
+            .run('[CORE]Hand-edited description[/CORE]\n[MAP]\nnew occupancy\n[/MAP]', id);
+        const view = multihog.listTrackerHistory(chat.chatId);
+        expect(view.history.dungeonMapHistory[0].maps[0]).toMatchObject({ publicId: id, map: 'old occupancy' });
+        const request = { chatId: chat.chatId, expectedRevision: view.revision, token: view.token, mutationId: 'map-undo', action: 'undo' };
+        multihog.testHooks = { beforeCommit() { throw new Error('history rollback'); } };
+        expect(() => multihog.changeTrackerHistory(request)).toThrow('history rollback');
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.value.currentMemo).toBe('After');
+        expect(lorebooks.readEntries([id])[0].entry.content).toContain('new occupancy');
+        multihog.testHooks = {};
+        const result = multihog.changeTrackerHistory(request);
+        expect(result).toMatchObject({ revision: 3, affectedIds: [id], loreChanged: true });
+        expect(lorebooks.readEntries([id])[0].entry.content).toContain('Hand-edited description');
+        expect(lorebooks.readEntries([id])[0].entry.content).toContain('old occupancy');
+        expect(multihog.changeTrackerHistory(request)).toEqual(result);
+        expect(lorebooks.verifySearchIndex()).toBe(true);
+        lorebooks.reconcileProjections();
+        expect(lorebooks.getStatus().dirtyBooks).toBe(0);
+        multihog.close();
+        multihog = new MultihogRepository(directories.root);
+        const redoView = multihog.listTrackerHistory(chat.chatId);
+        expect(redoView.redoCount).toBe(1);
+        multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: redoView.revision, token: redoView.token,
+            mutationId: 'map-redo', action: 'redo' });
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.value.currentMemo).toBe('After');
+        expect(lorebooks.readEntries([id])[0].entry.content).toContain('new occupancy');
+        writeMemo('New timeline', 4, 'discard-redo');
+        expect(multihog.listTrackerHistory(chat.chatId).redoCount).toBe(0);
+    });
+
+    test('history inspection tokens reject intervening map edits without changing memo or consuming steps', () => {
+        for (let revision = 0; revision < 2; revision++) multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
+            component: 'tracker', expectedRevision: revision, mutationId: `token-memo-${revision}`,
+            operations: [{ type: 'set', path: 'currentMemo', value: String(revision) }] });
+        const view = multihog.listTrackerHistory(chat.chatId);
+        lorebooks.replaceBook('Not named after a chat', { entries: { 0: { comment: '[LOC] Cave',
+            content: '[MAP]\nnew map\n[/MAP]' } } }, { scopeId: chat.chatId });
+        expect(() => multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: view.revision,
+            token: view.token, mutationId: 'stale-history-token', action: 'undo' }))
+            .toThrow(expect.objectContaining({ code: 'HISTORY_CONFLICT' }));
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.value.currentMemo).toBe('1');
+        expect(multihog.listTrackerHistory(chat.chatId).history.memoHistory).toEqual(['0']);
+        expect(multihog.listTrackerHistory(chat.chatId).redoCount).toBe(0);
     });
 
     test('manages revisioned generation profiles without storing nested secrets', () => {

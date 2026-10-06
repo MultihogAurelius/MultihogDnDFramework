@@ -7,9 +7,6 @@ import {
 import {
     ensureDungeonMapHistory,
     getDungeonMapHistoryEntry,
-    recordLiveDungeonMapSnapshot,
-    sliceMemoAndMapHistory,
-    unshiftMemoAndMapHistory,
 } from '../src/state/dungeon-map-history.js';
 
 const mappedBook = {
@@ -49,24 +46,21 @@ describe('dungeon map history snapshots', () => {
     });
 
     it('keeps dungeonMapHistory aligned with memoHistory', () => {
-        const settings = { memoHistory: [], dungeonMapHistory: [], historyIndex: -1 };
+        const settings = { memoHistory: ['memo-b', 'memo-a'], dungeonMapHistory: [], historyIndex: -1 };
         const first = { bookName: 'Camp_Locations', maps: [{ uid: '0', map: 'one' }] };
         const second = { bookName: 'Camp_Locations', maps: [{ uid: '0', map: 'two' }] };
-        unshiftMemoAndMapHistory(settings, 'memo-a', first);
-        unshiftMemoAndMapHistory(settings, 'memo-b', second);
+        settings.dungeonMapHistory = [second, first];
         expect(settings.memoHistory).toEqual(['memo-b', 'memo-a']);
         expect(getDungeonMapHistoryEntry(settings, 0).maps[0].map).toBe('two');
-        sliceMemoAndMapHistory(settings, 1);
-        expect(settings.memoHistory).toEqual(['memo-a']);
-        expect(getDungeonMapHistoryEntry(settings, 0).maps[0].map).toBe('one');
+        expect(getDungeonMapHistoryEntry(settings, 1).maps[0].map).toBe('one');
     });
 
-    it('pads missing map history for legacy memo stones', () => {
+    it('pads missing map views without mutating canonical memo history', () => {
         const settings = { memoHistory: ['a', 'b'], historyIndex: 0 };
         ensureDungeonMapHistory(settings);
         expect(settings.dungeonMapHistory).toEqual([null, null]);
-        recordLiveDungeonMapSnapshot(settings, { maps: [{ uid: '0' }] });
-        expect(settings.dungeonMapHistory[0]).toEqual({ maps: [{ uid: '0' }] });
+        expect(settings.memoHistory).toEqual(['a', 'b']);
+        expect(settings.dungeonMapHistory[0]).toBeNull();
         expect(settings.dungeonMapHistory[1]).toBeNull();
     });
 });

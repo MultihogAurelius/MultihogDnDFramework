@@ -3400,7 +3400,7 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:opencommittedchat:currentChatId:reader:1",
+      "id": "runtime-state:index-js:opencommittedchat:currentChatId:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
       "enclosingName": "openCommittedChat",
@@ -3409,18 +3409,6 @@
       "feature": "Application entry: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:opencommittedchat:currentChatId:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "openCommittedChat",
-      "symbol": "currentChatId",
-      "role": "writer",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId = resolvedId;",
       "occurrenceIndex": 0
     },
     {
@@ -3448,6 +3436,18 @@
       "occurrenceIndex": 1
     },
     {
+      "id": "runtime-state:index-js:opencommittedchat:currentChatId:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "openCommittedChat",
+      "symbol": "currentChatId",
+      "role": "writer",
+      "feature": "Application entry: Loaded chat identity",
+      "owningController": "chat-session",
+      "sourceMatch": "runtimeState.currentChatId = resolvedId;",
+      "occurrenceIndex": 0
+    },
+    {
       "id": "runtime-state:index-js:opencommittedchat:hasActiveDungeonMap:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3458,6 +3458,30 @@
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
       "occurrenceIndex": 0
+    },
+    {
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "openCommittedChat",
+      "symbol": "applyServerRunSnapshot",
+      "role": "reader",
+      "sourceMatch": "runtimeState.applyServerRunSnapshot.reset();",
+      "occurrenceIndex": 0,
+      "id": "runtime-state:index-js:opencommittedchat:applyServerRunSnapshot:reader:0",
+      "feature": "Core chat session: immutable navigation and status reset",
+      "owningController": "chat-session"
+    },
+    {
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "openCommittedChat",
+      "symbol": "updateUiMemo",
+      "role": "reader",
+      "sourceMatch": "runtimeState.updateUiMemo(s.currentMemo || '')",
+      "occurrenceIndex": 0,
+      "id": "runtime-state:index-js:opencommittedchat:updateUiMemo:reader:0",
+      "feature": "Core chat session: immutable navigation and status reset",
+      "owningController": "chat-session"
     },
     {
       "id": "runtime-state:index-js:sidebarenablecheck:updateAgentPanelDisabledRef:reader:0",
@@ -3686,6 +3710,102 @@
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.stateController = null;",
       "occurrenceIndex": 1
+    },
+    {
+      "id": "runtime-state:index-js:applyservercampaignrefresh:historyViewIndex:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "applyServerCampaignRefresh",
+      "symbol": "historyViewIndex",
+      "role": "writer",
+      "feature": "Application entry: Tracker memo history cursor",
+      "owningController": "tracker-history",
+      "sourceMatch": "runtimeState.historyViewIndex = -1;",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:index-js:applyservercampaignrefresh:dungeonMapHistoryOverlay:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "applyServerCampaignRefresh",
+      "symbol": "dungeonMapHistoryOverlay",
+      "role": "writer",
+      "feature": "Application entry: History-view dungeon map overlay",
+      "owningController": "tracker-history",
+      "sourceMatch": "runtimeState.dungeonMapHistoryOverlay = null;",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:index-js:applyservercampaignrefresh:updateUiMemo:reader:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "applyServerCampaignRefresh",
+      "symbol": "updateUiMemo",
+      "role": "reader",
+      "feature": "Application entry: Write tracker memo into the UI",
+      "owningController": "state-tracker",
+      "sourceMatch": "runtimeState.updateUiMemo(s.currentMemo)",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:index-js:applyservercampaignrefresh:renderRouterUI:reader:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "applyServerCampaignRefresh",
+      "symbol": "renderRouterUI",
+      "role": "reader",
+      "feature": "Application entry: Render lorebook agent panel",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:index-js:applyservercampaignrefresh:renderRouterUI:reader:1",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "applyServerCampaignRefresh",
+      "symbol": "renderRouterUI",
+      "role": "reader",
+      "feature": "Application entry: Render lorebook agent panel",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.renderRouterUI()",
+      "occurrenceIndex": 1
+    },
+    {
+      "id": "runtime-state:index-js:applyservercampaignrefresh:refreshLorebookAgentViews:reader:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "applyServerCampaignRefresh",
+      "symbol": "refreshLorebookAgentViews",
+      "role": "reader",
+      "feature": "Application entry: Refresh lorebook agent panel views",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.refreshLorebookAgentViews()",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:index-js:(module):applyServerRunSnapshot:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "(module)",
+      "symbol": "applyServerRunSnapshot",
+      "role": "writer",
+      "feature": "Application entry: Server turn progress mirror",
+      "owningController": "state-tracker",
+      "sourceMatch": "runtimeState.applyServerRunSnapshot = createServerRunSync({",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:index-js:(module):serverAgentRunning:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "(module)",
+      "symbol": "serverAgentRunning",
+      "role": "writer",
+      "feature": "Application entry: Server-owned agent busy flag",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.serverAgentRunning = busy;",
+      "occurrenceIndex": 0
     },
     {
       "id": "runtime-state:index-js:module:runStateModelPass:writer:0",
@@ -4008,7 +4128,7 @@
       "role": "reader",
       "feature": "Application entry: Tracker memo history cursor",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex + 1)",
+      "sourceMatch": "runtimeState.historyViewIndex === -1) {",
       "occurrenceIndex": 0
     },
     {
@@ -4020,7 +4140,7 @@
       "role": "reader",
       "feature": "Application entry: Tracker memo history cursor",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex === -1 ? 0 : runtimeState.historyViewIndex + 1)",
+      "sourceMatch": "runtimeState.historyViewIndex + 1)",
       "occurrenceIndex": 1
     },
     {
@@ -4032,7 +4152,7 @@
       "role": "reader",
       "feature": "Application entry: Tracker memo history cursor",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex === -1 ? L : runtimeState.historyViewIndex);",
+      "sourceMatch": "runtimeState.historyViewIndex === -1 ? 0 : runtimeState.historyViewIndex + 1)",
       "occurrenceIndex": 2
     },
     {
@@ -4044,8 +4164,20 @@
       "role": "reader",
       "feature": "Application entry: Tracker memo history cursor",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex);",
+      "sourceMatch": "runtimeState.historyViewIndex === -1 ? L : runtimeState.historyViewIndex);",
       "occurrenceIndex": 3
+    },
+    {
+      "id": "runtime-state:index-js:navigatesnapshot:historyViewIndex:reader:4",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "navigateSnapshot",
+      "symbol": "historyViewIndex",
+      "role": "reader",
+      "feature": "Application entry: Tracker memo history cursor",
+      "owningController": "tracker-history",
+      "sourceMatch": "runtimeState.historyViewIndex);",
+      "occurrenceIndex": 4
     },
     {
       "id": "runtime-state:index-js:navigatesnapshot:historyViewIndex:writer:0",
@@ -4060,18 +4192,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:applydungeonmapforhistoryview:historyViewIndex:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyDungeonMapForHistoryView",
-      "symbol": "historyViewIndex",
-      "role": "reader",
-      "feature": "Application entry: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex === -1) {",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:applydungeonmapforhistoryview:dungeonMapHistoryOverlay:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -4080,56 +4200,20 @@
       "role": "writer",
       "feature": "Application entry: History-view dungeon map overlay",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.dungeonMapHistoryOverlay = null;",
+      "sourceMatch": "runtimeState.dungeonMapHistoryOverlay = runtimeState.historyViewIndex === -1",
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:applydungeonmapforhistoryview:liveDungeonMapBackup:reader:0",
+      "id": "runtime-state:index-js:applydungeonmapforhistoryview:historyViewIndex:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
       "enclosingName": "applyDungeonMapForHistoryView",
-      "symbol": "liveDungeonMapBackup",
+      "symbol": "historyViewIndex",
       "role": "reader",
-      "feature": "Application entry: Live dungeon map backup while browsing history",
+      "feature": "Application entry: Tracker memo history cursor",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.liveDungeonMapBackup;",
+      "sourceMatch": "runtimeState.historyViewIndex === -1",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:applydungeonmapforhistoryview:liveDungeonMapBackup:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyDungeonMapForHistoryView",
-      "symbol": "liveDungeonMapBackup",
-      "role": "writer",
-      "feature": "Application entry: Live dungeon map backup while browsing history",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.liveDungeonMapBackup = null;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:applydungeonmapforhistoryview:liveDungeonMapBackup:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyDungeonMapForHistoryView",
-      "symbol": "liveDungeonMapBackup",
-      "role": "reader",
-      "feature": "Application entry: Live dungeon map backup while browsing history",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.liveDungeonMapBackup) {",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:applydungeonmapforhistoryview:liveDungeonMapBackup:writer:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyDungeonMapForHistoryView",
-      "symbol": "liveDungeonMapBackup",
-      "role": "writer",
-      "feature": "Application entry: Live dungeon map backup while browsing history",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.liveDungeonMapBackup = await captureActiveDungeonMapHistory();",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:index-js:applydungeonmapforhistoryview:historyViewIndex:reader:1",
@@ -4141,18 +4225,6 @@
       "feature": "Application entry: Tracker memo history cursor",
       "owningController": "tracker-history",
       "sourceMatch": "runtimeState.historyViewIndex);",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:applydungeonmapforhistoryview:dungeonMapHistoryOverlay:writer:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyDungeonMapForHistoryView",
-      "symbol": "dungeonMapHistoryOverlay",
-      "role": "writer",
-      "feature": "Application entry: History-view dungeon map overlay",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.dungeonMapHistoryOverlay = overlay;",
       "occurrenceIndex": 1
     },
     {
@@ -4333,6 +4405,18 @@
       "feature": "Application entry: Tracker memo history cursor",
       "owningController": "tracker-history",
       "sourceMatch": "runtimeState.historyViewIndex !== -1) return;",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:index-js:playbtn:serverAgentRunning:reader:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/index.js",
+      "enclosingName": "playBtn",
+      "symbol": "serverAgentRunning",
+      "role": "reader",
+      "feature": "Application entry: Server-owned agent busy flag",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.serverAgentRunning;",
       "occurrenceIndex": 0
     },
     {
@@ -5344,6 +5428,30 @@
       "occurrenceIndex": 0
     },
     {
+      "id": "runtime-state:src-app-runtime-state-js:declaration:serverAgentRunning:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
+      "enclosingName": "(declaration)",
+      "symbol": "serverAgentRunning",
+      "role": "writer",
+      "feature": "Runtime state declarations: Server-owned agent busy flag",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "serverAgentRunning:",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:src-app-runtime-state-js:declaration:applyServerRunSnapshot:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
+      "enclosingName": "(declaration)",
+      "symbol": "applyServerRunSnapshot",
+      "role": "writer",
+      "feature": "Runtime state declarations: Server turn progress mirror",
+      "owningController": "state-tracker",
+      "sourceMatch": "applyServerRunSnapshot:",
+      "occurrenceIndex": 0
+    },
+    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:currentChatId:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -5377,18 +5485,6 @@
       "feature": "Runtime state declarations: History-view dungeon map overlay",
       "owningController": "tracker-history",
       "sourceMatch": "dungeonMapHistoryOverlay:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:liveDungeonMapBackup:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "liveDungeonMapBackup",
-      "role": "writer",
-      "feature": "Runtime state declarations: Live dungeon map backup while browsing history",
-      "owningController": "tracker-history",
-      "sourceMatch": "liveDungeonMapBackup:",
       "occurrenceIndex": 0
     },
     {
@@ -6556,18 +6652,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:openPcDetail:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "prefix",
-      "symbol": "openPcDetail",
-      "role": "writer",
-      "feature": "Tracker panel builder: Open PC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openPcDetail = openPcPopup;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:currentChatId:reader:1",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -6578,6 +6662,18 @@
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId;",
       "occurrenceIndex": 1
+    },
+    {
+      "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:openPcDetail:writer:0",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
+      "enclosingName": "prefix",
+      "symbol": "openPcDetail",
+      "role": "writer",
+      "feature": "Tracker panel builder: Open PC detail callback",
+      "owningController": "tracker-panel",
+      "sourceMatch": "runtimeState.openPcDetail = openPcPopup;",
+      "occurrenceIndex": 0
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:openNpcDetail:writer:0",
@@ -6904,54 +7000,6 @@
       "occurrenceIndex": 2
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "historyViewIndex",
-      "role": "reader",
-      "feature": "Tracker panel builder: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex === -1) return;",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "historyViewIndex",
-      "role": "reader",
-      "feature": "Tracker panel builder: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex];",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "historyViewIndex",
-      "role": "reader",
-      "feature": "Tracker panel builder: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex);",
-      "occurrenceIndex": 3
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:4",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "historyViewIndex",
-      "role": "reader",
-      "feature": "Tracker panel builder: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex;",
-      "occurrenceIndex": 4
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -6976,16 +7024,40 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:liveDungeonMapBackup:writer:0",
+      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:1",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
       "enclosingName": "createPanel",
-      "symbol": "liveDungeonMapBackup",
-      "role": "writer",
-      "feature": "Tracker panel builder: Live dungeon map backup while browsing history",
+      "symbol": "historyViewIndex",
+      "role": "reader",
+      "feature": "Tracker panel builder: Tracker memo history cursor",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.liveDungeonMapBackup = null;",
-      "occurrenceIndex": 0
+      "sourceMatch": "runtimeState.historyViewIndex === -1) return;",
+      "occurrenceIndex": 1
+    },
+    {
+      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:2",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
+      "enclosingName": "createPanel",
+      "symbol": "historyViewIndex",
+      "role": "reader",
+      "feature": "Tracker panel builder: Tracker memo history cursor",
+      "owningController": "tracker-history",
+      "sourceMatch": "runtimeState.historyViewIndex] === undefined) return;",
+      "occurrenceIndex": 2
+    },
+    {
+      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:3",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
+      "enclosingName": "createPanel",
+      "symbol": "historyViewIndex",
+      "role": "reader",
+      "feature": "Tracker panel builder: Tracker memo history cursor",
+      "owningController": "tracker-history",
+      "sourceMatch": "runtimeState.historyViewIndex)) return;",
+      "occurrenceIndex": 3
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:writer:1",
@@ -6998,6 +7070,30 @@
       "owningController": "tracker-history",
       "sourceMatch": "runtimeState.historyViewIndex = -1;",
       "occurrenceIndex": 1
+    },
+    {
+      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:dungeonMapHistoryOverlay:writer:1",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
+      "enclosingName": "createPanel",
+      "symbol": "dungeonMapHistoryOverlay",
+      "role": "writer",
+      "feature": "Tracker panel builder: History-view dungeon map overlay",
+      "owningController": "tracker-history",
+      "sourceMatch": "runtimeState.dungeonMapHistoryOverlay = null;",
+      "occurrenceIndex": 1
+    },
+    {
+      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:writer:2",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
+      "enclosingName": "createPanel",
+      "symbol": "historyViewIndex",
+      "role": "writer",
+      "feature": "Tracker panel builder: Tracker memo history cursor",
+      "owningController": "tracker-history",
+      "sourceMatch": "runtimeState.historyViewIndex = -1;",
+      "occurrenceIndex": 2
     },
     {
       "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateAgentMapEvolutionStatusRef:writer:0",
@@ -7576,138 +7672,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:historyViewIndex:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "historyViewIndex",
-      "role": "writer",
-      "feature": "Application entry: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex = -1;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:dungeonMapHistoryOverlay:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "dungeonMapHistoryOverlay",
-      "role": "writer",
-      "feature": "Application entry: History-view dungeon map overlay",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.dungeonMapHistoryOverlay = null;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:updateUiMemo:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "updateUiMemo",
-      "role": "reader",
-      "feature": "Application entry: Write tracker memo into the UI",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.updateUiMemo(s.currentMemo)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Application entry: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Application entry: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:refreshLorebookAgentViews:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "refreshLorebookAgentViews",
-      "role": "reader",
-      "feature": "Application entry: Refresh lorebook agent panel views",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshLorebookAgentViews()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:(module):applyServerRunSnapshot:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "applyServerRunSnapshot",
-      "role": "writer",
-      "feature": "Application entry: Server turn progress mirror",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.applyServerRunSnapshot = createServerRunSync({",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:(module):serverAgentRunning:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "serverAgentRunning",
-      "role": "writer",
-      "feature": "Application entry: Server-owned agent busy flag",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.serverAgentRunning = busy;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:playbtn:serverAgentRunning:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "playBtn",
-      "symbol": "serverAgentRunning",
-      "role": "reader",
-      "feature": "Application entry: Server-owned agent busy flag",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.serverAgentRunning;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:serverAgentRunning:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "serverAgentRunning",
-      "role": "writer",
-      "feature": "Runtime state declarations: Server-owned agent busy flag",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "serverAgentRunning:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:applyServerRunSnapshot:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "applyServerRunSnapshot",
-      "role": "writer",
-      "feature": "Runtime state declarations: Server turn progress mirror",
-      "owningController": "state-tracker",
-      "sourceMatch": "applyServerRunSnapshot:",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:public-scripts-multihog-runtime-js:syncfirstpartyserverrun:applyServerRunSnapshot:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/multihog/runtime.js",
@@ -7718,30 +7682,6 @@
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.applyServerRunSnapshot?.(run))",
       "occurrenceIndex": 0
-    },
-    {
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "openCommittedChat",
-      "symbol": "applyServerRunSnapshot",
-      "role": "reader",
-      "sourceMatch": "runtimeState.applyServerRunSnapshot.reset();",
-      "occurrenceIndex": 0,
-      "id": "runtime-state:index-js:opencommittedchat:applyServerRunSnapshot:reader:0",
-      "feature": "Core chat session: immutable navigation and status reset",
-      "owningController": "chat-session"
-    },
-    {
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "openCommittedChat",
-      "symbol": "updateUiMemo",
-      "role": "reader",
-      "sourceMatch": "runtimeState.updateUiMemo(s.currentMemo || '')",
-      "occurrenceIndex": 0,
-      "id": "runtime-state:index-js:opencommittedchat:updateUiMemo:reader:0",
-      "feature": "Core chat session: immutable navigation and status reset",
-      "owningController": "chat-session"
     }
   ]
 }

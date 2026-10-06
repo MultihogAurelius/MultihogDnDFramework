@@ -11,7 +11,6 @@ export const runtimeState = {
     currentChatId: null,
     historyViewIndex: -1,
     dungeonMapHistoryOverlay: null,
-    liveDungeonMapBackup: null,
     renderedViewActive: false,
     renderRouterUI: null,
     runStateModelPass: null,

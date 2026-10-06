@@ -6,6 +6,7 @@ import express from 'express';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from '../multihog/errors.js';
+import { getLorebookRepository } from '../lorebooks/registry.js';
 import { abortImageGeneration, abortUtilityGeneration, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
 export const router = express.Router();
@@ -39,6 +40,24 @@ router.post('/bootstrap', (request, response) => {
 router.post('/tracker/clear', (request, response) => {
     try { response.json(repositoryFor(request).clearTracker(request.body || {})); }
     catch (error) { sendError(response, error); }
+});
+
+router.post('/tracker/history/list', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).listTrackerHistory(String(request.body?.chatId || ''))); }
+    catch (error) { sendError(response, error); }
+});
+
+for (const action of ['undo', 'redo', 'clear']) router.post(`/tracker/history/${action}`, (request, response) => {
+    try {
+        const result = repositoryFor(request).changeTrackerHistory({ ...request.body, action });
+        let projection = null;
+        if (result.loreChanged) {
+            const lorebooks = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+            lorebooks.reconcileProjections();
+            projection = lorebooks.getStatus();
+        }
+        response.json({ ...result, projection });
+    } catch (error) { sendError(response, error); }
 });
 
 router.post('/configuration/reset', (request, response) => {

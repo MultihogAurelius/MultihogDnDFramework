@@ -18,7 +18,7 @@ import { unregisterLogQuestTool, checkQuestDeadlines } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
-import { runRouterPass, rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, captureActiveDungeonMapHistory, restoreActiveDungeonMapHistory, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, persistLorebookScopeState } from './router.js';
+import { runRouterPass, rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, persistLorebookScopeState } from './router.js';
 import { isMapUpdaterRunning, runMapUpdaterPass, stopMapUpdaterPass } from './map-updater.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSite, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
@@ -74,15 +74,13 @@ import {
     getBootstrapEventCursor,
     resetLoadedStateToFactory,
     clearTrackerDocument,
+    refreshTrackerHistory,
 } from './src/state/sqlite-state-store.js';
 import { createServerRunSync } from './src/features/generation/server-run-sync.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import {
-    ensureDungeonMapHistory,
     getDungeonMapHistoryEntry,
-    sliceMemoAndMapHistory,
-    unshiftMemoAndMapHistory,
 } from './src/state/dungeon-map-history.js';
 import { canCommitPassForChat } from './src/state/pass-affinity.js';
 import { createPanel as buildPanel } from './src/ui/panel/panel-builder.js';
@@ -2101,26 +2099,13 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
         // ── Per-chunk commit helper ──
         // Treats each chunk result as a full "turn": commits to settings, archives history,
         // updates UI, and saves — so the next chunk sees the committed state.
-        async function commitChunkResult(merged, previousMemoSnapshot, mapSnapshot = null) {
+        async function commitChunkResult(merged, previousMemoSnapshot) {
             if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
                 return null;
             }
             const delta = computeDelta(previousMemoSnapshot, merged);
 
-            // Linear Stone History Logic
-            if (settings.historyIndex !== undefined && settings.historyIndex !== -1) {
-                if (settings.debugMode) console.log(`[RPG Tracker] Splicing history at index ${settings.historyIndex} due to new update.`);
-                sliceMemoAndMapHistory(settings, settings.historyIndex);
-            }
-            ensureDungeonMapHistory(settings);
-            if (settings.memoHistory[0] !== previousMemoSnapshot) {
-                const previousMap = settings.historyIndex === 0
-                    ? (settings.dungeonMapHistory[0] ?? mapSnapshot)
-                    : mapSnapshot;
-                unshiftMemoAndMapHistory(settings, previousMemoSnapshot, previousMap);
-            }
-            unshiftMemoAndMapHistory(settings, merged, mapSnapshot);
-            settings.historyIndex = 0;
+            settings.historyIndex = -1;
             runtimeState.historyViewIndex = -1;
             runtimeState.dungeonMapHistoryOverlay = null;
 
@@ -2217,13 +2202,12 @@ async function runStateModelPass(narrativeOutput, isFullContext = false, overrid
                 }
 
                 // ── FULL COMMIT: treat this chunk as a completed turn ──
-                const mapSnapshot = await captureActiveDungeonMapHistory();
                 if (signal.aborted) break;
                 if (!canCommitPassForChat(passChatId, runtimeState.currentChatId)) {
                     abandonedForChatSwitch = true;
                     break;
                 }
-                lastDelta = await commitChunkResult(merged, memoBeforeThisChunk, mapSnapshot);
+                lastDelta = await commitChunkResult(merged, memoBeforeThisChunk);
                 if (lastDelta == null) {
                     abandonedForChatSwitch = true;
                     break;
@@ -2591,11 +2575,6 @@ export async function sendDirectPrompt(message, options = {}) {
                 const delta = computeDelta(sanitizedCurrentFull, merged);
                 settings.lastDelta = delta;
 
-                // Linear Stone History Logic
-                if (settings.historyIndex !== undefined && settings.historyIndex !== -1) {
-                    sliceMemoAndMapHistory(settings, settings.historyIndex);
-                }
-                const mapSnapshot = await captureActiveDungeonMapHistory();
                 if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
                     broadcastStateTrackerStep('error', signal.aborted ? 'Stopped by user.' : 'Stopped because the active chat changed.');
                     return {
@@ -2605,15 +2584,7 @@ export async function sendDirectPrompt(message, options = {}) {
                         message: signal.aborted ? 'State Tracker command was cancelled.' : 'Active chat changed; State Tracker commit was skipped.',
                     };
                 }
-                ensureDungeonMapHistory(settings);
-                if (settings.memoHistory[0] !== sanitizedCurrentFull) {
-                    const previousMap = settings.historyIndex === 0
-                        ? (settings.dungeonMapHistory[0] ?? mapSnapshot)
-                        : mapSnapshot;
-                    unshiftMemoAndMapHistory(settings, sanitizedCurrentFull, previousMap);
-                }
-                unshiftMemoAndMapHistory(settings, merged, mapSnapshot);
-                settings.historyIndex = 0;
+                settings.historyIndex = -1;
                 runtimeState.historyViewIndex = -1;
                 runtimeState.dungeonMapHistoryOverlay = null;
 
@@ -3895,7 +3866,6 @@ function createPanel() {
         buildNpcInstruction,
         canResizePanels,
         captureRouterLoreState,
-        restoreActiveDungeonMapHistory,
         checkAndTriggerAutoGenerations,
         clampFloatingPanelToViewport,
         resolveViewportClampedGeometry,
@@ -3993,7 +3963,11 @@ function createPanel() {
     });
 }
 
-function navigateSnapshot(direction) {
+async function navigateSnapshot(direction) {
+    if (runtimeState.historyViewIndex === -1) {
+        try { await refreshTrackerHistory(); }
+        catch (error) { toastr.error(error.message || 'History unavailable.', 'Multihog'); return; }
+    }
     const s = getSettings();
     const L = s.historyIndex === undefined ? -1 : s.historyIndex;
     const maxIndex = s.memoHistory.length - 1;
@@ -4013,36 +3987,13 @@ function navigateSnapshot(direction) {
         : (pos === L ? -1 : pos);
 
     syncMemoView();
-    void applyDungeonMapForHistoryView();
+    applyDungeonMapForHistoryView();
 }
 
-async function applyDungeonMapForHistoryView() {
+function applyDungeonMapForHistoryView() {
     const s = getSettings();
-    if (runtimeState.historyViewIndex === -1) {
-        runtimeState.dungeonMapHistoryOverlay = null;
-        const liveMap = runtimeState.liveDungeonMapBackup;
-        runtimeState.liveDungeonMapBackup = null;
-        if (liveMap) {
-            try { await restoreActiveDungeonMapHistory(liveMap); } catch (error) {
-                console.warn('[RPG Tracker] Could not restore live dungeon map occupancy:', error);
-            }
-        }
-        return;
-    }
-    if (!runtimeState.liveDungeonMapBackup) {
-        try {
-            runtimeState.liveDungeonMapBackup = await captureActiveDungeonMapHistory();
-        } catch (error) {
-            console.warn('[RPG Tracker] Could not snapshot live dungeon map occupancy:', error);
-        }
-    }
-    const overlay = getDungeonMapHistoryEntry(s, runtimeState.historyViewIndex);
-    runtimeState.dungeonMapHistoryOverlay = overlay;
-    if (overlay) {
-        try { await restoreActiveDungeonMapHistory(overlay); } catch (error) {
-            console.warn('[RPG Tracker] Could not roll dungeon map occupancy back to this snapshot:', error);
-        }
-    }
+    runtimeState.dungeonMapHistoryOverlay = runtimeState.historyViewIndex === -1
+        ? null : getDungeonMapHistoryEntry(s, runtimeState.historyViewIndex);
 }
 
 /** CSS class suffixes for each day/night phase (paired with rt-phase-* on panels). */

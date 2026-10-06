@@ -56,11 +56,8 @@ import {
     resolveCurrentMapPlacement,
     serializeDungeonMapDocument,
     stripDungeonMapSection,
-    collectDungeonMapHistorySnapshot,
-    applyDungeonMapHistorySnapshotToBook,
     DUNGEON_MAP_OPERATION_IDS_KEY,
 } from './dungeon-reality.js';
-import { recordLiveDungeonMapSnapshot } from './src/state/dungeon-map-history.js';
 import { buildHostedPeerSitePath, ensureHostCoreMirror, MAX_HOSTED_MAP_DEPTH, promoteHostedPeerAsset, reparentHostedLocationEntries, stampHostedPeerDocument } from './map-hosting.js';
 import { clearEvolutionHistoryForSite, setSiteEvolutionIntervalOverride } from './map-evolution-lib.js';
 import {
@@ -594,7 +591,6 @@ export async function syncDungeonMapsToLocationLorebook(chat, { capture = true }
 
     if (changed) {
         await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Dungeon map persistence');
-        recordLiveDungeonMapSnapshot(getSettings(), collectDungeonMapHistorySnapshot(bookData.entries, bookName));
         document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     }
 
@@ -831,7 +827,6 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
     rootEntry.disable = true;
     const savedBook = await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Map Architect persistence');
     rootEntry = savedBook.entries[rootEntry.uid];
-    recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(savedBook.entries, bookName));
 
     const chatId = getRouterChatId(ctx);
     if (chatId) {
@@ -895,7 +890,6 @@ export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
 
     const savedBook = await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Manual map JSON edit');
     const savedRootEntry = savedBook.entries[rootEntry.uid];
-    recordLiveDungeonMapSnapshot(settings, collectDungeonMapHistorySnapshot(savedBook.entries, bookName));
 
     const chatId = getRouterChatId(ctx);
     if (chatId) {
@@ -951,10 +945,6 @@ export async function deleteDungeonMapFromLocationEntry(id) {
     rootEntry.disable = false;
 
     await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Dungeon map removal');
-    recordLiveDungeonMapSnapshot(
-        getSettings(),
-        collectDungeonMapHistorySnapshot(bookData.entries, bookName) || { bookName, maps: [] },
-    );
 
     const settings = getSettings();
     const siteKey = normalizeDungeonLabel(siteRoot);
@@ -998,28 +988,6 @@ export async function deleteDungeonMapFromLocationEntry(id) {
 /** Captures the complete current campaign state for lossless redo. */
 export async function captureRouterLoreState() {
     return listLorebookHistory(ensureLorebookScopeId());
-}
-
-/** Snapshot every attached [MAP] in the campaign Locations book. */
-export async function captureActiveDungeonMapHistory(ctx = SillyTavern.getContext()) {
-    const prefix = getLivePrefix();
-    if (!prefix) return null;
-    const bookName = `${prefix}_Locations`;
-    if (!await isWorldInfoBookKnown(bookName, ctx)) return null;
-    const book = await loadWorldInfoFresh(bookName, ctx);
-    if (!book?.entries) return null;
-    return collectDungeonMapHistorySnapshot(book.entries, bookName);
-}
-
-/** Persist a memo-history map snapshot onto the live Locations lorebook. */
-export async function restoreActiveDungeonMapHistory(snapshot, ctx = SillyTavern.getContext()) {
-    if (!snapshot?.maps?.length || !snapshot.bookName) return false;
-    const book = await loadWorldInfoFresh(snapshot.bookName, ctx);
-    if (!book?.entries) return false;
-    if (!applyDungeonMapHistorySnapshotToBook(book, snapshot)) return false;
-    await saveWorldInfoSnapshot(snapshot.bookName, book, ctx, 'Dungeon map history restore');
-    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'map-history-restore' } }));
-    return true;
 }
 
 /** Load the Locations book plus the active mapped-site context, if any. */
@@ -1301,7 +1269,6 @@ export async function applyDungeonMapCommit(transaction, expectedContext, allBoo
     rootEntry.disable = true;
     await saveWorldInfoSnapshot(expectedContext.bookName, freshBook, ctx, 'Dungeon map transaction');
     allBooks[expectedContext.bookName] = freshBook;
-    recordLiveDungeonMapSnapshot(getSettings(), collectDungeonMapHistorySnapshot(freshBook.entries, expectedContext.bookName));
     document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     return { ...applied, document: undefined };
 }

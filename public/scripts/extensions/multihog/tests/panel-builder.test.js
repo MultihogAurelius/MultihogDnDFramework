@@ -31,7 +31,7 @@ describe('panel builder', () => {
             "persistOwnedFields(['npcLibrary'], 'NPC library')",
             "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
             "'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView'",
-            "persistOwnedFieldsNow(['currentMemo', 'historyIndex'], 'Tracker history')",
+            'await restoreTrackerHistory(runtimeState.historyViewIndex)',
             'await clearTrackerDocument();',
         ]) {
             expect(source).toContain(call);
@@ -43,11 +43,12 @@ describe('panel builder', () => {
         expect(source).toContain('applyLocationImageSetting(updS, newLocImages);');
         expect(source).toContain('await persistLorebookScopeState();');
         expect(source).toContain("localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));");
-        expect(source).toContain('s.currentMemo = snapshot;');
+        expect(source).not.toContain('s.currentMemo = snapshot;');
         expect(source).not.toContain('clearMemoAndMapHistory(settings);');
-        const history = source.slice(source.indexOf('s.currentMemo = snapshot;'), source.indexOf('bindAdventureCompanion'));
+        const history = source.slice(source.indexOf('// Restore via label click'), source.indexOf('// Clear memo button'));
         expect(history).not.toContain('saveChatState');
         expect(history).not.toContain('saveSettings');
+        expect(history).not.toContain('restoreActiveDungeonMapHistory');
     });
 
     it('loads independently from the application entry point', () => {
@@ -149,7 +150,11 @@ describe('panel builder', () => {
         const immersion = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
         expect(immersion).toContain('playerFacing: !isDungeonMapRevealAll()');
         expect(indexSource).toContain('applyDungeonMapForHistoryView');
-        expect(indexSource).toContain('captureActiveDungeonMapHistory');
+        expect(indexSource).toContain('await refreshTrackerHistory();');
+        const view = indexSource.slice(indexSource.indexOf('function applyDungeonMapForHistoryView()'),
+            indexSource.indexOf('/** CSS class suffixes'));
+        expect(view).not.toMatch(/restoreActiveDungeonMapHistory|saveWorldInfoSnapshot|fetch\(/);
+        expect(indexSource).not.toContain('liveDungeonMapBackup');
     });
 
     it('opens a knowledge-filtered site inspector from Visuals/Map', () => {

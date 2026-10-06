@@ -54,6 +54,7 @@ let dirty = false;
 let failed = null;
 let revisionConflict = null;
 let bootstrapEventCursor = 0;
+let trackerHistoryView = null;
 let campaignLoadEpoch = 0;
 let statusListener = () => {};
 const managedMedia = new Map();
@@ -413,6 +414,7 @@ async function cleanupRetiredBrowserAuthorities() {
 }
 
 export async function initializeSqliteStateStore(options) {
+    trackerHistoryView = null;
     statusListener = options.onStatus || (() => {});
     const requestedChatId = String(options.chatId || '');
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: requestedChatId });
@@ -827,6 +829,63 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     }
     notifyManagedMainChanged();
     return Object.values(data.campaign || {}).some(document => Number(document?.revision || 0) > 0);
+}
+
+/** History is a read-only view of bounded SQLite rows, never a browser undo authority. */
+export async function refreshTrackerHistory(chatId = activeCampaignId) {
+    const id = String(chatId || '');
+    const epoch = campaignLoadEpoch;
+    await flushStateSaves();
+    const response = await appStateClient.post('/api/multihog/tracker/history/list', { chatId: id });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Tracker history could not be loaded.');
+    if (id !== activeCampaignId || epoch !== campaignLoadEpoch
+        || Number(result.revision) !== Number(campaignRevisions.get('tracker') || 0)) {
+        throw new Error('The campaign changed while loading history. Reload before restoring.');
+    }
+    trackerHistoryView = { chatId: id, epoch, revision: result.revision, token: result.token };
+    Object.assign(runtimeSettings, clone(result.history), { historyIndex: -1 });
+    return result;
+}
+
+export async function restoreTrackerHistory(index, action = 'undo') {
+    const view = trackerHistoryView;
+    if (!view || view.chatId !== activeCampaignId || view.epoch !== campaignLoadEpoch) throw new Error('Reload Tracker history before restoring.');
+    await flushStateSaves();
+    if (view.chatId !== activeCampaignId || view.epoch !== campaignLoadEpoch
+        || Number(campaignRevisions.get('tracker') || 0) !== view.revision) {
+        throw new Error('The live Tracker changed. Reload history before restoring.');
+    }
+    const queueKey = `${view.chatId}\u0000tracker`;
+    const prior = campaignQueues.get(queueKey) || Promise.resolve();
+    const queued = prior.then(async () => {
+        if (view.chatId !== activeCampaignId || view.epoch !== campaignLoadEpoch
+            || Number(campaignRevisions.get('tracker') || 0) !== view.revision) {
+            throw new Error('The live Tracker changed. Reload history before restoring.');
+        }
+        const before = clone(campaignValues.tracker || {});
+        const result = await postOperations(`/api/multihog/tracker/history/${action}`, [], view.revision,
+            { chatId: view.chatId, token: view.token, index });
+        if (activeCampaignId !== view.chatId || view.epoch !== campaignLoadEpoch) return false;
+        campaignRevisions.set('tracker', Number(result.revision));
+        campaignValues.tracker = clone(result.value);
+        // Keep edits typed while the restore was in flight. Their queued write
+        // follows this acknowledgement and uses the newly committed revision.
+        for (const [key, value] of Object.entries(result.value)) {
+            if (JSON.stringify(runtimeSettings[key]) === JSON.stringify(before[key])) runtimeSettings[key] = clone(value);
+        }
+        return true;
+    });
+    campaignQueues.set(queueKey, queued);
+    if (!await queued) return false;
+    await refreshTrackerHistory(view.chatId);
+    return true;
+}
+
+export async function redoTrackerHistory() {
+    const view = await refreshTrackerHistory();
+    if (!view.redoCount) return false;
+    return restoreTrackerHistory(0, 'redo');
 }
 
 /**

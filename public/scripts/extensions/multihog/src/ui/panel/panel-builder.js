@@ -23,8 +23,7 @@ import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
-import { getDungeonMapHistoryEntry } from '../../state/dungeon-map-history.js';
-import { clearTrackerDocument, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced } from '../../state/sqlite-state-store.js';
+import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced } from '../../state/sqlite-state-store.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName, getNpcLibrary, sanitizeNpcLibraryRecords } from '../../../npc-library-lib.js';
@@ -641,7 +640,6 @@ export function createPanel(dependencies) {
         buildNpcInstruction,
         canResizePanels,
         captureRouterLoreState,
-        restoreActiveDungeonMapHistory,
         checkAndTriggerAutoGenerations,
         clampFloatingPanelToViewport,
         resolveViewportClampedGeometry,
@@ -6842,6 +6840,15 @@ ${namingRule}`;
     // Snapshot navigation
     panel.querySelector('#rpg-tracker-nav-back').addEventListener('click', () => navigateSnapshot(1));
     panel.querySelector('#rpg-tracker-nav-fwd').addEventListener('click', () => navigateSnapshot(-1));
+    panel.querySelector('#rpg-tracker-history-redo').addEventListener('click', async () => {
+        try {
+            if (!await redoTrackerHistory()) { toastr.info('Nothing to redo.', 'Tracker'); return; }
+            runtimeState.historyViewIndex = -1;
+            runtimeState.dungeonMapHistoryOverlay = null;
+            syncMemoView();
+            toastr.success('Tracker restore redone.', 'Tracker');
+        } catch (error) { toastr.error(error.message || 'Redo failed.', 'Multihog'); }
+    });
 
     // Footer Expand/Collapse (Mobile)
     panel.querySelector('#rt-footer-expand-btn').addEventListener('click', () => {
@@ -6863,26 +6870,17 @@ ${namingRule}`;
     panel.querySelector('#rpg-tracker-nav-label').addEventListener('click', async () => {
         const s = getSettings();
         if (runtimeState.historyViewIndex === -1) return;
-        const snapshot = s.memoHistory[runtimeState.historyViewIndex];
-        if (snapshot === undefined) return;
-        const mapSnapshot = getDungeonMapHistoryEntry(s, runtimeState.historyViewIndex);
-
-        // Simply move the live pointer to this snapshot.
-        // The history already contains all states — no need to archive currentMemo here.
-        // Direct Prompt and runStateModelPass handle archiving when they produce new states.
-        s.currentMemo = snapshot;
-        s.historyIndex = runtimeState.historyViewIndex;
+        if (s.memoHistory[runtimeState.historyViewIndex] === undefined) return;
+        try {
+            if (!await restoreTrackerHistory(runtimeState.historyViewIndex)) return;
+        } catch (error) {
+            toastr.error(error.message || 'History was not restored.', 'Multihog');
+            return;
+        }
         runtimeState.historyViewIndex = -1;
         runtimeState.dungeonMapHistoryOverlay = null;
-        runtimeState.liveDungeonMapBackup = null;
-        const saved = await persistOwnedFieldsNow(['currentMemo', 'historyIndex'], 'Tracker history');
         syncMemoView();
-        if (mapSnapshot && typeof restoreActiveDungeonMapHistory === 'function') {
-            void restoreActiveDungeonMapHistory(mapSnapshot).then(ok => {
-                if (!ok) console.warn('[RPG Tracker] Could not restore dungeon map occupancy for this snapshot.');
-            });
-        }
-        if (saved) toastr['success']('Historical state restored as LIVE.', 'RPG Tracker');
+        toastr['success']('Historical state restored as LIVE.', 'RPG Tracker');
     });
 
     // Clear memo button

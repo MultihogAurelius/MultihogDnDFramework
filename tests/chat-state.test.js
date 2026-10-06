@@ -300,8 +300,11 @@ describe('SQLite chat authority', () => {
 
         expect(result).toMatchObject({ chatId: targetId, parentChatId: source.chatId, lorebookScopeId: targetId });
         expect(targetCampaign['campaign-config'].value.lorebookScopeId).toBe(targetId);
-        expect(targetScope.activeRouterKeys[0]).toBe(sourceEntry);
-        expect(targetCampaign.tracker.value.npcRelationshipValues).toHaveProperty(sourceEntry);
+        const targetEntry = result.entryIdMap[sourceEntry];
+        expect(targetEntry).toMatch(/^NPC:/);
+        expect(targetEntry).not.toBe(sourceEntry);
+        expect(targetScope.activeRouterKeys[0]).toBe(targetEntry);
+        expect(targetCampaign.tracker.value.npcRelationshipValues).toHaveProperty(targetEntry);
         expect(lore.catalog({ scopeId: targetId })).toHaveLength(1);
         expect(lore.getScopeState(sourceScope).value.activeRouterKeys).toEqual([sourceEntry]);
     });

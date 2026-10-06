@@ -91,6 +91,7 @@ app.use('/scripts', express.static(path.join(workspace, 'public/scripts')));
 app.get('/fixture/load', (request, response) => {
     const id = fixtures.some(chat => chat.chatId === request.query.chatId) ? request.query.chatId : fixtures[0].chatId;
     response.json({ ...chats.getChat(id), fixtureFailTracker: failTracker,
+        fixtureMemo: multihog.getComponent('campaign', id, 'tracker').value.currentMemo || '',
         fixtureHistoricalMessageId: id === history.chatId ? historicalMessage.message_id : null });
 });
 app.post('/fixture/finish', (_request, response) => { finishNarrator = true; response.json({ finished: true }); });
@@ -107,10 +108,11 @@ button,select,input{font:inherit;padding:8px;margin:4px}#messages{white-space:pr
 <input aria-label="Message" value="Proceed with the fixture."><button id="send">Send fixture message</button>
 <button id="finish">Finish Narrator</button><button id="stop" hidden>Stop Narrator</button>
 <button id="historical" hidden>Select historical alternate</button>
+<button id="branch">Branch at first reply</button><pre id="branch-result"></pre>
 <label><input id="fail" type="checkbox">Fail State Tracker</label>
 <div id="generation-session-status" role="status" aria-live="polite" hidden></div><pre id="messages"></pre><p id="details"></p>
 <script type="module">
-import { beginChatLoad, getChatIdentity, setLoadedChatIdentity, selectSqliteMessageSwipe } from '/scripts/chat-state-client.js';
+import { beginChatLoad, getChatIdentity, setLoadedChatIdentity, selectSqliteMessageSwipe, branchSqliteChat } from '/scripts/chat-state-client.js';
 import { applyRunSnapshotToMessages, isTerminalGenerationStatus } from '/scripts/generation-client.js';
 import { createGenerationSession } from '/scripts/multihog/generation-session.js';
 import { renderGenerationStatus } from '/scripts/multihog/generation-session-view.js';
@@ -152,6 +154,21 @@ beginChatLoad('', select.value);
 const loaded = await (await fetch('/fixture/load?chatId=' + select.value)).json();
 document.getElementById('fail').checked = loaded.fixtureFailTracker;
 setLoadedChatIdentity(loaded); messages.push(...loaded.messages); draw(); await session.open();
+document.getElementById('branch').disabled = !messages.some(message => !message.is_user);
+document.getElementById('branch').addEventListener('click', async () => {
+    const output = document.getElementById('branch-result');
+    try {
+        const message = messages.find(message => !message.is_user);
+        const branched = await branchSqliteChat({ name: 'Historical browser branch', throughMessageId: message.message_id,
+            branchMessagePayload: structuredClone(message), headers });
+        const state = await (await fetch('/api/multihog/bootstrap', { method: 'POST', headers,
+            body: JSON.stringify({ chatId: branched.chatId }) })).json();
+        const sourceAfter = await (await fetch('/fixture/load?chatId=' + loaded.chatId)).json();
+        output.textContent = JSON.stringify({ sourceMemoBefore: loaded.fixtureMemo, sourceMemoAfter: sourceAfter.fixtureMemo,
+            branchMemo: state.campaign.tracker?.value.currentMemo, branchChatId: branched.chatId,
+            branchRevision: branched.revision, sourceRevision: sourceAfter.revision }, null, 2);
+    } catch (error) { output.textContent = error.message; }
+});
 if (loaded.fixtureHistoricalMessageId) {
     const button = document.getElementById('historical'); button.hidden = false;
     button.addEventListener('click', async () => {

@@ -20,10 +20,14 @@ describe('SQLite message-swipe client', () => {
         setLoadedChatIdentity({ chatId: VARIANT_ID, name: 'New active chat', revision: 8, loadToken: 'new-token' });
         const originalFetch = globalThis.fetch;
         let body;
-        globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return response({ chatId: body.targetChatId, revision: 1 }); };
+        globalThis.fetch = async (url, init) => {
+            body = JSON.parse(init.body);
+            return url.endsWith('/variants/list') ? response({ selectedVariantId: VARIANT_ID, variants: [{ swipeId: 0, variantId: VARIANT_ID }] })
+                : response({ chatId: body.targetChatId, revision: 1 });
+        };
         try {
             await branchSqliteChat({ name: 'Branch', throughMessageId: MESSAGE_ID, identity, headers: {} });
-            expect(body).toMatchObject({ sourceChatId: CHAT_ID, throughMessageId: MESSAGE_ID,
+            expect(body).toMatchObject({ sourceChatId: CHAT_ID, throughMessageId: MESSAGE_ID, throughVariantId: VARIANT_ID,
                 expectedRevision: 3, loadToken: 'original-token' });
             expect(getChatIdentity()).toMatchObject({ chatId: VARIANT_ID, revision: 8, loadToken: 'new-token' });
         } finally { globalThis.fetch = originalFetch; }

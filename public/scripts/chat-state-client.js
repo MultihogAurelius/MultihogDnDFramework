@@ -163,7 +163,11 @@ export async function branchSqliteChat({ name, throughMessageId, branchMessagePa
     }
     const mutationId = crypto.randomUUID();
     const targetChatId = crypto.randomUUID();
-    const body = { sourceChatId: identity.chatId, targetChatId, name, throughMessageId, branchMessagePayload,
+    const variants = await post('/api/chats/variants/list', { chatId: identity.chatId, messageId: throughMessageId }, headers);
+    const throughVariantId = Number.isSafeInteger(branchMessagePayload?.swipe_id)
+        ? variants.variants.find(variant => variant.swipeId === branchMessagePayload.swipe_id)?.variantId : variants.selectedVariantId;
+    if (!throughVariantId) throw new Error('The requested branch swipe is no longer available. Reload before branching.');
+    const body = { sourceChatId: identity.chatId, targetChatId, name, throughMessageId, throughVariantId, branchMessagePayload,
         expectedRevision: identity.revision, loadToken: identity.loadToken, mutationId };
     await outboxWrite({ mutationId, url: '/api/chats/branch', body, chatId: identity.chatId, createdAt: Date.now() });
     const result = await post('/api/chats/branch', body, headers);

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { loreEntryHighWater, reserveLoreEntryIds } from './entry-ids.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -29,6 +30,7 @@ const HISTORY_RETENTION = 5;
 const HISTORY_RETENTION_BYTES = 16 * 1024 * 1024;
 const PUBLIC_ID_PATTERN = /^([A-Z][A-Z0-9_]{0,31}):([1-9]\d*)$/;
 const LORE_RECOVERY_TABLES = Object.freeze([
+    'lorebook_metadata',
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
     'lorebooks', 'projection_tombstones', 'user_commit_ledger',
 ]);
@@ -230,6 +232,10 @@ export class LorebookRepository {
                 UNIQUE (lorebook_id, uid)
             ) STRICT;
             CREATE INDEX IF NOT EXISTS entries_lorebook_label ON entries(lorebook_id, normalized_label);
+            CREATE TRIGGER IF NOT EXISTS entries_reserve_id AFTER INSERT ON entries BEGIN
+                INSERT INTO lorebook_metadata(key, value) VALUES ('entry-id-high-water', CAST(new.id AS TEXT))
+                ON CONFLICT(key) DO UPDATE SET value = CAST(max(CAST(value AS INTEGER), new.id) AS TEXT);
+            END;
             CREATE TABLE IF NOT EXISTS entry_keywords (
                 entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
                 kind INTEGER NOT NULL CHECK (kind IN (0, 1)),
@@ -1373,33 +1379,19 @@ export class LorebookRepository {
         let numericId = requestedMatch ? Number(requestedMatch[2]) : null;
         let prefix = requestedMatch ? requestedMatch[1] : category;
         if (numericId) {
-            const allocated = Number(this.database.prepare("SELECT coalesce(seq, 0) AS seq FROM sqlite_sequence WHERE name = 'entries'").get()?.seq || 0);
+            const allocated = loreEntryHighWater(this.database);
             const collision = this.database.prepare('SELECT 1 FROM entries WHERE id = ? OR public_id = ? COLLATE NOCASE').get(numericId, requestedId);
             if (collision || numericId <= allocated) {
                 numericId = null;
                 prefix = category;
             }
         }
-        let info;
-        const placeholder = `PENDING:${crypto.randomUUID()}`;
-        const extraWithoutStaleId = withStableId(parts.extra, placeholder);
-        if (numericId) {
-            info = this.database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category,
-                label, normalized_label, content, extra_json, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                .run(numericId, requestedId, prefix, bookId, uid, category, parts.label, normalize(parts.label),
-                    parts.content, json(extraWithoutStaleId), now, now);
-        } else {
-            info = this.database.prepare(`INSERT INTO entries(public_id, id_prefix, lorebook_id, uid, category,
-                label, normalized_label, content, extra_json, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                .run(placeholder, prefix, bookId, uid, category, parts.label, normalize(parts.label), parts.content,
-                    json(extraWithoutStaleId), now, now);
-            numericId = Number(info.lastInsertRowid);
-        }
+        numericId = reserveLoreEntryIds(this.database, 1, numericId)[0];
         const publicId = requestedId && Number(requestedMatch?.[2]) === numericId ? requestedId : `${normalizePrefix(prefix)}:${numericId}`;
-        this.database.prepare('UPDATE entries SET public_id = ?, id_prefix = ?, extra_json = ? WHERE id = ?')
-            .run(publicId, normalizePrefix(prefix), json(withStableId(parts.extra, publicId)), numericId);
+        this.database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category,
+            label, normalized_label, content, extra_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(numericId, publicId, normalizePrefix(prefix), bookId, uid, category, parts.label, normalize(parts.label),
+                parts.content, json(withStableId(parts.extra, publicId)), now, now);
         this.#replaceKeywords(numericId, parts.primary, parts.secondary);
         return this.database.prepare('SELECT * FROM entries WHERE id = ?').get(numericId);
     }

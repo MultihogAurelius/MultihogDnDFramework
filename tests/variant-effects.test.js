@@ -559,7 +559,7 @@ describe('variant-owned derived state', () => {
             expect(stored.effect.components.scheduler.fields.routerLastRunChatLength.before).toEqual({ present: false });
         }
         expect(effectRow(chats.database, variantA).effect.components.tracker.fields.currentMemo.before).toEqual({ present: false });
-        expect(effectRow(chats.database, variantB).effect.components.tracker.fields.currentMemo.before.value).toBe('Memo A');
+        expect(effectRow(chats.database, variantB).effect.components.tracker.fields.currentMemo.before).toEqual({ present: false });
         expect(effectRow(chats.database, variantA).effect.components.tracker.fields.currentMemo.after.value).toBe('Memo A');
         expect(effectRow(chats.database, variantB).effect.components.tracker.fields.currentMemo.after.value).toBe('Memo B');
 

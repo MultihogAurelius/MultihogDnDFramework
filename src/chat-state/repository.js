@@ -24,6 +24,7 @@ import { isGenerationAgentKind } from '../multihog/generation-profile-selection.
 import { queuePostTurnPipeline } from '../multihog/post-turn-pipeline.js';
 import { promoteNarratorToolEffects, releaseAbortedNarratorToolEffects } from '../multihog/narrator-tool-store.js';
 import { composeManualTrackerPlan, validateManualTrackerOptions } from '../multihog/manual-tracker-plan.js';
+import { captureBranchBaseline, cloneBranchState } from '../multihog/branch-state.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -33,6 +34,7 @@ const CHAT_COMMIT_ACTIONS = new Set([
 ]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RECOVERY_TABLES = Object.freeze([
+    'lorebook_metadata',
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
     'chat_messages', 'chat_stream_drafts', 'chat_owner_state', 'chats', 'chat_owners',
     'documents', 'campaign_history', 'campaign_redo', 'history_blobs', 'write_receipts',
@@ -1131,18 +1133,18 @@ export class ChatStateRepository {
         } });
     }
 
-    branchChat({ sourceChatId, throughMessageId, name, mutationId, targetChatId, expectedRevision, loadToken,
+    branchChat({ sourceChatId, throughMessageId, throughVariantId, name, mutationId, targetChatId, expectedRevision, loadToken,
         branchMessagePayload }) {
         const source = this.#chatRow(String(sourceChatId || ''));
         if (!Number.isInteger(expectedRevision)) {
             throw new ChatStateError('A source revision is required to create a branch.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         this.#verifyLoadToken(loadToken, source.id, expectedRevision);
-        if (Number(source.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(source.revision));
-        const targetId = UUID_PATTERN.test(targetChatId) ? targetChatId : crypto.randomUUID();
+        if (!UUID_PATTERN.test(targetChatId)) throw new ChatStateError('An immutable target chat UUID is required.', 'TARGET_CHAT_ID_REQUIRED', 428);
+        const targetId = targetChatId;
         const targetScopeId = targetId;
         const response = this.#mutation({ mutationId, chatId: targetId,
-            payload: { action: 'chat.branch', sourceChatId, targetId, throughMessageId, name, targetScopeId,
+            payload: { action: 'chat.branch', sourceChatId, targetId, throughMessageId, throughVariantId, name, targetScopeId,
                 expectedRevision, branchMessagePayload }, apply: () => {
                 const liveSource = this.#chatRow(source.id);
                 if (Number(liveSource.revision) !== expectedRevision) {
@@ -1153,7 +1155,24 @@ export class ChatStateRepository {
                 const sourceMessages = this.database.prepare(`SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(source.id);
                 const boundary = throughMessageId ? sourceMessages.findIndex(row => row.message_id === throughMessageId) : sourceMessages.length - 1;
                 if (boundary < 0) throw new ChatStateError('Branch message not found.', 'MESSAGE_NOT_FOUND', 404);
+                const boundaryMessage = sourceMessages[boundary];
+                const selectedBoundary = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?').get(boundaryMessage.message_id);
+                const boundaryVariantId = throughVariantId || selectedBoundary?.variant_id;
+                const boundaryVariant = this.database.prepare(`SELECT v.payload_json, slot.swipe_id FROM multihog_message_variants v
+                    JOIN multihog_variant_slots slot ON slot.variant_id = v.id WHERE v.id = ? AND v.chat_id = ? AND v.message_id = ?`)
+                    .get(boundaryVariantId, source.id, boundaryMessage.message_id);
+                if (!boundaryVariant) throw new ChatStateError('Branch variant not found.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
+                const boundaryPayload = boundaryVariantId === selectedBoundary?.variant_id
+                    ? parse(boundaryMessage.payload_json, {}) : { ...parse(boundaryVariant.payload_json, {}),
+                        swipes: parse(boundaryMessage.payload_json, {}).swipes,
+                        swipe_info: parse(boundaryMessage.payload_json, {}).swipe_info, swipe_id: Number(boundaryVariant.swipe_id) };
+                if (branchMessagePayload) for (const key of ['mes', 'is_user', 'is_system', 'swipe_id', 'swipes']) {
+                    if (Object.hasOwn(branchMessagePayload, key) && json(branchMessagePayload[key]) !== json(boundaryPayload[key])) {
+                        throw new ChatStateError('The branch boundary no longer matches its selected variant.', 'BRANCH_VARIANT_CONFLICT', 409);
+                    }
+                }
                 const now = Date.now();
+                const baseline = captureBranchBaseline(this.database, { chatId: source.id, boundary, boundaryVariantId, now });
                 const branchMetadata = { ...parse(source.metadata_json, {}),
                     main_chat_ref: { chatId: source.id, label: source.display_name } };
                 this.database.prepare(`INSERT INTO chats(id, owner_id, kind, display_name, normalized_name, metadata_json,
@@ -1161,47 +1180,33 @@ export class ChatStateRepository {
                     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`)
                     .run(targetId, owner.id, source.kind, name, normalizeName(name), json(branchMetadata),
                         source.id, throughMessageId || null, now, now);
-                for (const [ordinal, row] of sourceMessages.slice(0, boundary + 1).entries()) {
-                    const messagePayload = ordinal === boundary && branchMessagePayload
-                        ? branchMessagePayload : parse(row.payload_json, {});
-                    this.#insertMessage(targetId, crypto.randomUUID(), ordinal, messagePayload, now);
-                }
-                const componentRows = this.database.prepare(`SELECT * FROM multihog_components
-                    WHERE scope_type = 'campaign' AND scope_id = ? ORDER BY component_name`).all(source.id);
-                let clonedLore = { scopeId: null, bookMap: {}, entryMap: {} };
-                if (componentRows.length) {
-                    const combined = Object.assign({}, ...componentRows.map(row => parse(row.payload, {})));
-                    const sourceScopeId = combined.lorebookScopeId;
-                    clonedLore = this.#cloneLoreScopeAssociations(sourceScopeId, targetScopeId, now);
-                    const insertComponent = this.database.prepare(`INSERT INTO multihog_components(
-                        scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at
-                    ) VALUES ('campaign', ?, ?, 1, ?, ?, ?, ?)`);
-                    for (const row of componentRows) {
-                        const value = parse(row.payload, {});
-                        if (row.component_name === 'campaign-config') value.lorebookScopeId = targetScopeId;
-                        const componentPayload = json(value);
-                        insertComponent.run(targetId, row.component_name, componentPayload, checksum(componentPayload),
-                            `${mutationId}:${row.component_name}`, now);
-                    }
-                }
+                const copiedMessages = sourceMessages.slice(0, boundary + 1);
+                const messageMap = Object.fromEntries(copiedMessages.map(row => [row.message_id, crypto.randomUUID()]));
+                const clonedLore = cloneBranchState(this.database, { baseline, targetChatId: targetId,
+                    name, mutationId, messageMap, now, createMessages: remap => {
+                        for (const [ordinal, row] of copiedMessages.entries()) {
+                            const original = ordinal === boundary ? boundaryPayload : parse(row.payload_json, {});
+                            const messagePayload = ordinal === boundary && branchMessagePayload
+                                ? { ...original, ...branchMessagePayload,
+                                    extra: { ...(original.extra || {}), ...(branchMessagePayload.extra || {}) } } : original;
+                            this.#insertMessage(targetId, messageMap[row.message_id], ordinal, remap(messagePayload), now);
+                        }
+                    } });
+                const rebuild = baseline.needsRebuild ? queueDerivedRebuild(this.database, { chatId: targetId,
+                    ordinal: boundary, revision: 1, profile: baseline.profile, mutationId, now }) : null;
+                const componentRevisions = Object.fromEntries(this.database.prepare(`SELECT component_name FROM multihog_components
+                    WHERE scope_type = 'campaign' AND scope_id = ?`).all(targetId).map(row => [row.component_name, 1]));
+                recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId: targetId, chatRevision: 1,
+                    componentRevisions, mutationId, payload: { parentChatId: source.id, branchMessageId: boundaryMessage.message_id }, now });
+                recordLifecycleEvent(this.database, { type: 'lore:changed', chatId: targetId, chatRevision: 1,
+                    mutationId, payload: { scopeId: targetScopeId, affectedIds: Object.values(clonedLore.entryMap).slice(0, 100),
+                        affectedCount: Object.keys(clonedLore.entryMap).length, reason: 'branch' }, now });
                 return { chatId: targetId, revision: 1, parentChatId: source.id,
                     lorebookScopeId: clonedLore.scopeId, bookIdMap: clonedLore.bookMap,
-                    entryIdMap: clonedLore.entryMap, projection: { pending: true } };
+                    entryIdMap: clonedLore.entryMap, rebuild, projection: { pending: true } };
             } });
         this.#projectSafely(targetId);
         return { ...response, ...this.#loadResponseIdentity(targetId, 1) };
-    }
-
-    #cloneLoreScopeAssociations(sourceScopeId, targetScopeId, now) {
-        if (!sourceScopeId) return { scopeId: null, bookMap: {}, entryMap: {} };
-        this.database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at)
-            SELECT ?, lorebook_id, ? FROM scope_books WHERE scope_id = ?`).run(targetScopeId, now, sourceScopeId);
-        const sourceState = this.database.prepare('SELECT state_json FROM scope_state WHERE scope_id = ?').get(sourceScopeId);
-        if (sourceState) {
-            this.database.prepare(`INSERT INTO scope_state(scope_id, state_json, revision, updated_at)
-                VALUES (?, ?, 1, ?)`).run(targetScopeId, sourceState.state_json, now);
-        }
-        return { scopeId: targetScopeId, bookMap: {}, entryMap: {} };
     }
 
     #captureGenerationInputRevisions(chatId, chatRevision, profileRevision) {

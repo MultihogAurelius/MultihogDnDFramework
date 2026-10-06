@@ -118,6 +118,15 @@ function parseEffect(row) {
 
 export function readVariantEffect(database, variantId) { return parseEffect(readEffectRow(database, variantId)); }
 
+/** Branch snapshots already passed source checksum validation and identity remapping. */
+export function writeBranchVariantEffect(database, { chatId, variantId, effect, now }) {
+    if (!database.isTransaction) throw new TypeError('Branch effects require an owning transaction.');
+    if (!database.prepare('SELECT 1 FROM multihog_message_variants WHERE id = ? AND chat_id = ?').get(variantId, chatId)) {
+        throw new ChatStateError('The cloned variant belongs to another campaign.', 'BRANCH_VARIANT_MISSING', 409);
+    }
+    writeEffect(database, { chatId, variantId, effect, now });
+}
+
 function writeEffect(database, { variantId, chatId, effect, now }) {
     const text = JSON.stringify(effect);
     if (Buffer.byteLength(text) > 64 * 1024 * 1024) throw new ChatStateError('The derived-state record exceeds its safety limit.', 'VARIANT_EFFECT_TOO_LARGE', 413);
@@ -186,11 +195,10 @@ export function inheritVariantEffect(database, { fromVariantId, toVariantId, cha
         writeEffect(database, { variantId: toVariantId, chatId, effect: emptyEffect(), now });
     } else {
         const inherited = clone(source);
-        for (const bucket of Object.values(inherited.components || {})) {
-            for (const field of Object.values(bucket.fields || {})) field.before = clone(field.after);
-        }
-        for (const field of Object.values(inherited.lore?.scopeFields || {})) field.before = clone(field.after);
-        for (const field of Object.values(inherited.lore?.entries || {})) field.before = clone(field.after);
+        // Every swipe of one message shares its original pre-turn baseline.
+        // Only the after-picture is inherited for fields the new swipe leaves
+        // untouched. Replacing before with the preceding swipe's after would
+        // make historical rewind/rebuild apply the same turn twice.
         writeEffect(database, { variantId: toVariantId, chatId, effect: inherited, now });
     }
     database.prepare('UPDATE multihog_variant_effect_sets SET selected = CASE WHEN variant_id = ? THEN 1 ELSE 0 END, updated_at = ? WHERE variant_id IN (?, ?)')

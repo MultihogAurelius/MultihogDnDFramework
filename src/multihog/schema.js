@@ -86,6 +86,12 @@ export function ensureMultihogSchema(database) {
         ) STRICT;
         CREATE INDEX IF NOT EXISTS multihog_runs_chat ON multihog_generation_runs(chat_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS multihog_runs_status ON multihog_generation_runs(status, updated_at);
+        CREATE TABLE IF NOT EXISTS multihog_rebuild_profiles (
+            chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+            profile_json TEXT NOT NULL CHECK (json_valid(profile_json)),
+            checksum TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_generation_jobs (
             id TEXT PRIMARY KEY,
             run_id TEXT NOT NULL REFERENCES multihog_generation_runs(id) ON DELETE CASCADE,
@@ -200,6 +206,11 @@ export function ensureMultihogSchema(database) {
             variant_id TEXT PRIMARY KEY REFERENCES multihog_message_variants(id) ON DELETE CASCADE,
             deleted_at INTEGER NOT NULL
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_variant_effect_blobs (
+            checksum TEXT PRIMARY KEY,
+            compressed_json BLOB NOT NULL,
+            raw_bytes INTEGER NOT NULL CHECK (raw_bytes >= 0)
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_variant_effect_sets (
             variant_id TEXT PRIMARY KEY REFERENCES multihog_message_variants(id) ON DELETE CASCADE,
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
@@ -213,6 +224,7 @@ export function ensureMultihogSchema(database) {
         ) STRICT;
         CREATE INDEX IF NOT EXISTS multihog_effect_pruning
             ON multihog_variant_effect_sets(selected, created_at);
+        CREATE INDEX IF NOT EXISTS multihog_effect_checksum ON multihog_variant_effect_sets(checksum);
         CREATE TABLE IF NOT EXISTS multihog_stale_waivers (
             id TEXT PRIMARY KEY,
             run_id TEXT NOT NULL REFERENCES multihog_generation_runs(id) ON DELETE CASCADE,

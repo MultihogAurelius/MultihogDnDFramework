@@ -1,4 +1,5 @@
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { getJobGenerationRun } from './derived-rebuild.js';
 import {
     syncDungeonRealityState,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -144,7 +145,7 @@ function executeCombatRng({ repository, run }) {
  * handler must stay queued; this function refuses them.
  */
 export function executePostTurnJob({ repository, chats, lore, job }) {
-    const run = repository.getGenerationRun(job.runId);
+    const run = getJobGenerationRun(repository, job);
     if (job.kind === 'map-and-relationships') {
         return executeMapAndRelationships({ repository, chats, lore, job, run });
     }

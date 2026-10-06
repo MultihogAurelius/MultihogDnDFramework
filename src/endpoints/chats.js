@@ -694,6 +694,8 @@ router.post('/save', validateAvatarUrlMiddleware, async function (request, respo
                 allowClear: request.body.clearConfirmation === 'CLEAR_CHAT',
             }],
         });
+        if (result.loreChanged) getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .reconcileProjections();
         return response.json({ ok: true, ...result });
     } catch (error) {
         return sendChatStateError(response, error);

@@ -1,4 +1,5 @@
 import { createCreateAreaMapTool } from './map-architect-executor.js';
+import { chatReaderForRebuild, getJobGenerationRun } from './derived-rebuild.js';
 import { MultihogStateError } from './errors.js';
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { DETERMINISTIC_POST_TURN_KINDS, executePostTurnJob } from './post-turn-executor.js';
@@ -15,7 +16,7 @@ import {
     WORLD_PROGRESSION_LEASE_MS,
 } from './world-progression-executor.js';
 
-const CONTEXT_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot']);
+const CONTEXT_JOB_KINDS = Object.freeze(['pre-prompt-context', 'prompt-snapshot', 'derived-rebuild-context']);
 const NARRATOR_JOB_KIND = 'narrator';
 const STATE_TRACKER_JOB_KIND = 'state-tracker';
 const MAP_UPDATER_JOB_KIND = 'map-updater';
@@ -90,6 +91,8 @@ export class GenerationCoordinator {
             try {
                 if (job.kind === 'pre-prompt-context') {
                     this.repository.completePrePromptContextJob({ jobId: job.id, leaseToken: job.leaseToken });
+                } else if (job.kind === 'derived-rebuild-context') {
+                    this.repository.completeRebuildContextJob({ jobId: job.id, leaseToken: job.leaseToken });
                 } else {
                     this.repository.completePromptSnapshotJob({ jobId: job.id, leaseToken: job.leaseToken });
                 }
@@ -108,7 +111,7 @@ export class GenerationCoordinator {
             try {
                 const output = executePostTurnJob({
                     repository: this.repository,
-                    chats: this.chats,
+                    chats: chatReaderForRebuild(this.chats, getJobGenerationRun(this.repository, job)),
                     lore: this.lore,
                     job,
                 });
@@ -234,7 +237,7 @@ export class GenerationCoordinator {
         try {
             await execute({
                 repository: this.repository,
-                chats: this.chats,
+                chats: chatReaderForRebuild(this.chats, getJobGenerationRun(this.repository, job)),
                 lore: this.lore,
                 job,
                 provider,

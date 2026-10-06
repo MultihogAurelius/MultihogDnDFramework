@@ -9,6 +9,8 @@
  */
 
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { pruneVariantEffectData } from './effect-retention.js';
 
 import { LORE_SCOPE_STATE_KEYS } from '../../public/scripts/multihog/schema-registry.js';
 import { ChatStateError } from '../chat-state/errors.js';
@@ -74,8 +76,9 @@ function normalizeLabel(value) {
 }
 
 function readEffectRow(database, variantId) {
-    return database.prepare(`SELECT variant_id, chat_id, effect_json, checksum, selected
-        FROM multihog_variant_effect_sets WHERE variant_id = ?`).get(variantId) || null;
+    return database.prepare(`SELECT e.variant_id, e.chat_id, e.effect_json, e.checksum, e.selected, e.raw_bytes,
+        b.compressed_json FROM multihog_variant_effect_sets e LEFT JOIN multihog_variant_effect_blobs b
+        ON b.checksum = e.checksum WHERE e.variant_id = ?`).get(variantId) || null;
 }
 
 export function isSelectedVariantForChat(database, variantId, chatId) {
@@ -93,7 +96,16 @@ function assertSelectedVariant(database, variantId, chatId) {
 
 function parseEffect(row) {
     if (!row) return null;
-    const text = textOf(row.effect_json);
+    let text;
+    try {
+        text = row.effect_json?.length ? textOf(row.effect_json)
+            : zlib.gunzipSync(row.compressed_json, { maxOutputLength: 64 * 1024 * 1024 }).toString('utf8');
+    } catch {
+        throw new ChatStateError('The stored derived-state record cannot be decoded.', 'VARIANT_EFFECT_CHECKSUM', 409, { variantId: row.variant_id });
+    }
+    if (Buffer.byteLength(text) !== Number(row.raw_bytes)) {
+        throw new ChatStateError('The stored derived-state record has an invalid length.', 'VARIANT_EFFECT_CHECKSUM', 409, { variantId: row.variant_id });
+    }
     if (checksum(text) !== row.checksum) {
         throw new ChatStateError('The stored derived-state record failed its checksum.', 'VARIANT_EFFECT_CHECKSUM', 409, {
             variantId: row.variant_id,
@@ -104,15 +116,24 @@ function parseEffect(row) {
     return effect;
 }
 
+export function readVariantEffect(database, variantId) { return parseEffect(readEffectRow(database, variantId)); }
+
 function writeEffect(database, { variantId, chatId, effect, now }) {
     const text = JSON.stringify(effect);
+    if (Buffer.byteLength(text) > 64 * 1024 * 1024) throw new ChatStateError('The derived-state record exceeds its safety limit.', 'VARIANT_EFFECT_TOO_LARGE', 413);
+    const hash = checksum(text);
+    const prior = database.prepare('SELECT checksum FROM multihog_variant_effect_sets WHERE variant_id = ?').get(variantId)?.checksum;
+    database.prepare(`INSERT INTO multihog_variant_effect_blobs(checksum, compressed_json, raw_bytes)
+        VALUES (?, ?, ?) ON CONFLICT(checksum) DO NOTHING`).run(hash, zlib.gzipSync(text), Buffer.byteLength(text));
     const selected = database.prepare('SELECT 1 AS ok FROM multihog_variant_selection WHERE variant_id = ?').get(variantId) ? 1 : 0;
     database.prepare(`INSERT INTO multihog_variant_effect_sets(
         variant_id, chat_id, effect_json, checksum, raw_bytes, selected, invalidated_at, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)
     ON CONFLICT(variant_id) DO UPDATE SET effect_json = excluded.effect_json, checksum = excluded.checksum,
-        raw_bytes = excluded.raw_bytes, selected = excluded.selected, updated_at = excluded.updated_at`)
-        .run(variantId, chatId, Buffer.from(text), checksum(text), Buffer.byteLength(text), selected, now, now);
+        raw_bytes = excluded.raw_bytes, selected = excluded.selected, invalidated_at = NULL, updated_at = excluded.updated_at`)
+        .run(variantId, chatId, Buffer.alloc(0), hash, Buffer.byteLength(text), selected, now, now);
+    if (prior && prior !== hash) database.prepare(`DELETE FROM multihog_variant_effect_blobs WHERE checksum = ?
+        AND NOT EXISTS (SELECT 1 FROM multihog_variant_effect_sets WHERE checksum = ?)`).run(prior, prior);
 }
 
 function siblingVariantIds(database, variantId) {
@@ -174,14 +195,27 @@ export function inheritVariantEffect(database, { fromVariantId, toVariantId, cha
     }
     database.prepare('UPDATE multihog_variant_effect_sets SET selected = CASE WHEN variant_id = ? THEN 1 ELSE 0 END, updated_at = ? WHERE variant_id IN (?, ?)')
         .run(toVariantId, now, fromVariantId, toVariantId);
+    pruneVariantEffectData(database);
 }
 
 function stampSiblings(database, { variantId, chatId, now, applyStamp }) {
     for (const siblingId of siblingVariantIds(database, variantId)) {
+        if (database.prepare('SELECT invalidated_at FROM multihog_variant_effect_sets WHERE variant_id = ?')
+            .get(siblingId)?.invalidated_at != null) continue;
         const effect = ensureEffect(database, siblingId, chatId, now);
         if (!applyStamp(effect)) continue;
         writeEffect(database, { variantId: siblingId, chatId, effect, now });
     }
+}
+
+/** The caller has already restored the outgoing timeline inside its transaction. */
+export function resetVariantEffectForRebuild(database, { variantId, chatId, now }) {
+    writeEffect(database, { variantId, chatId, now, effect: emptyEffect() });
+}
+
+export function variantEffectNeedsRebuild(database, variantId) {
+    const row = database.prepare('SELECT invalidated_at FROM multihog_variant_effect_sets WHERE variant_id = ?').get(variantId);
+    return !row || row.invalidated_at != null;
 }
 
 /** Record component fields a post-turn write changed for the variant that owns the run. */
@@ -209,6 +243,7 @@ export function recordComponentEffect(database, { variantId, chatId, component, 
             return changed;
         },
     });
+    pruneVariantEffectData(database);
 }
 
 function entryIdentity(snapshot) {
@@ -290,6 +325,7 @@ export function recordLoreEffect(database, {
             return changed;
         },
     });
+    pruneVariantEffectData(database);
 }
 
 function readComponent(database, chatId, component) {

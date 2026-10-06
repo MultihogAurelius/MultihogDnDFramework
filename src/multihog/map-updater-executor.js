@@ -1,4 +1,5 @@
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { getJobGenerationRun } from './derived-rebuild.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
@@ -353,7 +354,7 @@ export async function executeMapUpdaterJob({
     directories,
     readSecret,
 }) {
-    const run = repository.getGenerationRun(job.runId);
+    const run = getJobGenerationRun(repository, job);
     if (run.status === 'aborted') return { status: 'aborted' };
     const settings = mapUpdaterSettings(repository, run.chatId);
     if (settings.mapUpdaterEnabled === false) return completeSkip(repository, job, 'disabled');

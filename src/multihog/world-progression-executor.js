@@ -1,4 +1,5 @@
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { getJobGenerationRun } from './derived-rebuild.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/world-progression-prompt.js';
 import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
@@ -72,7 +73,7 @@ function recentNarrative(chats, run, lookback) {
 
 /** Generate one due location-centric macro report and persist it as WORLD lore. */
 export async function executeWorldProgressionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
-    const run = repository.getGenerationRun(job.runId);
+    const run = getJobGenerationRun(repository, job);
     const settings = settingsFor(repository, run.chatId);
     if (!settings.worldProgressionEnabled || settings.routerEnabled === false) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });

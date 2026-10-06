@@ -7689,11 +7689,13 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
                 activate: false,
             });
         }
-        return await saveSqliteChatSnapshot({
+        const saved = await saveSqliteChatSnapshot({
             messages: trimmedChat,
             metadata,
             headers: getRequestHeaders(),
         });
+        if (saved.rebuild?.required && getChatIdentity().chatId === saved.chatId) await generationSession.open();
+        return saved;
     } catch (error) {
         console.error(error);
         toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Chat could not be saved`);
@@ -9704,6 +9706,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1) {
         console.warn('The swipe was deleted, but Multihog could not refresh its panels.', error);
         toastr.warning(t`The swipe was deleted, but its campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
     }
+    if (result.rebuild?.required && getChatIdentity().chatId === sourceChatId) await generationSession.open();
     return newSwipeId;
 }
 
@@ -10440,6 +10443,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
                     chat[mesId] = selected.message;
                     committedVariantSelection = true;
                     selectedChatId = selected.chatId;
+                    if (selected.rebuild?.required) await generationSession.open();
                 } catch (error) {
                     console.error('Could not select the committed message variant.', error);
                     toastr.error(error.message, t`Swipe not changed`);

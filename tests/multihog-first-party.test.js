@@ -596,7 +596,7 @@ describe('first-party Multihog state', () => {
         })).toThrow(expect.objectContaining({ code: 'TURN_BARRIER_FAILED' }));
     });
 
-    test('rejects an older message variant until derived-state rebuild exists', () => {
+    test('selecting an already selected historical variant does not queue a rebuild', () => {
         const user = chats.commitChat({
             chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'append-older-user',
@@ -610,10 +610,11 @@ describe('first-party Multihog state', () => {
         const older = chats.getChat(chat.chatId).messages[0];
         const variantId = chats.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
             .get(older.message_id).variant_id;
-        expect(() => chats.selectMessageVariant({
+        const result = chats.selectMessageVariant({
             chatId: chat.chatId, messageId: older.message_id, variantId,
             expectedRevision: narrator.revision, loadToken: narrator.loadToken, mutationId: 'select-old-variant',
-        })).toThrow(expect.objectContaining({ code: 'VARIANT_REBUILD_UNAVAILABLE' }));
+        });
+        expect(result.rebuild).toBeNull();
         expect(chats.getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Earlier turn.', 'Latest reply.']);
         expect(Number(multihog.database.prepare(`SELECT count(*) AS count FROM multihog_generation_jobs
             WHERE kind = 'derived-state-rebuild'`).get().count)).toBe(0);

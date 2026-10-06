@@ -1,4 +1,5 @@
 import { MULTIHOG_COMPONENTS, campaignComponentForKey } from '../../public/scripts/multihog/schema-registry.js';
+import { getJobGenerationRun } from './derived-rebuild.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
@@ -139,7 +140,7 @@ function promptFor(site, settings, messages, currentLocation, currentTime, lastL
 
 /** Advance every due mapped site selected for this turn and persist its per-site clock. */
 export async function executeMapEvolutionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
-    const run = repository.getGenerationRun(job.runId);
+    const run = getJobGenerationRun(repository, job);
     const settings = runtimeSettings(repository, run.chatId);
     if (settings.mapEvolutionEnabled === false || settings.routerEnabled === false) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });

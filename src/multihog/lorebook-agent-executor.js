@@ -1,4 +1,5 @@
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
+import { getJobGenerationRun } from './derived-rebuild.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { MODULE_BOOK_CATEGORY } from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 import { buildKeyringText, isConcatenatedNameDump } from '../../public/scripts/extensions/multihog/src/state/lorebook-keyring.js';
@@ -220,7 +221,7 @@ function stampWatermark(repository, run, job, messages) {
 
 /** Run one scheduled, server-owned Lorebook Agent pass with the complete inactive keyring. */
 export async function executeLorebookAgentJob({ repository, chats, lore, job, provider, directories, readSecret }) {
-    const run = repository.getGenerationRun(job.runId);
+    const run = getJobGenerationRun(repository, job);
     const settings = runtimeSettings(repository, run.chatId);
     const messages = chats.getChat(run.chatId).messages || [];
     if (settings.routerEnabled === false) {

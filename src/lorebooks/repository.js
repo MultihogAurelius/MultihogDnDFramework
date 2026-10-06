@@ -43,6 +43,9 @@ function loreRecoveryTables(database) {
     const effects = database.prepare(`SELECT 1 AS ok FROM sqlite_master
         WHERE type = 'table' AND name = 'multihog_variant_effect_sets'`).get();
     if (effects) tables.push('multihog_variant_effect_sets');
+    const blobs = database.prepare(`SELECT 1 AS ok FROM sqlite_master
+        WHERE type = 'table' AND name = 'multihog_variant_effect_blobs'`).get();
+    if (blobs) tables.push('multihog_variant_effect_blobs');
     const events = database.prepare(`SELECT 1 AS ok FROM sqlite_master
         WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
     if (events) tables.push('multihog_lifecycle_events');

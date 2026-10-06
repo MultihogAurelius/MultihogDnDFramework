@@ -20,6 +20,7 @@ import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
+import { pruneVariantEffectData } from './effect-retention.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
 import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
 import { captureTrackerMaps, historyChecksum, historyRows, recordTrackerHistory, replaceHistoryRows,
@@ -32,7 +33,6 @@ const RECEIPT_LIMIT = 1_000;
 const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 const EVENT_LIMIT = 2_000;
 const MAX_COMPONENT_BYTES = 16 * 1024 * 1024;
-const MAX_EFFECT_BYTES = 16 * 1024 * 1024;
 const FULL_GENERATION_RUN_LIMIT = 128;
 const GENERATION_RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const GENERATION_MAINTENANCE_BATCH = 64;
@@ -42,7 +42,7 @@ const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
 const RECOVERY_TABLES = Object.freeze([
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
-    'multihog_variant_effect_sets',
+    'multihog_variant_effect_blobs', 'multihog_variant_effect_sets',
     'campaign_history', 'campaign_redo', 'history_blobs', 'user_commit_ledger',
 ]);
 
@@ -1090,6 +1090,39 @@ export class MultihogRepository {
         return this.completeJob({ jobId, leaseToken, output: { inputRevisions: actual, scopeId }, validated: true });
     }
 
+    completeRebuildContextJob({ jobId, leaseToken }) {
+        const now = Date.now();
+        return commitGenerationMutation(this, { mutationId: `rebuild-context:${jobId}:${leaseToken}`,
+            request: { action: 'rebuild-context', jobId, leaseToken }, apply: () => {
+                const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+                    WHERE id = ? AND kind = 'derived-rebuild-context'`).get(jobId);
+                if (!job || job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
+                    throw new MultihogStateError('Rebuild job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                }
+                const run = this.getGenerationRun(job.run_id);
+                const target = parse(job.payload_json, {}).rebuild;
+                const selected = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
+                    .get(target?.throughMessageId)?.variant_id;
+                if (run.mode !== 'rebuild' || !target || selected !== target.variantId) {
+                    throw new MultihogStateError('The rebuild variant changed.', 'REBUILD_TARGET_CONFLICT', 409);
+                }
+                // Replay executors read committed configuration directly. Only keyword
+                // activation needs this scope reference; do not duplicate all prompts per turn.
+                const campaign = this.getComponent(CAMPAIGN_SCOPE, run.chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+                const components = { [MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]: {
+                    revision: campaign.revision, value: { lorebookScopeId: campaign.value.lorebookScopeId },
+                } };
+                const inputRevisions = this.#generationInputRevisions(run.chatId, run.profile?.revision).revisions;
+                const snapshot = { components, inputRevisions };
+                this.database.prepare(`UPDATE multihog_generation_jobs SET input_revisions_json = ? WHERE run_id = ?
+                    AND json_extract(payload_json, '$.contextJobId') = ?`).run(serialize(inputRevisions), run.id, job.id);
+                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
+                    lease_token = NULL, lease_expires_at = NULL, completed_at = ?, updated_at = ? WHERE id = ?`)
+                    .run(serialize({ snapshot }), now, now, job.id);
+                return { runId: run.id, inputRevisions };
+            } });
+    }
+
     completePromptSnapshotJob({ jobId, leaseToken }) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {
@@ -1590,22 +1623,9 @@ export class MultihogRepository {
     }
 
     pruneVariantEffects() {
-        let bytes = Number(this.database.prepare(`SELECT coalesce(sum(length(effect_json)), 0) AS bytes
-            FROM multihog_variant_effect_sets`).get().bytes);
-        if (bytes <= MAX_EFFECT_BYTES) return { bytes, pruned: 0 };
-        let pruned = 0;
-        const candidates = this.database.prepare(`SELECT variant_id, length(effect_json) AS bytes
-            FROM multihog_variant_effect_sets WHERE selected = 0 ORDER BY created_at, variant_id`).all();
         return commitGenerationMutation(this, {
-            mutationId: `effects-prune:${crypto.randomUUID()}`, request: { action: 'effects.prune' }, apply: () => {
-                for (const candidate of candidates) {
-                    if (bytes <= MAX_EFFECT_BYTES) break;
-                    this.database.prepare('DELETE FROM multihog_variant_effect_sets WHERE variant_id = ?').run(candidate.variant_id);
-                    bytes -= Number(candidate.bytes);
-                    pruned++;
-                }
-                return { bytes, pruned };
-            } });
+            mutationId: `effects-prune:${crypto.randomUUID()}`, request: { action: 'effects.prune' },
+            apply: () => pruneVariantEffectData(this.database) });
     }
 
     getStatus() {
@@ -1644,8 +1664,15 @@ export class MultihogRepository {
                 + coalesce(length(output_json), 0) + coalesce(length(error_json), 0)
             ), 0) AS bytes FROM multihog_utility_runs`).get().bytes),
             variantRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_message_variants').get().count),
-            effectBytes: Number(this.database.prepare(`SELECT coalesce(sum(length(effect_json)), 0) AS bytes
-                FROM multihog_variant_effect_sets`).get().bytes),
+            effectBytes: Number(this.database.prepare(`SELECT (SELECT coalesce(sum(length(effect_json)), 0)
+                FROM multihog_variant_effect_sets) + (SELECT coalesce(sum(length(compressed_json)), 0)
+                FROM multihog_variant_effect_blobs) AS bytes`).get().bytes),
+            nonselectedEffectBytes: Number(this.database.prepare(`SELECT (SELECT coalesce(sum(length(effect_json)), 0)
+                FROM multihog_variant_effect_sets WHERE selected = 0) + (SELECT coalesce(sum(raw_bytes), 0)
+                FROM multihog_variant_effect_blobs b WHERE EXISTS (SELECT 1 FROM multihog_variant_effect_sets e
+                    WHERE e.checksum = b.checksum AND e.selected = 0) AND NOT EXISTS (SELECT 1 FROM multihog_variant_effect_sets e
+                    WHERE e.checksum = b.checksum AND e.selected = 1)) AS bytes`).get().bytes),
+            rebuildProfileBytes: Number(this.database.prepare('SELECT coalesce(sum(length(profile_json)), 0) AS bytes FROM multihog_rebuild_profiles').get().bytes),
             walBytes: fs.existsSync(walPath) ? fs.statSync(walPath).size : 0,
         };
     }

@@ -36,7 +36,7 @@ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { createTagMapFromList } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
-import { branchSqliteChat, createSqliteChat } from './chat-state-client.js';
+import { branchSqliteChat, createSqliteChat, getChatIdentity } from './chat-state-client.js';
 
 import {
     getUniqueName,
@@ -166,19 +166,19 @@ async function saveBookmarkMenu() {
 }
 
 /**
- * Builds the branch chat snapshot, optionally selecting a specific swipe for the target message.
+ * Capture only the boundary variant; SQLite clones the transcript rows itself.
  * @param {number} mesId
  * @param {{swipeId?: number|null}} [options={}]
- * @returns {ChatMessage[]|null}
+ * @returns {ChatMessage|null}
  */
-function getBranchChatSnapshot(mesId, { swipeId = null } = {}) {
-    const snapshot = structuredClone(chat.slice(0, Number(mesId) + 1));
+function getBranchMessageSnapshot(mesId, { swipeId = null } = {}) {
+    const snapshot = structuredClone(chat[mesId]);
 
     if (swipeId === null) {
         return snapshot;
     }
 
-    if (!syncSwipeToMes(null, swipeId, snapshot[mesId])) {
+    if (!syncSwipeToMes(null, swipeId, snapshot)) {
         return null;
     }
 
@@ -186,7 +186,11 @@ function getBranchChatSnapshot(mesId, { swipeId = null } = {}) {
 }
 
 // Export is used by Timelines extension. Do not remove.
-export async function createBranch(mesId, { swipeId = null } = {}) {
+export async function createBranch(mesId, { swipeId = null, sourceChatId = null } = {}) {
+    const sourceIdentity = getChatIdentity();
+    if (sourceChatId && sourceIdentity.chatId !== sourceChatId) {
+        throw new Error('The requested branch source is no longer loaded.');
+    }
     if (!chat.length) {
         toastr.warning('The chat is empty.', 'Branch creation failed');
         return;
@@ -213,6 +217,12 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
         cleanName = cleanName.replace(/^Branch #\d+ - /, '');
         return `${cleanName} - Branch #${i}`;
     }
+    const branchMessagePayload = getBranchMessageSnapshot(mesId, { swipeId: selectedSwipeId });
+    if (!branchMessagePayload) {
+        toastr.warning('Could not prepare the selected swipe for branching.', 'Branch creation failed');
+        return;
+    }
+    const headers = getRequestHeaders();
     const existingChats = await getExistingChatNames();
     const name = getUniqueName(mainChatName, (x) => existingChats.includes(x), { nameBuilder: buildBranchName, startIndex: 1 });
     if (!name) {
@@ -221,17 +231,12 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
         return;
     }
 
-    const branchChatSnapshot = getBranchChatSnapshot(mesId, { swipeId: selectedSwipeId });
-    if (!branchChatSnapshot) {
-        toastr.warning('Could not prepare the selected swipe for branching.', 'Branch creation failed');
-        return;
-    }
-
     const created = await branchSqliteChat({
+        identity: sourceIdentity,
         name,
         throughMessageId: lastMes.message_id,
-        branchMessagePayload: branchChatSnapshot[mesId],
-        headers: getRequestHeaders(),
+        branchMessagePayload,
+        headers,
     });
     // append to branches list if it exists
     // otherwise create it

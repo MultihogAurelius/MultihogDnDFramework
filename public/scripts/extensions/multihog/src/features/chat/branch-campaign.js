@@ -3,30 +3,6 @@ import { saveItemizedPrompts } from '../../../../../itemized-prompts.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { flushAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { flushStateSaves } from '../../state/sqlite-state-store.js';
-import {
-    cloneCampaignDocument,
-    remapBookKeyedKey,
-    remapBookKeyedList,
-    remapBookKeyedMap,
-} from './branch-campaign-utils.js';
-
-export {
-    cloneCampaignDocument,
-    remapBookKeyedKey,
-    remapBookKeyedList,
-    remapBookKeyedMap,
-};
-
-const pendingBranchSeeds = new Set();
-
-export function isBranchSeedInProgress(chatId) {
-    return Boolean(chatId && pendingBranchSeeds.has(String(chatId)));
-}
-
-export function clearBranchSeedGuard(chatId) {
-    if (chatId) pendingBranchSeeds.delete(String(chatId));
-}
-
 /** Create a transcript branch plus an independent SQLite campaign and lore scope. */
 export async function branchCampaignChat() {
     const context = SillyTavern.getContext();
@@ -63,7 +39,7 @@ export async function branchCampaignChat() {
 
     let targetChatId = null;
     try {
-        targetChatId = await createBranch(context.chat.length - 1);
+        targetChatId = await createBranch(context.chat.length - 1, { sourceChatId });
     } catch (error) {
         console.error('[RPG Tracker] Transcript branch failed:', error);
     }
@@ -72,7 +48,6 @@ export async function branchCampaignChat() {
         return null;
     }
 
-    pendingBranchSeeds.add(String(targetChatId));
     try {
         try { await saveItemizedPrompts(targetChatId); } catch { /* non-fatal */ }
         if (context.groupId) await context.openGroupChat(context.groupId, targetChatId);
@@ -92,7 +67,5 @@ export async function branchCampaignChat() {
             { timeOut: 12000 },
         );
         return null;
-    } finally {
-        setTimeout(() => clearBranchSeedGuard(targetChatId), 3000);
     }
 }

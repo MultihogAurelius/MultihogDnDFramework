@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, jest } from '@jest/globals';
 
-import { clearChatIdentity, deleteSqliteMessageSwipe, getChatIdentity, selectSqliteMessageSwipe, setLoadedChatIdentity }
+import { branchSqliteChat, clearChatIdentity, deleteSqliteMessageSwipe, getChatIdentity, selectSqliteMessageSwipe, setLoadedChatIdentity }
     from '../public/scripts/chat-state-client.js';
 
 const CHAT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -13,6 +13,21 @@ function response(body, status = 200) {
 
 describe('SQLite message-swipe client', () => {
     afterEach(() => { clearChatIdentity(); jest.restoreAllMocks(); });
+
+    test('branches the captured source without adopting a new active chat identity', async () => {
+        setLoadedChatIdentity({ chatId: CHAT_ID, name: 'Original', revision: 3, loadToken: 'original-token' });
+        const identity = getChatIdentity();
+        setLoadedChatIdentity({ chatId: VARIANT_ID, name: 'New active chat', revision: 8, loadToken: 'new-token' });
+        const originalFetch = globalThis.fetch;
+        let body;
+        globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return response({ chatId: body.targetChatId, revision: 1 }); };
+        try {
+            await branchSqliteChat({ name: 'Branch', throughMessageId: MESSAGE_ID, identity, headers: {} });
+            expect(body).toMatchObject({ sourceChatId: CHAT_ID, throughMessageId: MESSAGE_ID,
+                expectedRevision: 3, loadToken: 'original-token' });
+            expect(getChatIdentity()).toMatchObject({ chatId: VARIANT_ID, revision: 8, loadToken: 'new-token' });
+        } finally { globalThis.fetch = originalFetch; }
+    });
 
     test('selects the immutable ID advertised for a swipe slot and adopts the acknowledged revision', async () => {
         setLoadedChatIdentity({ chatId: CHAT_ID, name: 'Campaign', revision: 3, loadToken: 'token' });

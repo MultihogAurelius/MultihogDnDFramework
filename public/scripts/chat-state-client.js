@@ -157,8 +157,7 @@ export async function createSqliteChat({ kind, ownerKey, name, metadata, message
     return result;
 }
 
-export async function branchSqliteChat({ name, throughMessageId, branchMessagePayload, headers }) {
-    const identity = getChatIdentity();
+export async function branchSqliteChat({ name, throughMessageId, branchMessagePayload, headers, identity = getChatIdentity() }) {
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
         throw new Error('A successfully loaded source chat is required to create a branch.');
     }

@@ -54,8 +54,6 @@ import {
     isRouterRunning,
     loadAllMappedSiteContexts,
     parseInWorldMinutes,
-    restoreCampaignLocationsBook,
-    snapshotCampaignLocationsBook,
 } from './router.js';
 import {
     normalizeWorldReportMetadata,
@@ -81,7 +79,6 @@ export {
 };
 
 const MAX_CORRECTION_ATTEMPTS = 2;
-const swipeSnapshots = new Map();
 let _mapEvolutionRunning = false;
 let _mapEvolutionStarting = false;
 let _mapEvolutionController = null;
@@ -459,44 +456,6 @@ ${priorOutput}
 ${initialUserPrompt({ site, trigger, worldReports, digest, bubble, currentLocation, partyIsHere, onSitePreset, timeWindow, backlog, threads, directInstruction, recentStory })}`;
 }
 
-function swipeSnapshotKey(ctx, message, swipeId = message?.swipe_id ?? 0) {
-    const chatId = ctx.chatId || ctx.getCurrentChatId?.() || '';
-    const index = Array.isArray(ctx.chat) ? ctx.chat.indexOf(message) : -1;
-    return `${chatId}:${index}:${swipeId}`;
-}
-
-function stampTriggerMessage(ctx, snapshot) {
-    const trigger = [...(ctx.chat || [])].reverse().find(message => !message?.is_user && !message?.is_system);
-    if (!trigger) return;
-    trigger.extra = trigger.extra || {};
-    trigger.extra.rpgMapEvolutionRanForSwipe = trigger.swipe_id ?? 0;
-    swipeSnapshots.set(swipeSnapshotKey(ctx, trigger), snapshot);
-}
-
-export async function maybeRollbackMapEvolutionForSwipe(msg) {
-    if (!msg?.extra || msg.extra.rpgMapEvolutionRanForSwipe === undefined) return false;
-    const currentSwipeId = msg.swipe_id ?? 0;
-    if (msg.extra.rpgMapEvolutionRanForSwipe === currentSwipeId) return false;
-    if (getSettings().routerSwipeRollback === false) {
-        delete msg.extra.rpgMapEvolutionRanForSwipe;
-        return false;
-    }
-    const ctx = SillyTavern.getContext();
-    const snapshot = swipeSnapshots.get(swipeSnapshotKey(ctx, msg, msg.extra.rpgMapEvolutionRanForSwipe));
-    delete msg.extra.rpgMapEvolutionRanForSwipe;
-    if (!snapshot) return false;
-    const restored = await restoreCampaignLocationsBook(snapshot.locationsBook || snapshot, ctx);
-    if (restored && snapshot.locationsBook) {
-        const settings = getSettings();
-        settings.mapEvolutionLastFiredBySite = JSON.parse(JSON.stringify(snapshot.lastFiredBySite || {}));
-        settings.mapEvolutionWorldReportApplications = JSON.parse(JSON.stringify(snapshot.reportApplications || {}));
-        settings.mapEvolutionBacklogBySite = JSON.parse(JSON.stringify(snapshot.backlogBySite || {}));
-        settings.mapEvolutionThreadsBySite = JSON.parse(JSON.stringify(snapshot.threadsBySite || {}));
-        persistMapEvolutionState();
-    }
-    return restored;
-}
-
 function activeSiteFrom(loaded, currentLocation) {
     return pickActiveSiteForLocation(loaded?.sites || [], currentLocation);
 }
@@ -512,7 +471,6 @@ async function evolveOneSite({
     currentTime,
     settings,
     signal,
-    snapshot,
     ctx,
     directInstruction = '',
     recentStory = '',
@@ -608,7 +566,6 @@ AUTHORITATIVE RECENT STORY CONTRACT
             break;
         }
         if (isEvolutionNoop(parsed.value)) {
-            stampTriggerMessage(ctx, snapshot);
             return {
                 ok: true,
                 noop: true,
@@ -665,7 +622,6 @@ AUTHORITATIVE RECENT STORY CONTRACT
             broadcastStep('result', summarizeEvolutionDigest(site.siteRoot, transaction));
             broadcastStep('finish', `${site.siteRoot}: applied ${n} operation${n === 1 ? '' : 's'}.`);
         }
-        stampTriggerMessage(ctx, snapshot);
         return {
             ok: true,
             siteRoot: site.siteRoot,
@@ -783,13 +739,6 @@ export async function runMapEvolutionPass({
         document.dispatchEvent(new CustomEvent('rt_map_evolution_status', { detail: { running: true } }));
         broadcastStep('start', `Initializing Map Evolution (${trigger})...`);
 
-        const snapshot = {
-            locationsBook: await snapshotCampaignLocationsBook(),
-            lastFiredBySite: JSON.parse(JSON.stringify(settings.mapEvolutionLastFiredBySite || {})),
-            reportApplications: JSON.parse(JSON.stringify(settings.mapEvolutionWorldReportApplications || {})),
-            backlogBySite: JSON.parse(JSON.stringify(settings.mapEvolutionBacklogBySite || {})),
-            threadsBySite: JSON.parse(JSON.stringify(settings.mapEvolutionThreadsBySite || {})),
-        };
         const digestLines = [];
         const results = [];
         const books = loaded.books;
@@ -812,7 +761,6 @@ export async function runMapEvolutionPass({
                 currentTime,
                 settings,
                 signal,
-                snapshot,
                 ctx,
                 directInstruction: instruction,
                 recentStory,

@@ -44,8 +44,6 @@ import {
     isRouterRunning,
     loadActiveDungeonMapContext,
     loadDungeonMapContextForSite,
-    restoreCampaignLocationsBook,
-    snapshotCampaignLocationsBook,
 } from './router.js';
 import { isMapEvolutionRunning } from './map-evolution.js';
 
@@ -55,7 +53,6 @@ export {
 } from './map-updater-lib.js';
 
 const MAX_CORRECTION_ATTEMPTS = 2;
-const swipeSnapshots = new Map();
 let _mapUpdaterRunning = false;
 let _mapUpdaterStarting = false;
 let _mapUpdaterController = null;
@@ -149,20 +146,6 @@ function currentTimeFrom(settings, recentStory) {
     const memoTimeMatch = settings.currentMemo?.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
     const cleanMemoTime = memoTimeMatch ? extractCurrentTimeStr(memoTimeMatch[1]) : '';
     return narrativeTimeMatch ? narrativeTimeMatch[1] : cleanMemoTime;
-}
-
-function swipeSnapshotKey(ctx, message, swipeId = message?.swipe_id ?? 0) {
-    const chatId = ctx.chatId || ctx.getCurrentChatId?.() || '';
-    const index = Array.isArray(ctx.chat) ? ctx.chat.indexOf(message) : -1;
-    return `${chatId}:${index}:${swipeId}`;
-}
-
-function stampTriggerMessage(ctx, snapshot) {
-    const trigger = [...(ctx.chat || [])].reverse().find(message => !message?.is_user && !message?.is_system);
-    if (!trigger) return;
-    trigger.extra = trigger.extra || {};
-    trigger.extra.rpgMapUpdaterRanForSwipe = trigger.swipe_id ?? 0;
-    swipeSnapshots.set(swipeSnapshotKey(ctx, trigger), snapshot);
 }
 
 function formatFailure(errors) {
@@ -383,37 +366,17 @@ ${formatDirectInstructionBlock(directInstruction)}
 Output only the corrected JSON object.`;
 }
 
-function finishMapUpdater(ctx, snapshot, { applied = false, stampSwipe = true } = {}) {
+function finishMapUpdater(ctx) {
     persistMapUpdaterLastRunWatermark(ctx.chat?.length || 0);
     persistMapUpdaterLastRunTimestamp();
-    if (applied && stampSwipe) stampTriggerMessage(ctx, snapshot);
-}
-
-/**
- * Undo a Map Updater write that belonged to an abandoned swipe.
- * @returns {Promise<boolean>}
- */
-export async function maybeRollbackMapUpdaterForSwipe(msg) {
-    if (!msg?.extra || msg.extra.rpgMapUpdaterRanForSwipe === undefined) return false;
-    const currentSwipeId = msg.swipe_id ?? 0;
-    if (msg.extra.rpgMapUpdaterRanForSwipe === currentSwipeId) return false;
-    if (getSettings().routerSwipeRollback === false) {
-        delete msg.extra.rpgMapUpdaterRanForSwipe;
-        return false;
-    }
-    const ctx = SillyTavern.getContext();
-    const snapshot = swipeSnapshots.get(swipeSnapshotKey(ctx, msg, msg.extra.rpgMapUpdaterRanForSwipe));
-    delete msg.extra.rpgMapUpdaterRanForSwipe;
-    if (!snapshot) return false;
-    return restoreCampaignLocationsBook(snapshot, ctx);
 }
 
 /**
  * One occupancy-maintenance pass for the currently mapped site.
  * Skips when Persistent Maps is off, no map is active, Lorebook Agent is busy, or auto-updates are disabled.
- * @param {{ isManual?: boolean, lookback?: number|null, buildingIntent?: string, directInstruction?: string, siteRoot?: string|null, trigger?: 'normal'|'site_exit', deferWatermark?: boolean, stampSwipe?: boolean }} [options]
+ * @param {{ isManual?: boolean, lookback?: number|null, buildingIntent?: string, directInstruction?: string, siteRoot?: string|null, trigger?: 'normal'|'site_exit', deferWatermark?: boolean }} [options]
  */
-export async function runMapUpdaterPass({ isManual = false, lookback = null, buildingIntent = '', directInstruction = '', siteRoot = null, trigger = 'normal', deferWatermark = false, stampSwipe = true } = {}) {
+export async function runMapUpdaterPass({ isManual = false, lookback = null, buildingIntent = '', directInstruction = '', siteRoot = null, trigger = 'normal', deferWatermark = false } = {}) {
     const settings = getSettings();
     if (settings.mapUpdaterEnabled === false && !isManual) return { skipped: 'disabled' };
     if (!isLocationMappingEnabled(settings)) return { skipped: 'location_mapping_off' };
@@ -460,7 +423,6 @@ export async function runMapUpdaterPass({ isManual = false, lookback = null, bui
         const kind = normalizeMapSiteKind(loaded.context.document?.kind);
         broadcastStep('thought', `Site: ${loaded.context.siteRoot} (${kind})\nCurrent location: ${loaded.currentLocation || 'Unknown'}`);
 
-        const snapshot = await snapshotCampaignLocationsBook();
         const recentStory = recentStoryContext(ctx, settings, {
             isManual,
             lookback,
@@ -532,7 +494,7 @@ export async function runMapUpdaterPass({ isManual = false, lookback = null, bui
                     }
                     break;
                 }
-                if (!deferWatermark) finishMapUpdater(ctx, snapshot, { applied: false });
+                if (!deferWatermark) finishMapUpdater(ctx);
                 if (settings.debugMode) console.log('[RPG Tracker] Map Updater: noop.');
                 broadcastStep('finish', 'Noop — no durable map fact changed.');
                 return { ok: true, noop: true };
@@ -567,12 +529,7 @@ export async function runMapUpdaterPass({ isManual = false, lookback = null, bui
                 }
                 break;
             }
-            const shouldStampSwipe = stampSwipe && populationTarget?.phase !== 'intent';
-            if (!deferWatermark) {
-                finishMapUpdater(ctx, snapshot, { applied: true, stampSwipe: shouldStampSwipe });
-            } else if (shouldStampSwipe) {
-                stampTriggerMessage(ctx, snapshot);
-            }
+            if (!deferWatermark) finishMapUpdater(ctx);
             if (settings.debugMode) {
                 console.log('[RPG Tracker] Map Updater applied', mapResult.operationId || parsed.value.operation_id);
             }

@@ -14,13 +14,13 @@ import {
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { buildSkeletonLorebookSourceContext } from './src/features/world-progression/skeleton-lorebooks.js';
 import { buildNpcRelationshipInstruction } from './src/state/relationship-prompts.js';
+import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocuments, resolveScopedActiveMap, selectScopedMapBook } from './src/state/scoped-map-context.js';
 import {
     resolveAutoPassRestriction,
     resolveCombatProfileGuidance,
     resolveExistingNpcNudge,
 } from './src/state/lorebook-runtime-fragments.js';
-import { bookBelongsToCampaignPrefix as bookBelongsToPrefix } from './src/state/lorebook-history.js';
-import { buildKeyringText, grepLoreInBooks, isConcatenatedNameDump, isSkeletonBookName, resolveBooksToScan } from './src/state/lorebook-keyring.js';
+import { buildKeyringText, grepLoreInBooks, isConcatenatedNameDump, isSkeletonBookName } from './src/state/lorebook-keyring.js';
 import {
     buildLorebookEntryIndex,
     compactLorebookId,
@@ -34,9 +34,6 @@ import {
     attachDungeonMapToLocationEntry,
     applyMappedSiteLocationCore,
     detachDungeonMapFromLocationEntry,
-    buildDungeonSitesFromLocationEntries,
-    collectDungeonMapCandidates,
-    dungeonLabelIdentitiesMatch,
     dungeonLabelsMatch,
     dungeonSiteRootsMatch,
     normalizeDungeonLabel,
@@ -46,14 +43,11 @@ import {
     findLatestDungeonLocation,
     locationContainsSiteRoot,
     getDungeonMapAttachment,
-    listMappedSiteDocuments,
     mappedSiteBoilerplateCore,
     migrateDungeonMapAttachmentToContent,
     parseDungeonMapDocument,
     reconcileDungeonMapAreaKnowledge,
     replaceDungeonMapSection,
-    resolveActiveDungeonSite,
-    resolveCurrentMapPlacement,
     serializeDungeonMapDocument,
     stripDungeonMapSection,
     DUNGEON_MAP_OPERATION_IDS_KEY,
@@ -71,6 +65,7 @@ import {
 let _routerRunning = false;
 let _routerNormalRunCount = 0; // tracks completed normal (non-cleanup) passes for auto-cleanup interval
 let _routerController = null; // AbortController for the active router pass
+const lorebookSnapshotTargets = new WeakMap();
 
 /** Returns true while a router pass is actively running. */
 export function isRouterRunning() { return _routerRunning; }
@@ -106,16 +101,6 @@ function extractActiveCombatBlock(memo) {
     return match ? `[COMBAT]${match[1].trim()}[/COMBAT]` : null;
 }
 
-/** Resolve the linked Player Character card for the active chat, if any. */
-function getLinkedPlayerCharacter() {
-    try {
-        const settings = getSettings();
-        return settings.playerCharacter || null;
-    } catch (_) {
-        return null;
-    }
-}
-
 /**
  * Apply a Body or Worn Equipment (only) patch to the linked PC card's flat bio string.
  * Species/Personality/Background/etc. are never mutable by the Lorebook Agent for
@@ -133,35 +118,6 @@ function applyPcCoreUpdate(pc, field, content) {
     pc.bio = result.text;
     pc.timestamp = Date.now();
     return { ok: true };
-}
-
-/** Router guidance when ACTIVE COMBAT STATE is injected this turn. */
-/**
- * Resolve Book::UID or plain NPC label to a full lore entry id.
- * @returns {Promise<string|null>}
- */
-async function resolveLoreEntryId(id, allBooks, newlyCreatedMap = {}) {
-    if (!id || typeof id !== 'string') return null;
-    const indexed = resolveLorebookEntry(id, allBooks);
-    if (indexed) return indexed.publicId;
-
-    const cleanId = id.toLowerCase().trim();
-    if (newlyCreatedMap[cleanId]) return newlyCreatedMap[cleanId];
-
-    for (const row of await fetchScopedLorebookRows()) {
-        const label = String(row.entry?.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-        if (label === cleanId) return row.id;
-    }
-
-    for (const [bookName, bookData] of Object.entries(allBooks || {})) {
-        if (!bookData?.entries) continue;
-        for (const [uid, entry] of Object.entries(bookData.entries)) {
-            const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-            if (label === cleanId) return getEntryReference(bookName, uid, entry);
-        }
-    }
-
-    return null;
 }
 
 /** Remove any skeleton IDs that leaked into Lorebook Agent active pools. @returns {boolean} */
@@ -270,7 +226,10 @@ export async function isWorldInfoBookKnown(bookName) {
 }
 
 function cloneRouterValue(value, fallback) {
-    return JSON.parse(JSON.stringify(value ?? fallback));
+    const cloned = JSON.parse(JSON.stringify(value ?? fallback));
+    const target = value && typeof value === 'object' ? lorebookSnapshotTargets.get(value) : null;
+    if (target && cloned && typeof cloned === 'object') lorebookSnapshotTargets.set(cloned, { ...target });
+    return cloned;
 }
 
 function getRouterChatId(ctx = SillyTavern.getContext()) {
@@ -331,11 +290,18 @@ async function fetchScopedLorebookRows() {
 }
 
 async function loadScopedLorebookSnapshots() {
+    const scopeId = ensureLorebookScopeId();
+    if (!scopeId) throw new Error('No campaign lore scope is loaded.');
     const books = {};
     for (const name of await getScopedLorebookNames()) {
         const snapshot = await loadWorldInfoFresh(name);
-        if (snapshot?.entries) books[name] = snapshot;
+        if (scopeId !== ensureLorebookScopeId()) throw new Error('The campaign changed while loading its lore.');
+        if (!snapshot?.entries || !(lorebookSnapshotTargets.get(snapshot)?.revision > 0)) {
+            throw new Error(`Scoped lorebook "${name}" could not be loaded. No mutation was made.`);
+        }
+        books[name] = snapshot;
     }
+    if (scopeId !== ensureLorebookScopeId()) throw new Error('The campaign changed while loading its lore.');
     return books;
 }
 
@@ -458,6 +424,7 @@ export function rememberCampaignBook(bookName, settings = getSettings()) {
 
 /** Loads the authoritative SQLite book snapshot. */
 async function loadWorldInfoFresh(bookName) {
+    const target = { name: bookName, scopeId: ensureLorebookScopeId(), chatId: getRouterChatId() };
     try {
         const response = await fetch('/api/worldinfo/get', {
             method: 'POST',
@@ -467,141 +434,44 @@ async function loadWorldInfoFresh(bookName) {
         // A completed backend response is authoritative, including "not found".
         if (!response.ok) return null;
         const data = await response.json();
-        return data && typeof data === 'object' && data.entries ? data : null;
+        const header = response.headers.get('X-Lorebook-Revision');
+        if (!data || typeof data !== 'object' || !data.entries || header === null
+            || !Number.isInteger(Number(header)) || Number(header) < 0) return null;
+        lorebookSnapshotTargets.set(data, { ...target, revision: Number(header) });
+        return data;
     } catch (_) {
         return null;
     }
 }
 
-async function deleteWorldInfoFresh(bookName) {
-    const response = await fetch('/api/worldinfo/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: bookName }),
-    });
-    if (!response.ok) {
-        throw new Error(`Failed to delete ${bookName}: HTTP ${response.status}`);
-    }
-}
-
 async function saveWorldInfoSnapshot(bookName, bookData, ctx, operationLabel) {
+    const target = lorebookSnapshotTargets.get(bookData);
+    if (!target || target.name !== bookName || target.scopeId !== ensureLorebookScopeId()
+        || target.chatId !== getRouterChatId()) {
+        throw new Error(`${operationLabel}: reload the campaign's lore before editing. No mutation was made.`);
+    }
     const response = await fetch('/api/worldinfo/edit', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name: bookName, data: bookData, scopeId: ensureLorebookScopeId() }),
+        body: JSON.stringify({ name: bookName, data: bookData, scopeId: target.scopeId,
+            expectedRevision: target.revision, mutationId: crypto.randomUUID() }),
     });
     if (!response.ok) {
         throw new Error(`${operationLabel}: failed to restore ${bookName}: HTTP ${response.status}`);
     }
     const result = await response.json();
-    return result?.data || bookData;
+    if (target.scopeId !== ensureLorebookScopeId() || target.chatId !== getRouterChatId()) {
+        throw new Error(`${operationLabel}: saved to the original campaign; the active campaign changed before acknowledgement.`);
+    }
+    const canonical = result?.data || bookData;
+    lorebookSnapshotTargets.set(canonical, { ...target, revision: Number(result.revision) });
+    return canonical;
 }
 
-/**
- * Persist the GM's one-time hidden map on a real root Location entry, then
- * return every attached site with its descendant Location records. The map is
- * stored in entry extension metadata so normal lorebook views never reveal it.
- */
-export async function syncDungeonMapsToLocationLorebook(chat, { capture = true } = {}) {
-    const ctx = SillyTavern.getContext();
-    const prefix = getLivePrefix();
-    if (!prefix) return { sites: {}, changed: false, capturedMaps: 0, errors: ['no campaign prefix is available'] };
-
-    const bookName = `${prefix}_Locations`;
-    const collected = capture ? collectDungeonMapCandidates(chat) : { maps: [], errors: [] };
-    const bookKnown = await isWorldInfoBookKnown(bookName, ctx);
-    let bookData = bookKnown ? await loadWorldInfoFresh(bookName, ctx) : null;
-    if (!bookData) {
-        if (!collected.maps.length) {
-            return { bookName, sites: {}, changed: false, capturedMaps: 0, errors: collected.errors };
-        }
-        if (bookKnown) {
-            throw new Error(`Refusing to replace existing Locations lorebook "${bookName}" because it could not be loaded.`);
-        }
-        bookData = {
-            entries: {},
-            name: bookName,
-            scan_depth: 4,
-            token_budget: 400,
-            recursive: false,
-            extensions: {},
-        };
-    }
-
-    let changed = false;
-    let capturedMaps = 0;
-    for (const entry of Object.values(bookData.entries || {})) {
-        if (migrateDungeonMapAttachmentToContent(entry)) changed = true;
-        if (getDungeonMapAttachment(entry) && entry.disable !== true) {
-            entry.disable = true;
-            changed = true;
-        }
-    }
-
-    for (const entry of Object.values(bookData.entries || {})) {
-        if (getDungeonMapAttachment(entry) && reconcileDungeonMapAreaKnowledge(entry, bookData.entries)) changed = true;
-    }
-    for (const map of collected.maps) {
-        let rootEntry = Object.values(bookData.entries || {}).find(entry => {
-            const label = String(entry?.comment || '').trim();
-            return label && !label.includes('::') && dungeonSiteRootsMatch(label, map.siteRoot);
-        });
-
-        if (!rootEntry) {
-            const uids = Object.keys(bookData.entries || {}).map(Number).filter(Number.isFinite);
-            const nextUid = uids.length ? Math.max(...uids) + 1 : 0;
-            rootEntry = {
-                uid: nextUid,
-                key: [map.siteRoot],
-                keysecondary: [],
-                comment: map.siteRoot,
-                content: `[CORE]\n${mappedSiteBoilerplateCore(map.siteRoot)}\n[/CORE]`,
-                constant: false,
-                selective: false,
-                selectiveLogic: 0,
-                addMemo: true,
-                order: getSettings().routerDefaultOrder ?? 100,
-                position: getSettings().routerDefaultPosition ?? 0,
-                disable: true,
-                probability: 100,
-                useProbability: false,
-                depth: getSettings().routerDefaultDepth ?? 4,
-                group: '',
-                groupOverride: false,
-                groupWeight: 100,
-                extensions: {},
-            };
-            bookData.entries[nextUid] = rootEntry;
-            changed = true;
-        }
-
-        if (attachDungeonMapToLocationEntry(rootEntry, map)) {
-            rootEntry.disable = true;
-            capturedMaps++;
-            changed = true;
-        }
-    }
-
-    // A map captured during this pass did not exist during the reconciliation
-    // above. Reconcile once more so pre-existing child Locations immediately mark
-    // its areas VISITED instead of requiring a second Lorebook Agent pass.
-    for (const entry of Object.values(bookData.entries || {})) {
-        if (getDungeonMapAttachment(entry) && reconcileDungeonMapAreaKnowledge(entry, bookData.entries)) changed = true;
-    }
-
-    if (changed) {
-        await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Dungeon map persistence');
-        document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-    }
-
-    return {
-        bookName,
-        sites: buildDungeonSitesFromLocationEntries(bookData.entries, bookName),
-        bookData,
-        changed,
-        capturedMaps,
-        errors: collected.errors,
-    };
+/** Read committed scoped maps. Rendering and manual preflight never mutate lore. */
+export async function loadScopedDungeonMaps() {
+    const books = await loadScopedLorebookSnapshots();
+    return { books, sites: collectScopedMappedSites(books) };
 }
 
 function rootEntryByExactSite(entries, site) {
@@ -609,12 +479,6 @@ function rootEntryByExactSite(entries, site) {
         const label = String(entry?.comment || '').trim();
         return label && !label.includes('::') && label === site;
     }) || null;
-}
-
-function entryUidFromCompositeId(entryId) {
-    const value = String(entryId || '');
-    const separator = value.lastIndexOf('::');
-    return separator >= 0 ? value.slice(separator + 2) : value;
 }
 
 function findArchitectMapEntry(entries, canonicalSite, requestedSite, hostContext) {
@@ -654,33 +518,31 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
 } = {}) {
     const ctx = SillyTavern.getContext();
     const settings = getSettings();
-    const prefix = getLivePrefix();
     const requestedSite = String(siteRoot || '').trim();
     const site = String(hostContext?.peerSite || requestedSite).trim();
-    if (!prefix) throw new Error('No campaign prefix is available for the Locations lorebook.');
     if (!requestedSite || !site) throw new Error('Map Architect requires an exact site root.');
     if (hostContext && Number(hostContext.peerDepth) > MAX_HOSTED_MAP_DEPTH) {
         throw new Error(`Nested maps are limited to ${MAX_HOSTED_MAP_DEPTH} mapped levels.`);
     }
 
-    const bookName = `${prefix}_Locations`;
-    const bookKnown = await isWorldInfoBookKnown(bookName, ctx);
-    let bookData = bookKnown ? await loadWorldInfoFresh(bookName, ctx) : null;
+    const books = await loadScopedLorebookSnapshots();
+    const bookName = selectScopedMapBook(books, site, [hostContext?.hostEntryId,
+        ...includeManifest.map(item => item.entryId)]) || `Locations — ${crypto.randomUUID().slice(0, 8)}`;
+    let bookData = books[bookName] || null;
     // Work on a detached snapshot so validation or a failed backend save cannot
     // leak partial host/promotion edits through an old cache-backed loader.
     if (bookData) bookData = cloneRouterValue(bookData, null);
     if (!bookData) {
-        if (bookKnown) {
-            throw new Error(`Refusing to replace existing Locations lorebook "${bookName}" because it could not be loaded.`);
-        }
         bookData = {
             entries: {},
             name: bookName,
             scan_depth: 4,
             token_budget: 400,
             recursive: false,
-            extensions: {},
+            extensions: { rpgCategory: 'LOC' },
         };
+        lorebookSnapshotTargets.set(bookData, { name: bookName, scopeId: ensureLorebookScopeId(),
+            chatId: getRouterChatId(), revision: 0 });
     }
 
     let rootEntry = findArchitectMapEntry(bookData.entries, site, requestedSite, hostContext);
@@ -740,7 +602,7 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
             group: '',
             groupOverride: false,
             groupWeight: 100,
-            extensions: {},
+            extensions: { rpgCategory: 'LOC' },
         };
         bookData.entries[nextUid] = rootEntry;
     }
@@ -750,7 +612,7 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
         : JSON.parse(JSON.stringify(mapDocument));
 
     if (hostContext) {
-        const hostUid = entryUidFromCompositeId(hostContext.hostEntryId);
+        const hostUid = resolveLorebookEntry(hostContext.hostEntryId, { [bookName]: bookData }, { allowLabel: false })?.uid;
         const hostEntry = bookData.entries?.[hostUid];
         const hostAttachment = getDungeonMapAttachment(hostEntry);
         if (!hostEntry || !hostAttachment || String(hostEntry.comment || '').trim() !== hostContext.hostSite) {
@@ -802,7 +664,7 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
     }
     for (const included of includes) {
         const peerEntry = rootEntryByExactSite(bookData.entries, String(included.site || '').trim());
-        const lockedUid = entryUidFromCompositeId(included.entryId);
+        const lockedUid = resolveLorebookEntry(included.entryId, { [bookName]: bookData }, { allowLabel: false })?.uid;
         if (!peerEntry || String(peerEntry.uid) !== String(lockedUid)) {
             throw new Error(`Included peer "${included.site}" changed identity before the settlement could be saved.`);
         }
@@ -850,23 +712,16 @@ export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
 export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
     const ctx = SillyTavern.getContext();
     const settings = getSettings();
-    const prefix = getLivePrefix();
     const site = String(siteRoot || '').trim();
-    if (!prefix) throw new Error('No campaign prefix is available for the Locations lorebook.');
     if (!site) throw new Error('Site root is required.');
     if (!mapDocument || typeof mapDocument !== 'object') throw new Error('Map document is required.');
 
-    const bookName = `${prefix}_Locations`;
-    const bookData = await loadWorldInfoFresh(bookName, ctx);
-    if (!bookData?.entries) {
-        throw new Error(`Locations lorebook "${bookName}" could not be loaded.`);
-    }
-
-    const rootEntry = Object.values(bookData.entries).find(entry => {
-        const attachment = getDungeonMapAttachment(entry);
-        return attachment && dungeonSiteRootsMatch(attachment.siteRoot, site);
-    });
-    if (!rootEntry) throw new Error(`No Location root found for "${site}".`);
+    const books = await loadScopedLorebookSnapshots();
+    const context = findScopedMappedSite(books, site);
+    if (!context) throw new Error(`No mapped Location root found for "${site}" in this campaign.`);
+    const bookName = context.bookName;
+    const bookData = books[bookName];
+    const rootEntry = bookData.entries[context.uid];
     const existingAttachment = getDungeonMapAttachment(rootEntry);
     if (!existingAttachment) throw new Error(`"${site}" has no private map to edit.`);
     const existingDocument = parseDungeonMapDocument(existingAttachment.content, existingAttachment.siteRoot).document;
@@ -907,17 +762,12 @@ export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
 /** True when a Location root with this site name already exists. */
 export async function locationRootExists(siteRoot) {
     const site = String(siteRoot || '').trim();
-    const prefix = getLivePrefix();
-    if (!site || !prefix) return false;
-    const ctx = SillyTavern.getContext();
-    const bookName = `${prefix}_Locations`;
-    if (!await isWorldInfoBookKnown(bookName, ctx)) return false;
-    const bookData = await loadWorldInfoFresh(bookName, ctx);
-    if (!bookData?.entries) return false;
-    return Object.values(bookData.entries).some(entry => {
+    if (!site) return false;
+    const books = await loadScopedLorebookSnapshots();
+    return Object.values(books).some(book => Object.values(book.entries).some(entry => {
         const label = String(entry?.comment || '').trim();
         return label && !label.includes('::') && dungeonSiteRootsMatch(label, site);
-    });
+    }));
 }
 
 /**
@@ -927,14 +777,13 @@ export async function locationRootExists(siteRoot) {
  */
 export async function deleteDungeonMapFromLocationEntry(id) {
     const raw = String(id || '');
-    const splitAt = raw.indexOf('::');
-    const bookName = splitAt >= 0 ? raw.slice(0, splitAt) : '';
-    const uid = splitAt >= 0 ? raw.slice(splitAt + 2) : '';
-    if (!bookName || !uid) return { ok: false, error: 'Invalid lorebook entry id.' };
-
+    if (!isCompactLorebookId(raw)) return { ok: false, error: 'An immutable lorebook entry id is required.' };
     const ctx = SillyTavern.getContext();
-    const bookData = await loadWorldInfoFresh(bookName, ctx);
-    const rootEntry = bookData?.entries?.[uid];
+    const books = await loadScopedLorebookSnapshots();
+    const row = resolveLorebookEntry(raw, books, { allowLabel: false });
+    if (!row) return { ok: false, error: 'Location entry was not found in this campaign.' };
+    const { bookName, entry: rootEntry } = row;
+    const bookData = books[bookName];
     if (!rootEntry) return { ok: false, error: 'Location entry was not found.' };
     if (!getDungeonMapAttachment(rootEntry)) return { ok: false, error: 'That Location has no private map.' };
 
@@ -994,13 +843,8 @@ export async function captureRouterLoreState() {
 export async function loadActiveDungeonMapContext() {
     const ctx = SillyTavern.getContext();
     const prefix = getLivePrefix();
-    if (!prefix) return null;
     const currentLocation = findLatestDungeonLocation(ctx.chat || []);
-    const synced = await syncDungeonMapsToLocationLorebook(ctx.chat || [], { capture: false });
-    if (!synced.bookName) return { prefix, books: {}, context: null, currentLocation };
-    const book = synced.bookData;
-    if (!book?.entries) return { prefix, books: {}, context: null, currentLocation };
-    const books = { [synced.bookName]: book };
+    const books = await loadScopedLorebookSnapshots();
     return {
         prefix,
         books,
@@ -1013,17 +857,11 @@ export async function loadActiveDungeonMapContext() {
 export async function loadAllMappedSiteContexts() {
     const ctx = SillyTavern.getContext();
     const prefix = getLivePrefix();
-    if (!prefix) return null;
     const currentLocation = findLatestDungeonLocation(ctx.chat || []);
-    const synced = await syncDungeonMapsToLocationLorebook(ctx.chat || [], { capture: false });
-    if (!synced.bookName) return { prefix, books: {}, sites: [], currentLocation };
-    const book = synced.bookData;
-    if (!book?.entries) return { prefix, books: {}, sites: [], currentLocation };
-    const books = { [synced.bookName]: book };
-    const sites = listMappedSiteDocuments(book.entries, synced.bookName).map(site => ({
+    const books = await loadScopedLorebookSnapshots();
+    const sites = listScopedMappedDocuments(books).map(site => ({
         ...site,
         prefix,
-        bookName: synced.bookName,
         currentLocation,
     }));
     return { prefix, books, sites, currentLocation };
@@ -1067,7 +905,7 @@ export async function snapshotCampaignLocationsBook(ctx = SillyTavern.getContext
     if (!await isWorldInfoBookKnown(bookName, ctx)) return null;
     const book = await loadWorldInfoFresh(bookName, ctx);
     if (!book) return null;
-    return { bookName, book: JSON.parse(JSON.stringify(book)) };
+    return { bookName, book: cloneRouterValue(book, null) };
 }
 
 /** Replace the live Locations book with a prior snapshot. */
@@ -1079,28 +917,8 @@ export async function restoreCampaignLocationsBook(snapshot, ctx = SillyTavern.g
 }
 
 export function resolveActiveDungeonContext(allBooks, prefix, currentLocation) {
-    if (!prefix || !currentLocation) return null;
-    const wantedBookName = `${prefix}_Locations`;
-    const bookName = Object.keys(allBooks || {}).find(name => name.toLowerCase() === wantedBookName.toLowerCase());
-    const book = bookName ? allBooks[bookName] : null;
-    if (!book?.entries) return null;
-    const state = { version: 3, sites: buildDungeonSitesFromLocationEntries(book.entries, bookName) };
-    const site = resolveActiveDungeonSite(state, currentLocation);
-    if (!site?.entryId) return null;
-    const resolved = resolveLorebookEntry(site.entryId, allBooks, { allowLabel: false });
-    const uid = resolved?.uid || '';
-    const rootEntry = book.entries[uid];
-    const mapBody = extractDungeonMapSection(rootEntry?.content);
-    if (!rootEntry || !mapBody) return null;
-    return {
-        prefix,
-        bookName,
-        uid,
-        entryId: site.entryId,
-        siteRoot: site.siteRoot,
-        currentLocation,
-        document: parseDungeonMapDocument(mapBody, site.siteRoot).document,
-    };
+    const context = resolveScopedActiveMap(allBooks, currentLocation);
+    return context ? { ...context, prefix } : null;
 }
 
 function stripStaticDungeonAgentGuidance(prompt) {
@@ -1304,7 +1122,6 @@ export async function runRouterPass(narrativeOutput, manualPrompt = null, custom
             _routerRunning = false;
             return;
         }
-        let basicSummary = '';
 
         if (stripSkeletonFromRouterPools()) {
             await persistLorebookScopeState();
@@ -3050,7 +2867,6 @@ export async function reapplyRouterPass() {
  */
 function parseBasicTags(text, archiveBooks) {
     const action = { record: [], update: [], activate: [], deactivate: [], delete_ids: [], rewrite: [], consolidate: [], rel: [], appearance: [], equipment: [], core: [] };
-    const settings = getSettings();
 
     // REWRITE tag parser
     const rewriteRegex = /\[\[REWRITE:\s*([^|]+)\|([\s\S]*?)\]\]/gi;
@@ -3189,17 +3005,7 @@ async function addLorebookEntry(lorebookName, entryData) {
     const ctx = SillyTavern.getContext();
     let bookData = await loadWorldInfoFresh(lorebookName);
 
-    if (!bookData) {
-        if (getSettings().debugMode) console.log(`[RPG Tracker] Initializing new lorebook: ${lorebookName}`);
-        bookData = { 
-            entries: {},
-            name: lorebookName,
-            scan_depth: 4,
-            token_budget: 400,
-            recursive: false,
-            extensions: {}
-        };
-    }
+    if (!bookData) throw new Error(`Lorebook "${lorebookName}" failed to load. No entry was written.`);
 
     // Always reload fresh from disk to get accurate existing UIDs
     // (avoids uid:0 collision when multiple entries are written to a new book in one pass)
@@ -4314,20 +4120,10 @@ ${historicalDump}`;
     }, archiveBooks, timeStr, '');
 
     // 8. Rolling window: keep only the N most recent WORLD entries active.
-    await new Promise(r => setTimeout(r, 300));
     let freshWorldBook = null;
     let reportId = '';
     freshWorldBook = await loadWorldInfoFresh(worldBookName);
-    if (!freshWorldBook?.entries) {
-        try {
-            const r = await fetch('/api/worldinfo/get', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ name: worldBookName })
-            });
-            if (r.ok) { const d = await r.json(); if (d?.entries) freshWorldBook = d; }
-        } catch (_) {}
-    }
+    if (!freshWorldBook?.entries) throw new Error('The committed World Report could not be loaded. No follow-up mutation was made.');
 
     if (freshWorldBook?.entries) {
         const sorted = Object.entries(freshWorldBook.entries)
@@ -4521,7 +4317,6 @@ export async function runSkeletonGenerationPass(atmosphereSummary, append = fals
 
     broadcastStep('thought', `\uD83D\uDDE6 World Skeleton: Generating entries...`);
 
-    const ctx = SillyTavern.getContext();
     let skeletonBook = null;
     if (append) {
         skeletonBook = await loadWorldInfoFresh(skeletonBookName);

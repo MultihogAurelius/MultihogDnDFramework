@@ -14,7 +14,7 @@ import {
     canonicalizeReciprocalConnectionDetails,
     validateDungeonMapArchitecture,
 } from './dungeon-reality.js';
-import { locationRootExists, persistArchitectDungeonMap, syncDungeonMapsToLocationLorebook } from './router.js';
+import { locationRootExists, persistArchitectDungeonMap, loadScopedDungeonMaps } from './router.js';
 import {
     DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT,
     DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT,
@@ -372,10 +372,7 @@ async function runMapArchitectOnce(rawArgs) {
     if (!isLocationMappingEnabled(settings)) {
         throw mapArchitectFailure('Persistent Maps is disabled in Components. No map was generated or saved.');
     }
-    const current = await syncDungeonMapsToLocationLorebook(ctx.chat || [], { capture: false });
-    if ((current.errors || []).some(error => /no campaign prefix/i.test(String(error)))) {
-        throw mapArchitectFailure('No campaign prefix is available, so there is no safe Locations lorebook target. Nothing was generated or saved.');
-    }
+    const current = await loadScopedDungeonMaps();
     const include = normalizeInclude(rawArgs?.include);
     if (include.length && args.kind !== 'SETTLEMENT') {
         throw mapArchitectFailure('include[] is valid only while first creating a SETTLEMENT map.');
@@ -535,10 +532,7 @@ export async function inferMapArchitectArgs({ site, loreEntry = '', userBrief = 
         throw new Error('Persistent Maps is disabled in Components. No map brief was filled.');
     }
 
-    const current = await syncDungeonMapsToLocationLorebook(ctx.chat || [], { capture: false });
-    if ((current.errors || []).some(error => /no campaign prefix/i.test(String(error)))) {
-        throw new Error('No campaign prefix is available, so there is no safe Locations lorebook target.');
-    }
+    const current = await loadScopedDungeonMaps();
 
     const windowSize = resolveLookback(settings, lookback);
     const context = recentStoryContext(ctx, windowSize, current);

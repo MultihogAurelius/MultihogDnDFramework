@@ -1568,6 +1568,10 @@ export class MultihogRepository {
                     throw new MultihogStateError('A validated prompt snapshot is required before generation.',
                         'PROMPT_SNAPSHOT_WAIVER_REJECTED', 400);
                 }
+                if (run.jobs.some(job => job.kind === 'derived-rebuild-context' && jobIds.includes(job.id))) {
+                    throw new MultihogStateError('Validated historical context is required before rebuilding state.',
+                        'REBUILD_CONTEXT_WAIVER_REJECTED', 400);
+                }
                 const waiverId = crypto.randomUUID();
                 this.database.prepare(`INSERT INTO multihog_stale_waivers(
                 id, run_id, chat_id, failed_job_ids_json, input_revisions_json, mutation_id, created_at

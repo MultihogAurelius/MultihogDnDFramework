@@ -33,6 +33,12 @@ function responseRecorder() {
 }
 
 describe('durable generation event streams', () => {
+    test('publishes the rebuild mode without its frozen profile or prompt payload', () => {
+        const publicRun = publicGenerationRun({ id: 'rebuild', mode: 'rebuild', promptSnapshot: { mode: 'rebuild', private: 'hidden' } });
+        expect(publicRun.mode).toBe('rebuild');
+        expect(publicRun).not.toHaveProperty('promptSnapshot');
+        expect(publicGenerationRun({ mode: 'unrecognized' })).not.toHaveProperty('mode');
+    });
     test('filters lifecycle rows to one run and advances its durable cursor', () => {
         const batch = collectGenerationEventBatch(repository(), 'run-1', 0);
         expect(batch.events.map(event => event.sequence)).toEqual([4]);

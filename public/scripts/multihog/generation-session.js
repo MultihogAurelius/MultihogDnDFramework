@@ -6,7 +6,7 @@ import {
 } from '../generation-client.js';
 
 const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required && job.status === 'failed');
-const UNWAIVABLE_JOBS = new Set(['narrator', 'prompt-snapshot']);
+const UNWAIVABLE_JOBS = new Set(['narrator', 'prompt-snapshot', 'derived-rebuild-context']);
 
 /** A small UI description, not another persistence or recovery authority. */
 export function describeGenerationSession({ run = null, error = null, preparing = false, acting = false } = {}) {
@@ -17,7 +17,8 @@ export function describeGenerationSession({ run = null, error = null, preparing 
     const failed = REQUIRED_FAILURES(run);
     if (run.status === 'barrier_failed') {
         return { kind: 'blocked', text: isNarratorCommitted(run)
-            ? 'Reply saved. Required turn processing failed; the next generation is blocked.'
+            ? run.mode === 'rebuild' ? 'Campaign rebuild failed; the next generation is blocked.'
+                : 'Reply saved. Required turn processing failed; the next generation is blocked.'
             : 'Generation failed. Retry this turn or stop it.',
         failures: failed.map(job => ({ kind: job.kind, message: job.error?.message || job.error?.code || 'Failed' })),
         actions: ['retry', ...(isNarratorCommitted(run) && failed.length
@@ -29,8 +30,12 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         actions: ['stop'], disabled: acting };
     const jobs = (run.jobs || []).filter(job => job.required
         && !['succeeded', 'waived', 'cancelled'].includes(job.status));
+    const names = [...new Set(jobs.map(job => job.kind))];
+    if (run.mode === 'rebuild') return { kind: 'working',
+        text: `Rebuilding campaign state: ${jobs.length} required jobs remain${names.length ? ' (' + names.join(', ') + ')' : ''}.`,
+        actions: [], disabled: acting };
     return { kind: 'working', text: isNarratorCommitted(run)
-        ? `Reply saved. Processing turn${jobs.length ? ': ' + jobs.map(job => job.kind).join(', ') : '…'}`
+        ? `Reply saved. Processing turn${names.length ? ': ' + names.join(', ') : '…'}`
         : 'Narrator is generating…', actions: [], disabled: acting };
 }
 

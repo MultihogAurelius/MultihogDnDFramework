@@ -195,6 +195,21 @@ describe('variant-owned derived state', () => {
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
+    test('historical context failures cannot be waived into an unvalidated replay', () => {
+        const history = historicalTimeline();
+        const selected = chats.selectMessageVariant({ chatId: chat.chatId, messageId: history.messageId,
+            variantId: history.incoming, expectedRevision: history.last.revision, loadToken: history.last.loadToken,
+            mutationId: 'context-waiver-test' });
+        const context = multihog.getGenerationRun(selected.rebuild.runId).jobs.find(job => job.kind === 'derived-rebuild-context');
+        chats.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed' WHERE id = ?").run(context.id);
+        chats.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(selected.rebuild.runId);
+        const run = multihog.getGenerationRun(selected.rebuild.runId);
+        expect(() => multihog.waiveFailedJobs({ runId: run.id, jobIds: [context.id], inputRevisions: run.inputRevisions,
+            expectedRevision: selected.revision, mutationId: 'waive-missing-context' }))
+            .toThrow(expect.objectContaining({ code: 'REBUILD_CONTEXT_WAIVER_REJECTED' }));
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
+    });
+
     test('pruning keeps selected pictures and invalidated markers; selecting a pruned variant recomputes it', async () => {
         const history = historicalTimeline();
         const before = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.messageId }).selectedVariantId;

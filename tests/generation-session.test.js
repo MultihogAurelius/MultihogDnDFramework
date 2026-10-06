@@ -206,4 +206,16 @@ describe('foreground generation session', () => {
         expect(describeGenerationSession({ run: { ...running(), status: 'awaiting_client_tool' } }))
             .toMatchObject({ kind: 'client-tool', actions: ['stop'] });
     });
+
+    test('rebuild status summarizes repeated jobs and cannot waive a missing context', () => {
+        const run = { ...committed(), mode: 'rebuild', jobs: [
+            { id: 'one', kind: 'state-tracker', required: true, status: 'queued' },
+            { id: 'two', kind: 'state-tracker', required: true, status: 'queued' },
+        ] };
+        expect(describeGenerationSession({ run }).text).toBe('Rebuilding campaign state: 2 required jobs remain (state-tracker).');
+        const failed = { ...run, status: 'barrier_failed', jobs: [
+            { id: 'context', kind: 'derived-rebuild-context', required: true, status: 'failed' },
+        ] };
+        expect(describeGenerationSession({ run: failed })).toMatchObject({ text: 'Campaign rebuild failed; the next generation is blocked.', actions: ['retry'] });
+    });
 });

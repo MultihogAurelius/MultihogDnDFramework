@@ -193,6 +193,18 @@ describe('Adventure Companion settings', () => {
         await expect(companion.flushAdventureCompanionForChat('alpha')).rejects.toThrow('departing write failed');
     });
 
+    it('awaits transcript acknowledgement before model dispatch and clear rendering', async () => {
+        const { readFileSync } = await import('node:fs');
+        const source = readFileSync(new URL('../adventure-companion.js', import.meta.url), 'utf8');
+        const send = source.slice(source.indexOf('async function sendMessage()'), source.indexOf('async function clearChat()'));
+        expect(send.indexOf('await savePrefs(_prefs);')).toBeLessThan(send.indexOf('await runCompanionAgentLoop'));
+        expect(send).toContain('await readLookbackFromUi();');
+        expect(send).toContain('try { await savePrefs(_prefs); } catch');
+        const clear = source.slice(source.indexOf('async function clearChat()'), source.indexOf('export function bindAdventureCompanion(panel)'));
+        expect(clear.indexOf('await savePrefs(_prefs);')).toBeLessThan(clear.indexOf('renderTranscript();'));
+        expect(source).not.toContain('startupSeed');
+    });
+
     it('wires current site map injection into CHAT and settings', async () => {
         const { readFileSync } = await import('node:fs');
         const source = readFileSync(new URL('../adventure-companion.js', import.meta.url), 'utf8');

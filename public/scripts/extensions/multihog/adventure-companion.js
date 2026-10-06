@@ -1869,7 +1869,6 @@ async function sendMessage() {
     if (input) input.value = '';
     const mp = activeModePrefs();
     mp.history.push({ role: 'user', content: text });
-    savePrefs(_prefs);
     renderTranscript();
 
     const box = getMessageEl();
@@ -1886,14 +1885,16 @@ async function sendMessage() {
     _abort = new AbortController();
 
     try {
-        readLookbackFromUi();
+        // Do not contact the model before the user transcript is acknowledged.
+        await savePrefs(_prefs);
+        await readLookbackFromUi();
         const loreChk = /** @type {HTMLInputElement|null} */ (root?.querySelector('#rt-chat-inject-lore'));
         const memoChk = /** @type {HTMLInputElement|null} */ (root?.querySelector('#rt-chat-inject-memo'));
         const mapChk = /** @type {HTMLInputElement|null} */ (root?.querySelector('#rt-chat-inject-map'));
         _prefs.injectLore = !!loreChk?.checked;
         _prefs.injectMemo = !!memoChk?.checked;
         _prefs.injectMap = !!mapChk?.checked;
-        savePrefs(_prefs);
+        await savePrefs(_prefs);
 
         const narrative = (mp.lookbackAll || mp.lookback > 0)
             ? buildNarrativeContext(mp.lookbackAll, mp.lookback)
@@ -1925,17 +1926,17 @@ async function sendMessage() {
         }
     } finally {
         _abort = null;
+        try { await savePrefs(_prefs); } catch { /* savePrefs reports and the store blocks unsafe writes. */ }
         setBusy(false);
-        savePrefs(_prefs);
         chatUiRoot()?.querySelector('#rt-tutorial-pending')?.remove();
         renderTranscript();
     }
 }
 
-function clearChat() {
+async function clearChat() {
     if (_busy) return;
     activeModePrefs().history = [];
-    savePrefs(_prefs);
+    await savePrefs(_prefs);
     renderTranscript();
 }
 
@@ -2023,7 +2024,7 @@ function bindAdventureCompanionControls(panel) {
         clearBtn.dataset.rtTutorialBound = '1';
         clearBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            clearChat();
+            void clearChat().catch(() => {}); // The persistence boundary reports the error.
         });
     }
 

@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { MutationReuseError, RevisionConflictError } from './errors.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
+import { pruneHistoryWithinTransaction, removeUnreferencedHistoryBlobs } from '../user-state/history-retention.js';
 
 const WRITE_RECEIPT_RETENTION = 500;
 const WRITE_RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -419,27 +420,11 @@ export class AppStateRepository {
     }
 
     #pruneHistoryWithinTransaction() {
-        let bytes = Number(this.database.prepare('SELECT coalesce(sum(length(compressed_payload)), 0) AS bytes FROM history_blobs').get().bytes);
-        if (bytes <= this.memoHistoryRetentionBytes) return;
-        const rows = this.database.prepare(`SELECT 'campaign_history' AS tableName, campaign_key AS campaignKey, position, created_at AS createdAt
-            FROM campaign_history UNION ALL SELECT 'campaign_redo', campaign_key, position, created_at FROM campaign_redo
-            ORDER BY createdAt ASC, position DESC`).all();
-        for (const row of rows) {
-            if (bytes <= this.memoHistoryRetentionBytes) break;
-            this.database.prepare(`DELETE FROM ${row.tableName} WHERE campaign_key = ? AND position = ?`)
-                .run(row.campaignKey, row.position);
-            this.#removeUnreferencedHistoryBlobs();
-            bytes = Number(this.database.prepare('SELECT coalesce(sum(length(compressed_payload)), 0) AS bytes FROM history_blobs').get().bytes);
-        }
+        pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
     }
 
     #removeUnreferencedHistoryBlobs() {
-        this.database.exec(`DELETE FROM history_blobs WHERE checksum NOT IN (
-            SELECT memo_checksum FROM campaign_history
-            UNION SELECT map_checksum FROM campaign_history WHERE map_checksum IS NOT NULL
-            UNION SELECT memo_checksum FROM campaign_redo
-            UNION SELECT map_checksum FROM campaign_redo WHERE map_checksum IS NOT NULL
-        )`);
+        removeUnreferencedHistoryBlobs(this.database);
     }
 
     #pruneReceiptsWithinTransaction(now) {

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 
 import {
     assertCampaignRegistryExhaustive,
@@ -172,6 +174,42 @@ describe('first-party Multihog state', () => {
         expect(() => multihog.commitComponent({
             ...request, operations: [{ type: 'set', path: 'currentMemo', value: 'reuse' }],
         })).toThrow(MultihogMutationReuseError);
+    });
+
+    test('bounds shared history across campaigns without pruning live memo data', () => {
+        multihog.memoHistoryRetentionBytes = 1100;
+        const other = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Quota', messages: [], mutationId: 'quota-chat' });
+        const values = Array.from({ length: 14 }, () => crypto.randomBytes(700).toString('base64'));
+        for (const id of [chat.chatId, other.chatId]) {
+            values.forEach((value, index) => multihog.commitComponent({ scope: 'campaign', scopeId: id, component: 'tracker',
+                expectedRevision: index, mutationId: `quota-${id}-${index}`, operations: [{ type: 'set', path: 'currentMemo', value }] }));
+            expect(multihog.bootstrap(id).campaign.tracker.value.currentMemo).toBe(values.at(-1));
+            expect(multihog.getStatus().memoHistoryBytes).toBeLessThanOrEqual(1100);
+        }
+        expect(multihog.bootstrap(other.chatId).history.memoHistory).toEqual([values.at(-2)]);
+        expect(multihog.bootstrap(chat.chatId).history.memoHistory).toEqual([]);
+    });
+
+    test('retains at most ten prior steps, deduplicates blobs, and verifies their checksum', () => {
+        for (let i = 0; i < 14; i++) multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
+            component: 'tracker', expectedRevision: i, mutationId: `history-${i}`,
+            operations: [{ type: 'set', path: 'currentMemo', value: String(i % 2) }] });
+        expect(multihog.bootstrap(chat.chatId).history.memoHistory).toHaveLength(10);
+        expect(multihog.database.prepare('SELECT count(*) AS n FROM history_blobs').get().n).toBe(2);
+        const hash = multihog.database.prepare('SELECT memo_checksum FROM campaign_history LIMIT 1').get().memo_checksum;
+        multihog.database.prepare('UPDATE history_blobs SET compressed_payload = ?, raw_bytes = ? WHERE checksum = ?')
+            .run(zlib.gzipSync('"tampered"'), 10, hash);
+        expect(() => multihog.bootstrap(chat.chatId)).toThrow(expect.objectContaining({ code: 'HISTORY_CORRUPT' }));
+    });
+
+    test('component commit retries preserve data after a lost post-commit acknowledgement', () => {
+        const request = { scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'lost-component-ack', operations: [{ type: 'set', path: 'currentMemo', value: 'Committed' }] };
+        multihog.testHooks = { afterCommit() { throw new Error('lost acknowledgement'); } };
+        expect(() => multihog.commitComponent(request)).toThrow('lost acknowledgement');
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker).toMatchObject({ revision: 1, value: { currentMemo: 'Committed' } });
+        multihog.testHooks = {};
+        expect(multihog.commitComponent(request)).toMatchObject({ revision: 1, idempotent: true });
     });
 
     test('manages revisioned generation profiles without storing nested secrets', () => {

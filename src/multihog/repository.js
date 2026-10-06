@@ -21,6 +21,7 @@ import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
+import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -218,6 +219,9 @@ export class MultihogRepository {
     constructor(userRoot, options = {}) {
         this.userRoot = userRoot;
         this.testHooks = options.testHooks || {};
+        this.memoHistoryRetentionBytes = options.memoHistoryRetentionBytes ?? HISTORY_RETENTION_BYTES;
+        if (!Number.isSafeInteger(this.memoHistoryRetentionBytes) || this.memoHistoryRetentionBytes < 0
+            || this.memoHistoryRetentionBytes > HISTORY_RETENTION_BYTES) throw new RangeError('Invalid memo history quota.');
         this.databasePath = options.databasePath || userStateDatabasePath(userRoot);
         this.database = new DatabaseSync(this.databasePath, {
             allowExtension: false,
@@ -300,16 +304,31 @@ export class MultihogRepository {
 
     #campaignHistory(chatId) {
         const rows = this.database.prepare(`SELECT h.memo_checksum, h.map_checksum,
-            memo.compressed_payload AS memo_payload, map.compressed_payload AS map_payload
+            memo.compressed_payload AS memo_payload, memo.raw_bytes AS memo_bytes,
+            map.compressed_payload AS map_payload, map.raw_bytes AS map_bytes
             FROM campaign_history h
-            JOIN history_blobs memo ON memo.checksum = h.memo_checksum
+            LEFT JOIN history_blobs memo ON memo.checksum = h.memo_checksum
             LEFT JOIN history_blobs map ON map.checksum = h.map_checksum
             WHERE h.campaign_key = ? ORDER BY h.position`).all(chatId);
         return {
-            memoHistory: rows.map(row => JSON.parse(zlib.gunzipSync(row.memo_payload).toString('utf8'))),
-            dungeonMapHistory: rows.map(row => row.map_payload
-                ? JSON.parse(zlib.gunzipSync(row.map_payload).toString('utf8')) : null),
+            memoHistory: rows.map(row => this.#readHistoryBlob(row.memo_payload, row.memo_bytes, row.memo_checksum)),
+            dungeonMapHistory: rows.map(row => row.map_checksum
+                ? this.#readHistoryBlob(row.map_payload, row.map_bytes, row.map_checksum) : null),
         };
+    }
+
+    #readHistoryBlob(compressed, rawBytes, expectedChecksum) {
+        try {
+            if (!compressed || !Number.isSafeInteger(Number(rawBytes)) || Number(rawBytes) < 0
+                || Number(rawBytes) > MAX_COMPONENT_BYTES) throw new Error('Invalid history payload size.');
+            const raw = zlib.gunzipSync(compressed, { maxOutputLength: MAX_COMPONENT_BYTES });
+            if (raw.length !== Number(rawBytes) || checksum(raw.toString('utf8')) !== expectedChecksum) {
+                throw new Error('History checksum mismatch.');
+            }
+            return JSON.parse(raw.toString('utf8'));
+        } catch {
+            throw new MultihogStateError('Tracker history failed integrity verification.', 'HISTORY_CORRUPT', 503);
+        }
     }
 
     #recordMemoHistoryWithinTransaction(chatId, priorMemo, now) {
@@ -338,12 +357,7 @@ export class MultihogRepository {
         existing.forEach((row, index) => insert.run(chatId, index + 1,
             row.memo_checksum, row.map_checksum, Number(row.created_at)));
         this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(chatId);
-        this.database.exec(`DELETE FROM history_blobs WHERE checksum NOT IN (
-            SELECT memo_checksum FROM campaign_history
-            UNION SELECT map_checksum FROM campaign_history WHERE map_checksum IS NOT NULL
-            UNION SELECT memo_checksum FROM campaign_redo
-            UNION SELECT map_checksum FROM campaign_redo WHERE map_checksum IS NOT NULL
-        )`);
+        pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
     }
 
     clearTracker({ chatId, expectedRevision, mutationId }) {
@@ -448,6 +462,7 @@ export class MultihogRepository {
         this.database.exec('BEGIN IMMEDIATE');
         const sessions = recovery ? RECOVERY_TABLES.map(table => ({ table,
             session: this.database.createSession({ table }) })) : [];
+        let committed = false;
         try {
             const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM multihog_mutation_receipts
                 WHERE mutation_id = ?`).get(mutationId);
@@ -464,6 +479,7 @@ export class MultihogRepository {
                     recovery.commit(ledger.sequence, mutationId, ledger.result_checksum);
                 }
                 this.database.exec('COMMIT');
+                committed = true;
                 return response;
             }
             const current = this.database.prepare(`SELECT revision, payload FROM multihog_components
@@ -550,11 +566,14 @@ export class MultihogRepository {
                     .filter(item => item.data.length > 0);
                 recovery.prepare(sequence, mutationId, requestChecksum, changesets);
             }
+            this.testHooks.beforeCommit?.();
             this.database.exec('COMMIT');
+            committed = true;
+            this.testHooks.afterCommit?.();
             if (recovery) recovery.commit(sequence, mutationId, checksum(responseJson));
             return response;
         } catch (error) {
-            this.database.exec('ROLLBACK');
+            if (!committed) this.database.exec('ROLLBACK');
             throw error;
         } finally {
             for (const item of sessions) {
@@ -1563,6 +1582,10 @@ export class MultihogRepository {
                 FROM multihog_generation_profiles`).get().bytes),
             componentRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_components').get().count),
             componentBytes: Number(this.database.prepare('SELECT coalesce(sum(length(payload)), 0) AS bytes FROM multihog_components').get().bytes),
+            memoHistoryRows: Number(this.database.prepare('SELECT count(*) AS count FROM campaign_history').get().count),
+            memoRedoRows: Number(this.database.prepare('SELECT count(*) AS count FROM campaign_redo').get().count),
+            memoHistoryBytes: Number(this.database.prepare('SELECT coalesce(sum(length(compressed_payload)), 0) AS bytes FROM history_blobs').get().bytes),
+            memoHistoryLimitBytes: this.memoHistoryRetentionBytes,
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_mutation_receipts').get().count),
             generationReceiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_receipts').get().count),
             eventRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events').get().count),

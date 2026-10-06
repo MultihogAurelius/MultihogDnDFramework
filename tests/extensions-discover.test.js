@@ -26,6 +26,8 @@ describe('extensions discover', () => {
         // A valid extension with a manifest
         fs.mkdirSync(path.join(userExtensionsDir, 'Valid-Extension'));
         fs.writeFileSync(path.join(userExtensionsDir, 'Valid-Extension', 'manifest.json'), JSON.stringify({ display_name: 'Valid' }));
+        fs.mkdirSync(path.join(userExtensionsDir, 'multihog'));
+        fs.writeFileSync(path.join(userExtensionsDir, 'multihog', 'manifest.json'), JSON.stringify({ display_name: 'Trusted third-party extension' }));
 
         // A leftover folder without a manifest (e.g. locked .git remnant after manual deletion)
         fs.mkdirSync(path.join(userExtensionsDir, 'Deleted-Husk'));
@@ -59,5 +61,7 @@ describe('extensions discover', () => {
         const names = extensions.map(x => x.name);
         expect(names).toContain('third-party/Valid-Extension');
         expect(names).not.toContain('third-party/Deleted-Husk');
+        expect(names).not.toContain('multihog');
+        expect(names).toContain('third-party/multihog');
     });
 });

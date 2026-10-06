@@ -502,11 +502,12 @@ router.get('/discover', function (request, response) {
         return manifestExists;
     };
 
-    // Get all folders in system extensions folder, excluding third-party
+    // Multihog is mounted by core startup, never by extension discovery, even
+    // if an obsolete manifest is accidentally copied into its source directory.
     const builtInExtensions = fs
         .readdirSync(PUBLIC_DIRECTORIES.extensions)
         .filter(f => fs.statSync(path.join(PUBLIC_DIRECTORIES.extensions, f)).isDirectory())
-        .filter(f => f !== 'third-party')
+        .filter(f => f !== 'third-party' && f !== 'multihog')
         .filter(f => hasManifest(PUBLIC_DIRECTORIES.extensions, f))
         .map(f => ({ type: 'system', name: f }));
 

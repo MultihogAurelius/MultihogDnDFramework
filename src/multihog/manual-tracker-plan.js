@@ -105,8 +105,10 @@ export function composeManualTrackerPlan(database, chatId, options) {
         WHERE h.campaign_key = ? ORDER BY h.position LIMIT ?`).all(chatId, historyCount)
         .map(row => readHistoryBlob(row.compressed_payload, row.raw_bytes, row.memo_checksum)).reverse() : [];
     const plan = { system, lore, chunks, options, contextTokens, priorMemos,
+        relationshipMax: getNpcRelationshipMax(settings), scopeId,
         suffix: settings.fullReviewStateMode ? FULL_REVIEW_USER_PROMPT_SUFFIX : settings.userPromptSuffix,
-        relationshipCommands: getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER };
+        relationshipCommands: Boolean(settings.npcRelationshipBars)
+            && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER };
     if (Buffer.byteLength(JSON.stringify(plan)) > MAX_PLAN_BYTES) {
         throw new ChatStateError('The manual Tracker input exceeds its 16 MB safety limit.', 'TRACKER_CONTEXT_TOO_LARGE', 413);
     }

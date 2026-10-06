@@ -62,4 +62,18 @@ describe('server-owned run status', () => {
         apply(run('finalized', [], { updatedAt: 7 }));
         expect(calls.tracker).toEqual([true, false]);
     });
+
+    it('reports job transitions once by immutable job ID and never reports another chat', () => {
+        const onTrackerProgress = vi.fn();
+        const apply = createServerRunSync({ getActiveChatId: () => 'chat-1', setTrackerBusy: () => {}, setAgentBusy: () => {}, onTrackerProgress });
+        const jobs = [{ id: 'job-1', kind: 'state-tracker', status: 'running', attemptCount: 1 }];
+        apply(run('streaming', jobs, { mode: 'manual', updatedAt: 1 }));
+        apply(run('streaming', jobs, { mode: 'manual', updatedAt: 2 }));
+        expect(onTrackerProgress).toHaveBeenCalledTimes(1);
+        apply(run('finalized', [{ ...jobs[0], status: 'succeeded', output: { changed: true } }], { mode: 'manual', updatedAt: 3 }));
+        expect(onTrackerProgress).toHaveBeenLastCalledWith('result', 'State Tracker committed an update.',
+            { chatId: 'chat-1', generationId: 'run-1', jobId: 'job-1', variantId: null, serverOwned: true });
+        apply(run('streaming', jobs, { chatId: 'chat-2', updatedAt: 4 }));
+        expect(onTrackerProgress).toHaveBeenCalledTimes(2);
+    });
 });

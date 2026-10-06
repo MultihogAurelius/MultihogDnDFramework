@@ -2,7 +2,7 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import {
     abortServerGeneration, applyRunSnapshotToChatIdentity, continueServerGenerationStale,
     followGenerationEvents, getActiveServerGeneration, getServerGeneration, isNarratorCommitted,
-    isTerminalGenerationStatus, retryServerGeneration, startServerGeneration,
+    isTerminalGenerationStatus, retryServerGeneration, startServerGeneration, startServerTrackerTask,
 } from '../generation-client.js';
 
 const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required && job.status === 'failed');
@@ -47,7 +47,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
 /** One foreground viewer. SQLite owns the run; detaching never aborts it. */
 export function createGenerationSession({
     view = {}, getIdentity = getChatIdentity, getViewSignal = getChatViewSignal,
-    discover = getActiveServerGeneration, start = startServerGeneration, follow = followGenerationEvents,
+    discover = getActiveServerGeneration, start = startServerGeneration, startTracker = startServerTrackerTask, follow = followGenerationEvents,
     read = getServerGeneration, abort = abortServerGeneration, retry = retryServerGeneration,
     waive = continueServerGenerationStale, adoptIdentity = applyRunSnapshotToChatIdentity,
     requestOptions = () => ({}),
@@ -84,7 +84,10 @@ export function createGenerationSession({
     }
     function result(run) {
         return { runId: run?.id, chatId: run?.chatId, userMessageId: run?.userMessageId,
-            assistantMessageId: run?.assistantMessageId };
+            assistantMessageId: run?.assistantMessageId, ...(run?.mode === 'manual' ? {
+                status: run.status, changed: (run.jobs || []).some(job => job.output?.changed),
+                levelUp: (run.jobs || []).some(job => job.output?.levelUp),
+            } : {}) };
     }
     function snapshot(session, run) {
         if (!owns(session) || run?.chatId !== session.chatId || run.id !== session.run?.id) return;
@@ -158,13 +161,14 @@ export function createGenerationSession({
             return run;
         } catch (error) { failed(session, error); return null; }
     }
-    function submit(options) {
+    function submit(options, starter = start) {
         if (active?.busy || active?.preparing || active?.acting) return Promise.reject(Object.assign(new Error('This chat is already generating.'),
             { code: 'GENERATION_IN_PROGRESS' }));
         if (active?.error) return Promise.reject(Object.assign(new Error('Reconnect to turn status before generating.'),
             { code: 'GENERATION_RECONNECT_REQUIRED' }));
         const session = capture();
         if (!session) return Promise.reject(new Error('A loaded chat is required.'));
+        if (starter === startTracker) session.run = { mode: 'manual', chatId: session.chatId };
         session.preparing = true;
         busy(session, true);
         status(session);
@@ -172,11 +176,11 @@ export function createGenerationSession({
             session.settle = resolve; session.reject = reject;
             void (async () => {
                 try {
-                    const queued = await start({ ...options, ...requestOptions(), signal: session.signal });
+                    const queued = await starter({ ...options, ...requestOptions(), signal: session.signal });
                     if (!owns(session)) { queued.close(); return; }
                     session.preparing = false;
                     session.run = { ...queued, id: queued.runId, chatRevision: queued.revision ?? queued.chatRevision };
-                    view.onQueued?.(queued, options);
+                    if (queued.mode !== 'manual') view.onQueued?.(queued, options);
                     status(session);
                     observe(session, queued);
                 } catch (error) {
@@ -229,5 +233,6 @@ export function createGenerationSession({
             return false;
         } finally { if (owns(session)) { session.acting = false; status(session); } }
     }
-    return { open, submit, detach, act, get run() { return active?.run || null; } };
+    return { open, submit, submitTracker: options => submit(options, startTracker), detach, act,
+        get run() { return active?.run || null; } };
 }

@@ -1638,7 +1638,7 @@ export class MultihogRepository {
             request: { action: 'generation.abort', runId, ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
                 const run = this.getGenerationRun(runId);
                 this.#assertGenerationActionRevision(run, expectedRevision);
-                if (run.selectedVariantId && run.jobs.some(job => job.required
+                if (run.mode !== 'manual' && run.selectedVariantId && run.jobs.some(job => job.required
                     && !['succeeded', 'waived', 'cancelled'].includes(job.status))) {
                     throw new MultihogStateError('The reply is committed. Required post-turn work must finish or be explicitly waived.',
                         'TURN_BARRIER_ABORT_REJECTED', 409);

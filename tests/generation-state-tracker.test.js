@@ -276,6 +276,51 @@ describe('server-owned State Tracker execution', () => {
         expect(retried.run.status).toBe('streaming');
     });
 
+    test('deadline, archive and delta changes commit with a manual no-change result', async () => {
+        const quests = [{ id: 'deadline', title: 'Deliver before dawn', status: 'active', auto_fail: true,
+            accepted_time: 'Day 1, 01:00', deadline_time: 'Day 1, 05:00', objectives: [] }];
+        const memo = `[TIME]\nDay 1, 06:00\n[/TIME]\n[QUESTS]\n${JSON.stringify(quests)}\n[/QUESTS]`;
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 1, mutationId: 'seed-expired-quest', operations: [
+                { type: 'set', path: 'currentMemo', value: memo }, { type: 'set', path: 'quests', value: quests },
+            ] });
+        const queued = chats.queueTrackerTask(manualRequest());
+        const capture = {};
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: 'NO_CHANGES_DETECTED' }], capture) });
+        await worker.waitForIdle();
+        expect(capture.last.messages[1].content).not.toContain('Deliver before dawn');
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value).toMatchObject({
+            quests: [{ ...quests[0], status: 'failed' }], historyIndex: -1, lastDelta: expect.stringContaining('delta-removed'),
+        });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).not.toContain('[QUESTS]');
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+    });
+
+    test('invalid manual output fails rather than acknowledging an empty or malformed response', async () => {
+        chats.queueTrackerTask(manualRequest());
+        const job = multihog.claimNextJob({ kinds: ['state-tracker'] });
+        await expect(executeStateTrackerJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: 'Here is a summary, without any memo.' }]) }))
+            .rejects.toMatchObject({ code: 'TRACKER_INVALID_OUTPUT' });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(1);
+    });
+
+    test('manual tasks bound to a selected swipe can stop without undoing acknowledged chunks', () => {
+        const turn = finalizeTurn();
+        const prior = multihog.getGenerationRun(turn.runId);
+        // This fixture isolates the manual task from the preceding completed turn barrier.
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ?").run(turn.runId);
+        multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'finalized' WHERE id = ?").run(turn.runId);
+        const queued = chats.queueTrackerTask(manualRequest());
+        expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBe(prior.selectedVariantId);
+        const before = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        const result = multihog.abortGeneration(queued.runId, { expectedRevision: queued.revision, mutationId: 'stop-manual' });
+        expect(result.run.status).toBe('aborted');
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker')).toEqual(before);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(2);
+    });
+
     test('rejects raw prompt overrides, stale profiles and missing chat load tokens', () => {
         const request = manualRequest();
         expect(() => chats.queueTrackerTask({ ...request, options: { systemPrompt: 'Browser override' } })).toThrow('Invalid manual Tracker options');

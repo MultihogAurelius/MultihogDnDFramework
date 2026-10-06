@@ -10,7 +10,7 @@ function hasActiveJob(jobs, kinds) {
 }
 
 /** Status is not evidence of a state commit. Only the committed feed adopts state. */
-export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentBusy }) {
+export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentBusy, onTrackerProgress = () => {} }) {
     let activeChatId = String(getActiveChatId() || '');
     let trackerBusy = false;
     let agentBusy = false;
@@ -33,8 +33,23 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
             || (updatedAt === previous.updatedAt && previous.terminal))) return;
         const terminal = TERMINAL_RUN_STATUSES.has(run.status);
         const jobs = Array.isArray(run.jobs) ? run.jobs : [];
+        const trackerJobs = new Map();
+        for (const job of jobs.filter(job => job.id && TRACKER_JOB_KINDS.has(job.kind))) {
+            const signature = `${job.status}:${job.attemptCount || 0}`;
+            trackerJobs.set(job.id, signature);
+            if (previous?.trackerJobs?.get(job.id) === signature) continue;
+            const type = job.status === 'succeeded' ? 'result'
+                : ['failed', 'waiting_retry'].includes(job.status) ? 'error'
+                    : job.status === 'cancelled' ? 'finish' : 'thought';
+            const content = job.status === 'succeeded' ? job.output?.changed ? 'State Tracker committed an update.' : 'State Tracker needed no changes.'
+                : job.status === 'waiting_retry' ? `Tracker attempt failed; server retry is scheduled. ${job.error?.message || ''}`
+                    : job.status === 'failed' ? job.error?.message || 'State Tracker failed; use Retry or Stop.'
+                        : job.status === 'cancelled' ? 'Remaining Tracker work was stopped.' : `State Tracker: ${job.status}.`;
+            onTrackerProgress(type, content, { chatId: run.chatId, generationId: run.id, jobId: job.id,
+                variantId: run.selectedVariantId || null, serverOwned: true });
+        }
         seen.delete(run.id);
-        seen.set(run.id, { updatedAt, terminal,
+        seen.set(run.id, { updatedAt, terminal, trackerJobs,
             tracker: !terminal && hasActiveJob(jobs, TRACKER_JOB_KINDS),
             agent: !terminal && hasActiveJob(jobs, AGENT_JOB_KINDS) });
         while (seen.size > 128) seen.delete(seen.keys().next().value);

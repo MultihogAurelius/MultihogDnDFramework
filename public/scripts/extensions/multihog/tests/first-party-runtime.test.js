@@ -97,7 +97,7 @@ describe('first-party runtime', () => {
         const session = readFileSync(new URL('../../../multihog/generation-session.js', import.meta.url), 'utf8');
         expect(session).toContain('session.narratorCommitted = true;');
         expect(session).toContain('busy(session, false);');
-        expect(session).toContain('renderMessage: !session.narratorCommitted');
+        expect(session).toContain("renderMessage: run.mode !== 'manual' && !session.narratorCommitted");
         const submitter = core.slice(
             core.indexOf('registerUserMessageSubmitter(async'),
             core.indexOf('export function messageFormatting', core.indexOf('registerUserMessageSubmitter(async')),
@@ -153,7 +153,7 @@ describe('first-party runtime', () => {
             '_rpgLoadAdventureCompanionForChat',
             '_rpgOnChatChangedForAdventureCompanion',
         ]) expect(sources).not.toContain(name);
-        expect(sources).toContain('runtimeState.runStateModelPass');
+        expect(sources).not.toContain('runtimeState.runStateModelPass');
         expect(sources).toContain('runtimeState.currentChatId');
         expect(sources).not.toContain('export async function onGenerationEnded');
     });

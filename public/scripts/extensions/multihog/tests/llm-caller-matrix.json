@@ -71,34 +71,6 @@
       "scope": "global"
     },
     {
-      "id": "state-tracker-pass",
-      "feature": "State Tracker",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "runStateModelPass",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker', callerId: 'state-tracker-pass', scope: 'campaign' })",
-      "promptType": "memo-delta",
-      "streaming": "required",
-      "structuredOutput": "none",
-      "cancellation": "AbortController runtimeState.stateController; abort previous pass; skip commit on abort or chat switch",
-      "connectionSettings": "tracker-settings",
-      "scope": "campaign"
-    },
-    {
-      "id": "direct-prompt",
-      "feature": "State Tracker direct prompt",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "sendDirectPrompt",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(options.connectionSettings || settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker', callerId: 'direct-prompt', scope: 'campaign' })",
-      "promptType": "memo-direct-instruction",
-      "streaming": "required",
-      "structuredOutput": "none",
-      "cancellation": "AbortController runtimeState.stateController; skip commit on abort or chat switch",
-      "connectionSettings": "options.connectionSettings-or-tracker-settings",
-      "scope": "campaign"
-    },
-    {
       "id": "custom-field-ai",
       "feature": "AI custom field creator",
       "sourceFile": "public/scripts/extensions/multihog/index.js",

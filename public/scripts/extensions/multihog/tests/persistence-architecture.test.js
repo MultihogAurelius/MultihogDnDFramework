@@ -99,12 +99,12 @@ describe('SQLite-only persistence architecture', () => {
 
     it('commits relationship state without the full settings save facade', () => {
         const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
-        const start = hooks.indexOf('function persistRelationshipCommandChanges');
-        const end = hooks.indexOf('/**\n * Lightweight bar-only DOM refresh', start);
-        const persistence = hooks.slice(start, end);
-        expect(persistence).toContain('persistRelationshipState(passChatId || getActiveChatId())');
-        expect(persistence).not.toContain('saveSettings');
-        expect(persistence).not.toContain('saveChatState');
+        expect(hooks).not.toContain('persistRelationshipCommandChanges');
+        expect(hooks).not.toContain('rpgRollbackData');
+        const executor = readFileSync(new URL('../../../../../src/multihog/state-tracker-executor.js', import.meta.url), 'utf8');
+        expect(executor).toContain('buildRelationshipEffects(tracker.value, commands');
+        expect(executor).toContain('componentWrites: operations.length');
+        expect(executor).not.toContain('saveSettings');
     });
 
     it('commits quest deadline changes through explicit tracker fields', () => {

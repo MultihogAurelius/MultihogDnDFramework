@@ -15,6 +15,7 @@ import {
     resolvePreferredProfileId,
     resolveUtilityGenerationProfile,
     startServerGeneration,
+    startServerTrackerTask,
     syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
 import { beginChatLoad, clearChatIdentity, getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
@@ -66,6 +67,26 @@ describe('browser generation subscriber', () => {
     test('refuses to start without a loaded chat identity', async () => {
         await expect(startServerGeneration({ text: 'Hello' })).rejects.toMatchObject({ code: 'LOAD_TOKEN_REQUIRED' });
         expect(canStartServerGeneration()).toBe(false);
+    });
+
+    test('manual Tracker barrier waiting retries its own endpoint with the same identity and mutation', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', revision: 2, loadToken: 'token-2' });
+        const calls = [];
+        let attempt = 0;
+        const queued = await startServerTrackerTask({ profileId: 'tracker-profile', expectedProfileRevision: 3,
+            options: { mode: 'audit' }, mutationId: 'one-task', pollIntervalMs: 0, barrierPollIntervalMs: 0,
+            eventSourceFactory: fakeEventSource, fetchImpl: async (url, options) => {
+                calls.push({ url, body: options?.body ? JSON.parse(options.body) : null });
+                if (url.includes('/jobs/status')) return jsonResponse(200, { generationReady: true });
+                return ++attempt === 1 ? jsonResponse(409, { code: 'TURN_BARRIER_PENDING', error: 'Wait' })
+                    : jsonResponse(202, { runId: 'manual-run', chatId: 'chat-1', revision: 2 });
+            } });
+        expect(calls.map(call => call.url)).toEqual(['/api/generation/tracker/start',
+            '/api/multihog/jobs/status?chatId=chat-1', '/api/generation/tracker/start']);
+        expect(calls[0].body).toEqual(calls[2].body);
+        expect(calls[0].body).toEqual({ chatId: 'chat-1', expectedRevision: 2, loadToken: 'token-2', mutationId: 'one-task',
+            profileId: 'tracker-profile', expectedProfileRevision: 3, options: { mode: 'audit' } });
+        expect(queued.mode).toBe('manual'); queued.close();
     });
 
     test('a delayed queue acknowledgement cannot attach to a later visit of the same chat', async () => {

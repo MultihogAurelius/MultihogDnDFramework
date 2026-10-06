@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 describe('State Tracker Agent Console wiring', () => {
-    it('broadcasts State Tracker lifecycle steps from index.js', () => {
+    it('renders server-owned State Tracker job progress without browser model orchestration', () => {
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         expect(index).toContain("import { broadcastStateTrackerStep } from './src/ui/panel/agent-terminal.js'");
-        expect(index).toContain("broadcastStateTrackerStep('start', isFullContext ? 'Initializing State Tracker full audit...' : 'Initializing State Tracker pass...')");
-        expect(index).toContain("broadcastStateTrackerStep('finish', isFullContext ? 'State Tracker full audit complete.' : 'State Tracker pass complete.')");
-        expect(index).toContain("broadcastStateTrackerStep('start', 'Processing direct State Tracker instruction...')");
+        expect(index).toContain('onTrackerProgress: broadcastStateTrackerStep');
+        expect(index).not.toContain('async function runStateModelPass');
+        const sync = readFileSync(new URL('../src/features/generation/server-run-sync.js', import.meta.url), 'utf8');
+        expect(sync).toContain('onTrackerProgress(type, content');
+        expect(sync).toContain('generationId: run.id, jobId: job.id');
     });
 
     it('keeps State Tracker terminal side effects separate from Lorebook Agent Stop button', () => {

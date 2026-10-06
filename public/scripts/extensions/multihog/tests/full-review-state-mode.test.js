@@ -7,6 +7,7 @@ import {
 } from '../src/state/defaults.js';
 
 const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+const serverSource = readFileSync(new URL('../../../../../src/multihog/manual-tracker-plan.js', import.meta.url), 'utf8');
 const settingsHtml = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
 const companionDoc = readFileSync(new URL('../docs/multihogDnDdoc.md', import.meta.url), 'utf8');
 
@@ -35,15 +36,13 @@ describe('Full Review State Mode', () => {
         expect(FULL_REVIEW_STATE_SYSTEM_PROMPT).toMatch(/simply leave that section out/i);
     });
 
-    it('runStateModelPass swaps the Core Prompt template wholesale when the toggle is on', () => {
-        expect(indexSource).toContain(
-            "const coreTemplate = settings.fullReviewStateMode ? FULL_REVIEW_STATE_SYSTEM_PROMPT : settings.systemPromptTemplate;",
-        );
-        expect(indexSource).toContain('let systemPrompt = coreTemplate.replace(\'{{modulesText}}\', modulesText);');
+    it('the server selects the complete-state prompt at the committed input boundary', () => {
+        expect(serverSource).toContain('settings.fullReviewStateMode ? FULL_REVIEW_STATE_SYSTEM_PROMPT : settings.systemPromptTemplate');
+        expect(serverSource).toContain(".replace('{{modulesText}}', modules)");
     });
 
     it('forces the complete-state user-prompt suffix instead of the delta suffix when on', () => {
-        expect(indexSource).toContain('? FULL_REVIEW_USER_PROMPT_SUFFIX');
+        expect(serverSource).toContain('? FULL_REVIEW_USER_PROMPT_SUFFIX');
         expect(FULL_REVIEW_USER_PROMPT_SUFFIX).toBe(
             '## OUTPUT THE COMPLETE, VERIFIED STATE MEMO FOR EVERY ENABLED MODULE:',
         );

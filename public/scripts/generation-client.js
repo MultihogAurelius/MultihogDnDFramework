@@ -126,6 +126,7 @@ async function recoverQueuedGeneration(error, body, {
     fetchImpl,
     barrierPollIntervalMs = 500,
     signal,
+    queueUrl = '/api/generation/start',
 }) {
     if (error.code !== 'TURN_BARRIER_PENDING') throw error;
     const statusUrl = `/api/multihog/jobs/status?chatId=${encodeURIComponent(body.chatId)}`;
@@ -138,7 +139,7 @@ async function recoverQueuedGeneration(error, body, {
         try {
             // Reuse the original mutation ID. The rejected transaction never
             // wrote a receipt, and an uncertain retry must remain idempotent.
-            return await postJson('/api/generation/start', body, { headers, fetchImpl });
+            return await postJson(queueUrl, body, { headers, fetchImpl });
         } catch (retryError) {
             if (retryError.code !== 'TURN_BARRIER_PENDING') throw retryError;
         }
@@ -708,6 +709,26 @@ export async function startServerGeneration({
     return { ...queued, ...stream };
 }
 
+
+/** Queue UI intent only; committed transcript, memo and prompts are composed on the server. */
+export async function startServerTrackerTask({ profileId, expectedProfileRevision, options = {},
+    mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
+    eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,
+    signal = getChatViewSignal() } = {}) {
+    const identity = getChatIdentity();
+    if (!canStartServerGeneration(identity)) throw Object.assign(new Error('A loaded chat is required to run the Tracker.'),
+        { code: 'LOAD_TOKEN_REQUIRED' });
+    const body = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
+        mutationId, profileId, expectedProfileRevision, options };
+    assertBarrierTarget(body, signal);
+    let queued;
+    try { queued = await postJson('/api/generation/tracker/start', body, { headers, fetchImpl }); }
+    catch (error) { queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl,
+        barrierPollIntervalMs, signal, queueUrl: '/api/generation/tracker/start' }); }
+    const stream = signal.aborted ? { close() {}, async *events() {} } : followGenerationEvents(queued.runId,
+        { eventSourceFactory, fetchImpl, headers, pollIntervalMs });
+    return { ...queued, mode: 'manual', ...stream };
+}
 
 export function abortServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), ...options } = {}) {
     return postJson(`/api/generation/${runId}/abort`, { expectedRevision, mutationId }, options);

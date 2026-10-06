@@ -8,6 +8,7 @@ describe('relationship update pause boundary', () => {
         expect(source).not.toContain('export async function onGenerationEnded(');
         expect(source).not.toContain('handleRelationshipSwipeChange');
         expect(source).not.toContain('applyNarrativeRelationshipRegex');
-        expect(source).toContain('export async function applyStateTrackerRelationshipCommands(');
+        expect(source).not.toContain('export async function applyStateTrackerRelationshipCommands(');
+        expect(source).not.toContain('applyRelationshipSwipeRollback');
     });
 });

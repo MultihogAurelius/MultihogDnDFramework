@@ -1,4 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
+import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
+import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
 import { wireAgentMapEvolution } from './panel-map-evolution.js';
@@ -708,7 +710,6 @@ export function createPanel(dependencies) {
         runMapEvolutionPass,
         listMappedEvolutionSites,
         runRouterPass,
-        runStateModelPass,
         sanitizeLorebookRecordContent,
         saveNpcToLibrary,
         scaleImageTo512Square,
@@ -834,14 +835,10 @@ export function createPanel(dependencies) {
 
     const stopBtn = panel.querySelector('#rpg-tracker-stop-btn');
     if (stopBtn) {
-        stopBtn.addEventListener('click', (e) => {
+        stopBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            // 1. Abort the state update controller (kills fetch/Ollama/OpenAI)
-            if (runtimeState.stateController) {
-                runtimeState.stateController.abort();
-                runtimeState.stateController = null;
-            }
-            // 2. Stop SillyTavern generation (kills internal ST requests)
+            if (await stopTrackerTask()) return;
+            // Native / third-party generation retains its core Stop behavior.
             const { stopGeneration } = SillyTavern.getContext();
             if (stopGeneration) stopGeneration();
         });
@@ -6740,7 +6737,8 @@ ${namingRule}`;
         if (type !== 'full' && !narrative) return toastr['info']("No assistant message to parse.", "RPG Tracker");
 
         toastr['info'](isFullAudit ? "Triggering Full Context Audit..." : "Triggering manual State Update...", "RPG Tracker");
-        await runStateModelPass(narrative, isFullAudit, customLookbackN);
+        const result = await runManualTracker({ mode: isFullAudit ? 'audit' : 'update', lookback: customLookbackN });
+        if (!result.success && result.status !== 'detached') toastr.error(result.message, 'State Tracker');
     };
 
     const updateBtn = panel.querySelector('#rpg-tracker-update-btn');

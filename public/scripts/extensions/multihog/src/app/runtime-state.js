@@ -5,7 +5,6 @@
  */
 export const runtimeState = {
     stateModelRunning: false,
-    stateController: null,
     serverAgentRunning: false,
     applyServerRunSnapshot: null,
     currentChatId: null,
@@ -13,7 +12,6 @@ export const runtimeState = {
     dungeonMapHistoryOverlay: null,
     renderedViewActive: false,
     renderRouterUI: null,
-    runStateModelPass: null,
     checkRealtimeSceneArt: async () => {},
     finalizeCyoaNarratorRender: () => {},
     refreshAgentManifest: async () => {},

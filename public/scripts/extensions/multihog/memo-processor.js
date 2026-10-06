@@ -541,7 +541,7 @@ export function mergeMemo(currentMemo, aiOutput) {
  * @returns {string|void}
  */
 export function writeQuestsToMemo(quests, memoText = null) {
-    const settings = getSettings();
+    const settings = memoText === null ? getSettings() : null;
     let target = (memoText !== null) ? memoText : settings.currentMemo;
 
     const tag = 'QUESTS';
@@ -1321,8 +1321,7 @@ export function parseQuestsFromMemo(memoText) {
  * Used when the user manually edits the Raw View.
  * @param {string} memoText
  */
-export function syncQuestsFromMemo(memoText) {
-    const settings = getSettings();
+export function questStateFromMemo(memoText, existingQuests = []) {
 
     // Safety check: if memoText contains delta updates instead of full quests, do NOT clear active quests.
     const match = (memoText || '').match(/\[QUESTS\]([\s\S]*?)\[\/QUESTS\]/i);
@@ -1332,7 +1331,7 @@ export function syncQuestsFromMemo(memoText) {
             try {
                 const parsed = JSON.parse(content);
                 if (parsed && parsed.updates) {
-                    return; // delta updates block, ignore syncing to preserve existing state
+                    return existingQuests; // delta updates block, preserve existing state
                 }
             } catch (e) {
                 // Ignore parse errors here, let parseQuestsFromMemo handle it
@@ -1341,19 +1340,10 @@ export function syncQuestsFromMemo(memoText) {
     }
 
     const quests = parseQuestsFromMemo(memoText);
-    const existingArchived = (settings.quests || []).filter(q => isArchivedQuestStatus(q.status));
+    const existingArchived = existingQuests.filter(q => isArchivedQuestStatus(q.status));
 
     if (quests.length === 0) {
-        const blockMatch = (memoText || '').match(/\[QUESTS\]([\s\S]*?)\[\/QUESTS\]/i);
-        if (!blockMatch && settings.quests && settings.quests.length > 0) {
-            if (settings.quests.length !== existingArchived.length && settings.debugMode) {
-                console.log('[RPG Tracker] syncQuestsFromMemo: active quests cleared because [QUESTS] block was removed.');
-            }
-            settings.quests = existingArchived;
-        } else if (settings.quests && settings.quests.length > 0) {
-            settings.quests = existingArchived;
-        }
-        return;
+        return existingArchived;
     }
 
     // Merge parsed memo quests with archived entries stripped from the memo.
@@ -1374,8 +1364,34 @@ export function syncQuestsFromMemo(memoText) {
         }
     }
 
-    settings.quests = merged;
-    if (settings.debugMode) console.log(`[RPG Tracker] syncQuestsFromMemo: updated internal state with ${merged.length} quest(s).`);
+    return merged;
+}
+
+export function syncQuestsFromMemo(memoText) {
+    const settings = getSettings();
+    settings.quests = questStateFromMemo(memoText, settings.quests || []);
+}
+
+/** Pure Tracker result reconciliation, shared by database jobs and raw memo editing. */
+export function reconcileTrackerMemo(memoText, existingQuests = [], { checkDeadlines = false } = {}) {
+    let quests = questStateFromMemo(memoText, existingQuests);
+    let deadlineChanged = false;
+    if (checkDeadlines) {
+        const current = parseInWorldTime(memoText?.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1]?.trim());
+        quests = quests.map(quest => {
+            const deadline = parseInWorldTime(quest.deadline_time);
+            if (quest.status === 'active' && quest.auto_fail && questHasEffectiveDeadline(quest)
+                && current >= deadline && deadline > 0) {
+                deadlineChanged = true;
+                return { ...quest, status: 'failed' };
+            }
+            return quest;
+        });
+    }
+    let memo = stripArchivedQuestsFromMemo(memoText);
+    const match = memo.match(/\[QUESTS\]([\s\S]*?)\[\/QUESTS\]/i);
+    if (deadlineChanged || match?.[1]?.trim().startsWith('QUEST:')) memo = writeQuestsToMemo(quests, memo);
+    return { memo, quests };
 }
 
 /**
@@ -1384,14 +1400,10 @@ export function syncQuestsFromMemo(memoText) {
  * @returns {string}
  */
 export function applyQuestSyncAndStripMemo(memoText) {
-    syncQuestsFromMemo(memoText);
-    let memo = stripArchivedQuestsFromMemo(memoText);
-    const match = memo.match(/\[QUESTS\]([\s\S]*?)\[\/QUESTS\]/i);
-    if (match?.[1]?.trim().startsWith('QUEST:')) {
-        const rewritten = writeQuestsToMemo(getSettings().quests || [], memo);
-        if (typeof rewritten === 'string') memo = rewritten;
-    }
-    return memo;
+    const settings = getSettings();
+    const result = reconcileTrackerMemo(memoText, settings.quests || []);
+    settings.quests = result.quests;
+    return result.memo;
 }
 
 /**

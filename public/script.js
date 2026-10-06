@@ -302,15 +302,17 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerTrackerTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
     isTerminalGenerationStatus,
     resolveNarratorGenerationProfile,
+    resolveUtilityGenerationProfile,
     syncAgentGenerationProfiles,
 } from './scripts/generation-client.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
+import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { renderGenerationStatus } from './scripts/multihog/generation-session-view.js';
 import { notifyMessageRendered } from './scripts/message-render-service.js';
 import { AudioPlayer } from './scripts/audio-player.js';
@@ -1847,18 +1849,18 @@ const generationSession = createGenerationSession({
             is_send_press = busy;
             if (busy) {
                 hideSwipeButtons();
-                void eventSource.emit(event_types.GENERATION_STARTED, run?.mode === 'swipe' ? 'swipe' : 'normal',
+                if (run?.mode !== 'manual') void eventSource.emit(event_types.GENERATION_STARTED, run?.mode === 'swipe' ? 'swipe' : 'normal',
                     { serverOwned: true, chatId: getChatIdentity().chatId, generationId: run?.id });
             } else {
                 activeServerRunId = null;
                 hideStopButton({ emitEnded: false });
                 showSwipeButtons();
-                void eventSource.emit(event_types.GENERATION_ENDED, run?.mode === 'swipe' ? 'swipe' : 'normal',
+                if (run?.mode !== 'manual') void eventSource.emit(event_types.GENERATION_ENDED, run?.mode === 'swipe' ? 'swipe' : 'normal',
                     { serverOwned: true, chatId: run?.chatId || getChatIdentity().chatId, generationId: run?.id });
             }
         },
         onStatus(status, run) {
-            activeServerRunId = run && !run.selectedVariantId
+            activeServerRunId = run?.id && (run.mode === 'manual' || !run.selectedVariantId)
                 && !['finalized', 'failed', 'aborted'].includes(run.status) ? run.id : null;
             if (activeServerRunId && is_send_press) showStopButton();
             renderGenerationStatus(document.getElementById('generation-session-status'), status, actOnGenerationSession);
@@ -1976,6 +1978,14 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
 registerUserMessageSubmitter(async ({ text, source }) => {
     return submitThroughServerGeneration({ text, source });
 });
+
+registerTrackerTaskController(createTrackerTaskController({
+    session: generationSession, flush: flushFirstPartyMultihogState, getSettings: getFirstPartyMultihogSettings,
+    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-tracker',
+        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
+            getChatCompletionModel, getPresetManager } }),
+    refresh: refreshFirstPartyCampaign,
+}));
 
 /**
  * Formats raw message text into an HTML string ready for DOM insertion.

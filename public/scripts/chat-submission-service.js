@@ -1,4 +1,29 @@
 let submitter = null;
+let trackerSubmitter = null;
+let trackerStopper = null;
+
+/** Direct first-party Tracker controller; no extension action bridge or synthetic clicks. */
+export function registerTrackerTaskController({ submit, stop }) {
+    if (typeof submit !== 'function' || typeof stop !== 'function') throw new TypeError('Tracker task submit and stop handlers are required.');
+    trackerSubmitter = submit;
+    trackerStopper = stop;
+    return () => {
+        if (trackerSubmitter === submit) { trackerSubmitter = null; trackerStopper = null; }
+    };
+}
+
+export function submitTrackerTask(options = {}, connectionSettings) {
+    if (!trackerSubmitter) return Promise.reject(new Error('The Tracker task controller is not ready.'));
+    return trackerSubmitter({ options: structuredClone(options),
+        connectionSettings: connectionSettings ? Object.fromEntries(
+            ['connectionSource', 'connectionProfileId', 'completionPresetId', 'maxTokens']
+                .filter(key => Object.hasOwn(connectionSettings, key)).map(key => [key, connectionSettings[key]])) : undefined });
+}
+
+export function stopTrackerTask() {
+    if (!trackerStopper) return Promise.reject(new Error('The Tracker task controller is not ready.'));
+    return trackerStopper();
+}
 
 /**
  * Registers the core chat controller.

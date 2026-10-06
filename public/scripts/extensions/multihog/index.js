@@ -1,20 +1,20 @@
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
 import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-templates.js';
 import { removeChatSetupCatalogEntries } from './src/state/chat-setup.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
-import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
+import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { sendStateRequest, isCombatActive } from './llm-client.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { captureImageContext } from './portraits.js';
-import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, applyStateTrackerRelationshipCommands, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
-import { mergeMemo, computeDelta, escapeHtml, cleanToolCallMessage, cleanMessageContent, buildLorebookContext, buildModulesInstructionText, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForTrackerContext, memoForGmContext } from './memo-processor.js';
-import { stripMemoHtml, escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
-import { unregisterLogQuestTool, checkQuestDeadlines } from './quests.js';
+import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
+import { computeDelta, escapeHtml, cleanToolCallMessage, cleanMessageContent, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
+import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
+import { unregisterLogQuestTool } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
@@ -77,14 +77,13 @@ import {
     refreshTrackerHistory,
 } from './src/state/sqlite-state-store.js';
 import { createServerRunSync } from './src/features/generation/server-run-sync.js';
+import { broadcastStateTrackerStep } from './src/ui/panel/agent-terminal.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import {
     getDungeonMapHistoryEntry,
 } from './src/state/dungeon-map-history.js';
-import { canCommitPassForChat } from './src/state/pass-affinity.js';
 import { createPanel as buildPanel } from './src/ui/panel/panel-builder.js';
-import { broadcastStateTrackerStep } from './src/ui/panel/agent-terminal.js';
 import { createChatStateLoader } from './src/features/chat/chat-state-loader.js';
 import { stripDungeonMapSection } from './dungeon-reality.js';
 import { cloneCampaignStackToPrefix } from './src/features/chat/clone-campaign-stack.js';
@@ -1845,9 +1844,6 @@ export async function openCommittedChat(identity) {
     const resolvedId = String(identity.chatId || '');
     const oldChatId = runtimeState.currentChatId;
     if (oldChatId === resolvedId) { updateChatLinkUI(); return; }
-    if (runtimeState.stateController) {
-        try { runtimeState.stateController.abort(); } catch { /* manual pass cancellation */ }
-    }
     await ensureDatabaseCampaignLoaded(resolvedId);
     if (getActiveDatabaseCampaignId() !== resolvedId) return;
     const s = getSettings();
@@ -1969,314 +1965,6 @@ function updatePanelStatus() {
  * @param {string} narrativeOutput The last narrative message to parse.
  * @param {boolean} isFullContext Whether to perform a long-horizon audit of the entire chat.
  */
-async function runStateModelPass(narrativeOutput, isFullContext = false, overrideLookback = null) {
-    const settings = getSettings();
-    // Capture before any await: after a chat switch the shared settings object
-    // belongs to a different partition and must not receive this pass's commit.
-    const passChatId = runtimeState.currentChatId;
-
-    // Deterministic logic: Auto-fail quests past deadline (if not using frustration)
-    checkQuestDeadlines();
-
-    try {
-        runtimeState.stateModelRunning = true;
-        updateStatusIndicator('running');
-        broadcastStateTrackerStep('start', isFullContext ? 'Initializing State Tracker full audit...' : 'Initializing State Tracker pass...');
-
-        // Abort previous if any
-        if (runtimeState.stateController) runtimeState.stateController.abort();
-        runtimeState.stateController = new AbortController();
-        const signal = runtimeState.stateController.signal;
-        let abandonedForChatSwitch = false;
-
-        const modulesText = buildModulesInstructionText(settings);
-        const coreTemplate = settings.fullReviewStateMode ? FULL_REVIEW_STATE_SYSTEM_PROMPT : settings.systemPromptTemplate;
-        let systemPrompt = coreTemplate.replace('{{modulesText}}', modulesText);
-        if (settings.npcRelationshipBars && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER) {
-            systemPrompt += `\n\n${buildStateTrackerRelationshipCommandInstruction(
-                getNpcRelationshipMax(settings),
-                isFullContext,
-                settings.npcRelationshipStateTrackerPrompt,
-            )}`;
-        }
-        if (settings.useDdMmYyFormat) {
-            systemPrompt = systemPrompt
-                .replace(/\[Day\s+X,\s+HH:MM\]/g, '[DD/MM/YYYY, HH:MM]')
-                .replace(/Day\s+3,\s+14:00/g, '03/01/2026, 14:00')
-                .replace(/Day\s+1,\s+11:52/g, '01/01/2026, 11:52')
-                .replace(/Day\s+1/g, '01/01/2026')
-                .replace(/Day\s+2/g, '02/01/2026')
-                .replace(/Day\s+3/g, '03/01/2026')
-                .replace(/Day\s+4/g, '04/01/2026')
-                .replace(/Day\s+6/g, '06/01/2026')
-                .replace(/Day\s+N/g, 'DD/MM/YYYY')
-                .replace(/Day\s+X/g, 'DD/MM/YYYY');
-        }
-        if (isFullContext) {
-            systemPrompt = systemPrompt
-                .replace(/Only output sections that actually changed/gi, 'Perform a full audit of the narrative history and output the COMPLETE state for all enabled modules')
-                .replace(/Omit unchanged sections entirely/gi, 'Do NOT omit any section; output a complete, verified state memo');
-        }
-
-
-        const worldLore = await buildLorebookContext();
-        const worldLoreSection = worldLore ? worldLore + '\n\n' : '';
-
-        const { chat } = SillyTavern.getContext();
-        let chunks = [];
-
-        if (isFullContext) {
-            const maxContextLimit = SillyTavern.getContext().contextSize || settings.fullAuditMaxTokens || 32000;
-            const tokenBuffer = 3000;
-            const chunkTokenLimit = Math.max(1000, maxContextLimit - tokenBuffer);
-
-            let currentChunk = [];
-            let currentTokens = 0;
-
-            for (const m of chat) {
-                const name = m.is_user ? 'Player' : (m.name || 'Narrator');
-                const content = cleanToolCallMessage(m.mes || m['content'] || '');
-                if (content === null) continue;
-                const line = `${name}: ${content}`;
-                const lineTokens = Math.ceil(line.length / 4);
-
-                if (currentTokens + lineTokens > chunkTokenLimit && currentChunk.length > 0) {
-                    chunks.push(currentChunk);
-                    currentChunk = [];
-                    currentTokens = 0;
-                }
-                currentChunk.push(line);
-                currentTokens += lineTokens;
-            }
-            if (currentChunk.length > 0) {
-                chunks.push(currentChunk);
-            }
-        } else {
-            // Explicit Lookback Update / slash lookback=N must win over the default
-            // "since last user message" mode (same priority pattern as Lorebook Agent).
-            const useFixedLookback = overrideLookback !== null
-                || settings.lookbackSinceLastUser === false;
-            let startIdx;
-            if (useFixedLookback) {
-                const N = overrideLookback !== null
-                    ? overrideLookback
-                    : (settings.lookbackMessages !== undefined ? settings.lookbackMessages : 2);
-                startIdx = Math.max(0, chat.length - N);
-            } else {
-                // Walk backward to find the most recent user message, then include it
-                // and everything after it — this captures full turns even when tool calls
-                // produce multiple intermediate messages between user and final response.
-                startIdx = chat.length - 1;
-                while (startIdx > 0 && !chat[startIdx].is_user) {
-                    startIdx--;
-                }
-                // If no user message was found (all-AI chat) fall back to last 2
-                if (startIdx === 0 && !chat[0]?.is_user) {
-                    startIdx = Math.max(0, chat.length - 2);
-                }
-            }
-            const recentChat = chat.slice(startIdx);
-            const chatLogLines = recentChat.map(m => {
-                const name = m.is_user ? 'Player' : (m.name || 'Narrator');
-                const content = cleanToolCallMessage(m.mes || m['content'] || '');
-                if (content === null) return null;
-                return `${name}: ${content}`;
-            }).filter(line => line !== null);
-            chunks.push(chatLogLines);
-        }
-
-        let priorMemoText = `## TRACKER STATE 0 (Current)\n${stripMemoHtml(memoForTrackerContext(settings.currentMemo))}\n\n`;
-        const historyCount = (settings.trackerHistoryCount || 1) - 1;
-        if (historyCount > 0 && settings.memoHistory && settings.memoHistory.length > 0) {
-            const historyToInclude = settings.memoHistory.slice(0, historyCount).reverse();
-            const historyString = historyToInclude.map((memo, i) => {
-                const offset = -(historyToInclude.length - i);
-                return `## TRACKER STATE ${offset}\n${stripMemoHtml(memoForTrackerContext(memo))}`;
-            }).join('\n\n');
-            priorMemoText = historyString + '\n\n' + priorMemoText;
-        }
-
-        // ── Per-chunk commit helper ──
-        // Treats each chunk result as a full "turn": commits to settings, archives history,
-        // updates UI, and saves — so the next chunk sees the committed state.
-        async function commitChunkResult(merged, previousMemoSnapshot) {
-            if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
-                return null;
-            }
-            const delta = computeDelta(previousMemoSnapshot, merged);
-
-            settings.historyIndex = -1;
-            runtimeState.historyViewIndex = -1;
-            runtimeState.dungeonMapHistoryOverlay = null;
-
-            // Persist delta and update panel
-            settings.lastDelta = delta;
-            const deltaPanel = document.getElementById('rpg-tracker-delta-content');
-            if (deltaPanel) deltaPanel.innerHTML = delta;
-
-            // Commit to settings
-            settings.currentMemo = applyQuestSyncAndStripMemo(merged);
-            updateUIMemo(settings.currentMemo);
-            syncMemoView();
-            refreshRenderedView();
-            await commitUiFields(['currentMemo', 'lastDelta', 'quests', 'historyIndex', 'npcRelationshipValues', 'npcRelationshipLog'], { chatId: passChatId });
-
-            if (/LEVEL_UP=true/i.test(merged)) {
-                handleLevelUp();
-            }
-
-            return delta;
-        }
-
-        let lastDelta = '';
-
-        for (let i = 0; i < chunks.length; i++) {
-            if (signal.aborted) break;
-            if (!canCommitPassForChat(passChatId, runtimeState.currentChatId)) {
-                abandonedForChatSwitch = true;
-                break;
-            }
-
-            // Snapshot the memo BEFORE this chunk processes, so delta/history is per-chunk
-            const memoBeforeThisChunk = settings.currentMemo.replace(/<\/?memo>/gi, '').trim();
-
-            if (isFullContext && chunks.length > 1) {
-                toastr.info(`Running Full Audit: Chunk ${i + 1} of ${chunks.length}...`, "RPG Tracker", { timeOut: 5000 });
-                updateStatusIndicator('running', `Chunk ${i + 1}/${chunks.length}`);
-                broadcastStateTrackerStep('thought', `Processing full-audit chunk ${i + 1} of ${chunks.length}...`);
-            } else if (chunks.length > 1) {
-                broadcastStateTrackerStep('thought', `Processing chunk ${i + 1} of ${chunks.length}...`);
-            } else {
-                broadcastStateTrackerStep('thought', isFullContext ? 'Analyzing narrative history...' : 'Analyzing recent narrative...');
-            }
-
-            const chatLog = chunks[i].join('\n\n');
-            let userPrompt = "";
-
-            if (isFullContext) {
-                // For full audit, always read the LIVE committed memo for the prior
-                userPrompt =
-                    worldLoreSection +
-                    `## PRIOR MEMO\n${stripMemoHtml(memoForTrackerContext(settings.currentMemo)) || '(empty)'}\n\n` +
-                    `## NARRATIVE HISTORY (Chunk ${i + 1} of ${chunks.length})\n${chatLog}\n\n` +
-                    `## TASK\nAnalyze the narrative chunk provided above. Rebuild the State Memo to ensure every detail is perfectly accurate to this point in the story. Correct any errors or omissions found in the Prior Memo.\n\n` +
-                    `## OUTPUT THE COMPLETE VERIFIED STATE MEMO:`;
-            } else {
-                const suffix = settings.fullReviewStateMode
-                    ? FULL_REVIEW_USER_PROMPT_SUFFIX
-                    : (settings.userPromptSuffix || `## OUTPUT ONLY CHANGED SECTIONS:`);
-                userPrompt =
-                    worldLoreSection +
-                    priorMemoText +
-                    `## NARRATIVE HISTORY (Last ${chunks[i].length} messages)\n${chatLog}\n\n` +
-                    suffix;
-            }
-
-            const result = await sendStateRequest(settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker', callerId: 'state-tracker-pass', scope: 'campaign' });
-
-            if (signal.aborted) break;
-            if (!canCommitPassForChat(passChatId, runtimeState.currentChatId)) {
-                abandonedForChatSwitch = true;
-                break;
-            }
-
-            if (result && typeof result === 'string') {
-                if (settings.debugMode) console.log(`[RPG Tracker] Raw Result (Chunk ${i + 1}):`, result);
-
-                const relationshipResult = getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER
-                    ? extractStateTrackerRelationshipCommands(result)
-                    : { memo: result, commands: [] };
-                const relationshipCommands = relationshipResult.commands;
-                let cleanedOutput = relationshipResult.memo;
-                const memoBlocks = [...cleanedOutput.matchAll(/<memo>([\s\S]*?)<\/memo>/gi)];
-                if (memoBlocks.length > 0) {
-                    cleanedOutput = memoBlocks[memoBlocks.length - 1][1].trim();
-                } else {
-                    cleanedOutput = cleanedOutput.replace(/<\/?memo>/gi, '').trim();
-                }
-
-                const merged = mergeMemo(memoBeforeThisChunk, cleanedOutput);
-
-                if (settings.debugMode) {
-                    console.log(`[RPG Tracker] Memo ${merged !== memoBeforeThisChunk ? 'updated' : 'unchanged'} after chunk ${i + 1}.`);
-                }
-
-                // ── FULL COMMIT: treat this chunk as a completed turn ──
-                if (signal.aborted) break;
-                if (!canCommitPassForChat(passChatId, runtimeState.currentChatId)) {
-                    abandonedForChatSwitch = true;
-                    break;
-                }
-                lastDelta = await commitChunkResult(merged, memoBeforeThisChunk);
-                if (lastDelta == null) {
-                    abandonedForChatSwitch = true;
-                    break;
-                }
-                if (relationshipCommands.length) {
-                    // Relationship applies await NPC resolution; refuse if the chat
-                    // changed so deltas cannot land in another campaign document.
-                    if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
-                        abandonedForChatSwitch = true;
-                        break;
-                    }
-                    const relResult = await applyStateTrackerRelationshipCommands(relationshipCommands, { passChatId });
-                    if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })
-                        || relResult?.status === 'chat_changed') {
-                        abandonedForChatSwitch = true;
-                        break;
-                    }
-                }
-                const changed = merged !== memoBeforeThisChunk;
-                broadcastStateTrackerStep(
-                    'result',
-                    changed
-                        ? `Memo updated after chunk ${i + 1}/${chunks.length}${relationshipCommands.length ? ` (${relationshipCommands.length} relationship command${relationshipCommands.length === 1 ? '' : 's'})` : ''}.`
-                        : `Memo unchanged after chunk ${i + 1}/${chunks.length}.`,
-                );
-
-                // Stamp the pre-commit memo snapshot and result on the message for swipe rollback/restore
-                if (getSettings().stateTrackerSwipeRollback !== false) {
-                    const { chat: _sc } = SillyTavern.getContext();
-                    const _lastAi = _sc ? [..._sc].reverse().find(m => !m.is_user) : null;
-                    if (_lastAi) {
-                        _lastAi.extra = _lastAi.extra || {};
-                        const _sid = _lastAi.swipe_id ?? 0;
-                        _lastAi.extra.rpgMemoRollback = _lastAi.extra.rpgMemoRollback || {};
-                        _lastAi.extra.rpgMemoRollback[_sid] = memoBeforeThisChunk;
-                        _lastAi.extra.rpgMemoResult = _lastAi.extra.rpgMemoResult || {};
-                        _lastAi.extra.rpgMemoResult[_sid] = merged;
-                        _lastAi.extra.rpgMemoActiveSwipe = _sid;
-                    }
-                }
-
-                if (settings.debugMode) console.log(`[RPG Tracker] Chunk ${i + 1}/${chunks.length} committed.`);
-            }
-        }
-
-        if (abandonedForChatSwitch) {
-            broadcastStateTrackerStep('error', 'Stopped because the active chat changed.');
-        } else if (signal.aborted) {
-            broadcastStateTrackerStep('error', 'Stopped by user.');
-        } else {
-            broadcastStateTrackerStep('finish', isFullContext ? 'State Tracker full audit complete.' : 'State Tracker pass complete.');
-        }
-
-        if (settings.debugMode) console.log("[RPG Tracker] State Model pass complete.");
-        return lastDelta;
-    } catch (error) {
-        if (error.name === 'AbortError') {
-            if (settings.debugMode) console.log("[RPG Tracker] State Model pass aborted by user.");
-            broadcastStateTrackerStep('error', 'Stopped by user.');
-            return;
-        }
-        console.error("[RPG Tracker] State Model pass failed:", error);
-        broadcastStateTrackerStep('error', String(error?.message || error));
-    } finally {
-        runtimeState.stateModelRunning = false;
-        runtimeState.stateController = null;
-        updateStatusIndicator('active');
-    }
-}
 
 /**
  * Emergency UI rebuild: clear stuck layout localStorage (detached agent off-screen,
@@ -2398,7 +2086,9 @@ function startCommittedLifecycleFeed() {
 
 runtimeState.applyServerRunSnapshot = createServerRunSync({
     getActiveChatId: getActiveDatabaseCampaignId,
+    onTrackerProgress: broadcastStateTrackerStep,
     setTrackerBusy: (busy) => {
+        runtimeState.stateModelRunning = busy;
         updateStatusIndicator(busy ? 'running' : 'active');
         if (!busy) updatePanelStatus();
     },
@@ -2407,7 +2097,6 @@ runtimeState.applyServerRunSnapshot = createServerRunSync({
         updateAgentStatusIndicator(isRouterRunning());
     },
 });
-runtimeState.runStateModelPass = runStateModelPass;
 runtimeState.resetRouterAutoTick = resetRouterAutoTick;
 runtimeState.resetTrackerUi = resetTrackerUi;
 runtimeState.updateUiMemo = (text) => {
@@ -2415,16 +2104,6 @@ runtimeState.updateUiMemo = (text) => {
     if (typeof syncMemoView === 'function') syncMemoView();
     if (typeof refreshRenderedView === 'function') refreshRenderedView();
 };
-
-function handleLevelUp() {
-    const { sendSystemMessage } = SillyTavern.getContext();
-    toastr['success']("Level Up Detected! System prompt injected.", "RPG Tracker");
-
-    if (sendSystemMessage) {
-        sendSystemMessage('generic', "SYSTEM: Level Up Detected! The character has gained a level. Acknowledge this immediately and prompt the user to make their level-up choices or grant them their logical boons.");
-    }
-}
-
 
 
 /**
@@ -2470,164 +2149,12 @@ async function syncActivePersonaDescriptionFromAvatar() {
  * @param {{ systemPromptMode?: 'state_extractor'|'modules_only', connectionSettings?: object }} [options]
  */
 export async function sendDirectPrompt(message, options = {}) {
-    if (runtimeState.stateModelRunning) {
-        toastr['info']('State Model is already running. Please wait.', 'RPG Tracker');
-        return { success: false, status: 'busy', changed: false, message: 'State Tracker is already running.' };
-    }
-
-    const settings = getSettings();
-    const passChatId = runtimeState.currentChatId;
-    try {
-        runtimeState.stateModelRunning = true;
-        updateStatusIndicator('running');
-        broadcastStateTrackerStep('start', 'Processing direct State Tracker instruction...');
-
-        // Abort previous if any
-        if (runtimeState.stateController) runtimeState.stateController.abort();
-        runtimeState.stateController = new AbortController();
-        const signal = runtimeState.stateController.signal;
-        const worldLore = await buildLorebookContext();
-        if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
-            broadcastStateTrackerStep('error', signal.aborted ? 'Stopped by user.' : 'Stopped because the active chat changed.');
-            return {
-                success: false,
-                status: signal.aborted ? 'cancelled' : 'chat_changed',
-                changed: false,
-                message: signal.aborted ? 'State Tracker command was cancelled.' : 'Active chat changed; State Tracker commit was skipped.',
-            };
-        }
-        const worldLoreSection = worldLore ? worldLore + '\n\n' : '';
-
-        const modulesText = buildModulesInstructionText(settings);
-        let systemPrompt = buildDirectPromptSystemPrompt(
-            settings,
-            modulesText,
-            options.systemPromptMode || DIRECT_PROMPT_SYSTEM_MODES.STATE_EXTRACTOR,
-        );
-        if (settings.useDdMmYyFormat) {
-            systemPrompt = systemPrompt
-                .replace(/\[Day\s+X,\s+HH:MM\]/g, '[DD/MM/YYYY, HH:MM]')
-                .replace(/Day\s+3,\s+14:00/g, '03/01/2026, 14:00')
-                .replace(/Day\s+1,\s+11:52/g, '01/01/2026, 11:52')
-                .replace(/Day\s+1/g, '01/01/2026')
-                .replace(/Day\s+2/g, '02/01/2026')
-                .replace(/Day\s+3/g, '03/01/2026')
-                .replace(/Day\s+4/g, '04/01/2026')
-                .replace(/Day\s+6/g, '06/01/2026')
-                .replace(/Day\s+N/g, 'DD/MM/YYYY')
-                .replace(/Day\s+X/g, 'DD/MM/YYYY');
-        }
-
-        const sanitizedCurrentFull = stripMemoHtml(settings.currentMemo.replace(/<\/?memo>/gi, '').trim());
-        const sanitizedCurrentForPrompt = stripMemoHtml(memoForTrackerContext(sanitizedCurrentFull));
-
-        const { chat } = SillyTavern.getContext();
-        const N = settings.directPromptContext !== undefined ? settings.directPromptContext : 5;
-        let chatLog = '';
-        if (N > 0 && chat && chat.length > 0) {
-            const recentChat = chat.slice(-N);
-            chatLog = `## NARRATIVE HISTORY (Last ${recentChat.length} messages)\n` +
-                recentChat
-                    .map(m => {
-                        const name = m.is_user ? 'Player' : (m.name || 'Narrator');
-                        // Returns null for tool-call messages — excluded from state model context
-                        const content = cleanToolCallMessage(m.mes || m['content'] || '');
-                        if (content === null) return null;
-                        return `${name}: ${content}`;
-                    })
-                    .filter(line => line !== null)
-                    .join('\n\n') + '\n\n';
-        }
-
-        const userPrompt =
-            worldLoreSection +
-            chatLog +
-            `## PRIOR MEMO\n${sanitizedCurrentForPrompt || '(empty — this is the initial setup)'}\n\n` +
-            `## USER INSTRUCTION\n${message}\n\n` +
-            `## OUTPUT ONLY CHANGED OR NEW SECTIONS:`;
-
-        broadcastStateTrackerStep('thought', 'Requesting memo update from State Tracker...');
-        const result = await sendStateRequest(options.connectionSettings || settings, systemPrompt, userPrompt, signal, { stream: true, debugSource: 'Tracker', callerId: 'direct-prompt', scope: 'campaign' });
-
-        if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
-            broadcastStateTrackerStep('error', signal.aborted ? 'Stopped by user.' : 'Stopped because the active chat changed.');
-            return {
-                success: false,
-                status: signal.aborted ? 'cancelled' : 'chat_changed',
-                changed: false,
-                message: signal.aborted ? 'State Tracker command was cancelled.' : 'Active chat changed; State Tracker commit was skipped.',
-            };
-        }
-
-        if (result && typeof result === 'string') {
-            let cleanedOutput = result;
-            const memoBlocks = [...result.matchAll(/<memo>([\s\S]*?)<\/memo>/gi)];
-            if (memoBlocks.length > 0) {
-                cleanedOutput = memoBlocks[memoBlocks.length - 1][1].trim();
-            } else {
-                cleanedOutput = result.replace(/<\/?memo>/gi, '').trim();
-            }
-
-            const merged = mergeMemo(sanitizedCurrentFull, cleanedOutput);
-
-            if (merged !== sanitizedCurrentFull) {
-                const delta = computeDelta(sanitizedCurrentFull, merged);
-                settings.lastDelta = delta;
-
-                if (!canCommitPassForChat(passChatId, runtimeState.currentChatId, { aborted: signal.aborted })) {
-                    broadcastStateTrackerStep('error', signal.aborted ? 'Stopped by user.' : 'Stopped because the active chat changed.');
-                    return {
-                        success: false,
-                        status: signal.aborted ? 'cancelled' : 'chat_changed',
-                        changed: false,
-                        message: signal.aborted ? 'State Tracker command was cancelled.' : 'Active chat changed; State Tracker commit was skipped.',
-                    };
-                }
-                settings.historyIndex = -1;
-                runtimeState.historyViewIndex = -1;
-                runtimeState.dungeonMapHistoryOverlay = null;
-
-                const dp = document.getElementById('rpg-tracker-delta-content');
-                if (dp) dp.innerHTML = delta;
-
-                settings.currentMemo = merged;
-
-                updateUIMemo(merged);
-                syncMemoView();
-                refreshRenderedView();
-                await commitUiFields(['currentMemo', 'lastDelta', 'quests', 'historyIndex', 'npcRelationshipValues', 'npcRelationshipLog'], { chatId: passChatId });
-                broadcastStateTrackerStep('result', 'Memo updated from direct instruction.');
-                broadcastStateTrackerStep('finish', 'Direct State Tracker instruction complete.');
-                toastr['success']('Tracker updated.', 'RPG Tracker');
-                return { success: true, status: 'changed', changed: true, message: 'State Tracker updated.' };
-            } else {
-                broadcastStateTrackerStep('finish', 'No memo changes were needed.');
-                toastr['info']('No changes were made.', 'RPG Tracker');
-                return { success: true, status: 'unchanged', changed: false, message: 'State Tracker made no changes.' };
-            }
-        } else {
-            broadcastStateTrackerStep('error', 'State Tracker returned no output.');
-            toastr['warning']('State Model returned no output. Check your API connection and State Model settings.', 'RPG Tracker');
-            return { success: false, status: 'no_output', changed: false, message: 'State Tracker returned no output.' };
-        }
-    } catch (err) {
-        if (err.name === 'AbortError') {
-            if (settings.debugMode) console.log("[RPG Tracker] Direct prompt aborted by user.");
-            broadcastStateTrackerStep('error', 'Stopped by user.');
-            return { success: false, status: 'cancelled', changed: false, message: 'State Tracker command was cancelled.' };
-        }
-        console.error('[RPG Tracker] Direct prompt failed:', err);
-        broadcastStateTrackerStep('error', String(err?.message || err));
-        toastr['error']('Direct prompt failed. Check console.', 'RPG Tracker');
-        return { success: false, status: 'failed', changed: false, message: err?.message || 'State Tracker command failed.' };
-    } finally {
-        runtimeState.stateModelRunning = false;
-        runtimeState.stateController = null;
-        updateStatusIndicator('active');
-    }
+    const result = await runManualTracker({ mode: 'direct', instruction: String(message || ''),
+        ...(options.systemPromptMode ? { systemPromptMode: options.systemPromptMode } : {}) }, options.connectionSettings);
+    if (result.success) toastr[result.changed ? 'success' : 'info'](result.message, 'State Tracker');
+    else if (result.status !== 'detached') toastr.error(result.message, 'State Tracker');
+    return result;
 }
-
-
 
 
 /** Shared Popup options for long help/docs dialogs (scrollable on mobile). */
@@ -3933,7 +3460,6 @@ function createPanel() {
         runMapEvolutionPass,
         listMappedEvolutionSites,
         runRouterPass,
-        runStateModelPass,
         sanitizeLorebookRecordContent,
         saveNpcToLibrary,
         scaleImageTo512Square,
@@ -9231,7 +8757,8 @@ RULES:
             if (!lastAssistantMsg) return toastr['info']("No assistant message with content found.", "RPG Tracker");
 
             toastr['info']("Triggering manual State Update...", "RPG Tracker");
-            await runStateModelPass(lastAssistantMsg);
+            const result = await runManualTracker({ mode: 'update' });
+            if (!result.success && result.status !== 'detached') toastr.error(result.message, 'State Tracker');
         });
 
         $('#rpg_tracker_btn_clear').on('click', async function () {

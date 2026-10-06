@@ -1345,6 +1345,9 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapEvolutionLastSiteRoot: "",
 
+        // Server-owned immutable map identity for departure evolution.
+        mapEvolutionLastSiteId: "",
+
         mapEvolutionPendingExitRoot: "",
 
         mapEvolutionWorldReportLookback: 5,

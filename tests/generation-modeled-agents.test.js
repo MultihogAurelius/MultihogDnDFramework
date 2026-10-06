@@ -222,6 +222,44 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(trackerRequest.profile.config.model).toBe('tracker/model');
     });
 
+    test.each([false, true])('departure Evolution uses immutable map identity and atomically consumes it (already fired: %s)', async alreadyFired => {
+        lore.replaceBook('Renamed atlas', { entries: { 0: { uid: 0, comment: 'Renamed Ward', key: ['Renamed Ward'],
+            extensions: { rpgCategory: 'LOC' }, content: '[MAP]\n' + JSON.stringify({ version: 3,
+                site: 'Renamed Ward', kind: 'SETTLEMENT', areas: [{ id: 'square', name: 'Square', knowledge: 'KNOWN',
+                    geometry: ['Quiet.'], connections: [] }], assets: [] }) + '\n[/MAP]' } } }, { scopeId: chat.chatId });
+        const id = lore.catalog({ scopeId: chat.chatId })[0].id;
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo', value: '[TIME]\n06:00 AM, Day 2\n[/TIME]' }], 'exit-time');
+        commit(MULTIHOG_COMPONENTS.SCHEDULER, [
+            { type: 'set', path: 'mapEvolutionTickScope', value: 'active' },
+            { type: 'set', path: 'mapEvolutionLastSiteId', value: id },
+            { type: 'set', path: 'mapEvolutionLastFiredBySite',
+                value: { 'renamed ward': alreadyFired ? '06:00 AM, Day 2' : '05:59 AM, Day 2' } },
+        ], 'exit-clock');
+        const { job } = claimLoreCompletion('map-evolution');
+        const before = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        const args = { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET,
+            provider: { async *dispatch() { yield { type: 'delta', text: 'invalid' }; } } };
+        if (!alreadyFired) {
+            await expect(executeMapEvolutionJob(args)).rejects.toMatchObject({ code: 'MAP_EVOLUTION_INVALID_RESPONSE' });
+            expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(before);
+        }
+        const captures = [];
+        args.provider = { async *dispatch(request) {
+            captures.push(request); yield { type: 'delta', text: '{"noop":true}' };
+        } };
+        await executeMapEvolutionJob(args);
+        const after = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value;
+        expect(after.mapEvolutionLastSiteId).toBe('');
+        expect(captures).toHaveLength(alreadyFired ? 0 : 1);
+        if (!alreadyFired) {
+            expect(captures[0].messages[1].content).toContain('SITE EXIT RESTOCK / DECAY');
+            expect(captures[0].messages[1].content).toContain('Renamed Ward');
+            expect(multihog.getGenerationRun(job.runId).jobs.find(row => row.id === job.id).output.sites)
+                .toEqual([expect.objectContaining({ entryId: id, trigger: 'site_exit', changed: false })]);
+        }
+        expect(after.mapEvolutionLastFiredBySite['renamed ward']).toBe('06:00 AM, Day 2');
+    });
+
     test('multi-site Evolution prepares all sites before atomically committing their maps and clocks', async () => {
         for (const [index, site] of ['Old Ward', 'River Ward'].entries()) {
             lore.replaceBook(`Atlas ${index}`, { entries: { 0: { uid: 0, comment: site, key: [site],

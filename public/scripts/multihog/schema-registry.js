@@ -41,6 +41,7 @@ const COMPONENT_KEYS = Object.freeze({
         'worldProgressionLocationLastAdvanced', 'worldProgressionLastFiredAtMinutes',
         'worldProgressionLastFiredPeriodLabel', 'use24hTime', 'useDdMmYyFormat',
         'initialDate', 'initialTime',
+        'mapEvolutionLastSiteId',
     ]),
     [MULTIHOG_COMPONENTS.MAP]: Object.freeze([
         'dungeonReality', 'dungeonMapRevealAll', 'mapUpdaterLastSiteRoot',

@@ -116,7 +116,7 @@ async function collectText(provider, request) {
     return output;
 }
 
-function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest) {
+function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest, trigger) {
     const partyIsHere = normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(
         pickActiveSiteForLocation([site], currentLocation)?.siteRoot);
     const bubble = partyIsHere ? resolvePlayerBubble(site.document, currentLocation, {
@@ -124,7 +124,7 @@ function promptFor(site, settings, messages, currentLocation, currentTime, lastL
     }) : { frozenAreaIds: [], combatActive: false, area: null };
     const timeWindow = describeEvolutionTimeWindow(lastLabel, currentTime);
     return { bubble, options: {
-        site, trigger: manual ? 'manual' : 'interval', worldReports: reports, digest,
+        site, trigger: manual ? 'manual' : trigger, worldReports: reports, digest,
         bubble, currentLocation, partyIsHere,
         onSitePreset: settings.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic',
         timeWindow, backlog: describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, site.siteRoot, timeWindow.elapsedMinutes),
@@ -180,6 +180,19 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         intervalHoursFor,
         lastFiredMinutesFor: root => lastMinutes(fired, root),
     });
+    // The same required job owns departure and interval work. Failure cannot consume
+    // the departure marker, and names/renames are never the remembered identity.
+    const currentSiteId = pickActiveSiteForLocation(sites, currentLocation)?.entryId || '';
+    const departure = !manual && settings.mapEvolutionLastSiteId && settings.mapEvolutionLastSiteId !== currentSiteId
+        ? sites.find(site => site.entryId === settings.mapEvolutionLastSiteId) : null;
+    const exitSite = departure && lastMinutes(fired, departure.siteRoot) !== currentMinutes ? departure : null;
+    if (!manual) {
+        if (exitSite && !selection.due.some(site => site.entryId === exitSite.entryId)) selection.due.unshift(exitSite);
+        selection.baseline = selection.baseline.filter(site => !selection.due.some(due => due.entryId === site.entryId));
+        if (settings.mapEvolutionLastSiteId !== currentSiteId) {
+            stateOperations.push({ type: 'set', path: 'mapEvolutionLastSiteId', value: currentSiteId });
+        }
+    }
     if (selection.baseline.length) {
         fired = stampEvolutionLastFired(fired, selection.baseline.map(site => site.siteRoot), currentTime);
         stateOperations.push({ type: 'set', path: 'mapEvolutionLastFiredBySite', value: fired });
@@ -200,7 +213,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             const key = normalizeDungeonLabel(site.siteRoot);
             const lastLabel = fired[key] || '';
             const pressures = manual?.instruction ? [] : pendingEvolutionReports(reports, settings, site.siteRoot);
-            const prompt = promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, pressures, digest.join('\n'));
+            const trigger = site.entryId === exitSite?.entryId ? 'site_exit' : 'interval';
+            const prompt = promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, pressures, digest.join('\n'), trigger);
             const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
             let userPrompt = `EVOLVE THIS MAP\n${initialUserPrompt(prompt.options)}`;
             let transaction, committed, rawOutcomes;
@@ -254,7 +268,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 { type: 'set', path: 'mapEvolutionWorldReportApplications', value: settings.mapEvolutionWorldReportApplications },
             );
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
-            results.push({ siteRoot: site.siteRoot, changed: !isEvolutionNoop(transaction) && !committed.alreadyApplied,
+            results.push({ siteRoot: site.siteRoot, entryId: site.entryId, trigger: manual ? 'manual' : trigger,
+                changed: !isEvolutionNoop(transaction) && !committed.alreadyApplied,
                 operationId: committed.operationId || null });
         }
     } catch (error) {

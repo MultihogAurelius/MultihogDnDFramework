@@ -24,7 +24,7 @@ import {
 } from '../../public/scripts/extensions/multihog/map-evolution-lib.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/map-evolution-prompt.js';
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
-import { commitDungeonMapTransaction } from './dungeon-map-context.js';
+import { prepareDungeonMapTransaction } from './dungeon-map-context.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -44,8 +44,8 @@ function runtimeSettings(repository, run) {
     ]);
 }
 
-function complete(repository, job, output) {
-    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output });
+function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null) {
+    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository });
 }
 
 function memoTime(settings) {
@@ -55,10 +55,15 @@ function memoTime(settings) {
 
 function mappedSites(lore, scopeId) {
     const sites = [];
+    const roots = new Set();
     for (const bookName of lore.listScopeBooks(scopeId)) {
         const book = lore.getBook(bookName);
         for (const site of listMappedSiteDocuments(book?.entries, bookName)) {
-            sites.push({ ...site, bookName, book });
+            const root = normalizeDungeonLabel(site.siteRoot);
+            if (roots.has(root)) throw new MultihogStateError('More than one scoped map has this canonical site name.',
+                'MAP_SITE_AMBIGUOUS', 409);
+            roots.add(root);
+            sites.push({ ...site, bookName, book, bookRevision: lore.getBookRevision(bookName) });
         }
     }
     return sites;
@@ -70,8 +75,8 @@ function lastMinutes(lastFiredBySite, siteRoot) {
     return Number.isFinite(parsed) ? parsed : -1;
 }
 
-function persistMapState(repository, run, job, operations, suffix) {
-    if (!operations.length) return;
+function mapStateWrites(documents, operations) {
+    if (!operations.length) return [];
     const groups = new Map();
     for (const operation of operations) {
         const owner = campaignComponentForKey(operation.path.split('.')[0]);
@@ -81,20 +86,13 @@ function persistMapState(repository, run, job, operations, suffix) {
         if (!groups.has(owner)) groups.set(owner, []);
         groups.get(owner).push(operation);
     }
-    for (const [owner, ownedOperations] of groups) {
-        const component = repository.getComponent('campaign', run.chatId, owner);
-        repository.commitComponent({
-            scope: 'campaign', scopeId: run.chatId, component: owner,
-            expectedRevision: component.revision, mutationId: `map-evolution-${suffix}:${job.id}:${owner}`,
-            variantId: run.selectedVariantId,
-            operations: ownedOperations,
-        });
-    }
+    return [...groups].map(([component, operations]) => ({ component, expectedRevision: documents[component].revision, operations }));
 }
 
 function contextFor(site, currentLocation) {
     return {
         bookName: site.bookName,
+        bookRevision: site.bookRevision,
         uid: String(site.uid),
         entryId: site.entryId,
         siteRoot: site.siteRoot,
@@ -136,6 +134,11 @@ function promptFor(site, settings, messages, currentLocation, currentTime, lastL
 export async function executeMapEvolutionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
     const settings = runtimeSettings(repository, run);
+    const documents = Object.fromEntries([MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER]
+        .map(component => [component, repository.getComponent('campaign', run.chatId, component)]));
+    const stateOperations = [];
+    const loreOperations = [];
+    const expectedBookRevisions = {};
     if (settings.mapEvolutionEnabled === false || settings.routerEnabled === false) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }
@@ -168,11 +171,11 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     });
     if (selection.baseline.length) {
         fired = stampEvolutionLastFired(fired, selection.baseline.map(site => site.siteRoot), currentTime);
-        persistMapState(repository, run, job, [{ type: 'set', path: 'mapEvolutionLastFiredBySite', value: fired }], 'baseline');
+        stateOperations.push({ type: 'set', path: 'mapEvolutionLastFiredBySite', value: fired });
     }
     if (!selection.due.length) {
         return complete(repository, job, { changed: false, skipped: selection.baseline.length ? 'baseline' : 'not_due',
-            baselinedSites: selection.baseline.map(site => site.siteRoot) });
+            baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations));
     }
     const generationProfile = generationProfileFor(run, MAP_EVOLUTION_JOB_KIND);
     resolveProviderEndpoint(generationProfile);
@@ -197,9 +200,11 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             delete transaction.report_outcomes;
             let committed = { ok: true, alreadyApplied: false };
             if (!isEvolutionNoop(transaction)) {
-                committed = commitDungeonMapTransaction({
+                committed = prepareDungeonMapTransaction({
                     lore, context: contextFor(site, currentLocation), transaction, currentTime, scopeId,
                 });
+                loreOperations.push(...(committed.operations || []));
+                Object.assign(expectedBookRevisions, committed.expectedBookRevisions || {});
                 if (!committed.ok) throw new MultihogStateError(
                     committed.errors?.[0]?.hint || 'Map Evolution transaction was rejected.',
                     committed.errors?.[0]?.code || 'MAP_EVOLUTION_COMMIT_FAILED', 502, committed.errors);
@@ -213,10 +218,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     || 'No material map change was committed.',
             });
             settings.mapEvolutionBacklogBySite = backlog;
-            persistMapState(repository, run, job, [
+            stateOperations.push(
                 { type: 'set', path: 'mapEvolutionLastFiredBySite', value: fired },
                 { type: 'set', path: 'mapEvolutionBacklogBySite', value: backlog },
-            ], key);
+            );
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
             results.push({ siteRoot: site.siteRoot, changed: !isEvolutionNoop(transaction), operationId: committed.operationId || null });
         }
@@ -226,5 +231,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             error.status || 502, redactSecrets(error.details, secrets));
     }
     return complete(repository, job, { changed: results.some(result => result.changed), sites: results,
-        baselinedSites: selection.baseline.map(site => site.siteRoot) });
+        baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations),
+        loreOperations.length ? { operations: loreOperations, expectedBookRevisions,
+            expectedScopeRevision: lore.getScopeState(scopeId).revision } : null, lore);
 }

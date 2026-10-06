@@ -11,6 +11,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
+import { executeMapEvolutionJob } from '../src/multihog/map-evolution-executor.js';
 
 const SECRET = 'sk-modeled-agent-test';
 
@@ -219,6 +220,49 @@ describe('complete server-owned modeled-agent pipeline', () => {
         const trackerRequest = requests.find(request => request.messages.some(message =>
             String(message.content).includes('OUTPUT ONLY CHANGED SECTIONS')));
         expect(trackerRequest.profile.config.model).toBe('tracker/model');
+    });
+
+    test('multi-site Evolution prepares all sites before atomically committing their maps and clocks', async () => {
+        for (const [index, site] of ['Old Ward', 'River Ward'].entries()) {
+            lore.replaceBook(`Atlas ${index}`, { entries: { 0: { uid: 0, comment: site, key: [site],
+                content: `[CORE]\n${site}\n[/CORE]\n[MAP]\n${JSON.stringify({ version: 3, site, kind: 'SETTLEMENT',
+                    areas: [{ id: 'square', name: 'Square', knowledge: 'KNOWN', geometry: ['Empty square.'], connections: [] }], assets: [] })}\n[/MAP]`,
+                extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        }
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo', value: '[TIME]\n06:00 AM, Day 2\n[/TIME]' }], 'evo-time');
+        commit(MULTIHOG_COMPONENTS.SCHEDULER, [{ type: 'set', path: 'mapEvolutionLastFiredBySite',
+            value: { 'old ward': '06:00 AM, Day 1', 'river ward': '06:00 AM, Day 1' } }], 'evo-clocks');
+        const { job } = claimLoreCompletion('map-evolution');
+        const before = [lore.getBook('Atlas 0'), lore.getBook('Atlas 1')];
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        const mapState = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP);
+        let calls = 0;
+        const provider = { async *dispatch() {
+            calls++;
+            expect(lore.getBook('Atlas 0')).toEqual(before[0]);
+            expect(lore.getBook('Atlas 1')).toEqual(before[1]);
+            expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+            yield { type: 'delta', text: calls === 2 ? 'Invalid second map response' : JSON.stringify({
+                operation_id: 'evolution-first', operations: [{ op: 'SET_AREA', area_id: 'square',
+                    geometry_append: ['A ration notice.'], evidence: 'EVOLVED', cause: 'New restrictions.' }] }) };
+        } };
+        const args = { repository: multihog, chats, lore, job, directories,
+            readSecret: () => SECRET, provider };
+        await expect(executeMapEvolutionJob(args)).rejects.toMatchObject({ code: 'MAP_EVOLUTION_INVALID_RESPONSE' });
+        expect(calls).toBe(2);
+        expect(lore.getBook('Atlas 0')).toEqual(before[0]); expect(lore.getBook('Atlas 1')).toEqual(before[1]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP)).toEqual(mapState);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        args.provider = { async *dispatch() { yield { type: 'delta', text: JSON.stringify({
+            operation_id: 'evolution-success', operations: [{ op: 'SET_AREA', area_id: 'square',
+                geometry_append: ['A ration notice.'], evidence: 'EVOLVED', cause: 'New restrictions.' }] }) }; } };
+        await executeMapEvolutionJob(args);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('succeeded');
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        for (const book of ['Atlas 0', 'Atlas 1']) expect(lore.getBook(book).entries[0].content).toContain('A ration notice.');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.mapEvolutionLastFiredBySite)
+            .toEqual({ 'old ward': '06:00 AM, Day 2', 'river ward': '06:00 AM, Day 2' });
     });
 
     test('persists a due World report and a due off-screen map evolution', async () => {

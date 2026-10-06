@@ -1378,7 +1378,7 @@ export class MultihogRepository {
                         ? getJobGenerationRun(this, run.jobs.find(item => item.id === job.id)) : run;
                     let loreResult;
                     if (loreWrite) {
-                        if (!['lorebook-agent', 'world-progression', 'world-progression-recheck'].includes(job.kind)
+                        if (!['lorebook-agent', 'world-progression', 'world-progression-recheck', 'map-updater', 'map-evolution'].includes(job.kind)
                             || !loreRepository || scopeWrite || !Number.isInteger(loreWrite.expectedScopeRevision)) {
                             throw new MultihogStateError('Invalid atomic job lore write.', 'INVALID_JOB_LORE_WRITE', 400);
                         }
@@ -1404,6 +1404,7 @@ export class MultihogRepository {
                         loreResult = loreRepository.withTransaction(this.database, view => view.commitEntries({
                             scopeId, mutationId: `job-lore:${job.id}`, operations: loreWrite.operations,
                             scopeState: loreWrite.scopeState, expectedScopeRevision: loreWrite.expectedScopeRevision,
+                            expectedBookRevisions: loreWrite.expectedBookRevisions,
                             variantId: effectTarget.selectedVariantId, chatId: job.chat_id,
                         }));
                     }

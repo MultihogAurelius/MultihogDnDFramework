@@ -27,7 +27,7 @@ import {
     extractCurrentTimeStr,
     formatAgentChatLogFromIndex,
 } from '../../public/scripts/extensions/multihog/memo-processor.js';
-import { commitDungeonMapTransaction, loadDungeonMapContext } from './dungeon-map-context.js';
+import { prepareDungeonMapTransaction, loadDungeonMapContext } from './dungeon-map-context.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -225,27 +225,14 @@ function completeSkip(repository, job, skipped, extra = {}) {
 
 const NO_STAMP_SKIPS = new Set(['no_active_map', 'no_such_map', 'location_mapping_off', 'disabled', 'not_due']);
 
-function persistWatermarks(repository, chatId, job, chatLength, { stamp = true, mapOps = [], variantId = null } = {}) {
-    if (stamp) {
-        const scheduler = repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.SCHEDULER);
-        repository.commitComponent({
-            scope: 'campaign', scopeId: chatId, component: MULTIHOG_COMPONENTS.SCHEDULER,
-            expectedRevision: scheduler.revision, mutationId: `map-updater-watermark:${job.id}`,
-            variantId,
-            operations: [
-                { type: 'set', path: 'mapUpdaterLastRunChatLength', value: Number(chatLength) || 0 },
-                { type: 'set', path: 'mapUpdaterLastRunAt', value: Date.now() },
-            ],
-        });
-    }
-    if (!mapOps.length) return;
-    const map = repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.MAP);
-    repository.commitComponent({
-        scope: 'campaign', scopeId: chatId, component: MULTIHOG_COMPONENTS.MAP,
-        expectedRevision: map.revision, mutationId: `map-updater-site:${job.id}`,
-        variantId,
-        operations: mapOps,
-    });
+function watermarkWrites(scheduler, map, chatLength, { stamp = true, mapOps = [] } = {}) {
+    const writes = [];
+    if (stamp) writes.push({ component: MULTIHOG_COMPONENTS.SCHEDULER, expectedRevision: scheduler.revision, operations: [
+        { type: 'set', path: 'mapUpdaterLastRunChatLength', value: Number(chatLength) || 0 },
+        { type: 'set', path: 'mapUpdaterLastRunAt', value: Date.now() },
+    ] });
+    if (mapOps.length) writes.push({ component: MULTIHOG_COMPONENTS.MAP, expectedRevision: map.revision, operations: mapOps });
+    return writes;
 }
 
 async function runOccupancyPass({
@@ -309,7 +296,7 @@ async function runOccupancyPass({
         if (isMapUpdaterNoop(parsed.value) || !text(lastOutput)) {
             return { ok: true, noop: true, siteRoot: loadedContext.siteRoot, stamp: !deferWatermark };
         }
-        const committed = commitDungeonMapTransaction({
+        const committed = prepareDungeonMapTransaction({
             lore,
             context: loadedContext,
             transaction: parsed.value,
@@ -318,6 +305,9 @@ async function runOccupancyPass({
         });
         if (!committed.ok) {
             lastIssues = committed.errors || [{ code: 'MAP_COMMIT_FAILED', path: 'map', hint: 'Persistence rejected the transaction.' }];
+            if (lastIssues.some(issue => issue.code === 'REVISION_CONFLICT')) {
+                throw new MultihogStateError('The mapped book changed while the model was running.', 'REVISION_CONFLICT', 409);
+            }
             if (attempt < MAX_CORRECTION_ATTEMPTS && committed.retryable !== false) {
                 prompt = correctionPrompt(loaded, recentStory, lastOutput, lastIssues, attempt + 1, memo, currentTime, populationTarget, promptOpts);
                 continue;
@@ -327,11 +317,16 @@ async function runOccupancyPass({
         return {
             ok: true, noop: false, siteRoot: loadedContext.siteRoot,
             operationId: committed.operationId, stamp: !deferWatermark,
+            loreOperations: committed.operations || [], expectedBookRevisions: committed.expectedBookRevisions || {},
         };
+    }
+    if (text(lastOutput)) {
+        throw new MultihogStateError('Map Updater returned an invalid transaction after correction.',
+            'MAP_UPDATER_INVALID_TRANSACTION', 502, lastIssues);
     }
     return {
         ok: false,
-        skipped: text(lastOutput) ? 'invalid_transaction' : 'empty-response',
+        skipped: 'empty-response',
         errors: lastIssues,
         siteRoot: loadedContext.siteRoot,
         stamp: !deferWatermark,
@@ -354,6 +349,8 @@ export async function executeMapUpdaterJob({
     const run = getJobGenerationRun(repository, job);
     if (run.status === 'aborted') return { status: 'aborted' };
     const settings = mapUpdaterSettings(repository, run);
+    const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+    const map = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.MAP);
     if (settings.mapUpdaterEnabled === false) return completeSkip(repository, job, 'disabled');
     if (!isLocationMappingEnabled(settings)) return completeSkip(repository, job, 'location_mapping_off');
     const generationProfile = generationProfileFor(run, MAP_UPDATER_JOB_KIND);
@@ -408,17 +405,20 @@ export async function executeMapUpdaterJob({
         const stamp = occupancy
             ? occupancy.stamp !== false && !NO_STAMP_SKIPS.has(String(occupancy.skipped || ''))
             : Boolean(exitResult) && !NO_STAMP_SKIPS.has(String(exitResult.skipped || ''));
-        persistWatermarks(repository, run.chatId, job, chatLength, { stamp, mapOps, variantId: run.selectedVariantId });
-        if (skipped && !exitResult) return completeSkip(repository, job, skipped);
+        const passes = [exitResult, occupancy].filter(Boolean);
+        const operations = passes.flatMap(pass => pass.loreOperations || []);
+        const componentWrites = watermarkWrites(scheduler, map, chatLength, { stamp, mapOps });
+        const loreWrite = operations.length ? { operations, expectedScopeRevision: lore.getScopeState(settings.lorebookScopeId || run.chatId).revision,
+            expectedBookRevisions: Object.assign({}, ...passes.map(pass => pass.expectedBookRevisions || {})) } : null;
         return repository.completeJob({
-            jobId: job.id, leaseToken: job.leaseToken,
+            jobId: job.id, leaseToken: job.leaseToken, componentWrites, loreWrite, loreRepository: lore,
             output: {
                 changed: occupancy?.ok === true && occupancy?.noop === false,
                 ok: occupancy ? occupancy.ok !== false : exitResult?.ok !== false,
                 noop: occupancy?.noop === true,
                 skipped: skipped || null,
                 siteRoot: occupancy?.siteRoot || currentRoot,
-                exit: exitResult,
+                exit: exitResult ? Object.fromEntries(Object.entries(exitResult).filter(([key]) => !['loreOperations', 'expectedBookRevisions'].includes(key))) : null,
             },
         });
     } catch (error) {

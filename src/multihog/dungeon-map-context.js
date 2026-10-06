@@ -5,7 +5,6 @@
 
 import {
     applyDungeonMapTransaction,
-    buildDungeonSitesFromLocationEntries,
     DUNGEON_MAP_OPERATION_IDS_KEY,
     extractDungeonMapSection,
     findLatestDungeonLocation,
@@ -14,9 +13,9 @@ import {
     normalizeDungeonLabel,
     parseDungeonMapDocument,
     replaceDungeonMapSection,
-    resolveActiveDungeonSite,
     serializeDungeonMapDocument,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { MultihogStateError } from './errors.js';
 import { getEntryReference } from '../../public/scripts/extensions/multihog/src/state/lorebook-identifiers.js';
 
 function asObject(value) {
@@ -30,15 +29,6 @@ function text(value) {
 export function campaignLocationsBookName(prefix) {
     const value = text(prefix);
     return value ? `${value}_Locations` : '';
-}
-
-function findBook(lore, wantedName) {
-    const wanted = text(wantedName).toLowerCase();
-    if (!wanted) return null;
-    const listed = lore.listBooks().find(book => String(book.name || '').toLowerCase() === wanted);
-    if (!listed) return null;
-    const data = lore.getBook(listed.name);
-    return data ? { name: listed.name, revision: Number(listed.revision), data } : null;
 }
 
 function entryUid(book, entryId) {
@@ -73,35 +63,32 @@ function siteContext(bookName, book, site, currentLocation, extra = {}) {
  */
 export function loadDungeonMapContext({ lore, chats, run, settings, siteRoot = '' }) {
     if (!lore) return { skipped: 'no_active_map' };
-    const prefix = text(settings?.routerCampaignPrefix);
-    const wanted = campaignLocationsBookName(prefix);
-    const loaded = findBook(lore, wanted);
-    if (!loaded?.data?.entries) return { skipped: 'no_active_map' };
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const currentLocation = findLatestDungeonLocation(messages);
     const requested = text(siteRoot);
-    if (requested) {
-        const site = listMappedSiteDocuments(loaded.data.entries, loaded.name)
-            .find(item => normalizeDungeonLabel(item.siteRoot) === normalizeDungeonLabel(requested));
-        if (!site) return { skipped: 'no_such_map' };
-        const context = siteContext(loaded.name, loaded.data, site, currentLocation, {
-            prefix,
-            bookRevision: loaded.revision,
-            isActiveSite: Boolean(currentLocation && locationContainsSiteRoot(currentLocation, site.siteRoot)),
-        });
-        return context || { skipped: 'no_such_map' };
+    if (!requested && !currentLocation) return { skipped: 'no_active_map' };
+    const candidates = [];
+    for (const bookName of lore.listScopeBooks(settings?.lorebookScopeId || run.chatId)) {
+        const book = lore.getBook(bookName);
+        if (!book?.entries) continue;
+        const sites = listMappedSiteDocuments(book.entries, bookName);
+        const matches = requested ? sites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(requested))
+            : sites.filter(site => locationContainsSiteRoot(currentLocation, site.siteRoot));
+        for (const site of matches) {
+            const context = siteContext(bookName, book, site, currentLocation, {
+                prefix: text(settings?.routerCampaignPrefix), bookRevision: lore.getBookRevision(bookName),
+                isActiveSite: Boolean(currentLocation && locationContainsSiteRoot(currentLocation, site.siteRoot)),
+            });
+            if (context) candidates.push(context);
+        }
     }
-    if (!currentLocation) return { skipped: 'no_active_map' };
-    const state = { version: 3, sites: buildDungeonSitesFromLocationEntries(loaded.data.entries, loaded.name) };
-    const site = resolveActiveDungeonSite(state, currentLocation);
-    if (!site?.entryId) return { skipped: 'no_active_map' };
-    const uid = entryUid({ ...loaded.data, name: loaded.name }, site.entryId);
-    const context = siteContext(loaded.name, loaded.data, { ...site, uid }, currentLocation, {
-        prefix,
-        bookRevision: loaded.revision,
-        isActiveSite: true,
-    });
-    return context || { skipped: 'no_active_map' };
+    // Nested sites are selected by the most specific canonical breadcrumb.
+    candidates.sort((a, b) => normalizeDungeonLabel(b.siteRoot).length - normalizeDungeonLabel(a.siteRoot).length);
+    const chosen = candidates[0];
+    if (chosen && candidates.some((item, i) => i > 0 && normalizeDungeonLabel(item.siteRoot) === normalizeDungeonLabel(chosen.siteRoot))) {
+        throw new MultihogStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
+    }
+    return chosen || { skipped: requested ? 'no_such_map' : 'no_active_map' };
 }
 
 function mapTransactionSignature(value) {
@@ -122,16 +109,14 @@ function mapTransactionSignature(value) {
 }
 
 /**
- * Apply a validated occupancy transaction onto the Locations book through
- * the lore repository. Child chronicle rows are appended onto existing
- * matching entries; new children are not created in this slice.
+ * Validate occupancy against the inspected book revision and prepare only
+ * affected entry fields. No database or projection writes occur here.
  */
-export function commitDungeonMapTransaction({
+export function prepareDungeonMapTransaction({
     lore,
     context,
     transaction,
     currentTime = '',
-    scopeId = '',
 }) {
     if (!context?.bookName) {
         return {
@@ -141,6 +126,11 @@ export function commitDungeonMapTransaction({
         };
     }
     const fresh = lore.getBook(context.bookName);
+    const bookRevision = lore.getBookRevision(context.bookName);
+    if (Number.isInteger(context.bookRevision) && context.bookRevision !== bookRevision) {
+        return { ok: false, retryable: false, errors: [{ code: 'REVISION_CONFLICT', path: 'map',
+            hint: 'The mapped book changed while the model was running.' }] };
+    }
     const rootEntry = fresh?.entries?.[context.uid] || fresh?.entries?.[Number(context.uid)];
     if (!fresh?.entries || !rootEntry) {
         return {
@@ -186,9 +176,9 @@ export function commitDungeonMapTransaction({
         ...priorOperations,
         { id: applied.operationId, signature },
     ].slice(-100);
-    lore.replaceBook(context.bookName, fresh, {
-        expectedRevision: lore.getBookRevision(context.bookName),
-        scopeId: String(scopeId || ''),
-    });
-    return { ok: true, alreadyApplied: false, operationId: applied.operationId, createdAssets: applied.createdAssets || [], createdAreas: applied.createdAreas || [], chronicles: applied.chronicles || [] };
+    const id = getEntryReference(context.bookName, context.uid, rootEntry);
+    return { ok: true, alreadyApplied: false, operationId: applied.operationId,
+        operations: [{ op: 'replace', id, content: rootEntry.content }, { op: 'patch', id, extensions: rootEntry.extensions }],
+        expectedBookRevisions: { [context.bookName]: bookRevision },
+        createdAssets: applied.createdAssets || [], createdAreas: applied.createdAreas || [], chronicles: applied.chronicles || [] };
 }

@@ -707,13 +707,14 @@ export class LorebookRepository {
         )`).run(RECEIPT_GLOBAL_RETENTION);
     }
 
-    commitEntries({ scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision, variantId = null, chatId = null }) {
+    commitEntries({ scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision,
+        expectedBookRevisions = {}, variantId = null, chatId = null }) {
         this.#assertWritable();
         if (!mutationId || !Array.isArray(operations)) throw new TypeError('mutationId and operations are required.');
         const scope = String(scopeId || 'global');
         const requestChecksum = checksum(json(variantId
-            ? { operations, scopeState, expectedScopeRevision, variantId, chatId }
-            : { operations, scopeState }));
+            ? { operations, scopeState, expectedScopeRevision, expectedBookRevisions, variantId, chatId }
+            : { operations, scopeState, expectedBookRevisions }));
         const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (receipt) {
@@ -727,6 +728,10 @@ export class LorebookRepository {
         const now = Date.now();
         const response = this.#projectedTransaction(() => {
             this.#assertVariantTarget(variantId, chatId || scope);
+            for (const [book, expected] of Object.entries(expectedBookRevisions)) {
+                const actual = this.getBookRevision(book);
+                if (!Number.isInteger(expected) || expected !== actual) throw new LorebookRevisionConflictError(expected, actual);
+            }
             const created = [];
             const updated = [];
             const deleted = [];
@@ -800,6 +805,15 @@ export class LorebookRepository {
                         this.database.prepare(`UPDATE entries SET label = ?, normalized_label = ?, category = ?,
                             revision = revision + 1, updated_at = ? WHERE id = ?`)
                             .run(label, normalize(label), category, now, row.id);
+                        if (operation.extensions !== undefined) {
+                            if (!operation.extensions || typeof operation.extensions !== 'object' || Array.isArray(operation.extensions)) {
+                                throw new TypeError('Entry extensions must be an object.');
+                            }
+                            const extra = parseExtra(row);
+                            extra.extensions = { ...(extra.extensions || {}), ...operation.extensions };
+                            this.database.prepare('UPDATE entries SET extra_json = ? WHERE id = ?')
+                                .run(json(withStableId(extra, row.public_id)), row.id);
+                        }
                         if (operation.keys !== undefined || operation.secondaryKeys !== undefined) {
                             const currentKeywords = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal').all(row.id);
                             const primary = operation.keys === undefined

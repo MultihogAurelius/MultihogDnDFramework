@@ -11,6 +11,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { executeMapUpdaterJob } from '../src/multihog/map-updater-executor.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 
 const SECRET = 'sk-test-secret-value';
@@ -82,11 +83,11 @@ describe('server-owned Map Updater execution', () => {
         });
     }
 
-    function seedLocationsBook() {
+    function seedLocationsBook(bookName = `${PREFIX}_Locations`, scopeId = chat.chatId) {
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
             { type: 'set', path: 'routerCampaignPrefix', value: PREFIX },
-        ], 'seed-prefix');
-        lore.replaceBook(`${PREFIX}_Locations`, {
+        ], `seed-prefix:${bookName}`);
+        lore.replaceBook(bookName, {
             entries: {
                 0: {
                     uid: 0,
@@ -108,11 +109,11 @@ describe('server-owned Map Updater execution', () => {
                     extensions: { rpgCategory: 'LOC' },
                 },
             },
-        }, { scopeId: chat.chatId });
+        }, { scopeId });
     }
 
-    function mapDocument() {
-        const book = lore.getBook(`${PREFIX}_Locations`);
+    function mapDocument(bookName = `${PREFIX}_Locations`) {
+        const book = lore.getBook(bookName);
         const entry = Object.values(book.entries)[0];
         return parseDungeonMapDocument(extractDungeonMapSection(entry.content), SITE).document;
     }
@@ -180,6 +181,72 @@ describe('server-owned Map Updater execution', () => {
             provider: scriptedProvider(events, capture),
         });
     }
+
+    function claimUpdater() {
+        const queued = finalizeTurn();
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> 'map-updater'")
+            .run(queued.runId);
+        return multihog.claimNextJob({ kinds: ['map-updater'] });
+    }
+
+    test('reads arbitrary scoped book names and ignores a matching prefix book owned by another scope', async () => {
+        seedLocationsBook('The River Atlas');
+        seedLocationsBook(`${PREFIX}_Locations`, 'foreign-scope');
+        const job = claimUpdater();
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(OCCUPANCY) }]) });
+        expect(mapDocument('The River Atlas').areas[0].knowledge).toBe('VISITED');
+        expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
+        expect(lore.listScopeBooks(chat.chatId)).toEqual(['The River Atlas']);
+    });
+
+    test('duplicate canonical map roots fail closed instead of choosing a book', async () => {
+        seedLocationsBook('First Atlas'); seedLocationsBook('Second Atlas');
+        const job = claimUpdater();
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(OCCUPANCY) }]) }))
+            .rejects.toMatchObject({ code: 'MAP_SITE_AMBIGUOUS' });
+        expect(mapDocument('First Atlas').areas[0].knowledge).toBe('UNREVEALED');
+        expect(mapDocument('Second Atlas').areas[0].knowledge).toBe('UNREVEALED');
+    });
+
+    test('pre-commit failure rolls back map, operation marker, watermark and job result together', async () => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        const before = lore.getBook(`${PREFIX}_Locations`);
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        multihog.testHooks.beforeCommit = () => { throw new Error('atomic map failure'); };
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(OCCUPANCY) }]) }))
+            .rejects.toThrow('atomic map failure');
+        delete multihog.testHooks.beforeCommit;
+        expect(lore.getBook(`${PREFIX}_Locations`)).toEqual(before);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(OCCUPANCY) }]) });
+        expect(mapDocument().areas[0].knowledge).toBe('VISITED');
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+    });
+
+    test('a hand edit during the provider response is retained and rejects the stale map transaction', async () => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        let edited;
+        const provider = { async *dispatch() {
+            const book = lore.getBook(`${PREFIX}_Locations`);
+            book.entries[0].content += '\nA manual lore edit must survive.';
+            lore.replaceBook(`${PREFIX}_Locations`, book, { expectedRevision: lore.getBookRevision(`${PREFIX}_Locations`) });
+            edited = lore.getBook(`${PREFIX}_Locations`);
+            yield { type: 'delta', text: JSON.stringify(OCCUPANCY) };
+        } };
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.getBook(`${PREFIX}_Locations`)).toEqual(edited);
+        expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
 
     test('skips occupancy when location mapping is off', async () => {
         seedLocationsBook();

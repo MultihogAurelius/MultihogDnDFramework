@@ -218,4 +218,14 @@ describe('foreground generation session', () => {
         ] };
         expect(describeGenerationSession({ run: failed })).toMatchObject({ text: 'Campaign rebuild failed; the next generation is blocked.', actions: ['retry'] });
     });
+
+    test('manual tasks are not presented as Narrator replies even when bound to a selected variant', () => {
+        const run = { ...committed(), mode: 'manual', jobs: [
+            { id: 'tracker', kind: 'state-tracker', required: true, status: 'running' },
+        ] };
+        expect(describeGenerationSession({ run })).toMatchObject({ text: 'State Tracker is working: 1 required jobs remain.', actions: ['stop'] });
+        expect(describeGenerationSession({ run: { ...run, status: 'barrier_failed', jobs: [
+            { id: 'tracker', kind: 'state-tracker', required: true, status: 'failed' },
+        ] } })).toMatchObject({ text: 'Manual State Tracker work failed. Retry it or stop the remaining work.', actions: ['retry', 'stop'] });
+    });
 });

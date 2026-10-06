@@ -45,7 +45,8 @@ export function isTerminalGenerationStatus(status) {
 
 /** The Narrator reply is durable once a variant is selected; post-turn jobs may still be running. */
 export function isNarratorCommitted(run) {
-    return Boolean(run?.selectedVariantId) && !['failed', 'aborted'].includes(String(run?.status || ''));
+    return run?.mode !== 'manual' && Boolean(run?.selectedVariantId)
+        && !['failed', 'aborted'].includes(String(run?.status || ''));
 }
 
 export function canStartServerGeneration(identity = getChatIdentity()) {

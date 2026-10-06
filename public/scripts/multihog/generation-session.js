@@ -16,7 +16,9 @@ export function describeGenerationSession({ run = null, error = null, preparing 
     if (!run || ['finalized', 'aborted', 'failed'].includes(run.status)) return { kind: 'idle', actions: [] };
     const failed = REQUIRED_FAILURES(run);
     if (run.status === 'barrier_failed') {
-        return { kind: 'blocked', text: isNarratorCommitted(run)
+        return { kind: 'blocked', text: run.mode === 'manual'
+            ? 'Manual State Tracker work failed. Retry it or stop the remaining work.'
+            : isNarratorCommitted(run)
             ? run.mode === 'rebuild' ? 'Campaign rebuild failed; the next generation is blocked.'
                 : 'Reply saved. Required turn processing failed; the next generation is blocked.'
             : 'Generation failed. Retry this turn or stop it.',
@@ -31,6 +33,9 @@ export function describeGenerationSession({ run = null, error = null, preparing 
     const jobs = (run.jobs || []).filter(job => job.required
         && !['succeeded', 'waived', 'cancelled'].includes(job.status));
     const names = [...new Set(jobs.map(job => job.kind))];
+    if (run.mode === 'manual') return { kind: 'working',
+        text: `State Tracker is working: ${jobs.length} required jobs remain.`,
+        actions: ['stop'], disabled: acting };
     if (run.mode === 'rebuild') return { kind: 'working',
         text: `Rebuilding campaign state: ${jobs.length} required jobs remain${names.length ? ' (' + names.join(', ') + ')' : ''}.`,
         actions: [], disabled: acting };
@@ -89,7 +94,7 @@ export function createGenerationSession({
         session.run = run;
         session.error = null;
         adoptIdentity(run);
-        view.onSnapshot?.(run, { renderMessage: !session.narratorCommitted });
+        view.onSnapshot?.(run, { renderMessage: run.mode !== 'manual' && !session.narratorCommitted });
         if (isNarratorCommitted(run)) {
             session.narratorCommitted = true;
             busy(session, false);

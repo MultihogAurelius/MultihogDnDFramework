@@ -95,7 +95,8 @@ export function persistVisualState(chatId = getActiveChatId()) {
 }
 
 export function persistCompanionState(chatId = getActiveChatId()) {
-    return persistFields('adventureCompanion', chatId);
+    // Navigation/branch callers must observe the real acknowledgement or failure.
+    return saveCampaignFields('adventureCompanion', { chatId });
 }
 
 export function persistDungeonRevealState(chatId = getActiveChatId()) {

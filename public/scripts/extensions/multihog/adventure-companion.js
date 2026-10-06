@@ -12,20 +12,9 @@ import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled }
 import { formatDungeonMapForPlayer, stripDungeonMapSection } from './dungeon-reality.js';
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
+import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 
-const FOLDER_NAME = (function () {
-    try {
-        const urlObj = new URL(import.meta.url);
-        const parts = urlObj.pathname.split('/');
-        const idx = parts.indexOf('third-party');
-        if (idx !== -1 && idx + 1 < parts.length) {
-            return decodeURIComponent(parts[idx + 1]);
-        }
-    } catch (_) { /* fall through */ }
-    return 'SillyTavern-MultihogDnDFramework';
-})();
-
-const DOC_URL = `/scripts/extensions/${FOLDER_NAME}/docs/multihogDnDdoc.md`;
+const DOC_URL = new URL('./docs/multihogDnDdoc.md', import.meta.url).pathname;
 const MAX_TRANSCRIPT_MESSAGES = 100;
 const MAX_TRANSCRIPT_BYTES = 512 * 1024;
 
@@ -216,7 +205,7 @@ function mergeModePrefs(base, parsed) {
 }
 
 /** @param {ChatPrefs} prefs */
-function savePrefs(prefs) {
+function savePrefs(prefs, { transcript = true } = {}) {
     const settings = getSettings();
     settings.adventureCompanionPreferences = {
         tutorialMode: !!prefs.tutorialMode,
@@ -226,8 +215,17 @@ function savePrefs(prefs) {
         lookback: prefs.companion.lookback,
         lookbackAll: prefs.companion.lookbackAll,
     };
-    persistCompanionSnapshot(prefs.companion);
-    syncCompanionSettingsDrawerUi(prefs);
+    const write = Promise.all([
+        saveGlobalFields(['adventureCompanionPreferences']),
+        transcript ? persistCompanionSnapshot(prefs.companion) : undefined,
+    ]);
+    // DOM event callers need a visible error, while navigation callers still
+    // receive the rejected promise and cannot continue after a failed flush.
+    void write.then(() => syncCompanionSettingsDrawerUi(prefs), error => {
+        console.error('[CHAT] SQLite save failed', error);
+        toastr.error('Companion changes were not saved. Reload before continuing.', 'CHAT');
+    });
+    return write;
 }
 
 /**
@@ -307,7 +305,7 @@ function persistCompanionSnapshot(companion) {
     const snap = snapshotCompanion(companion);
     const s = getSettings();
     s.adventureCompanion = snap;
-    persistCompanionState(chatId);
+    return persistCompanionState(chatId);
 }
 
 /**
@@ -352,7 +350,7 @@ export function flushAdventureCompanionForChat(chatId) {
     const snap = snapshotCompanion(_prefs.companion);
     const s = getSettings();
     s.adventureCompanion = snap;
-    persistCompanionState(chatId);
+    return persistCompanionState(chatId);
 }
 
 /**
@@ -367,27 +365,11 @@ export function loadAdventureCompanionForChat(chatId) {
     }
 }
 
-/**
- * Called on SillyTavern chat switch so Adventure Companion follows the active chat.
- * @param {string|null|undefined} oldChatId
- * @param {string|null|undefined} newChatId
- */
-export function onChatChangedForAdventureCompanion(oldChatId, newChatId) {
-    flushAdventureCompanionForChat(oldChatId);
-    loadAdventureCompanionForChat(newChatId);
-}
-
 /** @type {ChatPrefs} */
 let _prefs = loadPrefs();
 // Hydrate the active campaign transcript. Safe if settings are not ready yet.
 try {
-    const startupSeed = snapshotCompanion(_prefs.companion);
     loadCompanionForChat(resolveActiveChatId());
-    // Preserve an already-loaded campaign transcript when initialization races UI setup.
-    if (!_prefs.companion.history.length && startupSeed.history.length) {
-        _prefs.companion = startupSeed;
-        persistCompanionSnapshot(_prefs.companion);
-    }
 } catch (_) { /* boot may not have settings yet */ }
 
 /** @type {string|null} */
@@ -457,9 +439,12 @@ export function updateAdventureCompanionPreferences(patch = {}) {
         if (!Number.isFinite(lookback) || lookback < 0) lookback = 0;
         _prefs.companion.lookback = Math.min(100, lookback);
     }
-    savePrefs(_prefs);
-    syncChromeFromPrefs();
-    if (_prefs.tutorialMode) void loadDocumentation();
+    const write = savePrefs(_prefs, { transcript: false });
+    void write.then(() => {
+        syncChromeFromPrefs();
+        if (_prefs.tutorialMode) void loadDocumentation();
+    }, () => {});
+    return write;
 }
 
 /** @param {ChatPrefs} [prefs] */
@@ -1869,8 +1854,9 @@ function readLookbackFromUi() {
         lookbackInp.value = String(n);
         mp.lookback = n;
     }
-    savePrefs(_prefs);
-    syncLookbackUi();
+    const write = savePrefs(_prefs, { transcript: false });
+    void write.then(() => syncLookbackUi(), () => {});
+    return write;
 }
 
 async function sendMessage() {

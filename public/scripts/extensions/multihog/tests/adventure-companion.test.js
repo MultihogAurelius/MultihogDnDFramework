@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let activeChatId = 'alpha';
+const persistence = vi.hoisted(() => ({ global: vi.fn(), campaign: vi.fn() }));
+vi.mock('../src/state/sqlite-state-store.js', async importOriginal => ({
+    ...await importOriginal(), saveGlobalFields: persistence.global, saveCampaignFields: persistence.campaign,
+}));
 
 async function seedRuntimeSettings(value) {
     const { getRuntimeSettings } = await import('../src/state/sqlite-state-store.js');
@@ -8,10 +12,16 @@ async function seedRuntimeSettings(value) {
     return getRuntimeSettings();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
     vi.resetModules();
     localStorage.clear();
     activeChatId = 'alpha';
+    persistence.global.mockReset().mockResolvedValue(undefined);
+    persistence.campaign.mockReset().mockResolvedValue(undefined);
+    vi.stubGlobal('toastr', { error: vi.fn() });
+    const settings = await seedRuntimeSettings({});
+    delete settings.adventureCompanion;
+    delete settings.adventureCompanionPreferences;
     globalThis.SillyTavern.getContext = () => ({
         extensionSettings: {},
         chatId: activeChatId,
@@ -19,6 +29,7 @@ beforeEach(() => {
         saveSettingsDebounced: () => {},
     });
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe('Adventure Companion campaign state', () => {
     it('loads the active campaign transcript and bounds it independently', async () => {
@@ -120,7 +131,7 @@ describe('Adventure Companion settings', () => {
             text: async () => '# Multihog',
         });
         try {
-            companion.updateAdventureCompanionPreferences({
+            await companion.updateAdventureCompanionPreferences({
                 tutorialMode: true,
                 injectLore: true,
                 injectMemo: true,
@@ -146,9 +157,40 @@ describe('Adventure Companion settings', () => {
                 lookbackAll: true,
             });
             expect(localStorage.getItem('rpg_tracker_chat_prefs_v1')).toBeNull();
+            expect(persistence.global).toHaveBeenCalledWith(['adventureCompanionPreferences']);
+            expect(persistence.campaign).not.toHaveBeenCalled();
         } finally {
             fetchSpy.mockRestore();
         }
+    });
+
+    it('returns preference write failures and does not claim an acknowledgement', async () => {
+        const companion = await import('../adventure-companion.js');
+        persistence.global.mockRejectedValue(new Error('revision conflict'));
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const toast = vi.spyOn(toastr, 'error').mockImplementation(() => {});
+        try {
+            await expect(companion.updateAdventureCompanionPreferences({ injectMemo: true }))
+                .rejects.toThrow('revision conflict');
+            expect(toast).toHaveBeenCalledWith('Companion changes were not saved. Reload before continuing.', 'CHAT');
+            expect(persistence.campaign).not.toHaveBeenCalled();
+        } finally { error.mockRestore(); toast.mockRestore(); }
+    });
+
+    it('makes navigation wait for the explicit departing transcript write', async () => {
+        const companion = await import('../adventure-companion.js');
+        let acknowledge;
+        persistence.campaign.mockImplementation(() => new Promise(resolve => { acknowledge = resolve; }));
+        let completed = false;
+        const flush = companion.flushAdventureCompanionForChat('alpha').then(() => { completed = true; });
+        await Promise.resolve();
+        expect(completed).toBe(false);
+        expect(persistence.campaign).toHaveBeenCalledWith('adventureCompanion', { chatId: 'alpha' });
+        expect(persistence.global).not.toHaveBeenCalled();
+        acknowledge(); await flush;
+        expect(completed).toBe(true);
+        persistence.campaign.mockRejectedValue(new Error('departing write failed'));
+        await expect(companion.flushAdventureCompanionForChat('alpha')).rejects.toThrow('departing write failed');
     });
 
     it('wires current site map injection into CHAT and settings', async () => {

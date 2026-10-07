@@ -3,7 +3,6 @@ import {
     formatClosedThreadsForCompression, formatEvolutionThreadLine, normalizeMapEvolutionCompressThreshold,
     partitionCompressibleThreads, storedEvolutionThreads,
 } from '../../public/scripts/extensions/multihog/map-evolution-lib.js';
-import { normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/map-evolution-compress-prompt.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
 import { normalizeWorldReportMetadata, selectPendingWorldReportsForLocation, WORLD_REPORT_METADATA_KEY }
@@ -21,15 +20,15 @@ export function scopedEvolutionReports(lore, scopeId) {
     return reports;
 }
 
-export function pendingEvolutionReports(reports, settings, siteRoot) {
-    return selectPendingWorldReportsForLocation(reports, siteRoot, {
+export function pendingEvolutionReports(reports, settings, site) {
+    return selectPendingWorldReportsForLocation(reports, site.siteRoot, {
         lookback: settings.mapEvolutionWorldReportLookback,
-        applied: settings.mapEvolutionWorldReportApplications?.[normalizeDungeonLabel(siteRoot)] || {},
+        applied: settings.mapEvolutionWorldReportApplications?.[site.entryId] || {},
     });
 }
 
-export function stampEvolutionReports(settings, siteRoot, rawOutcomes, reports, { noop, digest, currentTime }) {
-    const key = normalizeDungeonLabel(siteRoot);
+export function stampEvolutionReports(settings, siteId, rawOutcomes, reports, { noop, digest, currentTime }) {
+    const key = siteId;
     const applications = structuredClone(settings.mapEvolutionWorldReportApplications || {});
     const site = applications[key] || {};
     for (const outcome of buildReportOutcomeStamps(rawOutcomes, reports, { noop, digest })) {
@@ -42,8 +41,8 @@ export function stampEvolutionReports(settings, siteRoot, rawOutcomes, reports, 
 }
 
 /** Compression prepares a replacement, never writes live state before the map job commits. */
-export async function compressEvolutionThreads({ settings, siteRoot, request, collectText }) {
-    const stored = storedEvolutionThreads(settings.mapEvolutionThreadsBySite, siteRoot);
+export async function compressEvolutionThreads({ settings, siteRoot, siteId, request, collectText }) {
+    const stored = storedEvolutionThreads(settings.mapEvolutionThreadsBySite, siteId);
     const { open, closed } = partitionCompressibleThreads(stored);
     const threshold = normalizeMapEvolutionCompressThreshold(settings.mapEvolutionCompressThreshold);
     const closedText = formatClosedThreadsForCompression(closed);
@@ -67,7 +66,7 @@ ${closedText}\n\nReturn JSON only.` }] });
         const digests = rows.map(row => typeof row === 'string' ? { at: 'Compressed history', summary: row }
             : { at: String(row?.at || row?.span || '').trim(), summary: String(row?.summary || row?.cause || '').trim() })
             .filter(row => row.summary).slice(0, 6);
-        if (digests.length) return applyCompressedThreadDigests(settings.mapEvolutionThreadsBySite, siteRoot, digests);
+        if (digests.length) return applyCompressedThreadDigests(settings.mapEvolutionThreadsBySite, siteId, digests);
         error = parsed.error || 'No valid digests.';
     }
     throw new MultihogStateError('Map Evolution returned invalid history compression.', 'MAP_EVOLUTION_COMPRESSION_INVALID', 502);

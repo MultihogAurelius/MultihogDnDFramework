@@ -13,7 +13,6 @@ import {
 } from './memo-processor.js';
 import {
     MAP_ASSET_KINDS,
-    normalizeDungeonLabel,
     normalizeMapSiteKind,
 } from './dungeon-reality.js';
 import {
@@ -70,7 +69,7 @@ export async function advanceCampaignTime(deltaMinutes) {
     catch (error) { return { ok: false, error: error.message }; }
 }
 
-export async function describeEvolutionSandbox(siteRoot = '') {
+export async function describeEvolutionSandbox(siteId = '') {
     const identity = getChatIdentity(), signal = getChatViewSignal();
     const { value: configuration } = readStateComponent('global-config', { fields: ['mapEvolutionCompressThreshold', 'mapEvolutionCompressEnabled'] });
     const { value: scheduler } = readStateComponent('scheduler', { fields: ['mapEvolutionLastFiredBySite'] });
@@ -78,17 +77,17 @@ export async function describeEvolutionSandbox(siteRoot = '') {
     const { value: tracker } = readStateComponent('tracker', { fields: ['currentMemo'] });
     const sites = await listMappedEvolutionSites();
     const history = await loadEvolutionHistory();
-    const wanted = normalizeDungeonLabel(siteRoot) || sites.find(site => site.current)?.siteRoot || sites[0]?.siteRoot || '';
+    const wanted = siteId || sites.find(site => site.current)?.entryId || sites[0]?.entryId || '';
     const loaded = wanted ? await loadAllMappedSiteContexts() : null;
     if (signal.aborted || getChatIdentity().chatId !== identity.chatId) {
         throw new Error('The Evolution campaign changed while reading the Testing Ground.');
     }
     const site = (loaded?.sites || []).find(candidate =>
-        normalizeDungeonLabel(candidate.siteRoot) === normalizeDungeonLabel(wanted),
+        candidate.entryId === wanted,
     );
     const timeLabel = currentCampaignTimeLabel(tracker.currentMemo);
     const timeWindow = describeEvolutionTimeWindow(
-        scheduler.mapEvolutionLastFiredBySite?.[normalizeDungeonLabel(wanted)],
+        scheduler.mapEvolutionLastFiredBySite?.[site?.entryId],
         timeLabel,
     );
     return {
@@ -96,19 +95,20 @@ export async function describeEvolutionSandbox(siteRoot = '') {
         timeLabel,
         minutes: currentCampaignTimeMinutes(tracker.currentMemo),
         sites,
+        siteId: site?.entryId || wanted,
         siteRoot: site?.siteRoot || wanted,
         kind: site ? normalizeMapSiteKind(site.document?.kind) : '',
         document: site?.document || null,
         timeWindow,
-        backlog: describeEvolutionBacklog(maps.mapEvolutionBacklogBySite, wanted, timeWindow.elapsedMinutes),
-        threads: describeEvolutionThreads(maps.mapEvolutionThreadsBySite, wanted, {
+        backlog: describeEvolutionBacklog(maps.mapEvolutionBacklogBySite, site?.entryId, timeWindow.elapsedMinutes),
+        threads: describeEvolutionThreads(maps.mapEvolutionThreadsBySite, site?.entryId, {
             lookback: MAX_MAP_EVOLUTION_THREADS,
         }),
-        lastEvolved: scheduler.mapEvolutionLastFiredBySite?.[normalizeDungeonLabel(wanted)] || 'Never',
+        lastEvolved: scheduler.mapEvolutionLastFiredBySite?.[site?.entryId] || 'Never',
         memory: describeEvolutionMemoryUsage(
             maps.mapEvolutionThreadsBySite,
             maps.mapEvolutionBacklogBySite,
-            wanted,
+            site?.entryId,
             {
                 threshold: configuration.mapEvolutionCompressThreshold,
                 compressEnabled: configuration.mapEvolutionCompressEnabled !== false,
@@ -121,13 +121,13 @@ function debugOperationId() {
     return `debug-${crypto.randomUUID()}`;
 }
 
-async function commitSandboxCommand(siteRoot, command) {
+async function commitSandboxCommand(siteId, command) {
     const identity = getChatIdentity(), signal = getChatViewSignal();
     try {
         const loaded = await loadAllMappedSiteContexts();
         if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return { ok: false, skipped: 'detached' };
         const site = (loaded?.sites || []).find(candidate =>
-            normalizeDungeonLabel(candidate.siteRoot) === normalizeDungeonLabel(siteRoot));
+            candidate.entryId === siteId);
         if (!site?.entryId) return { ok: false, error: 'Select an existing scoped map.' };
         const result = await commitEvolutionSandboxCommand(command,
             { chatId: identity.chatId, siteId: site.entryId, expectedBookRevision: site.bookRevision });
@@ -135,12 +135,12 @@ async function commitSandboxCommand(siteRoot, command) {
     } catch (error) { return { ok: false, error: error.message }; }
 }
 
-async function commitSandboxTransaction(siteRoot, transaction) {
-    return commitSandboxCommand(siteRoot, { type: 'map-transaction', transaction });
+async function commitSandboxTransaction(siteId, transaction) {
+    return commitSandboxCommand(siteId, { type: 'map-transaction', transaction });
 }
 
 export async function debugAddAsset({
-    siteRoot,
+    siteId,
     name,
     kind = 'CREATURE',
     location,
@@ -175,7 +175,7 @@ export async function debugAddAsset({
     if (['DEAD', 'DESTROYED'].includes(String(state).toUpperCase()) && !operation.actor) {
         return { ok: false, error: 'DEAD/DESTROYED requires an actor (party, asset id, or off-map name).' };
     }
-    return commitSandboxTransaction(siteRoot, {
+    return commitSandboxTransaction(siteId, {
         operation_id: debugOperationId(name),
         operations: [operation],
         chronicles: [],
@@ -183,7 +183,7 @@ export async function debugAddAsset({
 }
 
 export async function debugSetAsset({
-    siteRoot,
+    siteId,
     assetId,
     state,
     detail,
@@ -210,7 +210,7 @@ export async function debugSetAsset({
     if (['DEAD', 'DESTROYED'].includes(String(state || '').toUpperCase()) && !operation.actor) {
         return { ok: false, error: 'DEAD/DESTROYED requires an actor (party, asset id, or off-map name).' };
     }
-    return commitSandboxTransaction(siteRoot, {
+    return commitSandboxTransaction(siteId, {
         operation_id: debugOperationId(assetId),
         operations: [operation],
         chronicles: [],
@@ -221,20 +221,20 @@ export function evolutionAgentsBusy() {
     return isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning();
 }
 
-export async function debugRunEvolution(siteRoot) {
+export async function debugRunEvolution(siteId) {
     if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
-    const root = String(siteRoot || '').trim();
+    const root = String(siteId || '').trim();
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
-    return runMapEvolutionPass({ trigger: 'manual', isManual: true, siteRoots: [root] });
+    return runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: [root] });
 }
 
 async function runSimulateTicks({
-    siteRoot,
+    siteId,
     ticks = 1,
     hoursPerTick = 0,
     onTick = null,
 } = {}) {
-    const root = String(siteRoot || '').trim();
+    const root = String(siteId || '').trim();
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
     const count = Math.max(1, Math.min(20, Math.floor(Number(ticks) || 1)));
     const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(readStateComponent('global-config',
@@ -250,7 +250,7 @@ async function runSimulateTicks({
             return { ok: false, skipped: 'busy', error: 'An agent is already running.', results };
         }
         const evolved = await runMapEvolutionPass({ trigger: 'manual', isManual: true,
-            siteRoots: [root], advanceMinutes: hours * 60, historyGroupId });
+            siteIds: [root], advanceMinutes: hours * 60, historyGroupId });
         results.push({ timeLabel: evolved?.timeLabel, evolved });
         if (typeof onTick === 'function') {
             onTick({ index, count, timeLabel: evolved?.timeLabel, phase: 'evolved', evolved });
@@ -268,18 +268,18 @@ async function runSimulateTicks({
  * and run Map Evolution that many times. This is the simulation loop.
  */
 export async function debugSimulateTicks({
-    siteRoot,
+    siteId,
     ticks = 1,
     hoursPerTick = 0,
     onTick = null,
 } = {}) {
-    const root = String(siteRoot || '').trim();
+    const root = String(siteId || '').trim();
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
     if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
     const count = Math.max(1, Math.min(20, Math.floor(Number(ticks) || 1)));
     const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(readStateComponent('global-config',
         { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours) || 8));
-    return runSimulateTicks({ siteRoot: root, ticks: count, hoursPerTick: hours, onTick });
+    return runSimulateTicks({ siteId: root, ticks: count, hoursPerTick: hours, onTick });
 }
 
 async function restoreEvolutionPass(action) {
@@ -301,8 +301,8 @@ export async function debugRedoLastEvolutionPass() { return restoreEvolutionPass
  * Wipe this site's Evolution backlog, causal threads, and considered World
  * Report bookkeeping. Map occupancy and Last Evolved clocks stay put.
  */
-export async function debugClearEvolutionHistory(siteRoot) {
-    const root = String(siteRoot || '').trim();
+export async function debugClearEvolutionHistory(siteId) {
+    const root = String(siteId || '').trim();
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
     return commitSandboxCommand(root, { type: 'clear-memory' });
 }

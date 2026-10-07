@@ -72,7 +72,7 @@ export function wireAgentMapEvolution({
         const schedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
             intervalHours: s.mapEvolutionIntervalHours,
             currentMinutes: currentMemoMinutes(),
-            intervalHoursFor: evolutionIntervalHoursForSettings(s, s.mapEvolutionLastSiteRoot || ''),
+            intervalHoursFor: evolutionIntervalHoursForSettings(s, s.mapEvolutionLastSiteId || ''),
         });
         const lastEl = agentPanel.querySelector('#rt-agent-map-evo-last-fired');
         const nextEl = agentPanel.querySelector('#rt-agent-map-evo-next-fire');
@@ -215,9 +215,7 @@ export function wireAgentMapEvolution({
             /** @type {HTMLButtonElement} */ (fireNowBtn).disabled = true;
             fireNowBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Evolving…';
             try {
-                const result = typeof runtimeState.runMapEvolutionPassRef === 'function'
-                    ? await runtimeState.runMapEvolutionPassRef({ trigger: 'manual', isManual: true })
-                    : await runMapEvolutionPass({ trigger: 'manual', isManual: true });
+                const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true });
                 updateAgentMapEvolutionStatus();
                 if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
                     runtimeState.updateMapEvolutionScheduleDisplayRef();

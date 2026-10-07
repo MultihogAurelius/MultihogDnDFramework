@@ -87,7 +87,7 @@ function normalizeCurrentSettings(settings) {
     settings.mapEvolutionTickScope = ['active', 'count', 'all', 'selected'].includes(tickScope) ? tickScope : 'all';
     settings.mapEvolutionTickCount = clampInteger(settings.mapEvolutionTickCount, 2, 0, 50);
     settings.mapEvolutionTickRandomize = settings.mapEvolutionTickRandomize !== false;
-    if (!Array.isArray(settings.mapEvolutionSelectedRoots)) settings.mapEvolutionSelectedRoots = [];
+    if (!Array.isArray(settings.mapEvolutionSelectedSiteIds)) settings.mapEvolutionSelectedSiteIds = [];
 
     settings.mapEvolutionIntervalHours = clampInteger(settings.mapEvolutionIntervalHours, 8, 1, 168);
     settings.mapEvolutionOnSiteIntervalHours = clampInteger(settings.mapEvolutionOnSiteIntervalHours, 1, 0, 168);

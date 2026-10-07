@@ -88,6 +88,40 @@ describe('durable manual Map Evolution', () => {
         expect(state.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
     });
 
+    test('a map rename preserves ID-owned memory, clocks and interval overrides across restart', async () => {
+        chats.queueEvolutionTask(request());
+        await worker().waitForIdle();
+        const beforeMap = state.getComponent('campaign', chat.chatId, 'map').value;
+        const beforeClock = state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite;
+        expect(Object.keys(beforeMap.mapEvolutionBacklogBySite)).toEqual([siteId]);
+        expect(Object.keys(beforeClock)).toEqual([siteId]);
+        field('scheduler', 'mapEvolutionIntervalHoursBySite', { [siteId]: 4 });
+        field('map', 'mapEvolutionSelectedSiteIds', [siteId]);
+        const row = lore.readEntries([siteId])[0];
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'rename-map', operations: [
+            { op: 'patch', id: siteId, label: 'New Ward' },
+            { op: 'replace', id: siteId, content: row.entry.content.replaceAll('Old Ward', 'New Ward') },
+        ] });
+        close(); open();
+        const captures = [];
+        const queued = chats.queueEvolutionTask({ ...request(), mutationId: 'after-rename' });
+        const coordinator = new GenerationCoordinator(state, { chats, lore, directories,
+            readSecret: () => 'fixture-secret', provider: { async *dispatch(input) {
+                captures.push(input); yield { type: 'delta', text: '{"noop":true}' };
+            } } });
+        await coordinator.waitForIdle();
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(captures[0].messages[1].content).toContain('New Ward');
+        expect(captures[0].messages[1].content).toContain('New restrictions.');
+        const after = state.getComponent('campaign', chat.chatId, 'map').value;
+        expect(Object.keys(after.mapEvolutionBacklogBySite)).toEqual([siteId]);
+        expect(after.mapEvolutionBacklogBySite[siteId][0]).toEqual(beforeMap.mapEvolutionBacklogBySite[siteId][0]);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value).toMatchObject({
+            mapEvolutionLastFiredBySite: beforeClock, mapEvolutionIntervalHoursBySite: { [siteId]: 4 },
+        });
+        expect(after.mapEvolutionSelectedSiteIds).toEqual([siteId]);
+    });
+
     test('rejects foreign, duplicate and non-ID targets and stale profile revisions before queuing', () => {
         const foreign = seed('Foreign atlas', 'other-campaign');
         for (const options of [{ siteIds: [foreign] }, { siteIds: ['Old Ward'] }, { siteIds: [siteId, siteId] },
@@ -120,7 +154,7 @@ describe('durable manual Map Evolution', () => {
         expect(after.revision).toBe(before.revision + 1);
         expect(after.value.currentMemo).toContain('02:00 PM');
         expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
-        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite['old ward'])
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite[siteId])
             .toContain('02:00 PM');
         expect(state.getGenerationRun(queued.runId).jobs[0].output.timeLabel).toContain('02:00 PM');
         expect(captures).toHaveLength(2);
@@ -287,7 +321,7 @@ describe('durable manual Map Evolution', () => {
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(chats.queueEvolutionTask(request({ advanceMinutes: 480 })).runId).toBe(queued.runId);
         expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
-        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite['old ward']).toContain('02:00 PM');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite[siteId]).toContain('02:00 PM');
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
         const history = state.listEvolutionHistory(chat.chatId);
         expect(history.history).toHaveLength(1);
@@ -332,7 +366,7 @@ describe('durable manual Map Evolution', () => {
         field('global-config', 'mapEvolutionCompressThreshold', 500);
         const openThread = { id: 'open:1', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET',
             subjectId: 'gate', cause: 'The gate is still barred.' };
-        field('map', 'mapEvolutionThreadsBySite', { 'old ward': [openThread, ...Array.from({ length: 12 }, (_, index) => ({
+        field('map', 'mapEvolutionThreadsBySite', { [siteId]: [openThread, ...Array.from({ length: 12 }, (_, index) => ({
             id: `closed:${index}`, at: 'Day 1, 09:00', status: 'resolved', op: 'MOVE_ASSET', subjectId: `patrol-${index}`,
             cause: 'The patrol returned to its usual route. '.repeat(100),
         }))] });
@@ -356,10 +390,10 @@ describe('durable manual Map Evolution', () => {
         expect(purposes).toEqual(['map-evolution', 'map-evolution-compress']);
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
         const memory = state.getComponent('campaign', chat.chatId, 'map').value;
-        expect(memory.mapEvolutionThreadsBySite['old ward']).toEqual(expect.arrayContaining([
+        expect(memory.mapEvolutionThreadsBySite[siteId]).toEqual(expect.arrayContaining([
             expect.objectContaining(openThread), expect.objectContaining({ compressed: true, summary: 'Patrols settled.' }),
         ]));
-        expect(memory.mapEvolutionWorldReportApplications['old ward']['world-pressure-1'].status).toBe('materialized');
+        expect(memory.mapEvolutionWorldReportApplications[siteId]['world-pressure-1'].status).toBe('materialized');
         expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
     });
 });

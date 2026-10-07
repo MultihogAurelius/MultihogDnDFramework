@@ -796,12 +796,12 @@ export async function deleteDungeonMapFromLocationEntry(id) {
     await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Dungeon map removal');
 
     const settings = getSettings();
-    const siteKey = normalizeDungeonLabel(siteRoot);
+    const siteKey = raw;
     const cleared = clearEvolutionHistoryForSite({
         backlogBySite: settings.mapEvolutionBacklogBySite,
         threadsBySite: settings.mapEvolutionThreadsBySite,
         reportApplicationsBySite: settings.mapEvolutionWorldReportApplications,
-    }, siteRoot);
+    }, raw);
     if (cleared.cleared) {
         settings.mapEvolutionBacklogBySite = cleared.backlogBySite;
         settings.mapEvolutionThreadsBySite = cleared.threadsBySite;
@@ -810,21 +810,16 @@ export async function deleteDungeonMapFromLocationEntry(id) {
     if (siteKey) {
         settings.mapEvolutionIntervalHoursBySite = setSiteEvolutionIntervalOverride(
             settings.mapEvolutionIntervalHoursBySite,
-            siteRoot,
+            raw,
             null,
         );
         if (settings.mapEvolutionLastFiredBySite && typeof settings.mapEvolutionLastFiredBySite === 'object') {
             delete settings.mapEvolutionLastFiredBySite[siteKey];
         }
-        if (normalizeDungeonLabel(settings.mapEvolutionLastSiteRoot) === siteKey) {
-            settings.mapEvolutionLastSiteRoot = '';
-        }
-        if (normalizeDungeonLabel(settings.mapEvolutionPendingExitRoot) === siteKey) {
-            settings.mapEvolutionPendingExitRoot = '';
-        }
-        if (Array.isArray(settings.mapEvolutionSelectedRoots)) {
-            settings.mapEvolutionSelectedRoots = settings.mapEvolutionSelectedRoots.filter(
-                root => normalizeDungeonLabel(root) !== siteKey,
+        if (settings.mapEvolutionLastSiteId === siteKey) settings.mapEvolutionLastSiteId = '';
+        if (Array.isArray(settings.mapEvolutionSelectedSiteIds)) {
+            settings.mapEvolutionSelectedSiteIds = settings.mapEvolutionSelectedSiteIds.filter(
+                id => id !== siteKey,
             );
         }
     }

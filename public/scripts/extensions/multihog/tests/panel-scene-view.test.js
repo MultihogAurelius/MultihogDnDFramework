@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import { createSceneViewController } from '../src/ui/panel/panel-scene-view.js';
 import { captureDungeonMapViewport, restoreDungeonMapViewport } from '../src/ui/panel/dungeon-map-panel.js';

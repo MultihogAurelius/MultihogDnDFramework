@@ -20,7 +20,7 @@ import {
     estimateMapHistoryTokens,
     evolutionHistoryNeedsCompression,
     evolutionIntervalHoursForSettings,
-    filterSitesByRoots,
+    filterSitesByIds,
     formatMapEvolutionRecentStory,
     formatNarratorSiteActivity,
     normalizeMapEvolutionCompressThreshold,
@@ -43,7 +43,7 @@ import {
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../map-evolution-compress-prompt.js';
 import { replaceMemoCurrentTime } from '../memo-processor.js';
 
-const tomb = {
+const tomb = { entryId: 'LOC:1',
     siteRoot: 'Forgotten Tomb',
     document: {
         site: 'Forgotten Tomb',
@@ -55,7 +55,7 @@ const tomb = {
         ],
     },
 };
-const hall = {
+const hall = { entryId: 'LOC:2',
     siteRoot: 'Hall of the Ember-Ancestors',
     document: {
         site: 'Hall of the Ember-Ancestors',
@@ -64,7 +64,7 @@ const hall = {
         assets: [],
     },
 };
-const docks = {
+const docks = { entryId: 'LOC:3',
     siteRoot: 'Morrowfen',
     document: {
         site: 'Morrowfen',
@@ -238,7 +238,7 @@ describe('Map Evolution', () => {
     });
 
     it('treats only the footer site-root as current, not a trail BUILDING named after another map', () => {
-        const thornbrook = {
+        const thornbrook = { entryId: 'LOC:11',
             siteRoot: 'Thornbrook',
             document: {
                 version: 3,
@@ -256,8 +256,8 @@ describe('Map Evolution', () => {
                 }],
             },
         };
-        const hall = { siteRoot: 'Hall of the Ember-Ancestors', document: { site: 'Hall of the Ember-Ancestors', kind: 'DUNGEON', areas: [], assets: [] } };
-        const coldwater = { siteRoot: 'Coldwater Creek', document: { site: 'Coldwater Creek', kind: 'DUNGEON', areas: [], assets: [] } };
+        const hall = { entryId: 'LOC:12', siteRoot: 'Hall of the Ember-Ancestors', document: { site: 'Hall of the Ember-Ancestors', kind: 'DUNGEON', areas: [], assets: [] } };
+        const coldwater = { entryId: 'LOC:13', siteRoot: 'Coldwater Creek', document: { site: 'Coldwater Creek', kind: 'DUNGEON', areas: [], assets: [] } };
         const annotated = annotateEvolutionSitePresence(
             [hall, thornbrook, coldwater],
             'Coldwater Creek, Central Forge Hall',
@@ -268,10 +268,10 @@ describe('Map Evolution', () => {
             mapEvolutionIntervalHours: 6,
             mapEvolutionOnSiteIntervalHours: 1,
             mapEvolutionOnSiteIntervalMinutes: 0,
-        }, annotated.currentRoot);
-        expect(hoursFor('Thornbrook')).toBe(6);
-        expect(hoursFor('Hall of the Ember-Ancestors')).toBe(6);
-        expect(hoursFor('Coldwater Creek')).toBe(1);
+        }, annotated.sites.find(site => site.current).entryId);
+        expect(hoursFor('LOC:11')).toBe(6);
+        expect(hoursFor('LOC:12')).toBe(6);
+        expect(hoursFor('LOC:13')).toBe(1);
     });
 
     it('stamps a first-visit baseline and later fires on elapsed in-world hours', () => {
@@ -303,13 +303,13 @@ describe('Map Evolution', () => {
 
     it('accumulates frequent quiet checkpoints into one site trajectory', () => {
         let backlog = {};
-        backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+        backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
             kind: 'quiet', at: 'Day 2, 08:15', elapsedMinutes: 15,
         });
-        backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+        backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
             kind: 'quiet', at: 'Day 2, 08:30', elapsedMinutes: 15,
         });
-        const context = describeEvolutionBacklog(backlog, 'Morrowfen', 15);
+        const context = describeEvolutionBacklog(backlog, 'LOC:3', 15);
 
         expect(context.entries.map(entry => entry.kind)).toEqual(['quiet']);
         expect(context.entries[0].passes).toBe(2);
@@ -321,11 +321,11 @@ describe('Map Evolution', () => {
     it('coalesces a long no-op streak without losing accumulated time', () => {
         let backlog = {};
         for (let index = 1; index <= 50; index++) {
-            backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+            backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
                 kind: 'quiet', at: `tick-${index}`, elapsedMinutes: 2,
             });
         }
-        const context = describeEvolutionBacklog(backlog, 'Morrowfen', 2);
+        const context = describeEvolutionBacklog(backlog, 'LOC:3', 2);
 
         expect(context.entries).toHaveLength(1);
         expect(context.entries[0].passes).toBe(50);
@@ -335,21 +335,21 @@ describe('Map Evolution', () => {
 
     it('resets quiet accumulation at the latest material commit and de-duplicates retries', () => {
         let backlog = {};
-        backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+        backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
             kind: 'quiet', at: 'Day 2, 08:15', elapsedMinutes: 15,
         });
-        backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+        backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
             kind: 'commit', at: 'Day 2, 08:30', elapsedMinutes: 15,
             operationId: 'evo-morrowfen-watch', summary: 'Morrowfen: harbor-watch changed rotation',
         });
-        backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+        backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
             kind: 'commit', at: 'Day 2, 08:30', elapsedMinutes: 15,
             operationId: 'evo-morrowfen-watch', summary: 'duplicate retry',
         });
-        backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+        backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
             kind: 'quiet', at: 'Day 2, 08:45', elapsedMinutes: 15,
         });
-        const context = describeEvolutionBacklog(backlog, 'Morrowfen', 15);
+        const context = describeEvolutionBacklog(backlog, 'LOC:3', 15);
 
         expect(context.entries).toHaveLength(3);
         expect(context.representedMinutes).toBe(60);
@@ -360,42 +360,54 @@ describe('Map Evolution', () => {
     it('bounds retained Evolution outcomes per site', () => {
         let backlog = {};
         for (let index = 0; index < 6; index++) {
-            backlog = appendEvolutionBacklogEntry(backlog, 'Morrowfen', {
+            backlog = appendEvolutionBacklogEntry(backlog, 'LOC:3', {
                 kind: 'commit', at: `tick-${index}`, elapsedMinutes: 5,
                 operationId: `evo-${index}`,
             }, { limit: 3 });
         }
-        expect(backlog.morrowfen.map(entry => entry.at)).toEqual(['tick-3', 'tick-4', 'tick-5']);
+        expect(backlog['LOC:3'].map(entry => entry.at)).toEqual(['tick-3', 'tick-4', 'tick-5']);
+    });
+
+    it('separates equal display labels by compact ID and never accepts a label as memory identity', () => {
+        const first = appendEvolutionBacklogEntry({}, 'LOC:21', { kind: 'commit', summary: 'Old Ward: first map.' });
+        const both = appendEvolutionBacklogEntry(first, 'LOC:22', { kind: 'commit', summary: 'Old Ward: second map.' });
+        expect(describeEvolutionBacklog(both, 'LOC:21', -1).entries[0].summary).toContain('first map');
+        expect(describeEvolutionBacklog(both, 'LOC:22', -1).entries[0].summary).toContain('second map');
+        expect(appendEvolutionBacklogEntry(both, 'Old Ward', { kind: 'quiet' })).toEqual(both);
+        expect(describeEvolutionBacklog(both, 'Old Ward', -1).entries).toEqual([]);
+        expect(stampEvolutionLastFired({}, ['Old Ward', 'LOC:21'], 'Day 2, 08:00')).toEqual({ 'LOC:21': 'Day 2, 08:00' });
+        expect(filterSitesByIds([{ entryId: 'LOC:21', siteRoot: 'Old Ward' }, { entryId: 'LOC:22', siteRoot: 'Old Ward' }],
+            ['LOC:22']).map(site => site.entryId)).toEqual(['LOC:22']);
     });
 
     it('clears one site evolution history without touching other sites or the original bags', () => {
         const backlog = {
-            morrowfen: [{ kind: 'commit', at: 'Day 2, 08:00', elapsedMinutes: 60, operationId: 'evo-1', summary: 'watch' }],
-            abbey: [{ kind: 'quiet', at: 'Day 2, 08:00', elapsedMinutes: 15, passes: 1, summary: 'quiet' }],
+            'LOC:3': [{ kind: 'commit', at: 'Day 2, 08:00', elapsedMinutes: 60, operationId: 'evo-1', summary: 'watch' }],
+            'LOC:4': [{ kind: 'quiet', at: 'Day 2, 08:00', elapsedMinutes: 15, passes: 1, summary: 'quiet' }],
         };
         const threads = {
-            morrowfen: [{ id: 't1', subjectId: 'harbor-watch', status: 'open', cause: 'Rotated.', actor: 'harbor-watch', at: 'Day 2, 08:00', summary: 'rotated' }],
-            abbey: [{ id: 't2', subjectId: 'ghoul', status: 'open', cause: 'Killed.', actor: 'party', at: 'Day 1, 16:00', summary: 'killed' }],
+            'LOC:3': [{ id: 't1', subjectId: 'harbor-watch', status: 'open', cause: 'Rotated.', actor: 'harbor-watch', at: 'Day 2, 08:00', summary: 'rotated' }],
+            'LOC:4': [{ id: 't2', subjectId: 'ghoul', status: 'open', cause: 'Killed.', actor: 'party', at: 'Day 1, 16:00', summary: 'killed' }],
         };
         const reports = {
-            morrowfen: { 'World::1': { status: 'considered' } },
-            abbey: { 'World::2': { status: 'materialized' } },
+            'LOC:3': { 'World::1': { status: 'considered' } },
+            'LOC:4': { 'World::2': { status: 'materialized' } },
         };
         const cleared = clearEvolutionHistoryForSite({
             backlogBySite: backlog,
             threadsBySite: threads,
             reportApplicationsBySite: reports,
-        }, 'Morrowfen');
+        }, 'LOC:3');
         expect(cleared.cleared).toBe(true);
-        expect(cleared.backlogBySite.morrowfen).toBeUndefined();
-        expect(cleared.backlogBySite.abbey).toEqual(backlog.abbey);
-        expect(cleared.threadsBySite.morrowfen).toBeUndefined();
-        expect(cleared.threadsBySite.abbey).toEqual(threads.abbey);
-        expect(cleared.reportApplicationsBySite.morrowfen).toBeUndefined();
-        expect(cleared.reportApplicationsBySite.abbey).toEqual(reports.abbey);
-        expect(backlog.morrowfen).toBeDefined();
+        expect(cleared.backlogBySite['LOC:3']).toBeUndefined();
+        expect(cleared.backlogBySite['LOC:4']).toEqual(backlog['LOC:4']);
+        expect(cleared.threadsBySite['LOC:3']).toBeUndefined();
+        expect(cleared.threadsBySite['LOC:4']).toEqual(threads['LOC:4']);
+        expect(cleared.reportApplicationsBySite['LOC:3']).toBeUndefined();
+        expect(cleared.reportApplicationsBySite['LOC:4']).toEqual(reports['LOC:4']);
+        expect(backlog['LOC:3']).toBeDefined();
         expect(clearEvolutionHistoryForSite({ backlogBySite: backlog }, '').cleared).toBe(false);
-        expect(clearEvolutionHistoryForSite({ backlogBySite: backlog }, '').backlogBySite.morrowfen).toBeDefined();
+        expect(clearEvolutionHistoryForSite({ backlogBySite: backlog }, '').backlogBySite['LOC:3']).toBeDefined();
     });
 
     it('derives a killed-by thread and keeps it open until resolved', () => {
@@ -415,12 +427,12 @@ describe('Map Evolution', () => {
         });
         expect(threads[0].summary).toContain('DESTROYED by party');
 
-        let bySite = appendEvolutionThreads({}, 'Abbey Undercroft', threads);
-        const described = describeEvolutionThreads(bySite, 'Abbey Undercroft');
+        let bySite = appendEvolutionThreads({}, 'LOC:4', threads);
+        const described = describeEvolutionThreads(bySite, 'LOC:4');
         expect(described.open).toHaveLength(1);
         expect(described.open[0].actor).toBe('party');
 
-        bySite = appendEvolutionThreads(bySite, 'Abbey Undercroft', [{
+        bySite = appendEvolutionThreads(bySite, 'LOC:4', [{
             id: 'evo-looters:0',
             at: 'Day 2, 08:00',
             status: 'transformed',
@@ -430,11 +442,11 @@ describe('Map Evolution', () => {
             cause: 'Salt-Road Delvers occupied the emptied ossuary.',
             summary: 'vacuum transformed',
         }]);
-        expect(describeEvolutionThreads(bySite, 'Abbey Undercroft').open).toHaveLength(0);
+        expect(describeEvolutionThreads(bySite, 'LOC:4').open).toHaveLength(0);
     });
 
     it('closes a subject when a later return-to-baseline op is resolved', () => {
-        let bySite = appendEvolutionThreads({}, 'Baronial Crypt', [{
+        let bySite = appendEvolutionThreads({}, 'LOC:5', [{
             id: 'evo-chase:0',
             at: 'Day 7, 11:00 AM',
             status: 'transformed',
@@ -455,8 +467,8 @@ describe('Map Evolution', () => {
             }],
         }, { at: 'Day 7, 07:00 PM' });
         expect(homecoming[0].status).toBe('resolved');
-        bySite = appendEvolutionThreads(bySite, 'Baronial Crypt', homecoming);
-        expect(describeEvolutionThreads(bySite, 'Baronial Crypt').open).toHaveLength(0);
+        bySite = appendEvolutionThreads(bySite, 'LOC:5', homecoming);
+        expect(describeEvolutionThreads(bySite, 'LOC:5').open).toHaveLength(0);
 
         const omitted = threadsFromMapTransaction({
             operation_id: 'evo-omit-status',
@@ -482,11 +494,11 @@ describe('Map Evolution', () => {
         expect(open.map(entry => entry.subjectId).sort()).toEqual(['chapel-latch', 'restless-spirits']);
         expect(closed.map(entry => entry.subjectId)).toEqual(['vermin-pack', 'vermin-pack']);
 
-        const next = applyCompressedThreadDigests({ ossuary: stored }, 'Ossuary', [{
+        const next = applyCompressedThreadDigests({ 'LOC:6': stored }, 'LOC:6', [{
             at: 'Day 1 – Day 2',
             summary: 'Vermin foraged then were driven into the crypt by skeletal guardians.',
         }]);
-        const described = describeEvolutionThreads(next, 'Ossuary');
+        const described = describeEvolutionThreads(next, 'LOC:6');
         expect(described.open.map(entry => entry.subjectId).sort()).toEqual(['chapel-latch', 'restless-spirits']);
         expect(described.entries.filter(entry => entry.compressed)).toHaveLength(1);
         expect(described.entries.some(entry => entry.subjectId === 'vermin-pack')).toBe(false);
@@ -502,9 +514,9 @@ describe('Map Evolution', () => {
         expect(normalizeMapEvolutionNarratorCommitTokens(50)).toBe(200);
         expect(normalizeMapEvolutionNarratorCommitTokens(99999)).toBe(20000);
         expect(estimateMapHistoryTokens('abcd')).toBe(1);
-        expect(evolutionHistoryNeedsCompression({}, 'Ossuary', 10000)).toBe(false);
+        expect(evolutionHistoryNeedsCompression({}, 'LOC:6', 10000)).toBe(false);
         const bulky = {};
-        bulky.ossuary = Array.from({ length: 400 }, (_, i) => ({
+        bulky['LOC:6'] = Array.from({ length: 400 }, (_, i) => ({
             id: `closed:${i}`,
             at: `Day ${i + 1}, 08:00`,
             status: 'resolved',
@@ -512,7 +524,7 @@ describe('Map Evolution', () => {
             subjectId: `patrol-${i}`,
             cause: 'The same patrol walked the corridor again, found nothing, and walked back to the gatehouse.',
         }));
-        bulky.ossuary.push({
+        bulky['LOC:6'].push({
             id: 'open:latch',
             at: 'Day 41, 08:00',
             status: 'open',
@@ -520,19 +532,19 @@ describe('Map Evolution', () => {
             subjectId: 'chapel-latch',
             cause: 'The chapel latch is still barred from the inside.',
         });
-        expect(evolutionHistoryNeedsCompression(bulky, 'Ossuary', 10000)).toBe(true);
-        expect(evolutionHistoryNeedsCompression(bulky, 'Ossuary', 50000)).toBe(false);
+        expect(evolutionHistoryNeedsCompression(bulky, 'LOC:6', 10000)).toBe(true);
+        expect(evolutionHistoryNeedsCompression(bulky, 'LOC:6', 50000)).toBe(false);
     });
 
     it('exposes stored thread/backlog memory and closed-thread token usage', () => {
         const threadsBySite = {
-            ossuary: [
+            'LOC:6': [
                 { id: 'a:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'chapel-latch', cause: 'Bandits barred the chapel latch.' },
                 { id: 'b:0', at: 'Day 1, 12:00', status: 'resolved', op: 'SET_ASSET', subjectId: 'vermin-pack', cause: 'Guardians drove the vermin into the crypt.' },
             ],
         };
         const backlogBySite = {
-            ossuary: [{
+            'LOC:6': [{
                 kind: 'commit',
                 at: 'Day 1, 12:00',
                 elapsedMinutes: 240,
@@ -540,7 +552,7 @@ describe('Map Evolution', () => {
                 summary: 'Guardians drove vermin into the crypt.',
             }],
         };
-        const memory = describeEvolutionMemoryUsage(threadsBySite, backlogBySite, 'Ossuary', { threshold: 10000 });
+        const memory = describeEvolutionMemoryUsage(threadsBySite, backlogBySite, 'LOC:6', { threshold: 10000 });
         expect(memory.threshold).toBe(10000);
         expect(memory.openCount).toBe(1);
         expect(memory.closedCount).toBe(1);
@@ -580,32 +592,32 @@ describe('Map Evolution', () => {
     });
 
     it('briefs the narrator with open threads and material commits, not the full ledger', () => {
-        expect(formatNarratorSiteActivity({}, {}, 'Ossuary')).toBe('');
+        expect(formatNarratorSiteActivity({}, {}, 'LOC:6')).toBe('');
         expect(formatNarratorSiteActivity({
-            ossuary: [{ id: 'q:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'latch', cause: 'Barred.' }],
+            'LOC:6': [{ id: 'q:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'latch', cause: 'Barred.' }],
         }, {
-            ossuary: [{ kind: 'quiet', at: 'Day 1, 08:00', elapsedMinutes: 15, summary: 'Nothing stirred.' }],
-        }, 'Ossuary')).toContain('OPEN latch');
+            'LOC:6': [{ kind: 'quiet', at: 'Day 1, 08:00', elapsedMinutes: 15, summary: 'Nothing stirred.' }],
+        }, 'LOC:6')).toContain('OPEN latch');
         expect(formatNarratorSiteActivity({
-            ossuary: [{ id: 'q:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'latch', cause: 'Barred.' }],
+            'LOC:6': [{ id: 'q:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'latch', cause: 'Barred.' }],
         }, {
-            ossuary: [{ kind: 'quiet', at: 'Day 1, 08:00', elapsedMinutes: 15, summary: 'Nothing stirred.' }],
-        }, 'Ossuary')).not.toContain('Nothing stirred.');
+            'LOC:6': [{ kind: 'quiet', at: 'Day 1, 08:00', elapsedMinutes: 15, summary: 'Nothing stirred.' }],
+        }, 'LOC:6')).not.toContain('Nothing stirred.');
 
         const threadsBySite = {
-            ossuary: [
+            'LOC:6': [
                 { id: 'a:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'chapel-latch', actor: 'bandits', cause: 'Bandits barred the chapel latch.' },
                 { id: 'b:0', at: 'Day 1, 12:00', status: 'resolved', op: 'MOVE_ASSET', subjectId: 'vermin-pack', cause: 'Vermin foraged the nave.' },
                 { id: 'c:0', at: 'Day 2, 08:00', status: 'transformed', op: 'DIGEST', compressed: true, cause: 'Vermin foraged, then guardians drove them into the crypt.', summary: 'Vermin foraged, then guardians drove them into the crypt.' },
             ],
         };
         const backlogBySite = {
-            ossuary: [
+            'LOC:6': [
                 { kind: 'quiet', at: 'Day 1, 16:00', elapsedMinutes: 15, summary: 'Quiet checkpoint.' },
                 { kind: 'commit', at: 'Day 2, 08:00', elapsedMinutes: 240, operationId: 'evo-1', summary: 'Guardians drove vermin into the crypt.' },
             ],
         };
-        const briefing = formatNarratorSiteActivity(threadsBySite, backlogBySite, 'Ossuary');
+        const briefing = formatNarratorSiteActivity(threadsBySite, backlogBySite, 'LOC:6');
         expect(briefing).toContain('OPEN chapel-latch by bandits: Bandits barred the chapel latch.');
         expect(briefing).toContain('Guardians drove vermin into the crypt.');
         expect(briefing).toContain('DIGEST');
@@ -614,7 +626,7 @@ describe('Map Evolution', () => {
         expect(briefing).not.toContain('Vermin foraged the nave.');
 
         const crowded = {};
-        crowded.ossuary = Array.from({ length: 10 }, (_, i) => ({
+        crowded['LOC:6'] = Array.from({ length: 10 }, (_, i) => ({
             id: `open:${i}`,
             at: `Day 1, ${String(8 + i).padStart(2, '0')}:00`,
             status: 'open',
@@ -622,7 +634,7 @@ describe('Map Evolution', () => {
             subjectId: `patrol-${i}`,
             cause: `Patrol ${i} is still walking the wall.`,
         }));
-        const truncated = formatNarratorSiteActivity(crowded, {}, 'Ossuary');
+        const truncated = formatNarratorSiteActivity(crowded, {}, 'LOC:6');
         expect(truncated).toContain('latest 8 of 10');
         expect(truncated).toContain('OPEN patrol-9');
         expect(truncated).toContain('OPEN patrol-2');
@@ -636,17 +648,17 @@ describe('Map Evolution', () => {
         const storedLegacy = `Hall of the Ember-Ancestors: ${body}`;
         expect(body.length).toBeGreaterThan(600);
 
-        const stored = appendEvolutionBacklogEntry({}, 'Hall of the Ember-Ancestors', {
+        const stored = appendEvolutionBacklogEntry({}, 'LOC:2', {
             kind: 'commit',
             at: '02:35 PM, Day 1',
             elapsedMinutes: -1,
             operationId: 'evo-1',
             summary: storedLegacy,
         });
-        expect(stored['hall of the ember ancestors'][0].summary).toBe(storedLegacy);
-        expect(stored['hall of the ember ancestors'][0].summary).toContain('dormant embers woke');
+        expect(stored['LOC:2'][0].summary).toBe(storedLegacy);
+        expect(stored['LOC:2'][0].summary).toContain('dormant embers woke');
 
-        const briefing = formatNarratorSiteActivity({}, stored, 'Hall of the Ember-Ancestors');
+        const briefing = formatNarratorSiteActivity({}, stored, 'LOC:2', { siteRoot: 'Hall of the Ember-Ancestors' });
         expect(briefing).toContain(body);
         expect(briefing).not.toContain('Hall of the Ember-Ancestors:');
         expect(briefing).not.toMatch(/continued feedi$/m);
@@ -681,11 +693,11 @@ describe('Map Evolution', () => {
         expect(oversized[0]).toContain('Day 1, 16:00');
 
         const cappedBriefing = formatNarratorSiteActivity({}, {
-            ossuary: [
+            'LOC:6': [
                 { kind: 'commit', at: 'Day 1, 08:00', summary: `old ${bulky}` },
                 { kind: 'commit', at: 'Day 1, 16:00', summary: `new ${bulky}` },
             ],
-        }, 'Ossuary', { maxTokens: 800 });
+        }, 'LOC:6', { maxTokens: 800 });
         expect(cappedBriefing).toContain('new ');
         expect(cappedBriefing).not.toContain('old ');
     });
@@ -696,16 +708,16 @@ describe('Map Evolution', () => {
             'Bunker Theta',
         )).toBe('security-android-patrol ALERT by security-android-patrol: The surviving security routines detected recent movement.');
         expect(stripEvolutionDigestSitePrefix('Hall of records: clerks copied the ledger.', 'Hall')).toBe('Hall of records: clerks copied the ledger.');
-        expect(stripEvolutionDigestSitePrefix('patrol moved to nave', 'Ossuary')).toBe('patrol moved to nave');
+        expect(stripEvolutionDigestSitePrefix('patrol moved to nave', 'LOC:6')).toBe('patrol moved to nave');
 
         const stored = {
-            'bunker theta': [{
+            'LOC:7': [{
                 kind: 'commit',
                 at: 'Day 2, 08:00',
                 summary: 'Bunker Theta: security-android-patrol ALERT by security-android-patrol: The surviving security routines detected recent movement near the entrance and shifted from routine patrol to investigation.; maintenance-drone-swarm IDLE by maintenance-drone-swarm: Uneven emergency power has redirected the maintenance system toward stabilizing the junction before resuming broader repairs.',
             }],
         };
-        const briefing = formatNarratorSiteActivity({}, stored, 'Bunker Theta');
+        const briefing = formatNarratorSiteActivity({}, stored, 'LOC:7', { siteRoot: 'Bunker Theta' });
         expect(briefing).toContain('security-android-patrol ALERT');
         expect(briefing).toContain('maintenance-drone-swarm IDLE');
         expect(briefing).not.toContain('Bunker Theta:');
@@ -724,21 +736,21 @@ describe('Map Evolution', () => {
             nextMins: 12 * 60,
         });
         expect(summarizeMapEvolutionSchedule({
-            hall: 'Day 1, 08:00',
-            docks: 'Day 1, 12:00',
+            'LOC:2': 'Day 1, 08:00',
+            'LOC:3': 'Day 1, 12:00',
         }, { intervalHours: 4, currentMinutes: 16 * 60 })).toEqual({
             lastMins: 12 * 60,
             nextMins: 12 * 60,
         });
-        const stamped = stampEvolutionLastFired({}, ['Hall of the Ember-Ancestors', 'Morrowfen'], 'Day 2, 04:00');
-        expect(stamped['hall of the ember ancestors']).toBe('Day 2, 04:00');
-        expect(stamped.morrowfen).toBe('Day 2, 04:00');
+        const stamped = stampEvolutionLastFired({}, ['LOC:2', 'LOC:3'], 'Day 2, 04:00');
+        expect(stamped['LOC:2']).toBe('Day 2, 04:00');
+        expect(stamped['LOC:3']).toBe('Day 2, 04:00');
         expect(Object.keys(stamped)).toHaveLength(2);
     });
 
     it('filters mapped sites by selected roots', () => {
-        expect(filterSitesByRoots([tomb, hall, docks], ['Morrowfen']).map(site => site.siteRoot)).toEqual(['Morrowfen']);
-        expect(filterSitesByRoots([tomb, hall], [])).toEqual([]);
+        expect(filterSitesByIds([tomb, hall, docks], ['LOC:3']).map(site => site.siteRoot)).toEqual(['Morrowfen']);
+        expect(filterSitesByIds([tomb, hall], [])).toEqual([]);
     });
 
     it('picks the active site only for the active tick scope', () => {
@@ -756,9 +768,9 @@ describe('Map Evolution', () => {
 
     it('takes N due maps, or all due when count is 0, without spending slots on baselines', () => {
         const lastFiredMinutesFor = root => ({
-            'Forgotten Tomb': -1,
-            'Hall of the Ember-Ancestors': 0,
-            Morrowfen: 60,
+            'LOC:1': -1,
+            'LOC:2': 0,
+            'LOC:3': 60,
         }[root]);
         const counted = pickSitesForEvolutionTick([tomb, hall, docks], {
             scope: 'count',
@@ -784,9 +796,9 @@ describe('Map Evolution', () => {
 
     it('randomizes due maps when asked, otherwise oldest-due first', () => {
         const lastFiredMinutesFor = root => ({
-            'Forgotten Tomb': 120,
-            'Hall of the Ember-Ancestors': 0,
-            Morrowfen: 60,
+            'LOC:1': 120,
+            'LOC:2': 0,
+            'LOC:3': 60,
         }[root]);
         const oldest = pickSitesForEvolutionTick([tomb, hall, docks], {
             scope: 'count',
@@ -816,7 +828,7 @@ describe('Map Evolution', () => {
         const selected = pickSitesForEvolutionTick([tomb, hall, docks], {
             scope: 'selected',
             count: 0,
-            selectedRoots: ['Morrowfen'],
+            selectedSiteIds: ['LOC:3'],
             lastFiredMinutesFor,
             currentMinutes: 8 * 60,
             intervalHours: 4,
@@ -825,7 +837,7 @@ describe('Map Evolution', () => {
 
         const empty = pickSitesForEvolutionTick([tomb, hall, docks], {
             scope: 'selected',
-            selectedRoots: [],
+            selectedSiteIds: [],
             lastFiredMinutesFor,
             currentMinutes: 8 * 60,
             intervalHours: 4,
@@ -837,9 +849,9 @@ describe('Map Evolution', () => {
 
     it('queues leftover due maps for later turns and always prefers the current map', () => {
         const lastFiredMinutesFor = root => ({
-            'Forgotten Tomb': 0,
-            'Hall of the Ember-Ancestors': 60,
-            Morrowfen: 120,
+            'LOC:1': 0,
+            'LOC:2': 60,
+            'LOC:3': 120,
         }[root]);
         const firstTurn = pickSitesForEvolutionTick([tomb, hall, docks], {
             scope: 'all',
@@ -869,9 +881,9 @@ describe('Map Evolution', () => {
             randomize: false,
             currentRoot: 'Morrowfen',
             lastFiredMinutesFor: root => ({
-                'Forgotten Tomb': 8 * 60,
-                'Hall of the Ember-Ancestors': 60,
-                Morrowfen: 8 * 60,
+                'LOC:1': 8 * 60,
+                'LOC:2': 60,
+                'LOC:3': 8 * 60,
             }[root]),
             currentMinutes: 8 * 60,
             intervalHours: 4,
@@ -900,7 +912,7 @@ describe('Map Evolution', () => {
             scope: 'selected',
             count: 2,
             randomize: false,
-            selectedRoots: ['Hall of the Ember-Ancestors'],
+            selectedSiteIds: ['LOC:2'],
             currentRoot: 'Forgotten Tomb',
             lastFiredMinutesFor,
             currentMinutes: 8 * 60,
@@ -913,29 +925,29 @@ describe('Map Evolution', () => {
         const options = {
             intervalHours: 12,
             onSiteIntervalHours: 2,
-            intervalHoursBySite: { 'Bunker Theta': 4 },
-            currentRoot: 'Bunker Theta',
+            intervalHoursBySite: { 'LOC:7': 4 },
+            currentSiteId: 'LOC:7',
         };
-        expect(resolveSiteEvolutionIntervalHours('Bunker Theta', options)).toBe(4);
-        expect(resolveSiteEvolutionIntervalHours('Morrowfen', options)).toBe(12);
-        expect(resolveSiteEvolutionIntervalHours('Bunker Theta', { ...options, intervalHoursBySite: {} })).toBe(2);
-        expect(resolveSiteEvolutionIntervalHours('Morrowfen', { ...options, currentRoot: 'Morrowfen', onSiteIntervalHours: 0 })).toBe(0);
-        expect(getSiteEvolutionIntervalOverride({ 'bunker theta': 4 }, 'Bunker Theta')).toBe(4);
-        expect(getSiteEvolutionIntervalOverride({}, 'Bunker Theta')).toBeNull();
-        expect(setSiteEvolutionIntervalOverride({ 'bunker theta': 4 }, 'Bunker Theta', '')).toEqual({});
-        expect(setSiteEvolutionIntervalOverride({}, 'Bunker Theta', 0)).toEqual({ 'bunker theta': 0 });
-        expect(resolveSiteEvolutionIntervalHours('Current Site', { currentRoot: 'Current Site' })).toBe(1);
-        expect(resolveSiteEvolutionIntervalHours('Current Site', {
-            currentRoot: 'Current Site',
+        expect(resolveSiteEvolutionIntervalHours('LOC:7', options)).toBe(4);
+        expect(resolveSiteEvolutionIntervalHours('LOC:3', options)).toBe(12);
+        expect(resolveSiteEvolutionIntervalHours('LOC:7', { ...options, intervalHoursBySite: {} })).toBe(2);
+        expect(resolveSiteEvolutionIntervalHours('LOC:3', { ...options, currentSiteId: 'LOC:3', onSiteIntervalHours: 0 })).toBe(0);
+        expect(getSiteEvolutionIntervalOverride({ 'LOC:7': 4 }, 'LOC:7')).toBe(4);
+        expect(getSiteEvolutionIntervalOverride({}, 'LOC:7')).toBeNull();
+        expect(setSiteEvolutionIntervalOverride({ 'LOC:7': 4 }, 'LOC:7', '')).toEqual({});
+        expect(setSiteEvolutionIntervalOverride({}, 'LOC:7', 0)).toEqual({ 'LOC:7': 0 });
+        expect(resolveSiteEvolutionIntervalHours('LOC:8', { currentSiteId: 'LOC:8' })).toBe(1);
+        expect(resolveSiteEvolutionIntervalHours('LOC:8', {
+            currentSiteId: 'LOC:8',
             onSiteIntervalHours: 0,
             onSiteIntervalMinutes: 30,
         })).toBe(0.5);
-        expect(resolveSiteEvolutionIntervalHours('Current Site', {
-            currentRoot: 'Current Site',
+        expect(resolveSiteEvolutionIntervalHours('LOC:8', {
+            currentSiteId: 'LOC:8',
             onSiteIntervalHours: 0,
             onSiteIntervalMinutes: 0,
         })).toBe(0);
-        expect(resolveSiteEvolutionIntervalHours('Other Site', { currentRoot: 'Current Site' })).toBe(8);
+        expect(resolveSiteEvolutionIntervalHours('LOC:9', { currentSiteId: 'LOC:8' })).toBe(8);
     });
 
     it('picks due maps from per-site intervals while leaving others waiting', () => {
@@ -949,8 +961,8 @@ describe('Map Evolution', () => {
             intervalHoursFor: root => resolveSiteEvolutionIntervalHours(root, {
                 intervalHours: 12,
                 onSiteIntervalHours: 2,
-                intervalHoursBySite: { Morrowfen: 0 },
-                currentRoot: 'Forgotten Tomb',
+                intervalHoursBySite: { 'LOC:3': 0 },
+                currentSiteId: 'LOC:1',
             }),
         });
         expect(picked.due.map(site => site.siteRoot)).toEqual(['Forgotten Tomb']);
@@ -958,17 +970,17 @@ describe('Map Evolution', () => {
 
     it('summarizes next Evolution from the soonest per-site clock', () => {
         expect(summarizeMapEvolutionSchedule({
-            hall: 'Day 1, 08:00',
-            docks: 'Day 1, 08:00',
+            'LOC:2': 'Day 1, 08:00',
+            'LOC:3': 'Day 1, 08:00',
         }, {
             intervalHours: 12,
-            intervalHoursFor: key => (key === 'hall' ? 2 : 12),
+            intervalHoursFor: key => (key === 'LOC:2' ? 2 : 12),
         })).toEqual({
             lastMins: 8 * 60,
             nextMins: 10 * 60,
         });
         expect(summarizeMapEvolutionSchedule({
-            hall: 'Day 1, 08:00',
+            'LOC:2': 'Day 1, 08:00',
         }, {
             intervalHours: 12,
             intervalHoursFor: () => 0,

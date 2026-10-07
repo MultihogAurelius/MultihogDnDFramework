@@ -163,12 +163,12 @@ export function normalizeEvolutionIntervalHours(value, { allowNever = false, fal
     return Math.min(MAP_EVOLUTION_INTERVAL_MAX_HOURS, hours);
 }
 
-/** Sparse per-site hour overrides. Keys are normalized site roots. 0 = never auto. */
+/** Sparse per-site hour overrides. Keys are immutable compact IDs. 0 = never auto. */
 export function normalizeEvolutionIntervalOverrides(raw) {
     const next = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return next;
     for (const [siteRoot, value] of Object.entries(raw)) {
-        const key = normalizeDungeonLabel(siteRoot);
+        const key = evolutionSiteId(siteRoot);
         if (!key) continue;
         const hours = Math.floor(Number(value));
         if (!Number.isFinite(hours) || hours < 0) continue;
@@ -178,14 +178,14 @@ export function normalizeEvolutionIntervalOverrides(raw) {
 }
 
 export function getSiteEvolutionIntervalOverride(bySite, siteRoot) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const overrides = normalizeEvolutionIntervalOverrides(bySite);
     return key && Object.prototype.hasOwnProperty.call(overrides, key) ? overrides[key] : null;
 }
 
 export function setSiteEvolutionIntervalOverride(bySite, siteRoot, hours) {
     const next = normalizeEvolutionIntervalOverrides(bySite);
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     if (!key) return next;
     if (hours == null || hours === '') {
         delete next[key];
@@ -211,9 +211,9 @@ export function resolveSiteEvolutionIntervalHours(siteRoot, {
     onSiteIntervalHours = 1,
     onSiteIntervalMinutes = 0,
     intervalHoursBySite = {},
-    currentRoot = '',
+    currentSiteId = '',
 } = {}) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const overrides = normalizeEvolutionIntervalOverrides(intervalHoursBySite);
     if (key && Object.prototype.hasOwnProperty.call(overrides, key)) return overrides[key];
     const offSite = normalizeEvolutionIntervalHours(intervalHours, { allowNever: false, fallback: 8 });
@@ -228,16 +228,16 @@ export function resolveSiteEvolutionIntervalHours(siteRoot, {
     const onSite = currentHours === 0 && currentMinutes === 0
         ? 0
         : Math.min(MAP_EVOLUTION_INTERVAL_MAX_HOURS, currentHours + currentMinutes / 60);
-    return key && key === normalizeDungeonLabel(currentRoot) ? onSite : offSite;
+    return key && key === evolutionSiteId(currentSiteId) ? onSite : offSite;
 }
 
-export function evolutionIntervalHoursForSettings(settings, currentRoot = '') {
+export function evolutionIntervalHoursForSettings(settings, currentSiteId = '') {
     return (siteRoot) => resolveSiteEvolutionIntervalHours(siteRoot, {
         intervalHours: settings?.mapEvolutionIntervalHours,
         onSiteIntervalHours: settings?.mapEvolutionOnSiteIntervalHours,
         onSiteIntervalMinutes: settings?.mapEvolutionOnSiteIntervalMinutes,
         intervalHoursBySite: settings?.mapEvolutionIntervalHoursBySite,
-        currentRoot,
+        currentSiteId,
     });
 }
 
@@ -299,10 +299,16 @@ function normalizeEvolutionBacklogEntry(value) {
  * accumulate into a meaningful unattended trajectory. Commit operation IDs are
  * de-duplicated so idempotent transaction retries do not become fake history.
  */
+/** Memory and clocks use immutable compact IDs; labels are display/prompt text only. */
+export function evolutionSiteId(value) {
+    const id = String(value || '').trim();
+    return /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id) ? id : '';
+}
+
 export function appendEvolutionBacklogEntry(backlogBySite, siteRoot, entry, {
     limit = MAX_MAP_EVOLUTION_BACKLOG_ENTRIES,
 } = {}) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const next = { ...(backlogBySite && typeof backlogBySite === 'object' ? backlogBySite : {}) };
     if (!key) return next;
     const prior = (Array.isArray(next[key]) ? next[key] : [])
@@ -345,7 +351,7 @@ export function clearEvolutionHistoryForSite({
     threadsBySite = {},
     reportApplicationsBySite = {},
 } = {}, siteRoot) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const nextBacklog = { ...(backlogBySite && typeof backlogBySite === 'object' && !Array.isArray(backlogBySite) ? backlogBySite : {}) };
     const nextThreads = { ...(threadsBySite && typeof threadsBySite === 'object' && !Array.isArray(threadsBySite) ? threadsBySite : {}) };
     const nextReports = { ...(reportApplicationsBySite && typeof reportApplicationsBySite === 'object' && !Array.isArray(reportApplicationsBySite) ? reportApplicationsBySite : {}) };
@@ -371,7 +377,7 @@ export function clearEvolutionHistoryForSite({
 export function describeEvolutionBacklog(backlogBySite, siteRoot, currentElapsedMinutes, {
     lookback = MAP_EVOLUTION_BACKLOG_PROMPT_ENTRIES,
 } = {}) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const normalizedStored = (Array.isArray(backlogBySite?.[key]) ? backlogBySite[key] : [])
         .map(normalizeEvolutionBacklogEntry)
         .filter(Boolean);
@@ -478,6 +484,7 @@ export function summarizeMapEvolutionSchedule(lastFiredBySite, {
         }
         : () => defaultHours;
     const entries = Object.entries(lastFiredBySite && typeof lastFiredBySite === 'object' ? lastFiredBySite : {})
+        .filter(([id]) => evolutionSiteId(id))
         .map(([key, label]) => ({ key, mins: parseFiredMinutes(label), hours: hoursFor(key) }))
         .filter(entry => entry.mins >= 0);
     const lastMins = entries.length ? Math.max(...entries.map(entry => entry.mins)) : -1;
@@ -493,12 +500,13 @@ export function summarizeMapEvolutionSchedule(lastFiredBySite, {
     return { lastMins, nextMins };
 }
 
-/** Stamp one last-fired in-world label onto every listed site root. */
+/** Stamp one last-fired in-world label onto every listed compact site ID. */
 export function stampEvolutionLastFired(lastFiredBySite, roots, timeLabel) {
     const next = { ...(lastFiredBySite && typeof lastFiredBySite === 'object' ? lastFiredBySite : {}) };
     const label = String(timeLabel || '').trim();
-    for (const root of normalizeEvolutionRootList(roots)) {
-        next[normalizeDungeonLabel(root)] = label;
+    for (const root of roots || []) {
+        const id = evolutionSiteId(root);
+        if (id) next[id] = label;
     }
     return next;
 }
@@ -510,27 +518,14 @@ export function normalizeEvolutionTickScope(value) {
     return MAP_EVOLUTION_TICK_SCOPES.includes(scope) ? scope : 'all';
 }
 
-export function normalizeEvolutionRootList(roots) {
-    const seen = new Set();
-    const out = [];
-    for (const raw of Array.isArray(roots) ? roots : []) {
-        const label = String(raw || '').trim();
-        const key = normalizeDungeonLabel(label);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        out.push(label);
-    }
-    return out;
-}
-
 export function siteRootKey(site) {
     return normalizeDungeonLabel(site?.siteRoot || site?.document?.site);
 }
 
-export function filterSitesByRoots(sites, roots) {
-    const wanted = new Set(normalizeEvolutionRootList(roots).map(root => normalizeDungeonLabel(root)));
+export function filterSitesByIds(sites, ids) {
+    const wanted = new Set((Array.isArray(ids) ? ids : []).map(evolutionSiteId).filter(Boolean));
     if (!wanted.size) return [];
-    return (sites || []).filter(site => wanted.has(siteRootKey(site)));
+    return (sites || []).filter(site => wanted.has(site.entryId));
 }
 
 function shuffleCopy(items, random) {
@@ -546,7 +541,7 @@ function orderDueSites(due, { randomize, lastFiredMinutesFor, random }) {
     const rows = Array.isArray(due) ? [...due] : [];
     if (randomize) return shuffleCopy(rows, typeof random === 'function' ? random : Math.random);
     return rows.sort((left, right) => {
-        const delta = lastFiredMinutesFor(left.siteRoot) - lastFiredMinutesFor(right.siteRoot);
+        const delta = lastFiredMinutesFor(left.entryId) - lastFiredMinutesFor(right.entryId);
         if (delta !== 0) return delta;
         return String(left.siteRoot || '').localeCompare(String(right.siteRoot || ''));
     });
@@ -591,7 +586,7 @@ export function pickSitesForEvolutionTick(sites, {
     scope = 'active',
     count = 2,
     randomize = true,
-    selectedRoots = [],
+    selectedSiteIds = [],
     currentRoot = '',
     lastFiredMinutesFor = () => -1,
     currentMinutes = -1,
@@ -605,7 +600,7 @@ export function pickSitesForEvolutionTick(sites, {
         const key = normalizeDungeonLabel(currentRoot);
         pool = key ? pool.filter(site => siteRootKey(site) === key) : [];
     } else if (normalizedScope === 'selected') {
-        pool = filterSitesByRoots(pool, selectedRoots);
+        pool = filterSitesByIds(pool, selectedSiteIds);
     }
 
     const hoursFor = typeof intervalHoursFor === 'function'
@@ -614,7 +609,7 @@ export function pickSitesForEvolutionTick(sites, {
     const baseline = [];
     const due = [];
     for (const site of pool) {
-        const status = siteEvolutionDue(lastFiredMinutesFor(site.siteRoot), currentMinutes, hoursFor(site.siteRoot));
+        const status = siteEvolutionDue(lastFiredMinutesFor(site.entryId), currentMinutes, hoursFor(site.entryId));
         if (status.baseline) baseline.push({ ...site, stampBaselineOnly: true });
         else if (status.due) due.push(site);
     }
@@ -642,15 +637,6 @@ export const MAP_THREAD_STATUSES = ['open', 'resolved', 'transformed'];
 export const DEFAULT_MAP_EVOLUTION_COMPRESS_THRESHOLD = 10000;
 /** GM/narrator briefing: token ceiling for complete material commits. ~4 chars/token. */
 export const DEFAULT_MAP_EVOLUTION_NARRATOR_COMMIT_TOKENS = 2000;
-
-function cloneJson(value, fallback) {
-    try {
-        return JSON.parse(JSON.stringify(value ?? fallback));
-    } catch {
-        return fallback;
-    }
-}
-
 
 function normalizeThreadStatus(value) {
     const status = String(value || '').trim().toLowerCase();
@@ -723,7 +709,7 @@ export function threadsFromMapTransaction(transaction, {
 export function appendEvolutionThreads(threadsBySite, siteRoot, threads, {
     limit = MAX_MAP_EVOLUTION_THREADS,
 } = {}) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const next = { ...(threadsBySite && typeof threadsBySite === 'object' ? threadsBySite : {}) };
     if (!key) return next;
     const boundedLimit = Math.max(1, Math.min(MAX_MAP_EVOLUTION_THREADS, Math.floor(Number(limit) || MAX_MAP_EVOLUTION_THREADS)));
@@ -749,7 +735,7 @@ export function appendEvolutionThreads(threadsBySite, siteRoot, threads, {
 export function describeEvolutionThreads(threadsBySite, siteRoot, {
     lookback = MAP_EVOLUTION_THREAD_PROMPT_ENTRIES,
 } = {}) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const stored = (Array.isArray(threadsBySite?.[key]) ? threadsBySite[key] : [])
         .map(normalizeEvolutionThread)
         .filter(Boolean);
@@ -777,7 +763,7 @@ export function formatEvolutionThreadLine(entry) {
 }
 
 export function storedEvolutionThreads(threadsBySite, siteRoot) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     return (Array.isArray(threadsBySite?.[key]) ? threadsBySite[key] : [])
         .map(normalizeEvolutionThread)
         .filter(Boolean);
@@ -934,10 +920,11 @@ export function pickCompleteNarratorCommits(commits, {
  * Compact off-screen activity briefing for the narrator. Not the full ledger:
  * open threads, recent material commits, and current DIGEST rows.
  */
-export function formatNarratorSiteActivity(threadsBySite, backlogBySite, siteRoot, {
+export function formatNarratorSiteActivity(threadsBySite, backlogBySite, siteId, {
     maxTokens = DEFAULT_MAP_EVOLUTION_NARRATOR_COMMIT_TOKENS,
+    siteRoot = '',
 } = {}) {
-    const stored = storedEvolutionThreads(threadsBySite, siteRoot);
+    const stored = storedEvolutionThreads(threadsBySite, siteId);
     const { open } = partitionCompressibleThreads(stored);
     const shownOpen = open.slice(-NARRATOR_SITE_ACTIVITY_OPEN);
     const openLines = shownOpen.map(entry => (
@@ -947,7 +934,7 @@ export function formatNarratorSiteActivity(threadsBySite, backlogBySite, siteRoo
         .filter(entry => entry.compressed)
         .slice(-NARRATOR_SITE_ACTIVITY_DIGESTS)
         .map(formatEvolutionThreadLine);
-    const commits = pickCompleteNarratorCommits(storedEvolutionBacklog(backlogBySite, siteRoot), {
+    const commits = pickCompleteNarratorCommits(storedEvolutionBacklog(backlogBySite, siteId), {
         maxTokens,
         siteRoot,
     });
@@ -1022,7 +1009,7 @@ export function evolutionHistoryNeedsCompression(threadsBySite, siteRoot, thresh
 }
 
 export function storedEvolutionBacklog(backlogBySite, siteRoot) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     return (Array.isArray(backlogBySite?.[key]) ? backlogBySite[key] : [])
         .map(normalizeEvolutionBacklogEntry)
         .filter(Boolean);
@@ -1084,7 +1071,7 @@ export function describeEvolutionMemoryUsage(threadsBySite, backlogBySite, siteR
 }
 
 export function applyCompressedThreadDigests(threadsBySite, siteRoot, digests) {
-    const key = normalizeDungeonLabel(siteRoot);
+    const key = evolutionSiteId(siteRoot);
     const next = { ...(threadsBySite && typeof threadsBySite === 'object' ? threadsBySite : {}) };
     if (!key) return next;
     const { open } = partitionCompressibleThreads(storedEvolutionThreads(next, siteRoot));

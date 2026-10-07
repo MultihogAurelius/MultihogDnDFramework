@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
@@ -193,8 +194,8 @@ describe('panel builder', () => {
         expect(css).toMatch(/\.rt-dungeon-map-evolution-history\s*\{[\s\S]*?overflow-y:\s*auto;/);
         expect(source).toContain('reloadInspectorFromLiveMap');
         expect(source).toContain('await reloadInspectorFromLiveMap()');
-        expect(source).toContain("siteRoots: [site]");
-        expect(source).toContain('runtimeState.loadMappedEvolutionSiteRef(site)');
+        expect(source).toContain('siteIds: [siteId]');
+        expect(source).toContain('await loadMappedEvolutionSite(siteId)');
         expect(source).toContain('mapAssetGlyphFromEventTarget');
         expect(source).toContain('assetTipPinned');
         expect(source).toContain("scroll.addEventListener('click'");
@@ -208,7 +209,7 @@ describe('panel builder', () => {
 
     it('keeps material Evolution history private until Reveal All is enabled', () => {
         const backlog = {
-            morrowfen: [
+            'LOC:3': [
                 {
                     kind: 'commit', at: 'Day 2, 08:00', elapsedMinutes: 60,
                     operationId: 'evo-secret-riot', summary: 'Morrowfen: added hidden rioters in docks',
@@ -219,13 +220,13 @@ describe('panel builder', () => {
                 },
             ],
         };
-        const protectedHtml = renderMapEvolutionHistoryHtml(backlog, 'Morrowfen');
+        const protectedHtml = renderMapEvolutionHistoryHtml(backlog, 'LOC:3');
         expect(protectedHtml).toContain('Material details hidden');
         expect(protectedHtml).not.toContain('hidden rioters');
         expect(protectedHtml).not.toContain('evo-secret-riot');
         expect(protectedHtml).toContain('2 passes');
 
-        const revealedHtml = renderMapEvolutionHistoryHtml(backlog, 'Morrowfen', { revealAll: true });
+        const revealedHtml = renderMapEvolutionHistoryHtml(backlog, 'LOC:3', { revealAll: true, siteRoot: 'Morrowfen' });
         expect(revealedHtml).toContain('hidden rioters');
         expect(revealedHtml).not.toContain('Morrowfen:');
         expect(revealedHtml).toContain('evo-secret-riot');

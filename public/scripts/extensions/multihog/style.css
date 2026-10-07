@@ -5907,7 +5907,7 @@ textarea.rt-cr-input {
     min-width: 0;
     width: 100%;
     text-align: left;
-    color: var(--SmartThemeBodyColorText, #eee);
+    color: var(--SmartThemeBodyColor, #eee);
 }
 
 .rt-map-evo-debug-title {

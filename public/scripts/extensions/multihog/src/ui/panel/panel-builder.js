@@ -568,7 +568,7 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
                 const suffix = site.current ? ' <small>(current)</small>' : '';
                 const checked = site.current ? ' checked' : '';
                 return `<label class="checkbox_label" style="font-size:0.92em; display:flex; gap:6px; align-items:center;">
-                    <input type="checkbox" data-site-root="${escapeHtml(site.siteRoot || '')}"${checked}>
+                    <input type="checkbox" data-site-id="${escapeHtml(site.entryId || '')}"${checked}>
                     <span>${label}${suffix}</span>
                 </label>`;
             }).join('')}
@@ -576,7 +576,7 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
     `;
     const bindPickers = (root) => {
         const host = root || body;
-        const boxes = () => [...(host.querySelectorAll('input[data-site-root]') || [])];
+        const boxes = () => [...(host.querySelectorAll('input[data-site-id]') || [])];
         host.querySelector('[data-evo-pick="all"]')?.addEventListener('click', () => {
             boxes().forEach(box => { box.checked = true; });
         });
@@ -586,7 +586,7 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
         host.querySelector('[data-evo-pick="current"]')?.addEventListener('click', () => {
             const current = rows.find(site => site.current);
             boxes().forEach(box => {
-                box.checked = !!current && box.getAttribute('data-site-root') === current.siteRoot;
+                box.checked = !!current && box.getAttribute('data-site-id') === current.entryId;
             });
         });
     };
@@ -594,8 +594,8 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
 
     const ctx = SillyTavern.getContext();
     let selected = null;
-    const readSelected = (root) => [...(root?.querySelectorAll('input[data-site-root]:checked') || [])]
-        .map(box => String(box.getAttribute('data-site-root') || '').trim())
+    const readSelected = (root) => [...(root?.querySelectorAll('input[data-site-id]:checked') || [])]
+        .map(box => String(box.getAttribute('data-site-id') || '').trim())
         .filter(Boolean);
     const popupOpts = {
         okButton: 'Evolve',
@@ -1140,6 +1140,7 @@ export function createPanel(dependencies) {
             if (!map) return;
             const mapDocument = parseDungeonMapDocument(map, item.label || '').document;
             await openDungeonMapReadablePopup(mapDocument, {
+                siteId: item.id,
                 siteLabel: mapDocument.site || item.label || 'Dungeon Map',
             });
         };
@@ -5850,7 +5851,7 @@ ${namingRule}`;
                 }
                 toastr['info']('Starting Map Evolution pass...');
                 updateAgentStatusIndicator(isRouterRunning());
-                const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteRoots });
+                const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: siteRoots });
                 updateAgentStatusIndicator(isRouterRunning());
                 const skipped = result?.skipped;
                 if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') toastr.warning('Persistent Maps is off.', 'Map Evolution');

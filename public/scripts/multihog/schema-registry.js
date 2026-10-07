@@ -46,7 +46,7 @@ const COMPONENT_KEYS = Object.freeze({
     [MULTIHOG_COMPONENTS.MAP]: Object.freeze([
         'dungeonReality', 'dungeonMapRevealAll', 'mapUpdaterLastSiteRoot',
         'mapUpdaterPendingExitRoot', 'mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite',
-        'mapEvolutionLastSiteRoot', 'mapEvolutionPendingExitRoot', 'mapEvolutionSelectedRoots',
+        'mapEvolutionSelectedSiteIds',
         'mapEvolutionWorldReportLookback', 'mapEvolutionWorldReportApplications',
         'worldProgressionSkeletonFactions', 'worldProgressionSkeletonLocations',
         'worldProgressionSkeletonConflicts', 'worldProgressionSkeletonAtmosphereSummary',

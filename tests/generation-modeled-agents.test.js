@@ -233,7 +233,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
             { type: 'set', path: 'mapEvolutionTickScope', value: 'active' },
             { type: 'set', path: 'mapEvolutionLastSiteId', value: id },
             { type: 'set', path: 'mapEvolutionLastFiredBySite',
-                value: { 'renamed ward': alreadyFired ? '06:00 AM, Day 2' : '05:59 AM, Day 2' } },
+                value: { [id]: alreadyFired ? '06:00 AM, Day 2' : '05:59 AM, Day 2' } },
         ], 'exit-clock');
         const { job } = claimLoreCompletion('map-evolution');
         const before = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
@@ -257,7 +257,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
             expect(multihog.getGenerationRun(job.runId).jobs.find(row => row.id === job.id).output.sites)
                 .toEqual([expect.objectContaining({ entryId: id, trigger: 'site_exit', changed: false })]);
         }
-        expect(after.mapEvolutionLastFiredBySite['renamed ward']).toBe('06:00 AM, Day 2');
+        expect(after.mapEvolutionLastFiredBySite[id]).toBe('06:00 AM, Day 2');
     });
 
     test('multi-site Evolution prepares all sites before atomically committing their maps and clocks', async () => {
@@ -269,7 +269,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         }
         commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo', value: '[TIME]\n06:00 AM, Day 2\n[/TIME]' }], 'evo-time');
         commit(MULTIHOG_COMPONENTS.SCHEDULER, [{ type: 'set', path: 'mapEvolutionLastFiredBySite',
-            value: { 'old ward': '06:00 AM, Day 1', 'river ward': '06:00 AM, Day 1' } }], 'evo-clocks');
+            value: Object.fromEntries(lore.catalog({ scopeId: chat.chatId }).map(row => [row.id, '06:00 AM, Day 1'])) }], 'evo-clocks');
         const { job } = claimLoreCompletion('map-evolution');
         const before = [lore.getBook('Atlas 0'), lore.getBook('Atlas 1')];
         const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
@@ -300,7 +300,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         for (const book of ['Atlas 0', 'Atlas 1']) expect(lore.getBook(book).entries[0].content).toContain('A ration notice.');
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.mapEvolutionLastFiredBySite)
-            .toEqual({ 'old ward': '06:00 AM, Day 2', 'river ward': '06:00 AM, Day 2' });
+            .toEqual(Object.fromEntries(lore.catalog({ scopeId: chat.chatId }).map(row => [row.id, '06:00 AM, Day 2'])));
     });
 
     test('persists a due World report and a due off-screen map evolution', async () => {
@@ -324,7 +324,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         commit(MULTIHOG_COMPONENTS.SCHEDULER, [{ type: 'set', path: 'worldProgressionLastFiredPeriodLabel',
             value: '06:00 AM, Day 1' }], 'wp-due');
         commit(MULTIHOG_COMPONENTS.MAP, [{ type: 'set', path: 'mapEvolutionLastFiredBySite',
-            value: { 'old ward': '06:00 AM, Day 1' } }], 'evolution-due');
+            value: Object.fromEntries(lore.catalog({ scopeId: chat.chatId }).map(row => [row.id, '06:00 AM, Day 1'])) }], 'evolution-due');
         const requests = [];
         const provider = { async *dispatch(request) {
             requests.push(request);

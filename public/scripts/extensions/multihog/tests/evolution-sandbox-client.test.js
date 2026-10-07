@@ -22,7 +22,7 @@ describe('Testing Ground simulation acknowledgement', () => {
 
     it('queues time advancement with Evolution and stops on the first failed pass', async () => {
         mocks.evolve.mockResolvedValue({ ok: false, error: 'Required pass failed.' });
-        const pending = debugSimulateTicks({ siteRoot: 'Old Ward', ticks: 3 });
+        const pending = debugSimulateTicks({ siteId: 'LOC:1', ticks: 3 });
         expect(await pending).toMatchObject({ ok: false, failedTick: 1, error: 'Required pass failed.' });
         expect(mocks.commit).not.toHaveBeenCalled();
         expect(mocks.evolve).toHaveBeenCalledTimes(1);
@@ -31,7 +31,7 @@ describe('Testing Ground simulation acknowledgement', () => {
 
     it('uses acknowledged server time for each completed tick without a separate clock write', async () => {
         mocks.evolve.mockResolvedValue({ ok: true, timeLabel: '02:00 PM, Day 2' });
-        expect(await debugSimulateTicks({ siteRoot: 'Old Ward', ticks: 2 }))
+        expect(await debugSimulateTicks({ siteId: 'LOC:1', ticks: 2 }))
             .toMatchObject({ ok: true, results: [{ timeLabel: '02:00 PM, Day 2' }, { timeLabel: '02:00 PM, Day 2' }] });
         expect(mocks.commit).not.toHaveBeenCalled();
         expect(mocks.evolve).toHaveBeenCalledTimes(2);

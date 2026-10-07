@@ -215,7 +215,7 @@ export function wireAgentTerminalDirectPrompts({
                 toastr.warning('No mapped site to evolve.', 'Map Evolution');
                 return;
             }
-            let siteRoots = sites.filter(site => site.current).map(site => site.siteRoot);
+            let siteRoots = sites.filter(site => site.current).map(site => site.entryId);
             if (!siteRoots.length) {
                 siteRoots = await promptMappedEvolutionSites(sites, escapeHtml);
                 if (!siteRoots) return;
@@ -231,7 +231,7 @@ export function wireAgentTerminalDirectPrompts({
             const result = await runMapEvolutionPass({
                 trigger: 'manual',
                 isManual: true,
-                siteRoots,
+                siteIds: siteRoots,
                 directInstruction: msg,
                 lookback,
             });

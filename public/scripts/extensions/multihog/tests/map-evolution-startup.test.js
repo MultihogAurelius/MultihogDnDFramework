@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     identity: { state: 'loading' },
     load: vi.fn(),
+    submit: vi.fn(),
     controller: new AbortController(),
 }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => ({ value: {} }) }));
@@ -11,10 +12,10 @@ vi.mock('../../../chat-state-client.js', () => ({
     getChatViewSignal: () => mocks.controller.signal,
 }));
 vi.mock('../router.js', () => ({ loadAllMappedSiteContexts: mocks.load }));
-vi.mock('../../../chat-submission-service.js', () => ({ submitEvolutionTask: vi.fn(), stopEvolutionTask: vi.fn() }));
+vi.mock('../../../chat-submission-service.js', () => ({ submitEvolutionTask: mocks.submit, stopEvolutionTask: vi.fn() }));
 vi.mock('../src/state/section-enabled.js', () => ({ isLocationMappingEnabled: () => true }));
 
-import { listMappedEvolutionSites, loadMappedEvolutionSite } from '../map-evolution.js';
+import { listMappedEvolutionSites, loadMappedEvolutionSite, runMapEvolutionPass } from '../map-evolution.js';
 
 describe('Evolution picker startup', () => {
     beforeEach(() => { mocks.load.mockReset(); mocks.identity = { state: 'loading' }; mocks.controller = new AbortController(); });
@@ -30,7 +31,7 @@ describe('Evolution picker startup', () => {
         mocks.identity = { state: 'loaded', chatId: 'A' };
         mocks.load.mockRejectedValue(new Error('Scope unavailable'));
         await expect(listMappedEvolutionSites()).rejects.toThrow('Scope unavailable');
-        await expect(loadMappedEvolutionSite('Old Ward')).rejects.toThrow('Scope unavailable');
+        await expect(loadMappedEvolutionSite('LOC:1')).rejects.toThrow('Scope unavailable');
     });
 
     it('does not publish a delayed map read after A to B to A navigation', async () => {
@@ -42,5 +43,24 @@ describe('Evolution picker startup', () => {
         mocks.controller = new AbortController();
         release({ sites: [{ siteRoot: 'Old Ward', entryId: 'LOC:1', document: {} }] });
         expect(await pending).toEqual([]);
+    });
+
+    it('targets equal labels by ID and rejects legacy labels or malformed intent before reading', async () => {
+        mocks.identity = { state: 'loaded', chatId: 'A' };
+        mocks.submit.mockReset().mockResolvedValue({ status: 'finalized', jobResults: [] });
+        mocks.load.mockResolvedValue({ sites: [
+            { entryId: 'LOC:1', siteRoot: 'Old Ward', document: {} },
+            { entryId: 'LOC:2', siteRoot: 'Old Ward', document: {} },
+        ] });
+        expect((await runMapEvolutionPass({ isManual: true, siteIds: ['LOC:2'] })).ok).toBe(true);
+        expect(mocks.submit).toHaveBeenCalledWith(expect.objectContaining({ siteIds: ['LOC:2'] }));
+        expect((await loadMappedEvolutionSite('LOC:2')).entryId).toBe('LOC:2');
+        mocks.load.mockClear();
+        for (const intent of [{ siteRoots: ['Old Ward'] }, { siteIds: 'LOC:2' },
+            { siteIds: ['Old Ward'] }, { siteIds: ['LOC:2', 'LOC:2'] }]) {
+            expect(await runMapEvolutionPass({ isManual: true, ...intent })).toMatchObject({ code: 'MAP_SITE_ID_REQUIRED' });
+        }
+        expect(await loadMappedEvolutionSite('Old Ward')).toBeNull();
+        expect(mocks.load).not.toHaveBeenCalled();
     });
 });

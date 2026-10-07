@@ -218,14 +218,14 @@ function assetOptions(document) {
 
 /**
  * Open the Map Evolution testing ground for simulation and balancing.
- * @param {{ siteRoot?: string }} [options]
+ * @param {{ siteId?: string }} [options]
  */
-export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
+export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
     const identity = getChatIdentity(), signal = getChatViewSignal();
     const detached = () => signal.aborted || getChatIdentity().chatId !== identity.chatId;
     const popup = document.createElement('div');
     popup.className = 'rt-map-evo-debug';
-    let sandbox = await describeEvolutionSandbox(siteRoot);
+    let sandbox = await describeEvolutionSandbox(siteId);
     if (detached()) return;
     const configuration = readStateComponent('global-config', { fields: ['mapEvolutionIntervalHours'] }).value;
     let selectedArcId = '';
@@ -240,9 +240,9 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
             <p class="rt-map-evo-debug-lead">Advance time, spawn or kill entities with causes, and run Evolution without playing through the campaign. Changes write to this chat's maps and [TIME] block. Undo reverses only the fields and maps changed by the last pass; Redo restores its saved result without another model call. Up to five passes are kept, including across reloads. Conflicting later edits are never overwritten.</p>
             <label class="rt-map-evo-debug-site">Site
                 <select data-debug="site">${optionList(sandbox.sites.map(site => ({
-                    id: site.siteRoot,
+                    id: site.entryId,
                     label: `${site.siteRoot}${site.current ? ' (current)' : ''}`,
-                })), sandbox.siteRoot)}</select>
+                })), sandbox.siteId)}</select>
             </label>
             <div class="rt-map-evo-debug-stats">
                 <div class="rt-map-evo-debug-stat">
@@ -324,7 +324,7 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
         if (status) status.textContent = text || '';
     };
 
-    const reload = async (root = popup.querySelector('[data-debug="site"]')?.value || sandbox.siteRoot) => {
+    const reload = async (root = popup.querySelector('[data-debug="site"]')?.value || sandbox.siteId) => {
         if (detached()) return;
         const next = await describeEvolutionSandbox(root);
         if (detached()) return;
@@ -363,7 +363,7 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
         });
         on('[data-debug-action="evolve"]', 'click', async () => {
             setStatus(`Running Map Evolution for ${sandbox.siteRoot}…`);
-            const result = await debugRunEvolution(sandbox.siteRoot);
+            const result = await debugRunEvolution(sandbox.siteId);
             if (result?.skipped === 'busy') setStatus('An agent is already running.');
             else if (result?.ok && result?.applied) setStatus(`Evolution applied ${result.applied} material update(s). Undo to rewind that pass.`);
             else if (result?.ok) setStatus('Evolution ran; no material change. Undo to rewind that pass.');
@@ -375,7 +375,7 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
             const hours = Number(popup.querySelector('[data-debug="hours"]')?.value) || Number(configuration.mapEvolutionIntervalHours) || 8;
             setStatus(`Simulating ${ticks} tick(s) at ${hours}h…`);
             const result = await debugSimulateTicks({
-                siteRoot: sandbox.siteRoot,
+                siteId: sandbox.siteId,
                 ticks,
                 hoursPerTick: hours,
                 onTick: ({ index, count, timeLabel, phase }) => {
@@ -407,13 +407,13 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
             const root = sandbox.siteRoot;
             const confirmed = window.confirm(`Clear evolution backlog and causal threads for "${root}"?\n\nThe map occupancy, [TIME], and Last Evolved clock stay as they are. This only removes prompt history so a later Evolution pass is not biased by ticks from a previous prompt.`);
             if (!confirmed) return;
-            const result = await debugClearEvolutionHistory(root);
+            const result = await debugClearEvolutionHistory(sandbox.siteId);
             setStatus(result.ok ? `Cleared evolution history for ${root}.` : result.error);
             if (result.ok) await reload();
         });
         on('[data-debug-action="add"]', 'click', async () => {
             const result = await debugAddAsset({
-                siteRoot: sandbox.siteRoot,
+                siteId: sandbox.siteId,
                 name: popup.querySelector('[data-debug="add-name"]')?.value,
                 kind: popup.querySelector('[data-debug="add-kind"]')?.value,
                 location: popup.querySelector('[data-debug="add-location"]')?.value,
@@ -427,7 +427,7 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
         });
         on('[data-debug-action="set"]', 'click', async () => {
             const result = await debugSetAsset({
-                siteRoot: sandbox.siteRoot,
+                siteId: sandbox.siteId,
                 assetId: popup.querySelector('[data-debug="set-asset"]')?.value,
                 state: popup.querySelector('[data-debug="set-state"]')?.value,
                 count: popup.querySelector('[data-debug="set-count"]')?.value,

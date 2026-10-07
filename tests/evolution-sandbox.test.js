@@ -60,7 +60,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(result.createdAssets).toHaveLength(1);
         expect(lore.readEntries([siteId])[0].entry).toMatchObject({ custom: 'keep', extensions: { custom: 'keep' } });
         expect(lore.readEntries([siteId])[0].entry.content).toContain('Keep this core.');
-        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite['old ward']).toHaveLength(1);
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite[siteId]).toHaveLength(1);
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
     });
 
@@ -87,7 +87,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
 
     test('clearing causal memory preserves map occupancy, campaign time and clocks', () => {
         state.commitEvolutionSandbox(request({ type: 'map-transaction', transaction }), lore);
-        field('scheduler', 'mapEvolutionLastFiredBySite', { 'old ward': '06:00 AM, Day 2' });
+        field('scheduler', 'mapEvolutionLastFiredBySite', { [siteId]: '06:00 AM, Day 2' });
         const entry = lore.readEntries([siteId]);
         const tracker = state.getComponent('campaign', chat.chatId, 'tracker');
         const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
@@ -95,7 +95,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(lore.readEntries([siteId])).toEqual(entry);
         expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
         expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
-        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite['old ward']).toBeUndefined();
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite[siteId]).toBeUndefined();
     });
 
     test('an open generation barrier blocks deterministic sandbox edits', () => {

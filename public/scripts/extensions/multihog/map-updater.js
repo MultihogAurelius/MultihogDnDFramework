@@ -540,7 +540,7 @@ export async function runMapUpdaterPass({ isManual = false, lookback = null, bui
                 broadcastStep('finish', `Applied ${n} operation${n === 1 ? '' : 's'}.`);
                 settings.mapEvolutionThreadsBySite = appendEvolutionThreads(
                     settings.mapEvolutionThreadsBySite,
-                    loaded.context.siteRoot,
+                    loaded.context.entryId,
                     threadsFromMapTransaction(parsed.value, {
                         at: currentTime,
                         createdAssets: mapResult.createdAssets || [],

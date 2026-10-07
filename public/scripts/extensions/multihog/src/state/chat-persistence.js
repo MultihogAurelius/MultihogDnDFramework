@@ -18,8 +18,8 @@ const WORLD_TIMER_FIELDS = Object.freeze([
 const MAP_EVOLUTION_FIELDS = Object.freeze([
     'mapEvolutionLastFiredBySite', 'mapEvolutionTickScope', 'mapEvolutionTickCount',
     'mapEvolutionTickRandomize', 'mapEvolutionIntervalHoursBySite',
-    'mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite', 'mapEvolutionLastSiteRoot',
-    'mapEvolutionPendingExitRoot', 'mapEvolutionSelectedRoots',
+    'mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite', 'mapEvolutionLastSiteId',
+    'mapEvolutionSelectedSiteIds',
     'mapEvolutionWorldReportLookback', 'mapEvolutionWorldReportApplications',
 ]);
 const RELATIONSHIP_FIELDS = Object.freeze(['npcRelationshipValues', 'npcRelationshipLog']);

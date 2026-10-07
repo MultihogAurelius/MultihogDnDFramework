@@ -67,7 +67,7 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
     const state = documents.map.value;
     if (command.type === 'clear-memory') {
         const cleared = clearEvolutionHistoryForSite({ backlogBySite: state.mapEvolutionBacklogBySite,
-            threadsBySite: state.mapEvolutionThreadsBySite, reportApplicationsBySite: state.mapEvolutionWorldReportApplications }, siteRoot);
+            threadsBySite: state.mapEvolutionThreadsBySite, reportApplicationsBySite: state.mapEvolutionWorldReportApplications }, siteId);
         set('map', 'mapEvolutionBacklogBySite', cleared.backlogBySite);
         set('map', 'mapEvolutionThreadsBySite', cleared.threadsBySite);
         set('map', 'mapEvolutionWorldReportApplications', cleared.reportApplicationsBySite);
@@ -77,11 +77,11 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         uid: String(row.uid), entryId: siteId, siteRoot }, transaction: command.transaction, currentTime: timeLabel });
     if (!prepared.ok) invalid(prepared.errors?.[0]?.hint || 'Invalid sandbox map transaction.', 'MAP_TRANSACTION_INVALID', 400);
     if (!prepared.alreadyApplied) {
-        set('map', 'mapEvolutionThreadsBySite', appendEvolutionThreads(state.mapEvolutionThreadsBySite, siteRoot,
+        set('map', 'mapEvolutionThreadsBySite', appendEvolutionThreads(state.mapEvolutionThreadsBySite, siteId,
             threadsFromMapTransaction(command.transaction, { at: timeLabel, createdAssets: prepared.createdAssets || [] })));
         const summary = summarizeEvolutionDigest(siteRoot, command.transaction);
         if (summary) set('map', 'mapEvolutionBacklogBySite', appendEvolutionBacklogEntry(state.mapEvolutionBacklogBySite,
-            siteRoot, { kind: 'commit', at: timeLabel, elapsedMinutes: -1, operationId: prepared.operationId, summary }));
+            siteId, { kind: 'commit', at: timeLabel, elapsedMinutes: -1, operationId: prepared.operationId, summary }));
     }
     // Only the map payload and transaction ledger are owned; never restore a whole book or extension object.
     const patched = prepared.operations?.find(operation => operation.op === 'patch');

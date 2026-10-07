@@ -6,6 +6,7 @@ import { buildDungeonMapGraph, renderDungeonMapGraphSvg, renderDungeonMapReadabl
 import { renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml, ensureDungeonMapKindArtStyles } from '../../../dungeon-map-icons.js';
 import { serializeDungeonMapDocument, parseEditableDungeonMapJson } from '../../../dungeon-reality.js';
 import { describeEvolutionBacklog, formatEvolutionElapsedMinutes, stripEvolutionDigestSitePrefix } from '../../../map-evolution-lib.js';
+import { loadMappedEvolutionSite, runMapEvolutionPass } from '../../../map-evolution.js';
 
 export const DUNGEON_MAP_DETACHED_KEY = 'rpg_tracker_dungeon_map_detached';
 export const DUNGEON_MAP_GEOMETRY_KEY = 'rpg_tracker_geometry_dungeon_map';
@@ -441,8 +442,8 @@ function escapePopupText(value) {
 }
 
 /** Render the bounded per-site Evolution ledger without leaking material details while Reveal All is off. */
-export function renderMapEvolutionHistoryHtml(backlogBySite, siteRoot, { revealAll = false } = {}) {
-    const history = describeEvolutionBacklog(backlogBySite, siteRoot, -1, { lookback: 20 });
+export function renderMapEvolutionHistoryHtml(backlogBySite, siteId, { revealAll = false, siteRoot = '' } = {}) {
+    const history = describeEvolutionBacklog(backlogBySite, siteId, -1, { lookback: 20 });
     if (!history.entries.length) {
         return '<div class="rt-dungeon-map-evolution-empty">No Map Evolution passes have been recorded for this site.</div>';
     }
@@ -481,7 +482,7 @@ export function renderMapEvolutionHistoryHtml(backlogBySite, siteRoot, { revealA
  * @param {object} mapDocument
  * @param {{ siteLabel?: string, currentLocation?: string }} [options]
  */
-export async function openDungeonMapReadablePopup(mapDocument, { siteLabel = '', currentLocation = '' } = {}) {
+export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', siteLabel = '', currentLocation = '' } = {}) {
     const ctx = globalThis.SillyTavern?.getContext?.();
     if (!ctx?.callGenericPopup || !mapDocument) return;
     const site = siteLabel || mapDocument.site || 'Site map';
@@ -577,8 +578,8 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteLabel = '',
         }
         if (history) history.innerHTML = renderMapEvolutionHistoryHtml(
             getSettings().mapEvolutionBacklogBySite,
-            site,
-            { revealAll },
+            siteId,
+            { revealAll, siteRoot: site },
         );
         if (rawButton) {
             rawButton.disabled = !revealAll;
@@ -588,9 +589,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteLabel = '',
         if (!revealAll && currentView === 'raw') setMapView('readable');
     };
     const reloadInspectorFromLiveMap = async ({ resetRaw = true } = {}) => {
-        const fresh = typeof runtimeState.loadMappedEvolutionSiteRef === 'function'
-            ? await runtimeState.loadMappedEvolutionSiteRef(site)
-            : null;
+        const fresh = await loadMappedEvolutionSite(siteId);
         if (fresh?.document) currentDocument = fresh.document;
         if (resetRaw) rawDirty = false;
         paint();
@@ -599,9 +598,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteLabel = '',
             runtimeState.refreshTrackerViewRef();
         }
     };
-    const live = typeof runtimeState.loadMappedEvolutionSiteRef === 'function'
-        ? await runtimeState.loadMappedEvolutionSiteRef(site)
-        : null;
+    const live = await loadMappedEvolutionSite(siteId);
     if (live?.document) currentDocument = live.document;
     paint();
     popupDom.querySelector('.rt-dungeon-map-reveal-all')?.addEventListener('change', (event) => {
@@ -661,14 +658,10 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteLabel = '',
             if (runStatus) runStatus.textContent = 'Another lore or map agent is already running.';
             return;
         }
-        if (typeof runtimeState.runMapEvolutionPassRef !== 'function') {
-            if (runStatus) runStatus.textContent = 'Map Evolution is not available yet.';
-            return;
-        }
         runButton.disabled = true;
         if (runStatus) runStatus.textContent = `Running Map Evolution for ${site}…`;
         try {
-            const result = await runtimeState.runMapEvolutionPassRef({ trigger: 'manual', isManual: true, siteRoots: [site] });
+            const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: [siteId] });
             if (result?.ok) {
                 await reloadInspectorFromLiveMap();
                 const applied = Number(result.applied) || 0;
@@ -713,6 +706,7 @@ function openSceneMapDetails(scene) {
     const mapDocument = scene?.dungeonMap?.document;
     if (!mapDocument) return;
     void openDungeonMapReadablePopup(mapDocument, {
+        siteId: scene.dungeonMap?.entryId || '',
         siteLabel: scene.dungeonMap?.siteRoot || mapDocument.site || '',
         currentLocation: scene.rawLocationText || scene.resolvedPath || '',
     });

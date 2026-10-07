@@ -3100,18 +3100,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:module:runMapEvolutionPassRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "runMapEvolutionPassRef",
-      "role": "writer",
-      "feature": "Application entry: Run Map Evolution pass",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.runMapEvolutionPassRef = runMapEvolutionPass;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:module:runMapUpdaterPassRef:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3121,18 +3109,6 @@
       "feature": "Application entry: Run Map Updater pass",
       "owningController": "map-updater",
       "sourceMatch": "runtimeState.runMapUpdaterPassRef = runMapUpdaterPass;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:module:loadMappedEvolutionSiteRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "loadMappedEvolutionSiteRef",
-      "role": "writer",
-      "feature": "Application entry: Load a mapped Evolution site",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.loadMappedEvolutionSiteRef = loadMappedEvolutionSite;",
       "occurrenceIndex": 0
     },
     {
@@ -5044,18 +5020,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:runMapEvolutionPassRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "runMapEvolutionPassRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Run Map Evolution pass",
-      "owningController": "map-evolution",
-      "sourceMatch": "runMapEvolutionPassRef:",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:runMapUpdaterPassRef:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -5065,18 +5029,6 @@
       "feature": "Runtime state declarations: Run Map Updater pass",
       "owningController": "map-updater",
       "sourceMatch": "runMapUpdaterPassRef:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:loadMappedEvolutionSiteRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "loadMappedEvolutionSiteRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Load a mapped Evolution site",
-      "owningController": "map-evolution",
-      "sourceMatch": "loadMappedEvolutionSiteRef:",
       "occurrenceIndex": 0
     },
     {
@@ -5584,30 +5536,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:reloadinspectorfromlivemap:loadMappedEvolutionSiteRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "reloadInspectorFromLiveMap",
-      "symbol": "loadMappedEvolutionSiteRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Load a mapped Evolution site",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.loadMappedEvolutionSiteRef === 'function'",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:reloadinspectorfromlivemap:loadMappedEvolutionSiteRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "reloadInspectorFromLiveMap",
-      "symbol": "loadMappedEvolutionSiteRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Load a mapped Evolution site",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.loadMappedEvolutionSiteRef(site)",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:reloadinspectorfromlivemap:refreshTrackerViewRef:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
@@ -5632,30 +5560,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:opendungeonmapreadablepopup:loadMappedEvolutionSiteRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "openDungeonMapReadablePopup",
-      "symbol": "loadMappedEvolutionSiteRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Load a mapped Evolution site",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.loadMappedEvolutionSiteRef === 'function'",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:opendungeonmapreadablepopup:loadMappedEvolutionSiteRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "openDungeonMapReadablePopup",
-      "symbol": "loadMappedEvolutionSiteRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Load a mapped Evolution site",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.loadMappedEvolutionSiteRef(site)",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:opendungeonmapreadablepopup:isLoreOrMapAgentBusyRef:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
@@ -5666,30 +5570,6 @@
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef?.()) {",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:opendungeonmapreadablepopup:runMapEvolutionPassRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "openDungeonMapReadablePopup",
-      "symbol": "runMapEvolutionPassRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Run Map Evolution pass",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.runMapEvolutionPassRef !== 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:opendungeonmapreadablepopup:runMapEvolutionPassRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "openDungeonMapReadablePopup",
-      "symbol": "runMapEvolutionPassRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Run Map Evolution pass",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.runMapEvolutionPassRef({ trigger: 'manual', isManual: true, siteRoots: [site] })",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:detachdungeonmappanel:hasActiveDungeonMap:writer:0",
@@ -6553,30 +6433,6 @@
       "feature": "Map Evolution panel: Map Evolution tick settings UI callback",
       "owningController": "map-evolution",
       "sourceMatch": "runtimeState.applyMapEvolutionTickSettingsToUiRef(s)",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:runMapEvolutionPassRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "runMapEvolutionPassRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Run Map Evolution pass",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.runMapEvolutionPassRef === 'function'",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:runMapEvolutionPassRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "runMapEvolutionPassRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Run Map Evolution pass",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.runMapEvolutionPassRef({ trigger: 'manual', isManual: true })",
       "occurrenceIndex": 1
     },
     {

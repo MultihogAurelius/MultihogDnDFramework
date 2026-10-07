@@ -1333,7 +1333,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapEvolutionTickRandomize: true,
 
-        mapEvolutionSelectedRoots: [],
+        mapEvolutionSelectedSiteIds: [],
 
         mapEvolutionSystemPrompt: DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT,
 
@@ -1343,12 +1343,8 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapEvolutionThreadsBySite: {},
 
-        mapEvolutionLastSiteRoot: "",
-
         // Server-owned immutable map identity for departure evolution.
         mapEvolutionLastSiteId: "",
-
-        mapEvolutionPendingExitRoot: "",
 
         mapEvolutionWorldReportLookback: 5,
 

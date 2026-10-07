@@ -20,7 +20,7 @@ import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
 import { runRouterPass, rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, persistLorebookScopeState } from './router.js';
 import { isMapUpdaterRunning, runMapUpdaterPass, stopMapUpdaterPass } from './map-updater.js';
-import { isMapEvolutionRunning, listMappedEvolutionSites, loadMappedEvolutionSite, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
+import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
 import { appStateClient } from '../../app-state-client.js';
@@ -360,12 +360,12 @@ async function persistPanelBackgroundField(key) {
 async function persistMapEvolutionSelectedRootsFromUi() {
     const roots = [];
     $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
-        const root = String($(this).attr('data-site-root') || '').trim();
+        const root = String($(this).attr('data-site-id') || '').trim();
         if (root) roots.push(root);
     });
     const settings = getSettings();
-    settings.mapEvolutionSelectedRoots = roots;
-    return await persistMapAgentFields(['mapEvolutionSelectedRoots']) ? roots : null;
+    settings.mapEvolutionSelectedSiteIds = roots;
+    return await persistMapAgentFields(['mapEvolutionSelectedSiteIds']) ? roots : null;
 }
 
 function persistMapEvolutionIntervalOverrideFromUi(siteRoot, rawValue) {
@@ -410,9 +410,9 @@ async function refreshMapEvolutionSelectedList() {
         return;
     }
     $('#rpg_map_evolution_site_list_header').show();
-    const selected = new Set((getSettings().mapEvolutionSelectedRoots || []).map(root => String(root || '').trim().toLowerCase()));
+    const selected = new Set((getSettings().mapEvolutionSelectedSiteIds || []).map(root => String(root || '').trim().toLowerCase()));
     const settings = getSettings();
-    const currentRoot = sites.find(site => site.current)?.siteRoot || '';
+    const currentRoot = sites.find(site => site.current)?.entryId || '';
     const inheritedFor = evolutionIntervalHoursForSettings({
         ...settings,
         mapEvolutionIntervalHoursBySite: {},
@@ -420,11 +420,11 @@ async function refreshMapEvolutionSelectedList() {
     const overrides = settings.mapEvolutionIntervalHoursBySite || {};
     for (const site of sites) {
         const $input = $('<input type="checkbox">')
-            .attr('data-site-root', site.siteRoot)
-            .prop('checked', selected.has(String(site.siteRoot || '').trim().toLowerCase()));
+            .attr('data-site-id', site.entryId)
+            .prop('checked', selected.has(String(site.entryId || '').trim().toLowerCase()));
         const label = site.current ? `${site.siteRoot} (current)` : site.siteRoot;
-        const inherited = inheritedFor(site.siteRoot);
-        const overrideHours = getSiteEvolutionIntervalOverride(overrides, site.siteRoot);
+        const inherited = inheritedFor(site.entryId);
+        const overrideHours = getSiteEvolutionIntervalOverride(overrides, site.entryId);
         const hasOverride = overrideHours != null;
         const inheritText = inherited === 0
             ? (site.current ? 'Automatic: skip (current map)' : 'Automatic: skip (other maps)')
@@ -437,7 +437,7 @@ async function refreshMapEvolutionSelectedList() {
         }).text(hasOverride ? `Override · was ${formatMapEvolutionCadence(inherited)}` : inheritText);
         const $hours = $('<input type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole">')
             .attr({
-                'data-site-root': site.siteRoot,
+                'data-site-id': site.entryId,
                 min: '0',
                 max: '168',
                 placeholder: '—',
@@ -448,7 +448,7 @@ async function refreshMapEvolutionSelectedList() {
             .css({ width: '56px', minWidth: '56px', fontSize: '0.85em', textAlign: 'center', boxSizing: 'border-box' })
             .val(hasOverride ? String(overrideHours) : '');
         $hours.on('change', function () {
-            persistMapEvolutionIntervalOverrideFromUi(site.siteRoot, String($(this).val() || ''));
+            persistMapEvolutionIntervalOverrideFromUi(site.entryId, String($(this).val() || ''));
             void refreshMapEvolutionSelectedList();
         });
         const $row = $('<div>').css({
@@ -495,7 +495,7 @@ function currentMemoMinutes() {
 
 function updateMapEvolutionScheduleDisplay(currentRoot = '') {
     const s = getSettings();
-    const root = currentRoot || s.mapEvolutionLastSiteRoot || '';
+    const root = currentRoot || s.mapEvolutionLastSiteId || '';
     const schedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
         intervalHours: s.mapEvolutionIntervalHours,
         currentMinutes: currentMemoMinutes(),
@@ -528,9 +528,7 @@ runtimeState.refreshTrackerViewRef = () => {
     updateMapEvolutionScheduleDisplay();
 };
 runtimeState.applyMapEvolutionTickSettingsToUiRef = applyMapEvolutionTickSettingsToUi;
-runtimeState.runMapEvolutionPassRef = runMapEvolutionPass;
 runtimeState.runMapUpdaterPassRef = runMapUpdaterPass;
-runtimeState.loadMappedEvolutionSiteRef = loadMappedEvolutionSite;
 runtimeState.isLoreOrMapAgentBusyRef = () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning();
 
 function applyMapRuntimeConnectionSettingsToUi(settings) {
@@ -4303,7 +4301,7 @@ export const multihogReady = (async function init() {
                 return;
             }
             $('#rpg_map_evolution_selected_list input[type="checkbox"]').each(function () {
-                $(this).prop('checked', String($(this).attr('data-site-root') || '') === current.siteRoot);
+                $(this).prop('checked', String($(this).attr('data-site-id') || '') === current.entryId);
             });
             void persistMapEvolutionSelectedRootsFromUi();
         });
@@ -4319,7 +4317,7 @@ export const multihogReady = (async function init() {
                 return;
             }
             toastr['info']('Starting Map Evolution pass...');
-            const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteRoots: roots });
+            const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: roots });
             notifyMapEvolutionPassResult(result);
             updateMapEvolutionScheduleDisplay();
         });
@@ -4331,7 +4329,7 @@ export const multihogReady = (async function init() {
             } catch (error) {
                 console.warn('[RPG Tracker] Failed to list mapped sites for Evolution override:', error);
             }
-            const currentRoot = listed.find(site => site.current)?.siteRoot || s.mapEvolutionLastSiteRoot || '';
+            const currentRoot = listed.find(site => site.current)?.entryId || s.mapEvolutionLastSiteId || '';
             const hoursFor = evolutionIntervalHoursForSettings(s, currentRoot);
             const schedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
                 intervalHours: s.mapEvolutionIntervalHours,
@@ -4367,16 +4365,15 @@ export const multihogReady = (async function init() {
                 return;
             }
 
-            let roots = [...Object.keys(s.mapEvolutionLastFiredBySite || {}), ...listed.map(site => site.siteRoot)];
-            if (!roots.length) {
+            if (!listed.length) {
                 toastr.warning('No mapped sites to schedule.', 'Map Evolution');
                 return;
             }
             let stamps = {};
-            for (const root of roots) {
-                const hours = hoursFor(root);
+            for (const site of listed) {
+                const hours = hoursFor(site.entryId);
                 if (!hours || hours <= 0) continue;
-                stamps = stampEvolutionLastFired(stamps, [root], formatInWorldTime(parsedNextMins - hours * 60));
+                stamps = stampEvolutionLastFired(stamps, [site.entryId], formatInWorldTime(parsedNextMins - hours * 60));
             }
             if (!Object.keys(stamps).length) {
                 toastr.warning('Every mapped site is set to never auto-tick.', 'Map Evolution');

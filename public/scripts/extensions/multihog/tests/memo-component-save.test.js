@@ -576,10 +576,10 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();
         settings.mapUpdaterEnabled = false;
-        settings.mapEvolutionSelectedRoots = ['Old Ward'];
+        settings.mapEvolutionSelectedSiteIds = ['Old Ward'];
         settings.mapEvolutionLastFiredBySite = { 'Old Ward': 'Day 2, 08:00' };
         await saveSettingsFieldsDebounced([
-            'mapUpdaterEnabled', 'mapEvolutionSelectedRoots', 'mapEvolutionLastFiredBySite',
+            'mapUpdaterEnabled', 'mapEvolutionSelectedSiteIds', 'mapEvolutionLastFiredBySite',
         ], 0);
         const commits = requests.filter(request => request.url.endsWith('/commit'));
         expect(commits).toHaveLength(3);
@@ -593,7 +593,7 @@ describe('tracker-only memo persistence', () => {
             url: '/api/multihog/campaign/commit',
             body: expect.objectContaining({
                 chatId: 'chat-uuid', component: 'map',
-                operations: [{ type: 'set', path: 'mapEvolutionSelectedRoots', value: ['Old Ward'] }],
+                operations: [{ type: 'set', path: 'mapEvolutionSelectedSiteIds', value: ['Old Ward'] }],
             }),
         }));
         expect(commits).toContainEqual(expect.objectContaining({

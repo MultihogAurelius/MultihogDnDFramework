@@ -75,8 +75,8 @@ function mappedSites(lore, scopeId) {
     return sites;
 }
 
-function lastMinutes(lastFiredBySite, siteRoot) {
-    const label = asObject(lastFiredBySite)[normalizeDungeonLabel(siteRoot)];
+function lastMinutes(lastFiredBySite, siteId) {
+    const label = asObject(lastFiredBySite)[siteId];
     const parsed = parseInWorldTime(label);
     return Number.isFinite(parsed) ? parsed : -1;
 }
@@ -127,8 +127,8 @@ function promptFor(site, settings, messages, currentLocation, currentTime, lastL
         site, trigger: manual ? 'manual' : trigger, worldReports: reports, digest,
         bubble, currentLocation, partyIsHere,
         onSitePreset: settings.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic',
-        timeWindow, backlog: describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, site.siteRoot, timeWindow.elapsedMinutes),
-        threads: describeEvolutionThreads(settings.mapEvolutionThreadsBySite, site.siteRoot),
+        timeWindow, backlog: describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, site.entryId, timeWindow.elapsedMinutes),
+        threads: describeEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId),
         directInstruction: manual?.instruction || '',
         recentStory: formatMapEvolutionRecentStory(messages, settings, manual?.lookback),
     } };
@@ -177,12 +177,12 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     }
     const currentRoot = pickActiveSiteForLocation(sites, currentLocation)?.siteRoot || '';
     let fired = asObject(settings.mapEvolutionLastFiredBySite);
-    const intervalHoursFor = evolutionIntervalHoursForSettings(settings, currentRoot);
+    const intervalHoursFor = evolutionIntervalHoursForSettings(settings, pickActiveSiteForLocation(sites, currentLocation)?.entryId || '');
     const selection = manual ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
         scope: settings.mapEvolutionTickScope,
         count: settings.mapEvolutionTickCount,
         randomize: settings.mapEvolutionTickRandomize !== false,
-        selectedRoots: settings.mapEvolutionSelectedRoots,
+        selectedSiteIds: settings.mapEvolutionSelectedSiteIds,
         currentRoot,
         currentMinutes,
         intervalHoursFor,
@@ -193,7 +193,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const currentSiteId = pickActiveSiteForLocation(sites, currentLocation)?.entryId || '';
     const departure = !manual && settings.mapEvolutionLastSiteId && settings.mapEvolutionLastSiteId !== currentSiteId
         ? sites.find(site => site.entryId === settings.mapEvolutionLastSiteId) : null;
-    const exitSite = departure && lastMinutes(fired, departure.siteRoot) !== currentMinutes ? departure : null;
+    const exitSite = departure && lastMinutes(fired, departure.entryId) !== currentMinutes ? departure : null;
     if (!manual) {
         if (exitSite && !selection.due.some(site => site.entryId === exitSite.entryId)) selection.due.unshift(exitSite);
         selection.baseline = selection.baseline.filter(site => !selection.due.some(due => due.entryId === site.entryId));
@@ -202,7 +202,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         }
     }
     if (selection.baseline.length) {
-        fired = stampEvolutionLastFired(fired, selection.baseline.map(site => site.siteRoot), currentTime);
+        fired = stampEvolutionLastFired(fired, selection.baseline.map(site => site.entryId), currentTime);
         stateOperations.push({ type: 'set', path: 'mapEvolutionLastFiredBySite', value: fired });
     }
     if (!selection.due.length) {
@@ -218,9 +218,9 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const digest = [];
     try {
         for (const site of selection.due) {
-            const key = normalizeDungeonLabel(site.siteRoot);
+            const key = site.entryId;
             const lastLabel = fired[key] || '';
-            const pressures = manual?.instruction ? [] : pendingEvolutionReports(reports, settings, site.siteRoot);
+            const pressures = manual?.instruction ? [] : pendingEvolutionReports(reports, settings, site);
             const trigger = site.entryId === exitSite?.entryId ? 'site_exit' : 'interval';
             const prompt = promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, pressures, digest.join('\n'), trigger);
             const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
@@ -250,8 +250,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             loreOperations.push(...(committed.operations || []));
             Object.assign(expectedBookRevisions, committed.expectedBookRevisions || {});
             const elapsed = describeEvolutionTimeWindow(lastLabel, currentTime).elapsedMinutes;
-            fired = stampEvolutionLastFired(fired, [site.siteRoot], currentTime);
-            const backlog = appendEvolutionBacklogEntry(settings.mapEvolutionBacklogBySite, site.siteRoot, {
+            fired = stampEvolutionLastFired(fired, [site.entryId], currentTime);
+            const backlog = appendEvolutionBacklogEntry(settings.mapEvolutionBacklogBySite, site.entryId, {
                 kind: isEvolutionNoop(transaction) ? 'quiet' : 'commit', at: currentTime,
                 elapsedMinutes: elapsed, operationId: committed.operationId || '',
                 summary: summarizeEvolutionDigest(site.siteRoot, transaction)
@@ -261,13 +261,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             const siteDigest = summarizeEvolutionDigest(site.siteRoot, transaction);
             if (siteDigest) digest.push(siteDigest);
             if (!isEvolutionNoop(transaction) && !committed.alreadyApplied) {
-                settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.siteRoot,
+                settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId,
                     threadsFromMapTransaction(transaction, { at: currentTime, createdAssets: committed.createdAssets || [] }));
             }
-            const compressed = await compressEvolutionThreads({ settings, siteRoot: site.siteRoot, request,
+            const compressed = await compressEvolutionThreads({ settings, siteRoot: site.siteRoot, siteId: site.entryId, request,
                 collectText: input => collectText(provider, input) });
             if (compressed) settings.mapEvolutionThreadsBySite = compressed;
-            settings.mapEvolutionWorldReportApplications = stampEvolutionReports(settings, site.siteRoot, rawOutcomes, pressures,
+            settings.mapEvolutionWorldReportApplications = stampEvolutionReports(settings, site.entryId, rawOutcomes, pressures,
                 { noop: isEvolutionNoop(transaction), digest: siteDigest, currentTime });
             stateOperations.push(
                 { type: 'set', path: 'mapEvolutionLastFiredBySite', value: fired },

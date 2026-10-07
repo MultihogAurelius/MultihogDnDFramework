@@ -58,6 +58,10 @@ describe('immutable-scope map context', () => {
         const deletion = source.slice(source.indexOf('export async function deleteDungeonMapFromLocationEntry'), source.indexOf('export async function captureRouterLoreState'));
         expect(deletion).toContain('isCompactLorebookId(raw)');
         expect(deletion).toContain('loadScopedLorebookSnapshots()');
+        expect(deletion).toContain("commitEvolutionSandboxCommand({ type: 'detach-map' }");
+        expect(deletion).toContain('signal.aborted');
+        expect(deletion).not.toContain('saveWorldInfoSnapshot(');
+        expect(deletion).not.toContain('persistMapEvolutionState(');
         expect(deletion).not.toContain("indexOf('::')");
         expect(source).toContain('expectedRevision: target.revision');
         expect(source).toContain('target.chatId !== getRouterChatId()');

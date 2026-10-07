@@ -1,6 +1,7 @@
 import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime, replaceMemoCurrentTime }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
-import { extractDungeonMapSection, parseDungeonMapDocument, DUNGEON_MAP_OPERATION_IDS_KEY }
+import { extractDungeonMapSection, stripDungeonMapSection, parseDungeonMapDocument,
+    DUNGEON_MAP_EXTENSION_KEY, DUNGEON_MAP_OPERATION_IDS_KEY }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { appendEvolutionBacklogEntry, appendEvolutionThreads, clearEvolutionHistoryForSite,
     summarizeEvolutionDigest, threadsFromMapTransaction }
@@ -47,7 +48,7 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         set('tracker', 'currentMemo', replaceMemoCurrentTime(memo, formatted));
         return { componentWrites: writes, result: { timeLabel: formatted, minutes } };
     }
-    if (!['map-transaction', 'clear-memory'].includes(command.type)) invalid('Unknown Testing Ground command.');
+    if (!['map-transaction', 'clear-memory', 'detach-map'].includes(command.type)) invalid('Unknown map command.');
     if (Object.keys(command).some(key => !['type', ...(command.type === 'map-transaction' ? ['transaction'] : [])].includes(key))) {
         invalid('Unexpected Testing Ground command field.');
     }
@@ -61,10 +62,29 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         WHERE e.public_id = ? AND s.scope_id = ?`).get(siteId, scopeId);
     if (!row) invalid('The mapped entry is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
     if (Number(row.revision) !== expectedBookRevision) invalid('The mapped book changed. Reload before editing.', 'REVISION_CONFLICT', 409);
+    const state = documents.map.value;
+    if (command.type === 'detach-map') {
+        if (!extractDungeonMapSection(row.content)) invalid('The selected entry has no map.', 'MAP_CONTEXT_CHANGED', 409);
+        for (const [component, fields] of Object.entries({ map: ['mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite',
+            'mapEvolutionWorldReportApplications'], scheduler: ['mapEvolutionLastFiredBySite', 'mapEvolutionIntervalHoursBySite'] })) {
+            for (const path of fields) {
+                const value = { ...(documents[component].value[path] || {}) };
+                delete value[siteId];
+                set(component, path, value);
+            }
+        }
+        set('map', 'mapEvolutionSelectedSiteIds', (state.mapEvolutionSelectedSiteIds || []).filter(id => id !== siteId));
+        if (documents.scheduler.value.mapEvolutionLastSiteId === siteId) set('scheduler', 'mapEvolutionLastSiteId', '');
+        return { componentWrites: writes, loreWrite: { scopeId, expectedBookRevisions: { [row.name]: expectedBookRevision },
+            expectedScopeRevision: lore.getScopeState(scopeId).revision, operations: [
+                { op: 'replace', id: siteId, content: stripDungeonMapSection(row.content) },
+                { op: 'patch', id: siteId, disabled: false,
+                    removeExtensions: [DUNGEON_MAP_EXTENSION_KEY, DUNGEON_MAP_OPERATION_IDS_KEY] },
+            ] }, result: { entryId: siteId, bookName: row.name, mapRemoved: true } };
+    }
     const parsed = parseDungeonMapDocument(extractDungeonMapSection(row.content));
     if (!parsed.document) invalid('The selected entry has no valid map.', 'MAP_CONTEXT_CHANGED', 409);
     const siteRoot = parsed.document.site;
-    const state = documents.map.value;
     if (command.type === 'clear-memory') {
         const cleared = clearEvolutionHistoryForSite({ backlogBySite: state.mapEvolutionBacklogBySite,
             threadsBySite: state.mapEvolutionThreadsBySite, reportApplicationsBySite: state.mapEvolutionWorldReportApplications }, siteId);

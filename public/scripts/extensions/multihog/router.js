@@ -4,7 +4,8 @@ import { getRequestHeaders } from '../../../script.js';
 import { extractCurrentTimeStr, cleanMessageContent, parseInWorldTime, formatInWorldTime, findNthUserMessageStartIdx, formatAgentChatLogFromIndex, sanitizeLorebookRecordContent, parseJsonWithColorRepair } from './memo-processor.js';
 import { recordSchedulerEvent } from './swipe-scheduler-debug.js';
 import { runtimeState } from './src/app/runtime-state.js';
-import { saveCampaignFields } from './src/state/sqlite-state-store.js';
+import { saveCampaignFields, commitEvolutionSandboxCommand } from './src/state/sqlite-state-store.js';
+import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import {
     commitLorebookScopeState,
     listLorebookHistory,
@@ -33,7 +34,6 @@ import {
     applyDungeonMapTransaction,
     attachDungeonMapToLocationEntry,
     applyMappedSiteLocationCore,
-    detachDungeonMapFromLocationEntry,
     dungeonLabelsMatch,
     dungeonSiteRootsMatch,
     normalizeDungeonLabel,
@@ -53,7 +53,6 @@ import {
     DUNGEON_MAP_OPERATION_IDS_KEY,
 } from './dungeon-reality.js';
 import { buildHostedPeerSitePath, ensureHostCoreMirror, MAX_HOSTED_MAP_DEPTH, promoteHostedPeerAsset, reparentHostedLocationEntries, stampHostedPeerDocument } from './map-hosting.js';
-import { clearEvolutionHistoryForSite, setSiteEvolutionIntervalOverride } from './map-evolution-lib.js';
 import {
     buildWorldProgressionLocationDossiers,
     normalizeWorldReportMetadata,
@@ -778,58 +777,28 @@ export async function locationRootExists(siteRoot) {
 export async function deleteDungeonMapFromLocationEntry(id) {
     const raw = String(id || '');
     if (!isCompactLorebookId(raw)) return { ok: false, error: 'An immutable lorebook entry id is required.' };
-    const ctx = SillyTavern.getContext();
-    const books = await loadScopedLorebookSnapshots();
-    const row = resolveLorebookEntry(raw, books, { allowLabel: false });
-    if (!row) return { ok: false, error: 'Location entry was not found in this campaign.' };
-    const { bookName, entry: rootEntry } = row;
-    const bookData = books[bookName];
-    if (!rootEntry) return { ok: false, error: 'Location entry was not found.' };
-    if (!getDungeonMapAttachment(rootEntry)) return { ok: false, error: 'That Location has no private map.' };
-
-    const siteRoot = String(rootEntry.comment || '').trim();
-    if (!detachDungeonMapFromLocationEntry(rootEntry)) {
-        return { ok: false, error: 'Could not remove the private map.' };
-    }
-    rootEntry.disable = false;
-
-    await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Dungeon map removal');
-
-    const settings = getSettings();
-    const siteKey = raw;
-    const cleared = clearEvolutionHistoryForSite({
-        backlogBySite: settings.mapEvolutionBacklogBySite,
-        threadsBySite: settings.mapEvolutionThreadsBySite,
-        reportApplicationsBySite: settings.mapEvolutionWorldReportApplications,
-    }, raw);
-    if (cleared.cleared) {
-        settings.mapEvolutionBacklogBySite = cleared.backlogBySite;
-        settings.mapEvolutionThreadsBySite = cleared.threadsBySite;
-        settings.mapEvolutionWorldReportApplications = cleared.reportApplicationsBySite;
-    }
-    if (siteKey) {
-        settings.mapEvolutionIntervalHoursBySite = setSiteEvolutionIntervalOverride(
-            settings.mapEvolutionIntervalHoursBySite,
-            raw,
-            null,
-        );
-        if (settings.mapEvolutionLastFiredBySite && typeof settings.mapEvolutionLastFiredBySite === 'object') {
-            delete settings.mapEvolutionLastFiredBySite[siteKey];
+    const identity = getChatIdentity(), signal = getChatViewSignal();
+    if (identity.state !== 'loaded') return { ok: false, error: 'Load a campaign before removing its map.' };
+    try {
+        const books = await loadScopedLorebookSnapshots();
+        if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return { ok: false, detached: true };
+        const row = resolveLorebookEntry(raw, books, { allowLabel: false });
+        if (!row || !extractDungeonMapSection(row.entry?.content)) return { ok: false, error: 'The scoped location has no private map.' };
+        const target = lorebookSnapshotTargets.get(books[row.bookName]);
+        if (target?.chatId !== identity.chatId || !(target.revision > 0)) {
+            return { ok: false, error: 'Reload the map before removing it.' };
         }
-        if (settings.mapEvolutionLastSiteId === siteKey) settings.mapEvolutionLastSiteId = '';
-        if (Array.isArray(settings.mapEvolutionSelectedSiteIds)) {
-            settings.mapEvolutionSelectedSiteIds = settings.mapEvolutionSelectedSiteIds.filter(
-                id => id !== siteKey,
-            );
+        const result = await commitEvolutionSandboxCommand({ type: 'detach-map' },
+            { chatId: identity.chatId, siteId: raw, expectedBookRevision: target.revision });
+        if (!result.ok || result.detached || signal.aborted || getChatIdentity().chatId !== identity.chatId) {
+            return { ...result, ok: false };
         }
-    }
-    persistMapEvolutionState();
-
-    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-    return { ok: true, bookName, entryId: raw, siteRoot };
+        document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
+        return result;
+    } catch (error) { return { ok: false, error: error.message || 'Map removal failed.' }; }
 }
 
-/** Captures the complete current campaign state for lossless redo. */
+/** List bounded database-owned lore changes; no browser snapshot is captured. */
 export async function captureRouterLoreState() {
     return listLorebookHistory(ensureLorebookScopeId());
 }

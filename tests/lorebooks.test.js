@@ -206,6 +206,25 @@ describe('SQLite lorebook repository', () => {
         expect(repository.readEntries([id])[0].entry.content).not.toContain('Must roll back.');
     });
 
+    test('patch removes only requested extension keys, preserves stable IDs and rolls back malformed removals', () => {
+        const book = bookWithEntry('Sera', 'Original');
+        book.entries[0].extensions = { ...book.entries[0].extensions, removeMe: { old: true }, keepMe: { retained: true } };
+        repository.replaceBook('Notes', book, { scopeId: 'scope-a' });
+        const id = stableId(repository.getBook('Notes').entries[0]);
+        for (const removeExtensions of ['removeMe', [null], Array(33).fill('removeMe')]) {
+            expect(() => repository.commitEntries({ scopeId: 'scope-a', mutationId: `bad-${JSON.stringify(removeExtensions)}`,
+                operations: [{ op: 'append', id, content: 'Must roll back.' }, { op: 'patch', id, removeExtensions }] })).toThrow();
+            expect(repository.readEntries([id])[0].entry.content).toBe('Original');
+        }
+        repository.commitEntries({ scopeId: 'scope-a', mutationId: 'remove-key', operations: [{ op: 'patch', id,
+            removeExtensions: ['removeMe', 'multihogStableId'], disabled: false }] });
+        const entry = repository.readEntries([id])[0].entry;
+        expect(entry.extensions).not.toHaveProperty('removeMe');
+        expect(entry).toMatchObject({ disable: false, extensions: { multihogStableId: id, keepMe: { retained: true } } });
+        repository.undoHistory('scope-a');
+        expect(repository.readEntries([id])[0].entry.extensions.removeMe).toEqual({ old: true });
+    });
+
     test('stores bounded affected-row change sets and restores them with undo and redo', () => {
         repository.replaceBook('Campaign_NPCs', bookWithEntry('Sera', 'Original'), { scopeId: 'scope-a' });
         const id = stableId(repository.getBook('Campaign_NPCs').entries[0]);

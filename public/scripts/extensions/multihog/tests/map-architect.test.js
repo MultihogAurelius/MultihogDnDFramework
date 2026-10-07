@@ -226,7 +226,7 @@ describe('Map Architect component', () => {
         expect(router).toContain('export async function locationRootExists');
         expect(router).toContain('locationKeysForNewRoot');
         expect(router).toContain('requireNew');
-        expect(router).toContain('detachDungeonMapFromLocationEntry');
+        expect(router).toContain("commitEvolutionSandboxCommand({ type: 'detach-map' }");
         expect(architect).toContain('mapArchitectConnectionSource');
         expect(architect).not.toContain('mapRuntimeConnectionSource');
         expect(architect).toContain("{ jsonSchema: MAP_ARCHITECT_TOPOLOGY_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Topology', callerId: 'map-architect-topology', scope: 'campaign' }");

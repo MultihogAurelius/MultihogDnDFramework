@@ -103,6 +103,58 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
             mutationId: 'open-turn', userMessage: { is_user: true, mes: 'Wait.' } });
         expect(() => state.commitEvolutionSandbox(request({ type: 'advance-time', minutes: 60 }), lore))
             .toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
+        expect(() => state.commitEvolutionSandbox(request({ type: 'detach-map' }, 'detach-open-turn'), lore))
+            .toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
+    });
+
+    test('map removal atomically cleans only its ID-owned state and retains unrelated lore and metadata', () => {
+        state.commitEvolutionSandbox(request({ type: 'map-transaction', transaction }), lore);
+        field('map', 'mapEvolutionSelectedSiteIds', [siteId, 'LOC:900']);
+        field('map', 'mapEvolutionWorldReportApplications', { [siteId]: { report: 'used' }, 'LOC:900': { report: 'keep' } });
+        field('scheduler', 'mapEvolutionLastFiredBySite', { [siteId]: '06:00 AM, Day 2', 'LOC:900': 'Keep clock' });
+        field('scheduler', 'mapEvolutionIntervalHoursBySite', { [siteId]: 4, 'LOC:900': 8 });
+        field('scheduler', 'mapEvolutionLastSiteId', siteId);
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'obsolete-attachment', operations: [{ op: 'patch', id: siteId,
+            disabled: true, extensions: { multihogDungeonMap: { obsolete: true } } }] });
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const input = request({ type: 'detach-map' }, 'remove-map');
+        const beforeBook = lore.getBook('Human atlas');
+        const beforeMap = state.getComponent('campaign', chat.chatId, 'map');
+        const beforeScheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        state.testHooks.beforeCommit = () => { throw new Error('detach fault'); };
+        expect(() => state.commitEvolutionSandbox(input, lore)).toThrow('detach fault');
+        delete state.testHooks.beforeCommit;
+        expect(lore.getBook('Human atlas')).toEqual(beforeBook);
+        expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(beforeMap);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(beforeScheduler);
+        const result = state.commitEvolutionSandbox(input, lore);
+        expect(result).toMatchObject({ ok: true, mapRemoved: true, entryId: siteId, affectedIds: [siteId] });
+        expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
+        const entry = lore.readEntries([siteId])[0].entry;
+        expect(entry.content).toContain('Keep this core.');
+        expect(entry.content).not.toContain('[MAP]');
+        expect(entry).toMatchObject({ custom: 'keep', disable: false, extensions: { custom: 'keep', multihogStableId: siteId } });
+        expect(entry.extensions).not.toHaveProperty('multihogDungeonMap');
+        expect(entry.extensions).not.toHaveProperty('multihogDungeonMapOperationIds');
+        expect(state.getComponent('campaign', chat.chatId, 'map').value).toMatchObject({ mapEvolutionSelectedSiteIds: ['LOC:900'],
+            mapEvolutionBacklogBySite: {}, mapEvolutionThreadsBySite: {}, mapEvolutionWorldReportApplications: { 'LOC:900': { report: 'keep' } } });
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value).toMatchObject({ mapEvolutionLastSiteId: '',
+            mapEvolutionLastFiredBySite: { 'LOC:900': 'Keep clock' }, mapEvolutionIntervalHoursBySite: { 'LOC:900': 8 } });
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+    });
+
+    test('map removal rejects stale book/component targets and can clean up malformed map JSON', () => {
+        const stale = request({ type: 'detach-map' });
+        field('map', 'mapEvolutionSelectedSiteIds', [siteId]);
+        expect(() => state.commitEvolutionSandbox(stale, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        const fresh = request({ type: 'detach-map' });
+        expect(() => state.commitEvolutionSandbox({ ...fresh, expectedBookRevision: 999 }, lore)).toThrow();
+        expect(() => state.commitEvolutionSandbox({ ...fresh, siteId: 'LOC:999' }, lore)).toThrow();
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'malformed-map', operations: [{ op: 'replace', id: siteId,
+            content: '[CORE]\nPreserve malformed-map notes.\n[/CORE]\n[MAP]\ninvalid json\n[/MAP]' }] });
+        state.commitEvolutionSandbox(request({ type: 'detach-map' }, 'detach-malformed'), lore);
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('Preserve malformed-map notes.');
+        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('[MAP]');
     });
 
     test('malformed or snapshot-shaped commands do not enter the recovery chain', () => {
@@ -114,14 +166,15 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
     });
 
-    test('acknowledged map and memory recover together from a verified base plus redo', async () => {
+    test.each(['map-transaction', 'detach-map'])('acknowledged %s and memory recover together from a verified base plus redo', async type => {
         await maintainRecoveryBases(chats);
-        const input = request({ type: 'map-transaction', transaction });
+        const input = request(type === 'map-transaction' ? { type, transaction } : { type });
         const result = state.commitEvolutionSandbox(input, lore);
         const expected = state.getComponent('campaign', chat.chatId, 'map');
+        const expectedEntry = lore.readEntries([siteId]);
         close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'deliberately corrupt primary');
         recoverUserStateDatabase({ root }); open();
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('Raven');
+        expect(lore.readEntries([siteId])).toEqual(expectedEntry);
         expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(expected);
         expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
         expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');

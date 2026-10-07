@@ -818,12 +818,23 @@ export class LorebookRepository {
                         this.database.prepare(`UPDATE entries SET label = ?, normalized_label = ?, category = ?,
                             revision = revision + 1, updated_at = ? WHERE id = ?`)
                             .run(label, normalize(label), category, now, row.id);
-                        if (operation.extensions !== undefined) {
-                            if (!operation.extensions || typeof operation.extensions !== 'object' || Array.isArray(operation.extensions)) {
+                        if (operation.extensions !== undefined || operation.removeExtensions !== undefined || operation.disabled !== undefined) {
+                            if (operation.extensions !== undefined && (!operation.extensions
+                                || typeof operation.extensions !== 'object' || Array.isArray(operation.extensions))) {
                                 throw new TypeError('Entry extensions must be an object.');
+                            }
+                            if (operation.removeExtensions !== undefined && (!Array.isArray(operation.removeExtensions)
+                                || operation.removeExtensions.length > 32 || operation.removeExtensions.some(key =>
+                                    typeof key !== 'string' || !key || key.length > 128))) {
+                                throw new TypeError('Removed extension keys must be a bounded string list.');
+                            }
+                            if (operation.disabled !== undefined && typeof operation.disabled !== 'boolean') {
+                                throw new TypeError('Entry disabled must be a boolean.');
                             }
                             const extra = parseExtra(row);
                             extra.extensions = { ...(extra.extensions || {}), ...operation.extensions };
+                            for (const key of operation.removeExtensions || []) delete extra.extensions[key];
+                            if (operation.disabled !== undefined) extra.disable = operation.disabled;
                             this.database.prepare('UPDATE entries SET extra_json = ? WHERE id = ?')
                                 .run(json(withStableId(extra, row.public_id)), row.id);
                         }

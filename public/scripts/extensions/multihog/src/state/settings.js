@@ -7,6 +7,7 @@
 
 import { bindGetSettings } from './settings-ref.js';
 import { getRuntimeSettings } from './sqlite-state-store.js';
+import { resolveBarBackground } from '../features/bar-colors.js';
 
 export function getSettings() {
     return getRuntimeSettings();
@@ -15,20 +16,7 @@ export function getSettings() {
 export function getBarBackground(barId, defaultBackground, pct = null) {
     if (!barId) return defaultBackground;
     const cfg = getSettings().barColors?.[barId];
-    if (!cfg) {
-        const isHP = barId.endsWith(':HP') || barId.includes(':HPBAR');
-        if (isHP && pct !== null && (defaultBackground === '#00ffaa' || defaultBackground == null)) {
-            return pct > 60 ? '#00ffaa' : pct > 30 ? '#ffaa00' : '#ff5555';
-        }
-        return defaultBackground;
-    }
-    if (typeof cfg === 'string') return cfg;
-    if (cfg.mode === 'gradient') return `linear-gradient(90deg, ${cfg.color}, ${cfg.color2 || cfg.color})`;
-    if (cfg.mode === 'dynamic') {
-        const value = pct === null ? 100 : pct;
-        return value > 60 ? '#00ffaa' : value > 30 ? '#ffaa00' : '#ff5555';
-    }
-    return cfg.color;
+    return resolveBarBackground(cfg, defaultBackground, pct, barId);
 }
 
 export function getBarShowAsPercentage(barId) {

@@ -1,9 +1,12 @@
 import { getSettings } from './state-manager.js';
 import { sendStateRequest } from './llm-client.js';
-import { refreshRenderedView, applyTrackerThemeToDom } from './src/app/runtime-bridge.js';
+import { applyTrackerThemeToDom } from './src/app/runtime-bridge.js';
 import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { createBarColorController } from './src/features/bar-color-controller.js';
+import { resolveBarBackground } from './src/features/bar-colors.js';
 
 let themeUndoStack = [];
+let closeActiveRecolor;
 
 function persistThemeFields(keys) {
     void saveGlobalFields(keys).catch(error => {
@@ -224,16 +227,16 @@ export function refreshSavedThemesList() {
     });
 }
 
-export function handleRecolor(barId, currentBg, targetEl) {
+export function handleRecolor(barId, currentBg, targetEl, { onRefresh } = {}) {
     if (!barId) return;
+    if (typeof onRefresh !== 'function') throw new TypeError('The color editor requires a render callback.');
 
-    document.getElementById('rt-recolor-popup')?.remove();
+    if (closeActiveRecolor && !closeActiveRecolor()) return;
 
-    const s = getSettings();
+    const controller = createBarColorController(barId);
     const supportsChangeAnimation = !!targetEl?.matches?.('.rt-hp-bar-wrap, .rt-progress-bar-wrap, .rt-weight-bar-wrap, .rt-battery-wrap, .rt-barrel-color-control');
-    const initialCfg = s.barColors?.[barId] ? JSON.parse(JSON.stringify(s.barColors[barId])) : null;
 
-    let cfg = s.barColors?.[barId];
+    let cfg = controller.initial;
     if (!cfg) {
         const isHP = barId.endsWith(':HP') || barId.includes(':HPBAR') || barId.endsWith(':HP');
         const color = resolvePickerColor(currentBg, targetEl);
@@ -248,15 +251,8 @@ export function handleRecolor(barId, currentBg, targetEl) {
         cfg = { mode: 'solid', color: cfg };
     }
 
-    const applyLive = () => {
-        const ss = getSettings();
-        if (!ss.barColors) ss.barColors = {};
-        ss.barColors[barId] = { ...cfg };
-        // Persist immediately through the tracker-owned SQLite state store.
-        // Visual preview below is instant via refreshRenderedView().
-        persistThemeFields('barColors');
-        refreshRenderedView();
-    };
+    let applyLive = () => {};
+    let saving = false;
 
     const popup = document.createElement('div');
     popup.id = 'rt-recolor-popup';
@@ -266,10 +262,36 @@ export function handleRecolor(barId, currentBg, targetEl) {
             backdrop-filter: blur(16px); color: #ffffff !important; font-family: sans-serif; width: 240px;
         `;
 
+    const close = () => {
+        if (saving) return false;
+        controller.cancel();
+        popup.remove();
+        document.removeEventListener('mousedown', onOutside);
+        if (closeActiveRecolor === close) closeActiveRecolor = null;
+        try { onRefresh(); }
+        catch (error) { toastr.error(error.message, 'Bar display refresh failed'); }
+        return true;
+    };
+    const persist = async value => {
+        if (saving) return;
+        saving = true;
+        popup.querySelectorAll('button, input').forEach(control => { control.disabled = true; });
+        try {
+            await controller.apply(value);
+            saving = false;
+            close();
+        } catch (error) {
+            saving = false;
+            popup.querySelectorAll('button, input').forEach(control => { control.disabled = false; });
+            toastr.error(`${error.message} Reload if the configuration changed.`, 'Bar color save failed');
+        }
+    };
+
     const renderContent = () => {
         popup.innerHTML = `
                 <div style="display:flex; flex-direction:column; gap:12px;">
                     <div style="font-size:0.85em; font-weight:bold; opacity:0.8; letter-spacing:0.05em; text-transform:uppercase;">Bar Settings</div>
+                    <div style="font-size:0.7em;opacity:.7;">Preview colors here. OK saves; Cancel or clicking outside discards changes.</div>
                     
                     <div style="display:flex; background:rgba(0,0,0,0.3); border-radius:6px; padding:2px;">
                         <button class="mode-btn" data-mode="solid" style="flex:1; border:none; background:${cfg.mode === 'solid' ? 'rgba(255,255,255,0.15)' : 'transparent'}; color:white; font-size:0.75em; padding:4px; border-radius:4px; cursor:pointer;">Solid</button>
@@ -311,8 +333,8 @@ export function handleRecolor(barId, currentBg, targetEl) {
             btn.addEventListener('click', () => {
                 cfg.mode = /** @type {HTMLElement} */ (btn).dataset.mode;
                 if (cfg.mode === 'gradient' && !cfg.color2) cfg.color2 = cfg.color;
-                applyLive();
                 renderContent();
+                applyLive();
             });
         });
 
@@ -337,13 +359,11 @@ export function handleRecolor(barId, currentBg, targetEl) {
 
         // --- Live preview while dragging: only patch bar color in-place, no re-render ---
         const patchBarColor = () => {
-            let bg;
-            if (cfg.mode === 'gradient' && cfg.color2) {
-                bg = `linear-gradient(90deg,${cfg.color},${cfg.color2})`;
-            } else {
-                bg = cfg.color;
-            }
             document.querySelectorAll(`[data-recolor-id="${CSS.escape(barId)}"]`).forEach(wrap => {
+                const max = Number(wrap.dataset.rtBarMax);
+                const current = Number(wrap.dataset.rtBarCurrent);
+                const pct = max > 0 && Number.isFinite(current) ? current / max * 100 : null;
+                const bg = resolveBarBackground(cfg, currentBg, pct, barId);
                 if (wrap.classList.contains('rt-hp-bar-wrap')) { wrap.querySelector('.rt-hp-bar').style.background = bg; }
                 else if (wrap.classList.contains('rt-xp-bar-wrap')) { wrap.querySelector('.rt-xp-bar').style.background = bg; }
                 else if (wrap.classList.contains('rt-progress-bar-wrap')) { wrap.querySelector('.rt-progress-bar').style.background = bg; }
@@ -388,6 +408,7 @@ export function handleRecolor(barId, currentBg, targetEl) {
                 else if (wrap.classList.contains('rt-stars-icon')) { wrap.style.color = bg; }
             });
         };
+        applyLive = patchBarColor;
 
         if (c1) {
             c1.addEventListener('input', (e) => {
@@ -404,27 +425,11 @@ export function handleRecolor(barId, currentBg, targetEl) {
             c2.addEventListener('change', () => { applyLive(); });
         }
 
-        popup.querySelector('#recolor-ok').addEventListener('click', () => {
-            applyLive();
-            popup.remove();
-        });
+        popup.querySelector('#recolor-ok').addEventListener('click', () => { void persist(cfg); });
 
-        popup.querySelector('#recolor-cancel').addEventListener('click', () => {
-            const ss = getSettings();
-            if (initialCfg) ss.barColors[barId] = initialCfg;
-            else delete ss.barColors[barId];
-            persistThemeFields('barColors');
-            refreshRenderedView();
-            popup.remove();
-        });
+        popup.querySelector('#recolor-cancel').addEventListener('click', close);
 
-        popup.querySelector('#recolor-reset').addEventListener('click', () => {
-            const ss = getSettings();
-            if (ss.barColors) delete ss.barColors[barId];
-            persistThemeFields('barColors');
-            refreshRenderedView();
-            popup.remove();
-        });
+        popup.querySelector('#recolor-reset').addEventListener('click', () => { void persist(undefined); });
     };
 
     renderContent();
@@ -440,12 +445,12 @@ export function handleRecolor(barId, currentBg, targetEl) {
 
     const onOutside = (e) => {
         if (!popup.contains(e.target)) {
-            popup.remove();
-            document.removeEventListener('mousedown', onOutside);
+            close();
         }
     };
 
-    setTimeout(() => document.addEventListener('mousedown', onOutside), 50);
+    closeActiveRecolor = close;
+    document.addEventListener('mousedown', onOutside);
 }
 
 /** Converts a CSS marker color into the hexadecimal value native color inputs require. */

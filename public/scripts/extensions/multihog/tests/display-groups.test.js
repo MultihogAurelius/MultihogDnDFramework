@@ -208,6 +208,15 @@ describe('Display Group rendering', () => {
         expect(managerSource).toContain("cancelButton: 'Cancel'");
         expect(managerSource).toContain('popup.result !== POPUP_RESULT.AFFIRMATIVE');
         expect(managerSource).toContain('saveOpenEditor ? saveOpenEditor() : true');
+        expect(managerSource).toContain('onOpen: bindControls');
+        expect(managerSource).toContain('await controller.flush()');
+        expect(managerSource).toContain('await controller.dispatch(command)');
+        expect(managerSource).toContain('data-id="${escapeHtml(group.id)}"');
+        expect(managerSource).not.toContain('getSettings(');
+        expect(managerSource).not.toContain('saveGlobalFields(');
+        expect(managerSource).not.toContain('runtime-bridge.js');
+        expect(managerSource).not.toContain('SillyTavern.getContext');
+        expect(managerSource).not.toContain('setTimeout(');
         expect(managerSource).not.toContain('rt-dg-editor-cancel');
         expect(editorSource).toContain('group.members = group.members.map');
     });

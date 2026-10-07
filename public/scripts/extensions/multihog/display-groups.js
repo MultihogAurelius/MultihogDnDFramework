@@ -1,15 +1,13 @@
 import { BLOCK_ICONS, BLOCK_ORDER } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
-import { getSettings } from './state-manager.js';
-import { refreshRenderedView } from './src/app/runtime-bridge.js';
+import { createDisplayGroupController } from './src/features/display-group-controller.js';
 import {
     DISPLAY_GROUP_EXCLUDED_TAGS,
     normalizeDisplayGroups,
 } from './src/features/display-groups.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 
 function newDisplayGroupId() {
-    return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    return crypto.randomUUID();
 }
 
 function knownDisplayGroupModules(settings) {
@@ -28,18 +26,10 @@ function knownDisplayGroupModules(settings) {
     return [...stock, ...custom].filter(item => !seen.has(item.tag) && seen.add(item.tag));
 }
 
-function persistDisplayGroups(settings) {
-    settings.displayGroups = normalizeDisplayGroups(settings.displayGroups);
-    void saveGlobalFields('displayGroups').catch(error => {
-        console.error('[Multihog] Display Group save failed:', error);
-    });
-    refreshRenderedView();
-}
-
-export async function openDisplayGroupsManager() {
-    const settings = getSettings();
-    settings.displayGroups = normalizeDisplayGroups(settings.displayGroups);
-    const { Popup, POPUP_RESULT } = SillyTavern.getContext();
+export async function openDisplayGroupsManager({ onCommitted = () => {}, popupService } = {}) {
+    const controller = createDisplayGroupController();
+    let settings = controller.snapshot().value;
+    const { Popup, POPUP_RESULT } = popupService || await import('../../popup.js');
     // Assigned when the editor opens. The footer's Done button invokes it so
     // an open edit is never lost merely because the manager is closed.
     let saveOpenEditor = null;
@@ -49,9 +39,6 @@ export async function openDisplayGroupsManager() {
             <div style="padding:9px 10px;border:1px solid rgba(255,190,70,.45);border-radius:7px;background:rgba(255,190,70,.08);font-size:11px;line-height:1.45;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;">
                 <b style="color:#ffc45c;">BETA</b> &mdash; Display Groups allow you to visually bundle together related modules without their headers, allowing for a neater, less bulky display. Especially useful in tab mode, so that you don't need an enormous number of tabs for each individual similar module.<br><br>
                 Display Groups are global and display-only. They never merge memo blocks, prompts, module activation, scope, or Wizard Game Systems. Disable the master toggle to restore the existing renderer immediately.
-            </div>
-            <div style="display:none;padding:9px 10px;border:1px solid rgba(255,190,70,.45);border-radius:7px;background:rgba(255,190,70,.08);font-size:11px;line-height:1.45;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;">
-                <b style="color:#ffc45c;">BETA</b> — Display Groups are global and display-only. They never merge memo blocks, prompts, module activation, scope, or Wizard Game Systems. Disable the master toggle to restore the existing renderer immediately.
             </div>
             <div class="rt-display-group-options">
                 <label class="rt-display-group-option" title="Turn this off to immediately restore the existing independent module rendering without deleting your groups.">
@@ -68,18 +55,33 @@ export async function openDisplayGroupsManager() {
             <div id="rt-display-group-editor" style="display:none;border:1px solid rgba(180,100,255,.35);border-radius:8px;padding:10px;background:rgba(0,0,0,.22);box-sizing:border-box;min-width:0;max-width:100%;overflow-x:hidden;"></div>
         </div>`;
 
-    setTimeout(() => {
-        const root = document.getElementById('rt-display-groups-manager');
-        const list = document.getElementById('rt-display-groups-list');
-        const editor = document.getElementById('rt-display-group-editor');
+    const bindControls = popup => {
+        const root = popup.content.querySelector('#rt-display-groups-manager');
+        const list = root?.querySelector('#rt-display-groups-list');
+        const editor = root?.querySelector('#rt-display-group-editor');
         if (!root || !list || !editor) return;
 
-        root.querySelector('#rt-display-groups-enabled')?.addEventListener('change', (event) => {
-            settings.displayGroupsEnabled = !!event.currentTarget.checked;
-            void saveGlobalFields('displayGroupsEnabled').catch(error => {
-                console.error('[Multihog] Display Group setting save failed:', error);
-            });
-            refreshRenderedView();
+        let failed = false;
+        const commit = async command => {
+            if (failed) return false;
+            const controls = [...root.querySelectorAll('input, select, button')].filter(control => !control.disabled);
+            controls.forEach(control => { control.disabled = true; });
+            try {
+                settings = (await controller.dispatch(command)).value;
+                try { await onCommitted(); }
+                catch (error) { toastr.error(`Saved, but the display refresh failed: ${error.message}`, 'Display Groups'); }
+                return true;
+            } catch (error) {
+                failed = true;
+                toastr.error(`${error.message} Reopen the manager before editing.`, 'Display Group save failed');
+                return false;
+            } finally {
+                if (!failed) controls.forEach(control => { control.disabled = false; });
+            }
+        };
+
+        root.querySelector('#rt-display-groups-enabled')?.addEventListener('change', async (event) => {
+            if (!await commit({ type: 'set-option', key: 'displayGroupsEnabled', value: !!event.currentTarget.checked })) return;
             toastr['info'](
                 settings.displayGroupsEnabled
                     ? 'Display Groups BETA enabled.'
@@ -87,12 +89,8 @@ export async function openDisplayGroupsManager() {
                 'Display Groups BETA',
             );
         });
-        root.querySelector('#rt-display-groups-show-gaps')?.addEventListener('change', (event) => {
-            settings.displayGroupsShowGaps = !!event.currentTarget.checked;
-            void saveGlobalFields('displayGroupsShowGaps').catch(error => {
-                console.error('[Multihog] Display Group setting save failed:', error);
-            });
-            refreshRenderedView();
+        root.querySelector('#rt-display-groups-show-gaps')?.addEventListener('change', async (event) => {
+            await commit({ type: 'set-option', key: 'displayGroupsShowGaps', value: !!event.currentTarget.checked });
         });
 
         const renderList = () => {
@@ -100,41 +98,35 @@ export async function openDisplayGroupsManager() {
             if (!settings.displayGroups.length) {
                 list.innerHTML = '<div style="padding:14px;text-align:center;opacity:.58;font-size:11px;border:1px dashed rgba(255,255,255,.16);border-radius:6px;">No Display Groups configured.</div>';
             } else {
-                list.innerHTML = settings.displayGroups.map((group, index) => `
+                list.innerHTML = settings.displayGroups.map(group => `
                     <div style="display:flex;align-items:center;gap:8px;padding:8px;border:1px solid rgba(255,255,255,.12);border-radius:6px;background:rgba(255,255,255,.025);box-sizing:border-box;min-width:0;max-width:100%;">
-                        <input class="rt-dg-enabled" data-index="${index}" type="checkbox" ${group.enabled ? 'checked' : ''} title="Enable this global Display Group">
+                        <input class="rt-dg-enabled" data-id="${escapeHtml(group.id)}" type="checkbox" ${group.enabled ? 'checked' : ''} title="Enable this global Display Group">
                         <span style="font-size:17px;">${escapeHtml(group.icon)}</span>
                         <div style="flex:1;min-width:0;">
                             <div style="font-size:12px;font-weight:bold;">${escapeHtml(group.name)} <span style="font-size:8px;color:#ffc45c;border:1px solid rgba(255,196,92,.4);border-radius:3px;padding:1px 4px;vertical-align:1px;">BETA</span></div>
                             <div style="font:10px/1.35 monospace;opacity:.62;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${group.members.map(escapeHtml).join(' · ')}</div>
                         </div>
-                        <button class="rt-dg-edit menu_button interactable" data-index="${index}" title="Edit"><i class="fa-solid fa-pen-to-square"></i></button>
-                        <button class="rt-dg-delete menu_button interactable" data-index="${index}" title="Delete" style="color:#ff7777;"><i class="fa-solid fa-trash"></i></button>
+                        <button class="rt-dg-edit menu_button interactable" data-id="${escapeHtml(group.id)}" title="Edit"><i class="fa-solid fa-pen-to-square"></i></button>
+                        <button class="rt-dg-delete menu_button interactable" data-id="${escapeHtml(group.id)}" title="Delete" style="color:#ff7777;"><i class="fa-solid fa-trash"></i></button>
                     </div>`).join('');
             }
 
-            list.querySelectorAll('.rt-dg-enabled').forEach(input => input.addEventListener('change', () => {
-                const group = settings.displayGroups[Number(input.dataset.index)];
-                if (!group) return;
-                group.enabled = !!input.checked;
-                persistDisplayGroups(settings);
+            list.querySelectorAll('.rt-dg-enabled').forEach(input => input.addEventListener('change', async () => {
+                if (await commit({ type: 'set-group-enabled', id: input.dataset.id, enabled: !!input.checked })) renderList();
             }));
-            list.querySelectorAll('.rt-dg-edit').forEach(button => button.addEventListener('click', () => openEditor(Number(button.dataset.index))));
-            list.querySelectorAll('.rt-dg-delete').forEach(button => button.addEventListener('click', () => {
-                const index = Number(button.dataset.index);
-                const group = settings.displayGroups[index];
+            list.querySelectorAll('.rt-dg-edit').forEach(button => button.addEventListener('click', () => openEditor(button.dataset.id)));
+            list.querySelectorAll('.rt-dg-delete').forEach(button => button.addEventListener('click', async () => {
+                const group = settings.displayGroups.find(group => group.id === button.dataset.id);
                 if (!group || !confirm(`Delete Display Group "${group.name}"?\n\nIts modules will not be deleted or disabled.`)) return;
-                settings.displayGroups.splice(index, 1);
-                persistDisplayGroups(settings);
-                renderList();
+                if (await commit({ type: 'delete-group', id: group.id })) renderList();
             }));
         };
 
-        const openEditor = (index = -1) => {
-            const existing = index >= 0 ? settings.displayGroups[index] : null;
+        const openEditor = (id = null) => {
+            const existing = settings.displayGroups.find(group => group.id === id);
             const otherClaims = new Map();
-            settings.displayGroups.forEach((group, groupIndex) => {
-                if (groupIndex === index) return;
+            settings.displayGroups.forEach(group => {
+                if (group.id === id) return;
                 group.members.forEach(tag => otherClaims.set(tag, group.name));
             });
             const modules = knownDisplayGroupModules(settings);
@@ -212,7 +204,7 @@ export async function openDisplayGroupsManager() {
             }));
             renderMemberOrder();
 
-            const saveEditor = () => {
+            const saveEditor = async () => {
                 const name = editor.querySelector('#rt-dg-editor-name')?.value?.trim() || '';
                 const icon = editor.querySelector('#rt-dg-editor-icon')?.value?.trim() || '🗂️';
                 const selectedTags = new Set([...editor.querySelectorAll('.rt-dg-member:checked:not(:disabled)')].map(input => input.value));
@@ -226,10 +218,9 @@ export async function openDisplayGroupsManager() {
                     return false;
                 }
 
-                const next = { id: existing?.id || newDisplayGroupId(), name, icon, enabled: existing?.enabled !== false, members };
-                if (existing) settings.displayGroups[index] = next;
-                else settings.displayGroups.push(next);
-                persistDisplayGroups(settings);
+                const next = { id: existing?.id || newDisplayGroupId(), name, icon,
+                    enabled: settings.displayGroups.find(group => group.id === existing?.id)?.enabled !== false, members };
+                if (!await commit({ type: 'upsert-group', create: !existing, group: next })) return false;
                 editor.style.display = 'none';
                 renderList();
                 return true;
@@ -238,18 +229,21 @@ export async function openDisplayGroupsManager() {
             editor.querySelector('#rt-dg-editor-save')?.addEventListener('click', saveEditor);
         };
 
-        root.querySelector('#rt-display-group-add')?.addEventListener('click', () => openEditor(-1));
+        root.querySelector('#rt-display-group-add')?.addEventListener('click', () => openEditor());
         renderList();
-    }, 100);
+    };
 
     await Popup.show.confirm('🗂️ Display Groups — BETA', html, {
         okButton: 'Done',
         cancelButton: 'Cancel',
-        onClosing: (popup) => {
+        onOpen: bindControls,
+        onClosing: async (popup) => {
+            try { await controller.flush(); } catch (_) { return popup.result !== POPUP_RESULT.AFFIRMATIVE; }
             if (popup.result !== POPUP_RESULT.AFFIRMATIVE) return true;
             return saveOpenEditor ? saveOpenEditor() : true;
         },
         wider: true,
         allowVerticalScrolling: true,
     });
+    controller.close();
 }

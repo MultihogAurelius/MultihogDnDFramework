@@ -5742,7 +5742,10 @@ export const multihogReady = (async function init() {
         // Initial order list refresh
         refreshOrderList();
 
-        $('#rpg_tracker_manage_display_groups').on('click', () => openDisplayGroupsManager());
+        $('#rpg_tracker_manage_display_groups').on('click', () => {
+            void openDisplayGroupsManager({ onCommitted: refreshRenderedView })
+                .catch(error => toastr.error(error.message, 'Display Groups'));
+        });
 
         $('#rpg_tracker_add_custom_field').on('click', function () {
             const settings = getSettings();

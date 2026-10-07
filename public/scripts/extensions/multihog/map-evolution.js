@@ -1,5 +1,5 @@
 /** Map Evolution UI intent only. SQLite jobs own prompts, maps and clocks. */
-import { getSettings } from './state-manager.js';
+import { readStateComponent } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { submitEvolutionTask, stopEvolutionTask } from '../../chat-submission-service.js';
 import { isLocationMappingEnabled } from './src/state/section-enabled.js';
@@ -25,6 +25,12 @@ export {
 } from './map-evolution-lib.js';
 
 let pending = false;
+function mappingEnabled() {
+    const global = readStateComponent('global-config', { fields: ['enabled', 'customSyspromptLibrary'] }).value;
+    const campaign = readStateComponent('campaign-config', { fields: ['syspromptModules'] }).value;
+    return isLocationMappingEnabled({ enabled: global.enabled, customSyspromptLibrary: global.customSyspromptLibrary,
+        syspromptModules: campaign.syspromptModules });
+}
 export function isMapEvolutionRunning() { return pending; }
 export function stopMapEvolutionPass() {
     return stopEvolutionTask().catch(error => console.warn('[Multihog] Map Evolution could not be stopped:', error));
@@ -38,9 +44,9 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
     if (periodLabel) return { ok: false, code: 'MAP_TIME_OVERRIDE_UNSUPPORTED',
         error: 'Change the committed campaign time before running Evolution.' };
     if (pending) return { ok: false, skipped: 'busy' };
-    if (!isLocationMappingEnabled(getSettings())) return { ok: false, skipped: 'location_mapping_off' };
     const identity = getChatIdentity(), signal = getChatViewSignal();
     if (identity.state !== 'loaded') return { ok: false, code: 'LOAD_TOKEN_REQUIRED', error: 'Load a chat first.' };
+    if (!mappingEnabled()) return { ok: false, skipped: 'location_mapping_off' };
     pending = true;
     try {
         const loaded = await loadAllMappedSiteContexts();
@@ -66,8 +72,10 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
 
 /** Compact mapped-site list for settings checklists and the on-demand picker. */
 export async function listMappedEvolutionSites() {
-    if (getChatIdentity().state !== 'loaded' || !isLocationMappingEnabled(getSettings())) return [];
+    if (getChatIdentity().state !== 'loaded' || !mappingEnabled()) return [];
+    const identity = getChatIdentity(), signal = getChatViewSignal();
     const loaded = await loadAllMappedSiteContexts();
+    if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return [];
     const annotated = annotateEvolutionSitePresence(loaded?.sites || [], loaded?.currentLocation || '');
     return annotated.sites.map(site => ({
         siteRoot: site.siteRoot, entryId: site.entryId, kind: normalizeMapSiteKind(site.document?.kind),
@@ -77,10 +85,12 @@ export async function listMappedEvolutionSites() {
 
 /** Reload one mapped site after an acknowledged on-demand Evolution pass. */
 export async function loadMappedEvolutionSite(siteRoot) {
-    if (getChatIdentity().state !== 'loaded' || !isLocationMappingEnabled(getSettings())) return null;
+    if (getChatIdentity().state !== 'loaded' || !mappingEnabled()) return null;
+    const identity = getChatIdentity(), signal = getChatViewSignal();
     const wanted = normalizeDungeonLabel(siteRoot);
     if (!wanted) return null;
     const loaded = await loadAllMappedSiteContexts();
+    if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return null;
     const site = (loaded?.sites || []).find(candidate => normalizeDungeonLabel(candidate.siteRoot) === wanted);
     return site ? { siteRoot: site.siteRoot, kind: normalizeMapSiteKind(site.document?.kind), document: site.document } : null;
 }

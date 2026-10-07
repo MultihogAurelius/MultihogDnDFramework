@@ -3,8 +3,7 @@
  * without playing through a campaign. Logic lives here; the popup UI is
  * src/ui/panel/panel-map-evolution-debug.js.
  */
-import { getSettings } from './state-manager.js';
-import { commitEvolutionSandboxCommand, loadEvolutionHistory, changeEvolutionHistory } from './src/state/sqlite-state-store.js';
+import { commitEvolutionSandboxCommand, loadEvolutionHistory, changeEvolutionHistory, readStateComponent } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import {
     extractCurrentTimeStr,
@@ -38,12 +37,12 @@ import { isMapUpdaterRunning } from './map-updater.js';
 export { MAP_ASSET_KINDS, replaceMemoCurrentTime };
 
 
-export function currentCampaignTimeLabel(memo = getSettings().currentMemo) {
+export function currentCampaignTimeLabel(memo = readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo) {
     const match = String(memo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
     return match ? extractCurrentTimeStr(match[1]) : '';
 }
 
-export function currentCampaignTimeMinutes(memo = getSettings().currentMemo) {
+export function currentCampaignTimeMinutes(memo = readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo) {
     const label = currentCampaignTimeLabel(memo);
     const minutes = parseInWorldTime(label);
     return minutes != null && Number.isFinite(minutes) && minutes >= 0 ? minutes : -1;
@@ -72,40 +71,47 @@ export async function advanceCampaignTime(deltaMinutes) {
 }
 
 export async function describeEvolutionSandbox(siteRoot = '') {
-    const settings = getSettings();
+    const identity = getChatIdentity(), signal = getChatViewSignal();
+    const { value: configuration } = readStateComponent('global-config', { fields: ['mapEvolutionCompressThreshold', 'mapEvolutionCompressEnabled'] });
+    const { value: scheduler } = readStateComponent('scheduler', { fields: ['mapEvolutionLastFiredBySite'] });
+    const { value: maps } = readStateComponent('map', { fields: ['mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite'] });
+    const { value: tracker } = readStateComponent('tracker', { fields: ['currentMemo'] });
     const sites = await listMappedEvolutionSites();
     const history = await loadEvolutionHistory();
     const wanted = normalizeDungeonLabel(siteRoot) || sites.find(site => site.current)?.siteRoot || sites[0]?.siteRoot || '';
     const loaded = wanted ? await loadAllMappedSiteContexts() : null;
+    if (signal.aborted || getChatIdentity().chatId !== identity.chatId) {
+        throw new Error('The Evolution campaign changed while reading the Testing Ground.');
+    }
     const site = (loaded?.sites || []).find(candidate =>
         normalizeDungeonLabel(candidate.siteRoot) === normalizeDungeonLabel(wanted),
     );
-    const timeLabel = currentCampaignTimeLabel();
+    const timeLabel = currentCampaignTimeLabel(tracker.currentMemo);
     const timeWindow = describeEvolutionTimeWindow(
-        settings.mapEvolutionLastFiredBySite?.[normalizeDungeonLabel(wanted)],
+        scheduler.mapEvolutionLastFiredBySite?.[normalizeDungeonLabel(wanted)],
         timeLabel,
     );
     return {
         history,
         timeLabel,
-        minutes: currentCampaignTimeMinutes(),
+        minutes: currentCampaignTimeMinutes(tracker.currentMemo),
         sites,
         siteRoot: site?.siteRoot || wanted,
         kind: site ? normalizeMapSiteKind(site.document?.kind) : '',
         document: site?.document || null,
         timeWindow,
-        backlog: describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, wanted, timeWindow.elapsedMinutes),
-        threads: describeEvolutionThreads(settings.mapEvolutionThreadsBySite, wanted, {
+        backlog: describeEvolutionBacklog(maps.mapEvolutionBacklogBySite, wanted, timeWindow.elapsedMinutes),
+        threads: describeEvolutionThreads(maps.mapEvolutionThreadsBySite, wanted, {
             lookback: MAX_MAP_EVOLUTION_THREADS,
         }),
-        lastEvolved: settings.mapEvolutionLastFiredBySite?.[normalizeDungeonLabel(wanted)] || 'Never',
+        lastEvolved: scheduler.mapEvolutionLastFiredBySite?.[normalizeDungeonLabel(wanted)] || 'Never',
         memory: describeEvolutionMemoryUsage(
-            settings.mapEvolutionThreadsBySite,
-            settings.mapEvolutionBacklogBySite,
+            maps.mapEvolutionThreadsBySite,
+            maps.mapEvolutionBacklogBySite,
             wanted,
             {
-                threshold: settings.mapEvolutionCompressThreshold,
-                compressEnabled: settings.mapEvolutionCompressEnabled !== false,
+                threshold: configuration.mapEvolutionCompressThreshold,
+                compressEnabled: configuration.mapEvolutionCompressEnabled !== false,
             },
         ),
     };
@@ -231,7 +237,8 @@ async function runSimulateTicks({
     const root = String(siteRoot || '').trim();
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
     const count = Math.max(1, Math.min(20, Math.floor(Number(ticks) || 1)));
-    const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(getSettings().mapEvolutionIntervalHours) || 8));
+    const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(readStateComponent('global-config',
+        { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours) || 8));
     const results = [];
     const historyGroupId = crypto.randomUUID();
     const identity = getChatIdentity(), signal = getChatViewSignal();
@@ -270,14 +277,17 @@ export async function debugSimulateTicks({
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
     if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
     const count = Math.max(1, Math.min(20, Math.floor(Number(ticks) || 1)));
-    const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(getSettings().mapEvolutionIntervalHours) || 8));
+    const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(readStateComponent('global-config',
+        { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours) || 8));
     return runSimulateTicks({ siteRoot: root, ticks: count, hoursPerTick: hours, onTick });
 }
 
 async function restoreEvolutionPass(action) {
     if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
+    const identity = getChatIdentity(), signal = getChatViewSignal();
     try {
         const history = await loadEvolutionHistory();
+        if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return { ok: false, skipped: 'detached' };
         const target = action === 'undo' ? history.find(row => !row.undone) : [...history].reverse().find(row => row.undone);
         if (!target) return { ok: false, error: action === 'undo' ? 'No Evolution pass to undo.' : 'No Evolution pass to redo.' };
         return await changeEvolutionHistory(action, target);

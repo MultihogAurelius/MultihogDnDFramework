@@ -37,6 +37,8 @@ let runtimeSettings = hydrateRuntimeView({});
 let activeCampaignId = '';
 let globalRevision = 0;
 let globalValue = {};
+let componentReadsReady = false;
+let componentReadDefaults;
 let campaignValues = {};
 const campaignRevisions = new Map();
 let globalQueue = Promise.resolve();
@@ -458,6 +460,7 @@ export async function initializeSqliteStateStore(options) {
         campaignRevisions.set(component, Number(document?.revision || 0));
     }
     appStateClient.markMultihogLoaded();
+    componentReadsReady = true;
     notifyManagedMainChanged();
     await cleanupRetiredBrowserAuthorities();
     statusListener({ unsafe: false });
@@ -741,6 +744,42 @@ export function saveSettingsFields(keys, options = {}) {
     ]).then(() => undefined);
 }
 export function getRuntimeSettings() { return runtimeSettings; }
+
+function freezeComponentView(value) {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+        for (const child of Object.values(value)) freezeComponentView(child);
+        Object.freeze(value);
+    }
+    return value;
+}
+
+/**
+ * Read one acknowledged authority, never pending editor values or a flat settings mirror.
+ * Field selection is checked against the shared schema; only selected values are cloned.
+ * Captured views stay immutable across acknowledgement, navigation and future reads.
+ * @param {string} component A MULTIHOG_COMPONENTS value.
+ * @param {{chatId?: string, fields?: string[]}} options
+ */
+export function readStateComponent(component, { chatId = activeCampaignId, fields = componentKeys(component) } = {}) {
+    if (!Object.values(MULTIHOG_COMPONENTS).includes(component)) throw new TypeError('Unknown state component.');
+    const owned = new Set(componentKeys(component));
+    if (!Array.isArray(fields) || fields.some(field => !owned.has(field))) {
+        throw new TypeError(`Read fields must belong to ${component}.`);
+    }
+    if (!componentReadsReady) throw Object.assign(new Error('Multihog state is not loaded.'), { code: 'STATE_NOT_READY' });
+    const global = component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG;
+    if (!global && (!chatId || chatId !== activeCampaignId)) {
+        throw Object.assign(new Error('The requested campaign is not loaded.'), { code: 'CAMPAIGN_NOT_LOADED' });
+    }
+    componentReadDefaults ||= freezeComponentView(buildDefaultSettings());
+    const stored = global ? globalValue : campaignValues[component] || {};
+    const value = Object.fromEntries([...new Set(fields)].flatMap(field => {
+        const source = Object.hasOwn(stored, field) ? stored : componentReadDefaults;
+        return Object.hasOwn(source, field) ? [[field, clone(source[field])]] : [];
+    }));
+    return freezeComponentView({ component, scopeId: global ? 'current' : chatId,
+        revision: global ? globalRevision : Number(campaignRevisions.get(component) || 0), value });
+}
 
 /** Explicit user-requested reset, never called by ordinary settings saves or bootstrap. */
 export async function clearTrackerDocument() {

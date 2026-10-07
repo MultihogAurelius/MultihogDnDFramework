@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
 import { ensureDatabaseCampaignLoaded, getRuntimeSettings, initializeSqliteStateStore,
     refreshTrackerHistory, restoreTrackerHistory, saveMemoDocument, commitEvolutionSandboxCommand,
-    getCampaignComponentRevision, loadEvolutionHistory, changeEvolutionHistory } from '../src/state/sqlite-state-store.js';
+    getCampaignComponentRevision, loadEvolutionHistory, changeEvolutionHistory, readStateComponent } from '../src/state/sqlite-state-store.js';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status,
     headers: { 'Content-Type': 'application/json' } });
@@ -35,6 +35,31 @@ describe('database-owned Tracker history', () => {
         await initializeSqliteStateStore({ chatId: 'chat-a' });
     });
     afterEach(() => vi.restoreAllMocks());
+
+    it('component reads expose only immutable acknowledged owning fields', () => {
+        const view = readStateComponent('tracker', { fields: ['currentMemo'] });
+        expect(view).toEqual({ component: 'tracker', scopeId: 'chat-a', revision: 3, value: { currentMemo: 'Live' } });
+        getRuntimeSettings().currentMemo = 'Unsaved editor value';
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] })).toEqual(view);
+        expect(() => { view.value.currentMemo = 'Mutated'; }).toThrow();
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Live');
+        expect(() => readStateComponent('tracker', { fields: ['enabled'] })).toThrow('must belong');
+        expect(() => readStateComponent('browser-ui')).toThrow('Unknown state component');
+        expect(() => readStateComponent('tracker', { chatId: 'chat-b' })).toThrow('not loaded');
+    });
+
+    it('component defaults are isolated and old views remain bound across campaign navigation', async () => {
+        const prior = readStateComponent('tracker', { fields: ['currentMemo', 'quests'] });
+        expect(Object.isFrozen(prior.value.quests)).toBe(true);
+        expect(Object.keys(prior.value).sort()).toEqual(['currentMemo', 'quests']);
+        await ensureDatabaseCampaignLoaded('chat-b');
+        expect(prior.scopeId).toBe('chat-a');
+        expect(prior.value.currentMemo).toBe('Live');
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] }).scopeId).toBe('chat-b');
+        expect(readStateComponent('global-config', { fields: ['enabled'] })).toMatchObject({
+            scopeId: 'current', revision: 0, value: { enabled: true },
+        });
+    });
 
     it('Testing Ground submits only captured intent and revisions then adopts committed state', async () => {
         const original = appStateClient.post.getMockImplementation();

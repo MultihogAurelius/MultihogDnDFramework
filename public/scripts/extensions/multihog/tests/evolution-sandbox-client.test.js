@@ -5,7 +5,8 @@ const mocks = vi.hoisted(() => ({ commit: vi.fn(), evolve: vi.fn(),
 vi.mock('../state-manager.js', () => ({ getSettings: () => mocks.settings, persistMapEvolutionState: vi.fn() }));
 vi.mock('../src/app/runtime-state.js', () => ({ runtimeState: {} }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ commitEvolutionSandboxCommand: mocks.commit,
-    loadEvolutionHistory: async () => [], changeEvolutionHistory: vi.fn() }));
+    loadEvolutionHistory: async () => [], changeEvolutionHistory: vi.fn(),
+    readStateComponent: (_component, { fields }) => ({ value: Object.fromEntries(fields.map(field => [field, mocks.settings[field]])) }) }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ chatId: 'A' }),
     getChatViewSignal: () => new AbortController().signal }));
 vi.mock('../router.js', () => ({ isRouterRunning: () => false, loadAllMappedSiteContexts: vi.fn(),

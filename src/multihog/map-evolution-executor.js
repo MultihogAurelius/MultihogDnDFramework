@@ -140,8 +140,16 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const manual = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
         ? run.promptSnapshot.manualEvolution : null;
     const settings = runtimeSettings(repository, run);
-    const documents = Object.fromEntries([MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER]
+    const documents = Object.fromEntries([MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER, MULTIHOG_COMPONENTS.TRACKER]
         .map(component => [component, repository.getComponent('campaign', run.chatId, component)]));
+    if (manual?.timeAdvance) {
+        if (documents.tracker.revision !== manual.timeAdvance.expectedRevision) {
+            throw new MultihogStateError('Campaign time changed after simulation was queued.', 'REVISION_CONFLICT', 409);
+        }
+        // Planned time is private input until the complete map pass commits. Retrying
+        // a failed provider call cannot advance the clock a second time.
+        settings.currentMemo = manual.timeAdvance.memo;
+    }
     const stateOperations = [];
     const loreOperations = [];
     const expectedBookRevisions = {};
@@ -277,8 +285,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         throw new MultihogStateError(redactSecrets(error.message, secrets), error.code || 'MAP_EVOLUTION_FAILED',
             error.status || 502, redactSecrets(error.details, secrets));
     }
+    const writes = mapStateWrites(documents, stateOperations);
+    if (manual?.timeAdvance) writes.push({ component: MULTIHOG_COMPONENTS.TRACKER,
+        expectedRevision: manual.timeAdvance.expectedRevision,
+        operations: [{ type: 'set', path: 'currentMemo', value: manual.timeAdvance.memo }] });
     return complete(repository, job, { changed: results.some(result => result.changed), sites: results,
-        baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations),
+        ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
+        baselinedSites: selection.baseline.map(site => site.siteRoot) }, writes,
         loreOperations.length ? { operations: loreOperations, expectedBookRevisions,
             expectedScopeRevision: lore.getScopeState(scopeId).revision } : null, lore);
 }

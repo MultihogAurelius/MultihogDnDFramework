@@ -18,27 +18,20 @@ import { debugSimulateTicks } from '../map-evolution-debug.js';
 describe('Testing Ground simulation acknowledgement', () => {
     beforeEach(() => { mocks.commit.mockReset(); mocks.evolve.mockReset(); });
 
-    it('waits for the time write before Evolution and stops on the first failed pass', async () => {
-        let release, entered;
-        const started = new Promise(resolve => { entered = resolve; });
-        mocks.commit.mockImplementation(async () => {
-            entered(); await new Promise(resolve => { release = resolve; });
-            return { ok: true, timeLabel: 'Day 2, 02:00 PM' };
-        });
+    it('queues time advancement with Evolution and stops on the first failed pass', async () => {
         mocks.evolve.mockResolvedValue({ ok: false, error: 'Required pass failed.' });
         const pending = debugSimulateTicks({ siteRoot: 'Old Ward', ticks: 3 });
-        await started;
-        expect(mocks.evolve).not.toHaveBeenCalled();
-        release();
         expect(await pending).toMatchObject({ ok: false, failedTick: 1, error: 'Required pass failed.' });
-        expect(mocks.commit).toHaveBeenCalledTimes(1);
+        expect(mocks.commit).not.toHaveBeenCalled();
         expect(mocks.evolve).toHaveBeenCalledTimes(1);
+        expect(mocks.evolve).toHaveBeenCalledWith(expect.objectContaining({ advanceMinutes: 480 }));
     });
 
-    it('a rejected time commit never runs Evolution or reports simulation success', async () => {
-        mocks.commit.mockRejectedValue(new Error('Revision conflict'));
+    it('uses acknowledged server time for each completed tick without a separate clock write', async () => {
+        mocks.evolve.mockResolvedValue({ ok: true, timeLabel: '02:00 PM, Day 2' });
         expect(await debugSimulateTicks({ siteRoot: 'Old Ward', ticks: 2 }))
-            .toMatchObject({ ok: false, error: 'Revision conflict', results: [] });
-        expect(mocks.evolve).not.toHaveBeenCalled();
+            .toMatchObject({ ok: true, results: [{ timeLabel: '02:00 PM, Day 2' }, { timeLabel: '02:00 PM, Day 2' }] });
+        expect(mocks.commit).not.toHaveBeenCalled();
+        expect(mocks.evolve).toHaveBeenCalledTimes(2);
     });
 });

@@ -297,15 +297,11 @@ async function runSimulateTicks({
         if (evolutionAgentsBusy()) {
             return { ok: false, skipped: 'busy', error: 'An agent is already running.', results };
         }
-        const advanced = await advanceCampaignTime(hours * 60);
-        if (!advanced.ok) return { ...advanced, results };
+        const evolved = await runMapEvolutionPass({ trigger: 'manual', isManual: true,
+            siteRoots: [root], advanceMinutes: hours * 60 });
+        results.push({ timeLabel: evolved?.timeLabel, evolved });
         if (typeof onTick === 'function') {
-            onTick({ index, count, timeLabel: advanced.timeLabel, phase: 'time' });
-        }
-        const evolved = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteRoots: [root] });
-        results.push({ timeLabel: advanced.timeLabel, evolved });
-        if (typeof onTick === 'function') {
-            onTick({ index, count, timeLabel: advanced.timeLabel, phase: 'evolved', evolved });
+            onTick({ index, count, timeLabel: evolved?.timeLabel, phase: 'evolved', evolved });
         }
         if (!evolved?.ok) {
             return { ok: false, skipped: evolved?.skipped, error: evolved?.error || 'Evolution tick failed.',

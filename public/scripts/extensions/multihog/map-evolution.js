@@ -32,7 +32,7 @@ export function stopMapEvolutionPass() {
 
 /** Capture immutable targets before handing this manual task to the core controller. */
 export async function runMapEvolutionPass({ trigger = 'manual', isManual = false, siteRoots = null,
-    directInstruction = '', lookback = null, periodLabel = '' } = {}) {
+    directInstruction = '', lookback = null, periodLabel = '', advanceMinutes = 0 } = {}) {
     if (trigger !== 'manual' && !isManual) return { ok: false, code: 'SERVER_PIPELINE_REQUIRED',
         error: 'Scheduled Evolution belongs to the server turn pipeline.' };
     if (periodLabel) return { ok: false, code: 'MAP_TIME_OVERRIDE_UNSUPPORTED',
@@ -52,11 +52,11 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
         if (!selected.length || selected.some(site => !site?.entryId)) return { ok: false, code: 'MAP_SITE_REQUIRED',
             error: 'Select an existing mapped site in this campaign.' };
         const result = await submitEvolutionTask({ siteIds: [...new Set(selected.map(site => site.entryId))],
-            instruction: String(directInstruction || ''), lookback });
+            instruction: String(directInstruction || ''), lookback, advanceMinutes });
         if (result.detached) return { ...result, ok: false, skipped: 'detached' };
         const output = result.jobResults?.find(job => job.kind === 'map-evolution')?.output || {};
         const results = output.sites || [];
-        return { ...result, ok: result.status === 'finalized', results,
+        return { ...result, ok: result.status === 'finalized', results, timeLabel: output.timeLabel,
             applied: results.filter(site => site.changed).length, noops: results.filter(site => !site.changed).length,
             failed: result.status === 'finalized' ? 0 : 1, skipped: output.skipped,
             error: result.status === 'finalized' ? undefined : 'Map Evolution was stopped.' };

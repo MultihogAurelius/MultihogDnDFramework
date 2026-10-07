@@ -90,10 +90,50 @@ describe('durable manual Map Evolution', () => {
     test('rejects foreign, duplicate and non-ID targets and stale profile revisions before queuing', () => {
         const foreign = seed('Foreign atlas', 'other-campaign');
         for (const options of [{ siteIds: [foreign] }, { siteIds: ['Old Ward'] }, { siteIds: [siteId, siteId] },
-            { periodLabel: 'Spoof time' }, { lookback: -1 }]) expect(() => chats.queueEvolutionTask(request(options))).toThrow();
+            { periodLabel: 'Spoof time' }, { lookback: -1 }, { advanceMinutes: -1 }, { advanceMinutes: 0.5 },
+            { advanceMinutes: 52560001 }]) expect(() => chats.queueEvolutionTask(request(options))).toThrow();
         expect(() => chats.queueEvolutionTask({ ...request(), expectedProfileRevision: 99 }))
             .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
         expect(state.getJobsStatus({ chatId: chat.chatId }).requiredPending).toBe(0);
+    });
+
+    test('simulation commits time, map and clocks together, never before the provider finishes', async () => {
+        const before = state.getComponent('campaign', chat.chatId, 'tracker');
+        const queued = chats.queueEvolutionTask(request({ advanceMinutes: 480 }));
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(before);
+        const job = state.claimNextJob({ kinds: ['map-evolution'] });
+        const captures = [];
+        const args = { repository: state, chats, lore, directories, job, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch(input) {
+                captures.push(input);
+                expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(before);
+                yield { type: 'delta', text: JSON.stringify(transaction) };
+            } } };
+        state.testHooks.beforeCommit = () => { throw new Error('atomic simulation fault'); };
+        await expect(executeMapEvolutionJob(args)).rejects.toThrow('atomic simulation fault');
+        delete state.testHooks.beforeCommit;
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(before);
+        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+        await executeMapEvolutionJob(args);
+        const after = state.getComponent('campaign', chat.chatId, 'tracker');
+        expect(after.revision).toBe(before.revision + 1);
+        expect(after.value.currentMemo).toContain('02:00 PM');
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite['old ward'])
+            .toContain('02:00 PM');
+        expect(state.getGenerationRun(queued.runId).jobs[0].output.timeLabel).toContain('02:00 PM');
+        expect(captures).toHaveLength(2);
+    });
+
+    test('simulation rejects a changed tracker without overwriting a hand edit', async () => {
+        chats.queueEvolutionTask(request({ advanceMinutes: 480 }));
+        // Direct SQL emulates an independent committed writer; normal UI writes are barrier-blocked.
+        state.database.prepare(`UPDATE multihog_components SET revision = revision + 1
+            WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`).run(chat.chatId);
+        const job = state.claimNextJob({ kinds: ['map-evolution'] });
+        await expect(executeMapEvolutionJob({ repository: state, chats, lore, directories, job,
+            readSecret: () => 'fixture-secret', provider: provider() })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
     });
 
     test('an intervening lore edit or injected commit fault leaves clocks, maps, undo and job together', async () => {
@@ -121,15 +161,16 @@ describe('durable manual Map Evolution', () => {
 
     test('corrupted-primary recovery restores the acknowledged manual result and effects', async () => {
         await maintainRecoveryBases(chats);
-        const queued = chats.queueEvolutionTask(request());
+        const queued = chats.queueEvolutionTask(request({ advanceMinutes: 480 }));
         await worker().waitForIdle();
         close();
         fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable manual map database');
         recoverUserStateDatabase(directories); open();
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
-        expect(chats.queueEvolutionTask(request()).runId).toBe(queued.runId);
+        expect(chats.queueEvolutionTask(request({ advanceMinutes: 480 })).runId).toBe(queued.runId);
         expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
-        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite['old ward']).toBe('06:00 AM, Day 2');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite['old ward']).toContain('02:00 PM');
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });

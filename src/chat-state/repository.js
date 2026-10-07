@@ -46,7 +46,7 @@ const RECOVERY_TABLES = Object.freeze([
     'multihog_narrator_tools',
     'multihog_utility_runs', 'multihog_image_jobs',
     'multihog_variant_selection', 'multihog_variant_slots', 'multihog_variant_tombstones',
-    'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_stale_waivers',
+    'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_stale_waivers', 'multihog_evolution_history',
     'multihog_lifecycle_events', 'multihog_components', 'multihog_mutation_receipts',
 ]);
 

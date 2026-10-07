@@ -799,6 +799,33 @@ export async function commitEvolutionSandboxCommand(command, { chatId = activeCa
     return result;
 }
 
+export async function loadEvolutionHistory() {
+    const chatId = activeCampaignId, epoch = campaignLoadEpoch;
+    if (!chatId) throw new Error('Load a campaign before reading Evolution history.');
+    const response = await appStateClient.post('/api/multihog/evolution/history/list', { chatId });
+    const result = await response.json();
+    if (!response.ok) throw Object.assign(new Error(result.error || 'Evolution history could not be read.'), { code: result.code });
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The Evolution campaign changed while reading history.');
+    return result.history;
+}
+
+export async function changeEvolutionHistory(action, target) {
+    const chatId = activeCampaignId, epoch = campaignLoadEpoch;
+    const captured = clone(target);
+    if (!['undo', 'redo', 'clear'].includes(action)) throw new Error('Unknown Evolution history action.');
+    await flushStateSaves();
+    if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) {
+        throw new Error('The Evolution campaign changed before restoring history.');
+    }
+    const expectedRevisions = Object.fromEntries(['tracker', 'map', 'scheduler', 'campaign-config']
+        .map(component => [component, getCampaignComponentRevision(chatId, component)]));
+    const result = await postOperations(`/api/multihog/evolution/history/${action}`, [], 0,
+        { chatId, expectedRevisions, id: captured?.id, token: captured?.token });
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
+    await refreshDatabaseCampaign(chatId);
+    return result;
+}
+
 /** A detached committed view for derived prompts; pending UI edits never enter it. */
 export function getCommittedPromptValues() {
     return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });

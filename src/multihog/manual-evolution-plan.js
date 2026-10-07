@@ -4,19 +4,21 @@ import { extractCurrentTimeStr, parseInWorldTime, formatInWorldTime, replaceMemo
 
 export function validateManualEvolutionOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).some(key => !['siteIds', 'instruction', 'lookback', 'advanceMinutes'].includes(key))) {
+        || Object.keys(value).some(key => !['siteIds', 'instruction', 'lookback', 'advanceMinutes', 'historyGroupId'].includes(key))) {
         throw new ChatStateError('Invalid manual Map Evolution options.', 'INVALID_AGENT_OPTIONS', 400);
     }
-    const { siteIds = null, instruction = '', lookback = null, advanceMinutes = 0 } = value;
+    const { siteIds = null, instruction = '', lookback = null, advanceMinutes = 0, historyGroupId = null } = value;
     if ((siteIds !== null && (!Array.isArray(siteIds) || !siteIds.length || siteIds.length > 64
         || siteIds.some(id => typeof id !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id))
         || new Set(siteIds).size !== siteIds.length)) || typeof instruction !== 'string'
         || Buffer.byteLength(instruction) > 64 * 1024 || (lookback !== null
             && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))
-        || !Number.isSafeInteger(advanceMinutes) || advanceMinutes < 0 || advanceMinutes > 52560000) {
+        || !Number.isSafeInteger(advanceMinutes) || advanceMinutes < 0 || advanceMinutes > 52560000
+        || (historyGroupId !== null && (typeof historyGroupId !== 'string'
+            || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(historyGroupId)))) {
         throw new ChatStateError('Invalid manual Map Evolution targets or instruction.', 'INVALID_AGENT_OPTIONS', 400);
     }
-    return { siteIds, instruction: instruction.trim(), lookback, advanceMinutes };
+    return { siteIds, instruction: instruction.trim(), lookback, advanceMinutes, historyGroupId };
 }
 
 /** Resolve only immutable scoped entry IDs. No filename or campaign prefix owns a map. */

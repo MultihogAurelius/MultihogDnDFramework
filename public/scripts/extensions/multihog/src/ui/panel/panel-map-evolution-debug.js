@@ -11,7 +11,6 @@ import {
     debugSimulateTicks,
     debugUndoLastEvolutionPass,
     describeEvolutionSandbox,
-    peekTestingGroundLastPass,
     setCampaignTimeLabel,
 } from '../../../map-evolution-debug.js';
 import { collectEvolutionArcSubjects, describeEvolutionAssetArc, stripEvolutionDigestSitePrefix } from '../../../map-evolution-lib.js';
@@ -232,10 +231,11 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
     const paint = () => {
         const areas = areaOptions(sandbox.document);
         const assets = assetOptions(sandbox.document);
-        const lastPass = peekTestingGroundLastPass();
+        const undoPass = sandbox.history?.find(row => !row.undone);
+        const redoPass = [...(sandbox.history || [])].reverse().find(row => row.undone);
         popup.innerHTML = `
             <div class="rt-map-evo-debug-title"><i class="fa-solid fa-flask"></i> Map Evolution Testing Ground</div>
-            <p class="rt-map-evo-debug-lead">Advance time, spawn or kill entities with causes, and run Evolution without playing through the campaign. Changes write to this chat's maps and [TIME] block. After a pass, Undo restores the map, [TIME], Last Evolved, and Evolution memory to immediately before that run so you can Redo the same pass. Clear evolution history before comparing prompts so prior ticks do not bias the next pass.</p>
+            <p class="rt-map-evo-debug-lead">Advance time, spawn or kill entities with causes, and run Evolution without playing through the campaign. Changes write to this chat's maps and [TIME] block. Undo reverses only the fields and maps changed by the last pass; Redo restores its saved result without another model call. Up to five passes are kept, including across reloads. Conflicting later edits are never overwritten.</p>
             <label class="rt-map-evo-debug-site">Site
                 <select data-debug="site">${optionList(sandbox.sites.map(site => ({
                     id: site.siteRoot,
@@ -268,8 +268,8 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
                 <button type="button" class="menu_button" data-debug-action="evolve"><i class="fa-solid fa-wand-magic-sparkles"></i> Evolve this map now</button>
                 <input type="number" data-debug="ticks" class="text_pole" min="1" max="20" value="3" title="How many simulate ticks">
                 <button type="button" class="menu_button" data-debug-action="simulate"><i class="fa-solid fa-forward"></i> Simulate ticks</button>
-                <button type="button" class="menu_button" data-debug-action="undo-pass" title="Restore map, [TIME], Last Evolved, and Evolution memory to immediately before the last Evolve or Simulate run." ${!lastPass || lastPass.undone ? 'disabled' : ''}><i class="fa-solid fa-rotate-left"></i> Undo last pass</button>
-                <button type="button" class="menu_button" data-debug-action="redo-pass" title="Restore the pre-pass snapshot, then run that same Evolve or Simulate again." ${!lastPass ? 'disabled' : ''}><i class="fa-solid fa-rotate-right"></i> Redo last pass</button>
+                <button type="button" class="menu_button" data-debug-action="undo-pass" title="Reverse only the affected fields and map sections in the last pass." ${!undoPass ? 'disabled' : ''}><i class="fa-solid fa-rotate-left"></i> Undo last pass</button>
+                <button type="button" class="menu_button" data-debug-action="redo-pass" title="Restore the saved result without a model request." ${!redoPass ? 'disabled' : ''}><i class="fa-solid fa-rotate-right"></i> Redo last pass</button>
                 <button type="button" class="menu_button" data-debug-action="clear-history" title="Clears backlog and causal threads for this site. Does not change the map, [TIME], or Last Evolved."><i class="fa-solid fa-eraser"></i> Clear evolution history</button>
             </div>
             <div class="rt-map-evo-debug-status" data-debug="status" role="status"></div>
@@ -375,28 +375,19 @@ export async function openMapEvolutionTestingGround({ siteRoot = '' } = {}) {
             await reload();
         });
         popup.querySelector('[data-debug-action="undo-pass"]')?.addEventListener('click', async () => {
-            setStatus('Restoring the pre-pass snapshot…');
+            setStatus('Undoing the affected fields and maps…');
             const result = await debugUndoLastEvolutionPass();
             if (result?.skipped === 'busy') setStatus('An agent is already running.');
             else if (result.ok) {
-                const kind = result.action?.type === 'simulate' ? 'Simulate ticks' : 'Evolve';
-                setStatus(`Undid ${kind} on ${result.siteRoot}. Redo to run that same pass again.`);
+                setStatus('Pass undone. Redo will restore its saved result.');
             } else setStatus(result.error || 'Undo failed.');
             await reload();
         });
         popup.querySelector('[data-debug-action="redo-pass"]')?.addEventListener('click', async () => {
-            const prior = peekTestingGroundLastPass();
-            const kind = prior?.action?.type === 'simulate' ? 'Simulate ticks' : 'Evolve';
-            setStatus(`Redoing ${kind}…`);
-            const result = await debugRedoLastEvolutionPass({
-                onTick: ({ index, count, timeLabel, phase }) => {
-                    setStatus(`Redo tick ${index + 1}/${count} (${phase}) at ${timeLabel}…`);
-                },
-            });
+            setStatus('Restoring the saved pass result…');
+            const result = await debugRedoLastEvolutionPass();
             if (result?.skipped === 'busy') setStatus('An agent is already running.');
-            else if (result?.ok && result?.action?.type === 'simulate') setStatus(`Redid Simulate: ${result.ticks} tick(s) of ${result.hoursPerTick}h.`);
-            else if (result?.ok && result?.applied) setStatus(`Redid Evolve: applied ${result.applied} material update(s).`);
-            else if (result?.ok) setStatus('Redid Evolve; no material change.');
+            else if (result?.ok) setStatus('Saved pass result restored.');
             else setStatus(result?.error || 'Redo failed.');
             await reload();
         });

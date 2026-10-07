@@ -164,6 +164,23 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(captures).toEqual([]);
     });
 
+    test('Evolution history HTTP reads are scoped and clears require revisions', async () => {
+        const base = url.replace(/\/generation$/, '/multihog/evolution/history');
+        const send = async (action, body) => {
+            const response = await fetch(`${base}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        const view = await send('list', { chatId: chat.chatId });
+        expect(view).toMatchObject({ status: 200, body: { chatId: chat.chatId, history: [] } });
+        expect((await send('clear', { chatId: chat.chatId, mutationId: 'clear-no-revisions' })).status).toBe(428);
+        const request = { chatId: chat.chatId, mutationId: 'clear-http', expectedRevisions: view.body.expectedRevisions };
+        const cleared = await send('clear', request);
+        expect(cleared).toMatchObject({ status: 200, body: { ok: true, affectedIds: [] } });
+        expect(await send('clear', request)).toEqual(cleared);
+        expect((await send('undo', { ...request, mutationId: 'missing-history', id: 'not-found', token: 'wrong' })).status).toBe(409);
+    });
+
     test('active-turn discovery is chat-scoped, sanitized, and excludes completed turns', async () => {
         expect((await fetch(`${url}/active`)).status).toBe(400);
         expect((await fetch(`${url}/active?chatId=missing`)).status).toBe(404);

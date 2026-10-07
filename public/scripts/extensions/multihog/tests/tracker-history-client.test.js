@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
 import { ensureDatabaseCampaignLoaded, getRuntimeSettings, initializeSqliteStateStore,
     refreshTrackerHistory, restoreTrackerHistory, saveMemoDocument, commitEvolutionSandboxCommand,
-    getCampaignComponentRevision } from '../src/state/sqlite-state-store.js';
+    getCampaignComponentRevision, loadEvolutionHistory, changeEvolutionHistory } from '../src/state/sqlite-state-store.js';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status,
     headers: { 'Content-Type': 'application/json' } });
@@ -54,6 +54,25 @@ describe('database-owned Tracker history', () => {
         expect(JSON.stringify(write)).not.toContain('Live');
         expect(getCampaignComponentRevision('chat-a', 'tracker')).toBe(4);
         expect(getRuntimeSettings().currentMemo).toBe('Committed time');
+    });
+
+    it('Evolution undo submits an inspected history identity, not any saved payload', async () => {
+        const original = appStateClient.post.getMockImplementation();
+        appStateClient.post.mockImplementation(async (url, body) => {
+            if (url.endsWith('/evolution/history/list')) return json({ history: [{ id: 'pass-id', token: 'checksum', undone: false }] });
+            if (url.endsWith('/evolution/history/undo')) {
+                requests.push({ url, body }); revision++;
+                return json({ ok: true, chatId: body.chatId });
+            }
+            return original(url, body);
+        });
+        const history = await loadEvolutionHistory();
+        expect(await changeEvolutionHistory('undo', history[0])).toMatchObject({ ok: true });
+        const write = requests.find(request => request.url.endsWith('/evolution/history/undo')).body;
+        expect(write).toMatchObject({ chatId: 'chat-a', id: 'pass-id', token: 'checksum',
+            expectedRevisions: { tracker: 3, map: 0, scheduler: 0, 'campaign-config': 0 }, mutationId: expect.any(String) });
+        expect(JSON.stringify(write)).not.toContain('Live');
+        expect(getCampaignComponentRevision('chat-a', 'tracker')).toBe(4);
     });
 
     it('a sandbox acknowledgement after navigation never refreshes another campaign', async () => {

@@ -4,11 +4,12 @@ const mocks = vi.hoisted(() => ({ commit: vi.fn(), evolve: vi.fn(),
     settings: { currentMemo: '[TIME]\n06:00 AM, Day 2\n[/TIME]', mapEvolutionIntervalHours: 8 } }));
 vi.mock('../state-manager.js', () => ({ getSettings: () => mocks.settings, persistMapEvolutionState: vi.fn() }));
 vi.mock('../src/app/runtime-state.js', () => ({ runtimeState: {} }));
-vi.mock('../src/state/sqlite-state-store.js', () => ({ saveMemoDocument: vi.fn(), commitEvolutionSandboxCommand: mocks.commit }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ commitEvolutionSandboxCommand: mocks.commit,
+    loadEvolutionHistory: async () => [], changeEvolutionHistory: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ chatId: 'A' }),
     getChatViewSignal: () => new AbortController().signal }));
 vi.mock('../router.js', () => ({ isRouterRunning: () => false, loadAllMappedSiteContexts: vi.fn(),
-    snapshotCampaignLocationsBook: async () => null, restoreCampaignLocationsBook: vi.fn() }));
+    }));
 vi.mock('../map-evolution.js', () => ({ isMapEvolutionRunning: () => false, listMappedEvolutionSites: vi.fn(),
     runMapEvolutionPass: mocks.evolve }));
 vi.mock('../map-updater.js', () => ({ isMapUpdaterRunning: () => false }));

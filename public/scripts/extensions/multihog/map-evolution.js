@@ -32,7 +32,7 @@ export function stopMapEvolutionPass() {
 
 /** Capture immutable targets before handing this manual task to the core controller. */
 export async function runMapEvolutionPass({ trigger = 'manual', isManual = false, siteRoots = null,
-    directInstruction = '', lookback = null, periodLabel = '', advanceMinutes = 0 } = {}) {
+    directInstruction = '', lookback = null, periodLabel = '', advanceMinutes = 0, historyGroupId = null } = {}) {
     if (trigger !== 'manual' && !isManual) return { ok: false, code: 'SERVER_PIPELINE_REQUIRED',
         error: 'Scheduled Evolution belongs to the server turn pipeline.' };
     if (periodLabel) return { ok: false, code: 'MAP_TIME_OVERRIDE_UNSUPPORTED',
@@ -52,7 +52,7 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
         if (!selected.length || selected.some(site => !site?.entryId)) return { ok: false, code: 'MAP_SITE_REQUIRED',
             error: 'Select an existing mapped site in this campaign.' };
         const result = await submitEvolutionTask({ siteIds: [...new Set(selected.map(site => site.entryId))],
-            instruction: String(directInstruction || ''), lookback, advanceMinutes });
+            instruction: String(directInstruction || ''), lookback, advanceMinutes, historyGroupId });
         if (result.detached) return { ...result, ok: false, skipped: 'detached' };
         const output = result.jobResults?.find(job => job.kind === 'map-evolution')?.output || {};
         const results = output.sites || [];

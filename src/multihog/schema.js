@@ -5,6 +5,16 @@
  */
 export function ensureMultihogSchema(database) {
     database.exec(`
+        CREATE TABLE IF NOT EXISTS multihog_evolution_history (
+            id TEXT PRIMARY KEY,
+            chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+            compressed_payload BLOB NOT NULL,
+            checksum TEXT NOT NULL,
+            raw_bytes INTEGER NOT NULL CHECK (raw_bytes >= 0),
+            undone INTEGER NOT NULL CHECK (undone IN (0, 1)),
+            created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_evolution_history_chat ON multihog_evolution_history(chat_id, created_at);
         CREATE TABLE IF NOT EXISTS multihog_components (
             scope_type TEXT NOT NULL CHECK (scope_type IN ('global', 'campaign')),
             scope_id TEXT NOT NULL,

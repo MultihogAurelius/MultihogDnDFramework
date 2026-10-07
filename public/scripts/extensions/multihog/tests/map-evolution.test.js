@@ -1136,8 +1136,9 @@ describe('Map Evolution', () => {
         expect(debug).toContain('export async function debugUndoLastEvolutionPass');
         expect(debug).toContain('export async function debugRedoLastEvolutionPass');
         expect(debug).toContain('No Evolution pass to undo');
-        expect(debug).toContain('snapshotCampaignLocationsBook');
-        expect(debug).toContain('restoreCampaignLocationsBook');
+        expect(debug).not.toContain('snapshotCampaignLocationsBook');
+        expect(debug).not.toContain('restoreCampaignLocationsBook');
+        expect(debug).toContain('changeEvolutionHistory');
         expect(debug).toContain('export async function debugClearEvolutionHistory');
         expect(debug).toContain("origin: 'DEBUG_SANDBOX'");
         expect(debug).toContain('commitEvolutionSandboxCommand');

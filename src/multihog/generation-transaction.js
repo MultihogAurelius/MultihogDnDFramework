@@ -4,6 +4,7 @@ import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js
 import { MultihogMutationReuseError, MultihogStateError } from './errors.js';
 
 const TABLES = Object.freeze([
+    'multihog_evolution_history',
     'lorebook_metadata',
     'multihog_generation_profiles', 'multihog_generation_runs', 'multihog_generation_jobs',
     'multihog_narrator_tools',

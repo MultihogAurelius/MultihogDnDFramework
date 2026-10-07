@@ -12,6 +12,7 @@ import { executeMapEvolutionJob } from '../src/multihog/map-evolution-executor.j
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { WORLD_REPORT_METADATA_KEY } from '../public/scripts/extensions/multihog/world-progression-lib.js';
+import { recordEvolutionHistory } from '../src/multihog/evolution-history.js';
 
 describe('durable manual Map Evolution', () => {
     let directories, app, chats, lore, state, chat, profile, siteId;
@@ -136,6 +137,123 @@ describe('durable manual Map Evolution', () => {
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
     });
 
+    test('bounded Evolution undo/redo restores only affected leaves and maps atomically', async () => {
+        const priorMemo = state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo;
+        const queued = chats.queueEvolutionTask(request({ advanceMinutes: 480 }));
+        await worker().waitForIdle();
+        const history = state.listEvolutionHistory(chat.chatId);
+        expect(history.history).toHaveLength(1);
+        expect(state.getGenerationRun(queued.runId).jobs[0].output.evolutionUndoAvailable).toBe(true);
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'unrelated-lore-edit', operations: [
+            { op: 'append', id: siteId, content: 'An unrelated annotation.' },
+            { op: 'patch', id: siteId, extensions: { custom: { retained: true } } },
+        ] });
+        field('map', 'mapEvolutionBacklogBySite', {
+            ...state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionBacklogBySite,
+            'Another.site': [{ summary: 'Keep this unrelated site memory.' }],
+        });
+        const envelope = (action, mutationId) => {
+            const view = state.listEvolutionHistory(chat.chatId);
+            return { chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions, action, mutationId };
+        };
+        const undo = envelope('undo', 'undo-evolution');
+        state.testHooks.beforeCommit = () => { throw new Error('undo fault'); };
+        expect(() => state.changeEvolutionHistory(undo, lore)).toThrow('undo fault');
+        delete state.testHooks.beforeCommit;
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(state.listEvolutionHistory(chat.chatId).history[0].undone).toBe(false);
+        const undone = state.changeEvolutionHistory(undo, lore);
+        expect(state.changeEvolutionHistory(undo, lore)).toEqual(undone);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBe(priorMemo);
+        const entry = lore.readEntries([siteId])[0].entry;
+        expect(entry.content).not.toContain('A ration notice.');
+        expect(entry.content).toContain('An unrelated annotation.');
+        expect(entry.extensions.custom).toEqual({ retained: true });
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionBacklogBySite['Another.site'])
+            .toEqual([{ summary: 'Keep this unrelated site memory.' }]);
+        close(); open();
+        expect(state.listEvolutionHistory(chat.chatId).history[0].undone).toBe(true);
+        state.changeEvolutionHistory(envelope('redo', 'redo-evolution'), lore);
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
+        expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
+    test('simulation ticks share one undo group and a new pass discards its redo tail', async () => {
+        const historyGroupId = crypto.randomUUID();
+        for (let index = 0; index < 2; index++) {
+            chats.queueEvolutionTask({ ...request({ advanceMinutes: 480, historyGroupId }), mutationId: `tick-${index}` });
+            await worker().waitForIdle();
+        }
+        let view = state.listEvolutionHistory(chat.chatId);
+        expect(view.history).toHaveLength(1);
+        expect(view.history[0].id).toBe(historyGroupId);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('10:00 PM');
+        state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
+            action: 'undo', mutationId: 'undo-group' }, lore);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
+        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+        view = state.listEvolutionHistory(chat.chatId);
+        state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
+            action: 'redo', mutationId: 'redo-group' }, lore);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('10:00 PM');
+        view = state.listEvolutionHistory(chat.chatId);
+        state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
+            action: 'undo', mutationId: 'undo-group-again' }, lore);
+        chats.queueEvolutionTask({ ...request({ advanceMinutes: 60 }), mutationId: 'new-pass-after-undo' });
+        await worker().waitForIdle();
+        expect(state.listEvolutionHistory(chat.chatId).history).toHaveLength(1);
+        expect(state.listEvolutionHistory(chat.chatId).history[0].id).not.toBe(historyGroupId);
+    });
+
+    test('retains at most five Evolution passes per campaign', async () => {
+        for (let index = 0; index < 7; index++) {
+            chats.queueEvolutionTask({ ...request({ advanceMinutes: 60 }), mutationId: `bounded-pass-${index}` });
+            await worker().waitForIdle();
+        }
+        expect(state.listEvolutionHistory(chat.chatId).history).toHaveLength(5);
+        expect(state.database.prepare('SELECT sum(raw_bytes + length(compressed_payload)) AS bytes FROM multihog_evolution_history').get().bytes)
+            .toBeLessThanOrEqual(16 * 1024 * 1024);
+    });
+
+    test('history quota counts inflated data and skips oversized undo payloads', () => {
+        const chunk = 'x'.repeat(2 * 1024 * 1024);
+        const writes = [{ component: 'tracker', operations: [{ type: 'set', path: 'currentMemo', value: `${chunk}after` }] }];
+        const fake = { database: state.database, getComponent: (_scope, _chatId, component) => ({
+            value: component === 'campaign-config' ? {} : { currentMemo: `${chunk}after` },
+        }) };
+        const before = { scopeId: chat.chatId, maps: [], components: [
+            { component: 'tracker', path: 'currentMemo', leaf: { present: true, value: `${chunk}before` } },
+        ] };
+        for (let index = 0; index < 5; index++) recordEvolutionHistory(fake, {
+            id: `quota-${index}`, chatId: chat.chatId, writes, before, now: index,
+        });
+        const quota = state.database.prepare('SELECT count(*) AS count, sum(raw_bytes + length(compressed_payload)) AS bytes FROM multihog_evolution_history').get();
+        expect(quota.count).toBeLessThan(5);
+        expect(quota.bytes).toBeLessThanOrEqual(16 * 1024 * 1024);
+        const huge = { ...before, components: [{ ...before.components[0],
+            leaf: { present: true, value: 'x'.repeat(16 * 1024 * 1024) } }] };
+        expect(recordEvolutionHistory(fake, { id: 'too-large', chatId: chat.chatId, writes, before: huge, now: 9 })).toBe(false);
+        expect(state.listEvolutionHistory(chat.chatId).history.some(row => row.id === 'too-large')).toBe(false);
+    });
+
+    test('Evolution undo fails closed for an affected hand edit or corrupted history', async () => {
+        chats.queueEvolutionTask(request({ advanceMinutes: 480 })); await worker().waitForIdle();
+        const view = state.listEvolutionHistory(chat.chatId);
+        const input = { chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
+            action: 'undo', mutationId: 'conflicting-undo' };
+        const original = state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo;
+        field('tracker', 'currentMemo', `${original}\nHand edit`);
+        input.expectedRevisions = state.listEvolutionHistory(chat.chatId).expectedRevisions;
+        expect(() => state.changeEvolutionHistory(input, lore)).toThrow(expect.objectContaining({ code: 'HISTORY_CONFLICT' }));
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        field('tracker', 'currentMemo', original);
+        state.database.prepare('UPDATE multihog_evolution_history SET compressed_payload = ? WHERE id = ?')
+            .run(Buffer.from('corrupt history'), input.id);
+        input.expectedRevisions = state.listEvolutionHistory(chat.chatId).expectedRevisions;
+        expect(() => state.changeEvolutionHistory(input, lore)).toThrow(expect.objectContaining({ code: 'HISTORY_CORRUPT' }));
+    });
+
     test('an intervening lore edit or injected commit fault leaves clocks, maps, undo and job together', async () => {
         const queued = chats.queueEvolutionTask(request());
         const job = state.claimNextJob({ kinds: ['map-evolution'] });
@@ -171,6 +289,12 @@ describe('durable manual Map Evolution', () => {
         expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
         expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite['old ward']).toContain('02:00 PM');
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
+        const history = state.listEvolutionHistory(chat.chatId);
+        expect(history.history).toHaveLength(1);
+        state.changeEvolutionHistory({ chatId: chat.chatId, ...history.history[0], expectedRevisions: history.expectedRevisions,
+            action: 'undo', mutationId: 'recovered-undo' }, lore);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
+        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });

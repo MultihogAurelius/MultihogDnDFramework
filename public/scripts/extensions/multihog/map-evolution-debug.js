@@ -3,12 +3,8 @@
  * without playing through a campaign. Logic lives here; the popup UI is
  * src/ui/panel/panel-map-evolution-debug.js.
  */
-import {
-    getSettings,
-    persistMapEvolutionState,
-} from './state-manager.js';
-import { runtimeState } from './src/app/runtime-state.js';
-import { saveMemoDocument, commitEvolutionSandboxCommand } from './src/state/sqlite-state-store.js';
+import { getSettings } from './state-manager.js';
+import { commitEvolutionSandboxCommand, loadEvolutionHistory, changeEvolutionHistory } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import {
     extractCurrentTimeStr,
@@ -27,14 +23,10 @@ import {
     describeEvolutionThreads,
     describeEvolutionTimeWindow,
     MAX_MAP_EVOLUTION_THREADS,
-    applyTestingGroundWorldState,
-    cloneTestingGroundWorldState,
 } from './map-evolution-lib.js';
 import {
     isRouterRunning,
     loadAllMappedSiteContexts,
-    restoreCampaignLocationsBook,
-    snapshotCampaignLocationsBook,
 } from './router.js';
 import {
     isMapEvolutionRunning,
@@ -45,51 +37,6 @@ import { isMapUpdaterRunning } from './map-updater.js';
 
 export { MAP_ASSET_KINDS, replaceMemoCurrentTime };
 
-/** Last Testing Ground Evolution/simulate pass. In-memory only; closing the popup keeps it until reload. */
-let lastTestingGroundPass = null;
-
-export function peekTestingGroundLastPass() {
-    if (!lastTestingGroundPass) return null;
-    return {
-        action: { ...lastTestingGroundPass.action },
-        undone: !!lastTestingGroundPass.undone,
-        siteRoot: lastTestingGroundPass.action?.siteRoot || '',
-    };
-}
-
-export function clearTestingGroundLastPass() {
-    lastTestingGroundPass = null;
-}
-
-export async function snapshotTestingGroundWorld() {
-    const world = cloneTestingGroundWorldState(getSettings());
-    world.locationsBook = await snapshotCampaignLocationsBook();
-    return world;
-}
-
-export async function restoreTestingGroundWorld(snapshot) {
-    if (!snapshot) return { ok: false, error: 'No snapshot to restore.' };
-    if (snapshot.locationsBook) {
-        const restored = await restoreCampaignLocationsBook(snapshot.locationsBook);
-        if (!restored) return { ok: false, error: 'Could not restore the Locations book.' };
-    }
-    applyTestingGroundWorldState(snapshot, getSettings());
-    persistMapEvolutionState();
-    persistMemo(snapshot.memo || getSettings().currentMemo || '');
-    if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
-        runtimeState.updateMapEvolutionScheduleDisplayRef();
-    }
-    return { ok: true };
-}
-
-async function captureTestingGroundCheckpoint(action) {
-    lastTestingGroundPass = {
-        action: { ...action },
-        snapshot: await snapshotTestingGroundWorld(),
-        undone: false,
-    };
-    return lastTestingGroundPass;
-}
 
 export function currentCampaignTimeLabel(memo = getSettings().currentMemo) {
     const match = String(memo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
@@ -102,14 +49,6 @@ export function currentCampaignTimeMinutes(memo = getSettings().currentMemo) {
     return minutes != null && Number.isFinite(minutes) && minutes >= 0 ? minutes : -1;
 }
 
-function persistMemo(nextMemo) {
-    const settings = getSettings();
-    settings.currentMemo = nextMemo;
-    void saveMemoDocument(nextMemo, 0);
-    if (typeof runtimeState.refreshTrackerViewRef === 'function') {
-        runtimeState.refreshTrackerViewRef();
-    }
-}
 
 export async function setCampaignTimeLabel(timeLabel) {
     const label = String(timeLabel || '').trim();
@@ -135,6 +74,7 @@ export async function advanceCampaignTime(deltaMinutes) {
 export async function describeEvolutionSandbox(siteRoot = '') {
     const settings = getSettings();
     const sites = await listMappedEvolutionSites();
+    const history = await loadEvolutionHistory();
     const wanted = normalizeDungeonLabel(siteRoot) || sites.find(site => site.current)?.siteRoot || sites[0]?.siteRoot || '';
     const loaded = wanted ? await loadAllMappedSiteContexts() : null;
     const site = (loaded?.sites || []).find(candidate =>
@@ -146,6 +86,7 @@ export async function describeEvolutionSandbox(siteRoot = '') {
         timeLabel,
     );
     return {
+        history,
         timeLabel,
         minutes: currentCampaignTimeMinutes(),
         sites,
@@ -278,7 +219,6 @@ export async function debugRunEvolution(siteRoot) {
     if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
     const root = String(siteRoot || '').trim();
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
-    await captureTestingGroundCheckpoint({ type: 'evolve', siteRoot: root });
     return runMapEvolutionPass({ trigger: 'manual', isManual: true, siteRoots: [root] });
 }
 
@@ -293,12 +233,17 @@ async function runSimulateTicks({
     const count = Math.max(1, Math.min(20, Math.floor(Number(ticks) || 1)));
     const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(getSettings().mapEvolutionIntervalHours) || 8));
     const results = [];
+    const historyGroupId = crypto.randomUUID();
+    const identity = getChatIdentity(), signal = getChatViewSignal();
     for (let index = 0; index < count; index++) {
+        if (signal.aborted || getChatIdentity().chatId !== identity.chatId) {
+            return { ok: false, skipped: 'detached', error: 'The simulation campaign is no longer open.', results };
+        }
         if (evolutionAgentsBusy()) {
             return { ok: false, skipped: 'busy', error: 'An agent is already running.', results };
         }
         const evolved = await runMapEvolutionPass({ trigger: 'manual', isManual: true,
-            siteRoots: [root], advanceMinutes: hours * 60 });
+            siteRoots: [root], advanceMinutes: hours * 60, historyGroupId });
         results.push({ timeLabel: evolved?.timeLabel, evolved });
         if (typeof onTick === 'function') {
             onTick({ index, count, timeLabel: evolved?.timeLabel, phase: 'evolved', evolved });
@@ -326,47 +271,21 @@ export async function debugSimulateTicks({
     if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
     const count = Math.max(1, Math.min(20, Math.floor(Number(ticks) || 1)));
     const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(getSettings().mapEvolutionIntervalHours) || 8));
-    await captureTestingGroundCheckpoint({
-        type: 'simulate',
-        siteRoot: root,
-        ticks: count,
-        hoursPerTick: hours,
-    });
     return runSimulateTicks({ siteRoot: root, ticks: count, hoursPerTick: hours, onTick });
 }
 
-export async function debugUndoLastEvolutionPass() {
-    if (!lastTestingGroundPass) return { ok: false, error: 'No Evolution pass to undo. Run one first.' };
-    if (lastTestingGroundPass.undone) return { ok: false, error: 'Last pass is already undone. Redo it or run a new one.' };
+async function restoreEvolutionPass(action) {
     if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
-    const restored = await restoreTestingGroundWorld(lastTestingGroundPass.snapshot);
-    if (!restored.ok) return restored;
-    lastTestingGroundPass.undone = true;
-    return {
-        ok: true,
-        undone: true,
-        siteRoot: lastTestingGroundPass.action.siteRoot,
-        action: { ...lastTestingGroundPass.action },
-    };
+    try {
+        const history = await loadEvolutionHistory();
+        const target = action === 'undo' ? history.find(row => !row.undone) : [...history].reverse().find(row => row.undone);
+        if (!target) return { ok: false, error: action === 'undo' ? 'No Evolution pass to undo.' : 'No Evolution pass to redo.' };
+        return await changeEvolutionHistory(action, target);
+    } catch (error) { return { ok: false, error: error.message, code: error.code }; }
 }
 
-export async function debugRedoLastEvolutionPass({ onTick = null } = {}) {
-    if (!lastTestingGroundPass) return { ok: false, error: 'No Evolution pass to redo. Run one first.' };
-    if (evolutionAgentsBusy()) return { ok: false, skipped: 'busy', error: 'An agent is already running.' };
-    const restored = await restoreTestingGroundWorld(lastTestingGroundPass.snapshot);
-    if (!restored.ok) return restored;
-    const action = lastTestingGroundPass.action;
-    const result = action.type === 'simulate'
-        ? await runSimulateTicks({
-            siteRoot: action.siteRoot,
-            ticks: action.ticks,
-            hoursPerTick: action.hoursPerTick,
-            onTick,
-        })
-        : await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteRoots: [action.siteRoot] });
-    lastTestingGroundPass.undone = false;
-    return { ...result, redone: true, action: { ...action } };
-}
+export async function debugUndoLastEvolutionPass() { return restoreEvolutionPass('undo'); }
+export async function debugRedoLastEvolutionPass() { return restoreEvolutionPass('redo'); }
 
 /**
  * Wipe this site's Evolution backlog, causal threads, and considered World

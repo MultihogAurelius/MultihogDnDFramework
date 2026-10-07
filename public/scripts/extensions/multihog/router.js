@@ -898,24 +898,6 @@ export async function loadDungeonMapContextForSite(siteRoot) {
     };
 }
 
-/** Deep-clone the campaign Locations book for Map Updater swipe restore. */
-export async function snapshotCampaignLocationsBook(ctx = SillyTavern.getContext()) {
-    const prefix = getLivePrefix();
-    if (!prefix) return null;
-    const bookName = `${prefix}_Locations`;
-    if (!await isWorldInfoBookKnown(bookName, ctx)) return null;
-    const book = await loadWorldInfoFresh(bookName, ctx);
-    if (!book) return null;
-    return { bookName, book: cloneRouterValue(book, null) };
-}
-
-/** Replace the live Locations book with a prior snapshot. */
-export async function restoreCampaignLocationsBook(snapshot, ctx = SillyTavern.getContext()) {
-    if (!snapshot?.bookName || !snapshot?.book) return false;
-    await saveWorldInfoSnapshot(snapshot.bookName, snapshot.book, ctx, 'Map Updater swipe restore');
-    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'map-updater-swipe-restore' } }));
-    return true;
-}
 
 export function resolveActiveDungeonContext(allBooks, prefix, currentLocation) {
     const context = resolveScopedActiveMap(allBooks, currentLocation);

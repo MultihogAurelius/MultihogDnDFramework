@@ -13,6 +13,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { EVOLUTION_SANDBOX_COMPONENTS, prepareEvolutionSandbox } from './evolution-sandbox.js';
+import { captureEvolutionLeaves, recordEvolutionHistory, listEvolutionHistory, prepareEvolutionHistory } from './evolution-history.js';
 import { commitGenerationMutation } from './generation-transaction.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { isSelectedVariantForChat, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
@@ -44,6 +45,7 @@ const MAX_UTILITY_RUNS = 1_000;
 const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
 const RECOVERY_TABLES = Object.freeze([
+    'multihog_evolution_history',
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
     'multihog_variant_effect_blobs', 'multihog_variant_effect_sets',
     'campaign_history', 'campaign_redo', 'history_blobs', 'user_commit_ledger',
@@ -396,6 +398,58 @@ export class MultihogRepository {
                     payload: { scopeId: result.scopeId, affectedIds: result.affectedIds, action: `tracker-history-${action}` }, now });
                 return { chatId, revision, value, ...result };
             } });
+    }
+
+    listEvolutionHistory(chatId) {
+        return { chatId, history: listEvolutionHistory(this.database, chatId),
+            expectedRevisions: Object.fromEntries(EVOLUTION_SANDBOX_COMPONENTS.map(component =>
+                [component, this.getComponent(CAMPAIGN_SCOPE, chatId, component).revision])) };
+    }
+
+    changeEvolutionHistory({ chatId, id, token, action, expectedRevisions, mutationId }, lore) {
+        if (!['undo', 'redo', 'clear'].includes(action) || !mutationId || !expectedRevisions
+            || EVOLUTION_SANDBOX_COMPONENTS.some(component => !Number.isInteger(expectedRevisions[component]) || expectedRevisions[component] < 0)) {
+            throw new MultihogStateError('Evolution history revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const result = commitGenerationMutation(this, { mutationId,
+            request: { action: `evolution-history-${action}`, chatId, id, token, expectedRevisions }, apply: () => {
+                this.#assertCampaignIdle(chatId);
+                if (!this.database.prepare('SELECT 1 FROM chats WHERE id = ? AND deleted_at IS NULL').get(String(chatId || ''))) {
+                    throw new MultihogStateError('Load an existing campaign before restoring history.', 'CHAT_NOT_FOUND', 404);
+                }
+                for (const component of EVOLUTION_SANDBOX_COMPONENTS) {
+                    const actual = this.getComponent(CAMPAIGN_SCOPE, chatId, component).revision;
+                    if (actual !== expectedRevisions[component]) throw new MultihogRevisionConflictError(expectedRevisions[component], actual);
+                }
+                if (action === 'clear') {
+                    this.database.prepare('DELETE FROM multihog_evolution_history WHERE chat_id = ?').run(chatId);
+                    recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
+                        payload: { evolutionHistoryChanged: true, action }, now: Date.now() });
+                    return { ok: true, chatId, affectedIds: [] };
+                }
+                const prepared = prepareEvolutionHistory(this, { chatId, id, token, action });
+                if (prepared.variantId && !isSelectedVariantForChat(this.database, prepared.variantId, chatId)) {
+                    throw new MultihogStateError('The pass belongs to a different selected reply.', 'HISTORY_CONFLICT', 409);
+                }
+                const now = Date.now();
+                const loreResult = prepared.operations.length ? lore.withTransaction(this.database, view => view.commitEntries({
+                    scopeId: prepared.scopeId, operations: prepared.operations, expectedBookRevisions: prepared.expectedBookRevisions,
+                    expectedScopeRevision: view.getScopeState(prepared.scopeId).revision, mutationId: `evolution-history:${mutationId}`, chatId,
+                    variantId: prepared.variantId,
+                })) : null;
+                const componentRevisions = {};
+                for (const write of prepared.writes) componentRevisions[write.component] = this.#applyComponentWrite({
+                    scope: CAMPAIGN_SCOPE, scopeId: chatId, ...write, mutationId: `evolution-history:${mutationId}:${write.component}`,
+                    variantId: prepared.variantId,
+                }, now).revision;
+                this.database.prepare('UPDATE multihog_evolution_history SET undone = ? WHERE id = ? AND chat_id = ?')
+                    .run(action === 'undo' ? 1 : 0, id, chatId);
+                recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
+                    componentRevisions, payload: { evolutionHistoryChanged: true, action }, now });
+                return { ok: true, chatId, id, undone: action === 'undo', componentRevisions, affectedIds: loreResult?.affectedIds || [] };
+            } });
+        if (result.affectedIds.length) lore.reconcileProjections();
+        return result;
     }
 
     commitEvolutionSandbox({ chatId, expectedRevisions, mutationId, command, siteId, expectedBookRevision }, lore) {
@@ -1413,6 +1467,8 @@ export class MultihogRepository {
                     const run = this.getGenerationRun(job.run_id);
                     const effectTarget = componentWrites.length || scopeWrite || loreWrite
                         ? getJobGenerationRun(this, run.jobs.find(item => item.id === job.id)) : run;
+                    const evolutionBefore = job.kind === 'map-evolution' && run.mode === 'manual'
+                        ? captureEvolutionLeaves(this, job.chat_id, componentWrites, loreWrite?.operations) : null;
                     let loreResult;
                     if (loreWrite) {
                         if (!['lorebook-agent', 'world-progression', 'world-progression-recheck', 'map-updater', 'map-evolution'].includes(job.kind)
@@ -1482,7 +1538,13 @@ export class MultihogRepository {
                         }, now);
                         componentRevisions[result.component] = result.revision;
                     }
+                    const evolutionHistoryId = run.promptSnapshot?.manualEvolution?.historyGroupId || job.id;
+                    const evolutionUndoAvailable = evolutionBefore ? recordEvolutionHistory(this, { id: evolutionHistoryId, chatId: job.chat_id,
+                        writes: componentWrites, loreOperations: loreWrite?.operations, before: evolutionBefore, now,
+                        variantId: effectTarget.selectedVariantId,
+                        grouped: Boolean(run.promptSnapshot?.manualEvolution?.historyGroupId) }) : null;
                     const committedOutput = componentWrites.length || scopeWrite || loreWrite ? { ...output,
+                        ...(evolutionBefore ? { evolutionUndoAvailable, evolutionHistoryId: evolutionUndoAvailable ? evolutionHistoryId : null } : {}),
                         ...(loreResult ? { changed: loreResult.affectedIds.length > 0, affectedIds: loreResult.affectedIds,
                             undoAvailable: loreResult.undoAvailable, projection: loreResult.projection } : {}),
                         ...(componentWrites.length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
@@ -1787,6 +1849,9 @@ export class MultihogRepository {
             memoRedoRows: Number(this.database.prepare('SELECT count(*) AS count FROM campaign_redo').get().count),
             memoHistoryBytes: Number(this.database.prepare('SELECT coalesce(sum(length(compressed_payload)), 0) AS bytes FROM history_blobs').get().bytes),
             memoHistoryLimitBytes: this.memoHistoryRetentionBytes,
+            evolutionHistoryRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_evolution_history').get().count),
+            evolutionHistoryBytes: Number(this.database.prepare('SELECT coalesce(sum(raw_bytes + length(compressed_payload)), 0) AS bytes FROM multihog_evolution_history').get().bytes),
+            evolutionHistoryLimitBytes: 16 * 1024 * 1024,
             receiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_mutation_receipts').get().count),
             generationReceiptRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_receipts').get().count),
             eventRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events').get().count),

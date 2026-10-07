@@ -275,8 +275,11 @@ async function postOperations(url, operations, expectedRevision, extra = {}) {
     }
 }
 
-function enqueueGlobalFieldOperations(snapshot) {
+function enqueueGlobalFieldOperations(snapshot, expectedRevision) {
     globalQueue = globalQueue.catch(() => {}).then(async () => {
+        if (expectedRevision !== undefined && expectedRevision !== globalRevision) {
+            throw Object.assign(new Error('Global configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });
+        }
         const nextGlobal = clone(globalValue);
         for (const [key, field] of Object.entries(snapshot)) {
             if (field.present) nextGlobal[key] = clone(field.value);
@@ -695,6 +698,30 @@ export async function saveGlobalFields(keys) {
     // neither serialize the next editor's fields nor persist a new campaign view.
     const captured = Object.fromEntries(requested.map(key => [key, clone(key === 'cyoaVisualConfig'
         ? runtimeSettings.cyoaConfig : runtimeSettings[key])]));
+    await persistGlobalValues(captured, defaults);
+}
+
+/** Commit explicit editor values without first mutating the compatibility view. */
+export async function commitGlobalValues(values, { expectedRevision } = {}) {
+    if (!componentReadsReady) throw Object.assign(new Error('Multihog state is not loaded.'), { code: 'STATE_NOT_READY' });
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new TypeError('Global field values are required.');
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('An inspected global revision is required.');
+    const fields = Object.keys(values);
+    const view = readStateComponent(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, { fields });
+    if (view.revision !== expectedRevision) throw Object.assign(new Error('Global configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });
+    const before = Object.fromEntries(fields.map(key => [key, clone(runtimeSettings[key])]));
+    await persistGlobalValues(clone(values), buildDefaultSettings(), expectedRevision);
+    // The old facade is a compatibility projection only. Do not overwrite an
+    // unrelated legacy editor's pending field while adopting acknowledged values.
+    const acknowledged = readStateComponent(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, { fields });
+    for (const key of fields) {
+        if (JSON.stringify(runtimeSettings[key]) === JSON.stringify(before[key])) runtimeSettings[key] = clone(acknowledged.value[key]);
+    }
+    return acknowledged;
+}
+
+async function persistGlobalValues(captured, defaults, expectedRevision) {
+    const requested = Object.keys(captured);
     if (requested.some(key => key === 'mapTheme' || key === 'savedMapThemePresets')) {
         await externalizeMapThemeImages(captured);
     }
@@ -715,7 +742,7 @@ export async function saveGlobalFields(keys) {
         }
     }
     dirty = true;
-    await enqueueGlobalFieldOperations(snapshot);
+    await enqueueGlobalFieldOperations(snapshot, expectedRevision);
     failed = null;
     refreshDirtyFlag();
     statusListener({ unsafe: false });

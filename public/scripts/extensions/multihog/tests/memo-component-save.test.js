@@ -9,6 +9,8 @@ import {
     saveCampaignFields,
     saveDirectPromptDraft,
     saveGlobalFields,
+    commitGlobalValues,
+    readStateComponent,
     getStateStoreStatus,
     saveMemoDocument,
     saveSettingsFields,
@@ -76,6 +78,43 @@ describe('tracker-only memo persistence', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it('commits detached global values without publishing pending edits', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const before = readStateComponent('global-config', { fields: ['onboardingGenre'] });
+        const values = { onboardingGenre: 'Mystery' };
+        const saving = commitGlobalValues(values, { expectedRevision: before.revision });
+        values.onboardingGenre = 'Later mutation';
+        expect(readStateComponent('global-config', { fields: ['onboardingGenre'] })).toEqual(before);
+        const after = await saving;
+        expect(after.value.onboardingGenre).toBe('Mystery');
+        expect(getRuntimeSettings().onboardingGenre).toBe('Mystery');
+        expect(Object.isFrozen(after.value)).toBe(true);
+    });
+
+    it('checks inspected global revisions inside the serialized writer', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const revision = readStateComponent('global-config', { fields: [] }).revision;
+        const first = commitGlobalValues({ onboardingGenre: 'Mystery' }, { expectedRevision: revision });
+        const second = commitGlobalValues({ onboardingGenre: 'Wrong' }, { expectedRevision: revision });
+        await first;
+        await expect(second).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(readStateComponent('global-config', { fields: ['onboardingGenre'] }).value.onboardingGenre).toBe('Mystery');
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(1);
+    });
+
+    it('rejects foreign fields and does not publish a failed explicit write', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const before = readStateComponent('global-config', { fields: ['onboardingGenre'] });
+        await expect(commitGlobalValues({ currentMemo: 'Wrong authority' }, { expectedRevision: before.revision }))
+            .rejects.toThrow('Read fields must belong');
+        vi.spyOn(appStateClient, 'post').mockResolvedValue(new Response(JSON.stringify({ error: 'Rejected', code: 'REVISION_CONFLICT' }), {
+            status: 409, headers: { 'Content-Type': 'application/json' },
+        }));
+        await expect(commitGlobalValues({ onboardingGenre: 'Not stored' }, { expectedRevision: before.revision })).rejects.toThrow('another tab');
+        expect(readStateComponent('global-config', { fields: ['onboardingGenre'] })).toEqual(before);
+        expect(getRuntimeSettings().onboardingGenre).toBe(before.value.onboardingGenre);
+    });
 
     it('writes only currentMemo to the tracker component', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });

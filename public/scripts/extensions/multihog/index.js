@@ -35,7 +35,7 @@ import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, mak
 import { applyCustomTheme, openThemeWizard, refreshSavedThemesList, handleRecolor, undoThemeChange } from './theme-manager.js';
 import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo, activateSillyTavernPersona } from './character-creator.js';
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
-import { bindCharacterCreationConnectionSettings, getCharacterCreationConnectionSettings } from './character-creation-connection.js';
+import { bindCharacterCreationConnectionSettings } from './character-creation-connection.js';
 import { bindQuickStartEvents } from './quickstart.js';
 import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion, flushAdventureCompanionForChat } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
@@ -4009,7 +4009,6 @@ export const multihogReady = (async function init() {
         rebuildNpcInstructionIfNeeded,
         applyPortraitData,
         bindQuickStartEvents,
-        bindCharacterCreationConnectionSettings,
         openConnectionsModelsSettings,
         bindAdventureCompanion,
         openAdventureCompanion,
@@ -4027,7 +4026,6 @@ export const multihogReady = (async function init() {
         generatePersonaBio,
         getPageSize,
         getSettings,
-        getCharacterCreationConnectionSettings,
         handleCategorySettings,
         handleCharacterCreatorGenerate,
         handleRecolor,

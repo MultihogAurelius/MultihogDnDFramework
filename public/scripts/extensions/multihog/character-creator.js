@@ -278,7 +278,7 @@ export async function generateQuickStartCharacter(opts) {
 
     await sendDirectPrompt(prompt, {
         systemPromptMode: 'modules_only',
-        connectionSettings: getCharacterCreationConnectionSettings(s),
+        connectionSettings: getCharacterCreationConnectionSettings(),
     });
 
     const s2 = getSettings();
@@ -766,7 +766,7 @@ async function handleCharRollGenerate(el, panel) {
     try {
         await sendDirectPrompt(prompt, {
             systemPromptMode: 'modules_only',
-            connectionSettings: getCharacterCreationConnectionSettings(s),
+            connectionSettings: getCharacterCreationConnectionSettings(),
         });
 
         if (wantPlayerCard || wantStPersona) {
@@ -845,7 +845,7 @@ Rules:
 
     const userPrompt = `CHARACTER CARD:\n${cleanMemo}\n\n${chatLog}\n\nWrite the persona description for ${charName || 'this character'}.\nIMPORTANT REMINDER: The total word count across all sections MUST be approximately ${wordCount} words!`;
     try {
-        const result = await sendStateRequest(getCharacterCreationConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'character-creator-persona-bio', scope: 'campaign' });
+        const result = await sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-persona-bio', scope: 'campaign' });
         return (result || '').trim() || null;
     } catch (e) {
         toastr['warning']('Player Card generation failed.', 'Character Creator');
@@ -1293,7 +1293,7 @@ ${worldCtx}`;
 
     await sendDirectPrompt(memoPrompt, {
         systemPromptMode: 'modules_only',
-        connectionSettings: getCharacterCreationConnectionSettings(s),
+        connectionSettings: getCharacterCreationConnectionSettings(),
     });
 
     // Sync the card's avatar as the PC portrait globally so both the State Tracker
@@ -1401,7 +1401,7 @@ RULES — read carefully:
         const userPrompt = `CARD TO TRANSCRIBE:\n${cardText}${worldSection}\n\nOutput the transcribed persona text now.`;
 
         try {
-            const result = await sendStateRequest(getCharacterCreationConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-minimal', scope: 'campaign' });
+            const result = await sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-minimal', scope: 'campaign' });
             return (result || '').trim() || null;
         } catch (err) {
             toastr['error'](`Bio generation failed: ${String(err.message || err).substring(0, 120)}`, 'PC Import');
@@ -1442,7 +1442,7 @@ ${wordCount === 'same'
 
 
     try {
-        const result = await sendStateRequest(getCharacterCreationConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-full', scope: 'campaign' });
+        const result = await sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-full', scope: 'campaign' });
         return (result || '').trim() || null;
     } catch (err) {
         toastr['error'](`Bio generation failed: ${String(err.message || err).substring(0, 120)}`, 'PC Import');

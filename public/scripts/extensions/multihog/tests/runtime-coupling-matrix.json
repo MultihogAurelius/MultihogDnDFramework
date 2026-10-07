@@ -129,7 +129,7 @@
       "role": "reader",
       "feature": "Character Creator: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(prompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(s), })",
+      "sourceMatch": "sendDirectPrompt(prompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 0
     },
     {
@@ -165,7 +165,7 @@
       "role": "reader",
       "feature": "Character Creator: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(prompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(s), })",
+      "sourceMatch": "sendDirectPrompt(prompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 0
     },
     {
@@ -177,7 +177,7 @@
       "role": "reader",
       "feature": "Character Creator: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(memoPrompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(s), })",
+      "sourceMatch": "sendDirectPrompt(memoPrompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 0
     },
     {
@@ -645,7 +645,6 @@
         "rebuildNpcInstructionIfNeeded",
         "applyPortraitData",
         "bindQuickStartEvents",
-        "bindCharacterCreationConnectionSettings",
         "openConnectionsModelsSettings",
         "bindAdventureCompanion",
         "openAdventureCompanion",
@@ -663,7 +662,6 @@
         "generatePersonaBio",
         "getPageSize",
         "getSettings",
-        "getCharacterCreationConnectionSettings",
         "handleCategorySettings",
         "handleCharacterCreatorGenerate",
         "handleRecolor",
@@ -800,7 +798,6 @@
       "boundSymbols": [
         "applyPortraitData",
         "autoApplySysprompt",
-        "bindCharacterCreationConnectionSettings",
         "bindQuickStartEvents",
         "blockToItems",
         "buildCombatAndSkillScalingHint",
@@ -814,7 +811,6 @@
         "extractCharNameFromMemo",
         "fileToDataUrl",
         "generatePersonaBio",
-        "getCharacterCreationConnectionSettings",
         "getPageSize",
         "getSettings",
         "handleCategorySettings",
@@ -893,18 +889,6 @@
       "feature": "Rendered-card events: Bind onboarding quickstart events",
       "owningController": "onboarding",
       "sourceMatch": "bindQuickStartEvents(el)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:bindCharacterCreationConnectionSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "bindCharacterCreationConnectionSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Bind character-creation connection controls",
-      "owningController": "character-creation",
-      "sourceMatch": "bindCharacterCreationConnectionSettings(el)",
       "occurrenceIndex": 0
     },
     {
@@ -1432,32 +1416,8 @@
       "role": "reader",
       "feature": "Rendered-card events: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(customPrompt + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(getSettings()), })",
+      "sourceMatch": "sendDirectPrompt(customPrompt + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getCharacterCreationConnectionSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getCharacterCreationConnectionSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Character-creation connection overlay",
-      "owningController": "character-creation",
-      "sourceMatch": "getCharacterCreationConnectionSettings(getSettings())",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:7",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 7
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:target:maybeCreateOnboardingPersona:reader:0",
@@ -1504,32 +1464,8 @@
       "role": "reader",
       "feature": "Rendered-card events: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(personaPrompt + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(getSettings()), })",
+      "sourceMatch": "sendDirectPrompt(personaPrompt + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getCharacterCreationConnectionSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getCharacterCreationConnectionSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Character-creation connection overlay",
-      "owningController": "character-creation",
-      "sourceMatch": "getCharacterCreationConnectionSettings(getSettings())",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:8",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 8
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:target:maybeCreateOnboardingPersona:reader:1",
@@ -1564,32 +1500,8 @@
       "role": "reader",
       "feature": "Rendered-card events: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(promptText + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(getSettings()), })",
+      "sourceMatch": "sendDirectPrompt(promptText + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getCharacterCreationConnectionSettings:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getCharacterCreationConnectionSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Character-creation connection overlay",
-      "owningController": "character-creation",
-      "sourceMatch": "getCharacterCreationConnectionSettings(getSettings())",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:9",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 9
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:target:maybeCreateOnboardingPersona:reader:2",

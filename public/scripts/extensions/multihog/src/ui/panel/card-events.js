@@ -1,4 +1,5 @@
 import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
+import { bindCharacterCreationConnectionSettings, getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { selectRngToolsFromMode } from '../../state/rng-mode.js';
@@ -8,7 +9,7 @@ import { applyMapArchitectOpenerToUi, normalizeMapArchitectOpener, syncMapArchit
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-    const { applyPortraitData, autoApplySysprompt, bindCharacterCreationConnectionSettings, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildNpcInstruction, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createDetachedPanel, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getCharacterCreationConnectionSettings, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, handleRecolor, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, registerDiceFunctionTool, removeArchivedQuest, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
+    const { applyPortraitData, autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildNpcInstruction, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createDetachedPanel, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, handleRecolor, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, registerDiceFunctionTool, removeArchivedQuest, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -454,7 +455,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     syncOnboardingPersonaPrefsFromDom(el);
                     await sendDirectPrompt(customPrompt + combatSkillHint, {
                         systemPromptMode: 'modules_only',
-                        connectionSettings: getCharacterCreationConnectionSettings(getSettings()),
+                        connectionSettings: getCharacterCreationConnectionSettings(),
                     });
                     const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`;
                     await maybeCreateOnboardingPersona(personaHints);
@@ -490,7 +491,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 syncOnboardingPersonaPrefsFromDom(el);
                 await sendDirectPrompt(personaPrompt + combatSkillHint, {
                     systemPromptMode: 'modules_only',
-                    connectionSettings: getCharacterCreationConnectionSettings(getSettings()),
+                    connectionSettings: getCharacterCreationConnectionSettings(),
                 });
                 const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nSource: the previously active SillyTavern persona.${customInstructions ? `\nAdditional: ${customInstructions}` : ''}\n`;
                 await maybeCreateOnboardingPersona(personaHints, {
@@ -510,7 +511,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 syncOnboardingPersonaPrefsFromDom(el);
                 await sendDirectPrompt(promptText + combatSkillHint, {
                     systemPromptMode: 'modules_only',
-                    connectionSettings: getCharacterCreationConnectionSettings(getSettings()),
+                    connectionSettings: getCharacterCreationConnectionSettings(),
                 });
                 const personaHints = customInstructions
                     ? `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`

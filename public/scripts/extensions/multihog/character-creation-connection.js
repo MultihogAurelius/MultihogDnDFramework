@@ -1,11 +1,13 @@
-import { getSettings } from './state-manager.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { commitGlobalValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 
 /** Shared server-profile overlay for every onboarding character-creation path. */
+const CONNECTION_FIELDS = Object.freeze(['characterCreationConnectionSource', 'characterCreationConnectionProfileId',
+    'characterCreationCompletionPresetId', 'maxTokens', 'debugMode']);
+
 export function getCharacterCreationConnectionSettings(baseSettings) {
-    const s = baseSettings || getSettings();
+    const s = baseSettings || readStateComponent('global-config', { fields: CONNECTION_FIELDS }).value;
     return {
         connectionSource: s.characterCreationConnectionSource || 'default',
         connectionProfileId: s.characterCreationConnectionProfileId || '',
@@ -19,14 +21,26 @@ export function getCharacterCreationConnectionSettings(baseSettings) {
 export function bindCharacterCreationConnectionSettings(rootEl) {
     const drawer = rootEl?.querySelector('.rt-character-creation-connection-controls');
     if (!drawer || drawer.dataset.rtConnectionBound === '1') return;
+    let view = readStateComponent('global-config', { fields: CONNECTION_FIELDS });
     drawer.dataset.rtConnectionBound = '1';
-    const s = getSettings();
+    const s = view.value;
     const source = drawer.querySelector('#rt-character-creation-connection-source');
     const profileGroup = drawer.querySelector('#rt-character-creation-profile-group');
     const preset = drawer.querySelector('#rt-character-creation-completion-preset');
+    let queue = Promise.resolve();
+    let failed = false;
     const persist = (key, value) => {
-        getSettings()[key] = value;
-        void saveGlobalFields([key]).catch(error => toastr.error(error.message, 'Connection save failed'));
+        queue = queue.then(async () => {
+            if (failed) return;
+            try {
+                view = await commitGlobalValues({ [key]: value }, { expectedRevision: view.revision });
+            } catch (error) {
+                failed = true;
+                drawer.querySelectorAll('input, select, button').forEach(control => { control.disabled = true; });
+                toastr.error(`${error.message} Reload before editing.`, 'Connection save failed');
+            }
+        });
+        return queue;
     };
     const updatePanels = () => {
         if (profileGroup) profileGroup.style.display = source?.value === 'profile' ? '' : 'none';

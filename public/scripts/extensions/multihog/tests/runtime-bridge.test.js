@@ -15,10 +15,8 @@ describe('runtime bridge', () => {
 
     it('binds the card-event module through configured runtime actions', () => {
         const quickStartCalls = [];
-        const connectionCalls = [];
         configureRuntimeActions({
             bindQuickStartEvents: (element) => quickStartCalls.push(element),
-            bindCharacterCreationConnectionSettings: (element) => connectionCalls.push(element),
             getPillDeselectHandler: () => null,
             setPillDeselectHandler: () => {},
             getSettings: () => ({}),
@@ -33,7 +31,6 @@ describe('runtime bridge', () => {
         globalThis.document = { addEventListener: () => {} };
         bindRenderedCardEvents(root, '');
         expect(quickStartCalls).toEqual([root]);
-        expect(connectionCalls).toEqual([root]);
         delete globalThis.document;
     });
 

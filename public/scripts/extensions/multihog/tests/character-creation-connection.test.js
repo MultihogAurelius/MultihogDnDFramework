@@ -58,7 +58,8 @@ describe('shared Character Creation connection', () => {
         const source = readFileSync(new URL('../character-creation-connection.js', import.meta.url), 'utf8');
         expect(source).toContain('tryBindConnectionProfileDropdown(');
         expect(source).toContain("persist('characterCreationConnectionProfileId', id)");
-        expect(source).toContain('saveGlobalFields([key])');
+        expect(source).toContain('commitGlobalValues({ [key]: value }, { expectedRevision: view.revision })');
+        expect(source).not.toContain('getSettings(');
         expect(source).not.toContain('saveSettings(');
         expect(source).not.toContain('connectionManager');
     });
@@ -68,8 +69,8 @@ describe('shared Character Creation connection', () => {
         const cards = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 
-        expect(creator.match(/connectionSettings: getCharacterCreationConnectionSettings\(s\)/g)?.length).toBeGreaterThanOrEqual(3);
-        expect(cards.match(/connectionSettings: getCharacterCreationConnectionSettings\(getSettings\(\)\)/g)?.length).toBe(3);
+        expect(creator.match(/connectionSettings: getCharacterCreationConnectionSettings\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+        expect(cards.match(/connectionSettings: getCharacterCreationConnectionSettings\(\)/g)?.length).toBe(3);
         expect(index).toContain("runManualTracker({ mode: 'direct'");
         expect(index).toContain('}, options.connectionSettings)');
     });

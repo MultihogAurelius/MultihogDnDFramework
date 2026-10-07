@@ -4,8 +4,7 @@
  * a hard gate and can always be dismissed.
  */
 
-import { getSettings } from '../state/settings-ref.js';
-import { saveGlobalFields } from '../state/sqlite-state-store.js';
+import { commitGlobalValues, readStateComponent } from '../state/sqlite-state-store.js';
 import { GAME_MASTER_CARD_NAME, resolveNarratorCardName } from './game-master-card-lib.js';
 
 export const CHAT_COMPLETION_API = 'openai';
@@ -115,18 +114,15 @@ export function getApiSetupStatuses() {
 export function shouldShowApiSetupGate(seen) {
     if (seen === true || seen === false) return seen !== true;
     try {
-        return getSettings().apiSetupGateSeen !== true;
+        return readStateComponent('global-config', { fields: ['apiSetupGateSeen'] }).value.apiSetupGateSeen !== true;
     } catch (_) {
         return true;
     }
 }
 
-function markGateSeen() {
-    try {
-        const settings = getSettings();
-        settings.apiSetupGateSeen = true;
-        void saveGlobalFields('apiSetupGateSeen').catch(() => {});
-    } catch (_) { /* init race */ }
+export async function acknowledgeApiSetupGate() {
+    const view = readStateComponent('global-config', { fields: ['apiSetupGateSeen'] });
+    return commitGlobalValues({ apiSetupGateSeen: true }, { expectedRevision: view.revision });
 }
 
 function setDomCheckbox(selector, checked) {
@@ -324,9 +320,16 @@ function bindOverlayControls(overlay) {
             if (btn) btn.disabled = false;
         }
     });
-    overlay.querySelector('#rt-api-setup-continue')?.addEventListener('click', () => {
-        markGateSeen();
-        overlay.remove();
+    overlay.querySelector('#rt-api-setup-continue')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            await acknowledgeApiSetupGate();
+            overlay.remove();
+        } catch (error) {
+            button.disabled = false;
+            globalThis.toastr?.error(error.message, 'Checklist save failed');
+        }
     });
 }
 

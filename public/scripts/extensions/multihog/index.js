@@ -1,5 +1,5 @@
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
@@ -12,7 +12,7 @@ import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { captureImageContext } from './portraits.js';
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
-import { computeDelta, escapeHtml, cleanToolCallMessage, cleanMessageContent, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
+import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { unregisterLogQuestTool } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
@@ -24,7 +24,8 @@ import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, s
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
 import { appStateClient } from '../../app-state-client.js';
-import { submitUserMessage } from '../../chat-submission-service.js';
+import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
+import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
@@ -7499,90 +7500,38 @@ RULES:
         });
 
         $('#rt-agent-router-full-audit, #rt-agent-router-full-audit-panel').on('click', async function () {
+            const auditChatId = getChatIdentity().chatId;
+            const auditViewSignal = getChatViewSignal();
             const { Popup } = SillyTavern.getContext();
             const confirmHtml = `
                     <div style="text-align: left; font-size: 0.9em; line-height: 1.5;">
                         <p>You are about to run a <b>Full Audit</b> of the entire chat history through the Lorebook Agent.</p>
                         <p style="margin-top: 8px;">⏳ This may take <b>several minutes</b> depending on the size of your chat. The agent will process the history in chunks, rebuilding and updating your lorebooks sequentially.</p>
-                        <p style="margin-top: 8px; color: #ffa500;">⚠️ <b>Do not send messages to the AI while the audit is running.</b></p>
+                        <p style="margin-top: 8px; color: #ffa500;">New generations wait until the audit finishes. Switching chats does not cancel it.</p>
                     </div>
                 `;
             const confirmed = await Popup.show.confirm('📚 Lorebook Agent Full Audit', confirmHtml, {
                 okButton: 'Start Full Audit',
                 cancelButton: 'Cancel'
             });
-            if (!confirmed) return;
+            if (!confirmed || auditViewSignal.aborted || getChatIdentity().chatId !== auditChatId) return;
 
             const btn = $(this);
             btn.prop('disabled', true);
             // Also disable the other button (settings vs panel)
             $('#rt-agent-router-full-audit, #rt-agent-router-full-audit-panel').prop('disabled', true);
             try {
-                const ctx = SillyTavern.getContext();
-                const { chat } = ctx;
-
-                const maxContextLimit = ctx.contextSize || settings.fullAuditMaxTokens || 32000;
-                const tokenBuffer = 3000;
-                const chunkTokenLimit = Math.max(1000, maxContextLimit - tokenBuffer);
-
-                let chunks = [];
-                let currentChunk = [];
-                let currentTokens = 0;
-
-                for (const m of chat) {
-                    const name = m.is_user ? 'Player' : (m.name || 'Narrator');
-                    const cleaned = cleanMessageContent(m);
-                    if (!cleaned || cleaned.includes('```json\n[') || cleaned.includes('```json\n{')) continue;
-
-                    const line = `${name}: ${cleaned}`;
-                    const lineTokens = Math.ceil(line.length / 4);
-
-                    if (currentTokens + lineTokens > chunkTokenLimit && currentChunk.length > 0) {
-                        chunks.push(currentChunk);
-                        currentChunk = [];
-                        currentTokens = 0;
-                    }
-                    currentChunk.push(line);
-                    currentTokens += lineTokens;
-                }
-                if (currentChunk.length > 0) {
-                    chunks.push(currentChunk);
-                }
-
-                if (chunks.length === 0) {
-                    toastr.info("No chat history to audit.");
+                if (isRouterRunning()) throw new Error("Lorebook Agent is already running.");
+                const result = await submitLorebookTask({ mode: "audit" });
+                if (result.detached) return;
+                if (result.status !== "finalized") {
+                    toastr.info("Lorebook full audit stopped before completion.");
                     return;
                 }
-
-                console.log(`[RPG Tracker] Agent Full Audit: ${chunks.length} chunk(s) queued.`);
-
-                for (let i = 0; i < chunks.length; i++) {
-                    toastr.info(`Agent Full Audit: Chunk ${i + 1} of ${chunks.length}...`, "Lorebook Agent", { timeOut: 8000 });
-                    console.log(`[RPG Tracker] Agent Full Audit: Starting chunk ${i + 1}/${chunks.length} (${chunks[i].length} messages)`);
-
-                    // Wait for any lingering router pass to finish (e.g. auto-cleanup from prior chunk)
-                    let waitCount = 0;
-                    while (isRouterRunning() && waitCount < 60) {
-                        await new Promise(r => setTimeout(r, 500));
-                        waitCount++;
-                    }
-                    if (isRouterRunning()) {
-                        console.warn(`[RPG Tracker] Agent Full Audit: Chunk ${i + 1} skipped — router still busy after 30s.`);
-                        toastr.warning(`Chunk ${i + 1} skipped — agent was still busy.`, "Lorebook Agent");
-                        continue;
-                    }
-
-                    const overrideChatLog = chunks[i].join('\n\n');
-                    const chunkResult = await runRouterPass(null, LOREBOOK_FULL_AUDIT_INSTRUCTION, null, true, [], overrideChatLog);
-                    console.log(`[RPG Tracker] Agent Full Audit: Chunk ${i + 1}/${chunks.length} finished. Result: ${chunkResult}`);
-
-                    // Yield to the event loop so the UI can repaint with the agent panel updates
-                    await new Promise(r => setTimeout(r, 100));
-                }
-
-                toastr.success(`Agent Full Audit complete (${chunks.length} chunk${chunks.length > 1 ? 's' : ''}).`, "Lorebook Agent");
+                toastr.success("Lorebook full audit complete.", "Lorebook Agent");
             } catch (e) {
                 console.error("[RPG Tracker] Agent Full Audit failed:", e);
+                if (auditViewSignal.aborted) return;
                 toastr.error("Agent Full Audit failed.");
             } finally {
                 $('#rt-agent-router-full-audit, #rt-agent-router-full-audit-panel').prop('disabled', false);

@@ -106,6 +106,8 @@ Personality: Calm`;
 
     it('Full Audit passes a preserve-color instruction into the Lorebook Agent', () => {
         expect(LOREBOOK_FULL_AUDIT_INSTRUCTION).toContain('<font color=#RRGGBB>');
-        expect(indexSource).toContain('runRouterPass(null, LOREBOOK_FULL_AUDIT_INSTRUCTION, null, true, [], overrideChatLog)');
+        expect(indexSource).toContain('submitLorebookTask({ mode: "audit" })');
+        expect(indexSource).not.toContain('overrideChatLog');
+        expect(indexSource).toContain('auditViewSignal.aborted || getChatIdentity().chatId !== auditChatId');
     });
 });

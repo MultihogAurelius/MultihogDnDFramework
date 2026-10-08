@@ -1,7 +1,8 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { createTrackerTaskController } from '../public/scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from '../public/scripts/multihog/manual-task-controller.js';
-import { registerTrackerTaskController, submitTrackerTask } from '../public/scripts/chat-submission-service.js';
+import { registerTrackerTaskController, submitTrackerTask, registerLorebookTaskController, submitLorebookTask,
+    stopLorebookTask, isLorebookTaskRunning } from '../public/scripts/chat-submission-service.js';
 import { runManualTracker } from '../public/scripts/multihog/tracker-actions.js';
 
 function fixture() {
@@ -17,11 +18,12 @@ function fixture() {
 }
 
 describe('manual Tracker controller', () => {
-    test('Evolution controller captures intent, refuses navigation and stops only its own task', async () => {
+    test.each([['Map Evolution', 'map-evolution'], ['Lorebook Agent', 'lorebook-agent']])
+    ('%s controller captures intent, refuses navigation and stops only its own task', async (label, kind) => {
         const f = fixture();
         const submitTask = jest.fn(async () => ({ status: 'finalized', chatId: 'A' }));
         const controller = createManualTaskController({ ...f.deps, submitTask,
-            kind: 'map-evolution', label: 'Map Evolution' });
+            kind, label });
         const options = { siteIds: ['LOC:1'], instruction: 'Original' };
         f.deps.flush.mockImplementation(async () => { options.siteIds.push('LOC:2'); });
         await controller.submit({ options });
@@ -31,12 +33,39 @@ describe('manual Tracker controller', () => {
         f.deps.session.run = { mode: 'manual', agentKind: 'state-tracker' };
         expect(await controller.stop()).toBe(false);
         expect(f.deps.session.act).not.toHaveBeenCalled();
-        f.deps.session.run = { mode: 'manual', agentKind: 'map-evolution' };
+        f.deps.session.run = { mode: 'manual', agentKind: kind };
         await controller.stop();
         expect(f.deps.session.act).toHaveBeenCalledWith('stop');
         f.deps.resolveProfile.mockImplementation(async () => { f.navigate('B'); return { id: 'evolution', revision: 1 }; });
         expect(await controller.submit({ options: {} })).toEqual({ detached: true, chatId: 'A' });
         expect(submitTask).toHaveBeenCalledTimes(1);
+    });
+
+    test('Lorebook direct service clones only intent, exposes readiness and unregisters without disturbing a newer owner', async () => {
+        const submit = jest.fn(async () => ({ status: 'finalized' }));
+        const stop = jest.fn(async () => true);
+        const options = { mode: 'cleanup', entryIds: ['NPC:1'], instruction: 'Keep facts.' };
+        const cleanup = registerLorebookTaskController({ submit, stop, isRunning: () => true });
+        expect(isLorebookTaskRunning()).toBe(true);
+        await submitLorebookTask(options);
+        options.entryIds.push('NPC:2');
+        expect(submit).toHaveBeenCalledWith({ options: { mode: 'cleanup', entryIds: ['NPC:1'], instruction: 'Keep facts.' } });
+        await stopLorebookTask(); expect(stop).toHaveBeenCalledTimes(1);
+        const nextCleanup = registerLorebookTaskController({ submit, stop, isRunning: () => false });
+        cleanup(); expect(isLorebookTaskRunning()).toBe(false);
+        await submitLorebookTask({ mode: 'audit' });
+        expect(submit).toHaveBeenCalledTimes(2);
+        nextCleanup();
+        await expect(submitLorebookTask()).rejects.toThrow('not ready');
+        await expect(stopLorebookTask()).rejects.toThrow('not ready');
+    });
+
+    test('a completed manual task cannot send an abort for an obsolete run', async () => {
+        const f = fixture();
+        f.deps.session.run = { mode: 'manual', agentKind: 'state-tracker', status: 'finalized' };
+        expect(f.controller.isRunning()).toBe(false);
+        expect(await f.controller.stop()).toBe(false);
+        expect(f.deps.session.act).not.toHaveBeenCalled();
     });
 
     test('flushes owned edits before capturing profiles; refreshes only acknowledged state', async () => {

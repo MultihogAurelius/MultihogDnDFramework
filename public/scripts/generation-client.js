@@ -719,6 +719,10 @@ export function startServerEvolutionTask(options = {}) {
     return startServerManualTask('/api/generation/evolution/start', options);
 }
 
+export function startServerLorebookTask(options = {}) {
+    return startServerManualTask('/api/generation/lorebook/start', options);
+}
+
 async function startServerManualTask(queueUrl, { profileId, expectedProfileRevision, options = {},
     mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,

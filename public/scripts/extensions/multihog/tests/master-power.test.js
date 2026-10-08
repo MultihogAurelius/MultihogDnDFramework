@@ -80,7 +80,8 @@ describe('master framework power button', () => {
     });
 
     it('gates router passes and keyword scans without global book mutations during chat load', () => {
-        expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings) || _routerRunning) return');
+        expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings) || isRouterRunning()) return');
+        expect(routerSource).toContain('return _routerRunning || isLorebookTaskRunning()');
         expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings)) return []');
         expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings)) return');
         expect(companionSource).toContain('if (!isLorebookAgentRuntimeActive(settings))');

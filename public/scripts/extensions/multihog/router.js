@@ -54,6 +54,7 @@ import {
     DUNGEON_MAP_OPERATION_IDS_KEY,
 } from './dungeon-reality.js';
 import { buildHostedPeerSitePath, ensureHostCoreMirror, MAX_HOSTED_MAP_DEPTH, promoteHostedPeerAsset, reparentHostedLocationEntries, stampHostedPeerDocument } from './map-hosting.js';
+import { isLorebookTaskRunning, stopLorebookTask } from '../../chat-submission-service.js';
 import {
     buildWorldProgressionLocationDossiers,
     normalizeWorldReportMetadata,
@@ -68,13 +69,18 @@ let _routerController = null; // AbortController for the active router pass
 const lorebookSnapshotTargets = new WeakMap();
 
 /** Returns true while a router pass is actively running. */
-export function isRouterRunning() { return _routerRunning; }
+export function isRouterRunning() { return _routerRunning || isLorebookTaskRunning(); }
 
 /**
  * Aborts the currently-running Lorebook Agent pass, if any.
  * Equivalent to the State Tracker's stop button: kills the in-flight LLM request.
  */
 export function stopRouterPass() {
+    if (isLorebookTaskRunning()) {
+        const pending = stopLorebookTask();
+        void pending.catch(error => console.error('[Multihog] Could not stop Lorebook task:', error));
+        return pending;
+    }
     if (_routerController) {
         _routerController.abort();
         _routerController = null;
@@ -1050,7 +1056,7 @@ export async function applyActiveDungeonMapCommit(transaction, expectedContext, 
 export async function runRouterPass(narrativeOutput, manualPrompt = null, customLookback = null, isManual = false, newlyTriggeredIds = [], overrideChatLog = null) {
     const settings = getSettings();
     const dungeonRealityEnabled = isLocationMappingEnabled(settings);
-    if (!isLorebookAgentRuntimeActive(settings) || _routerRunning) return;
+    if (!isLorebookAgentRuntimeActive(settings) || isRouterRunning()) return;
     // routerPaused blocks auto-runs only; manual UI runs always go through
     if (settings.routerPaused && !isManual) return;
 

@@ -2,6 +2,27 @@ let submitter = null;
 let trackerSubmitter = null;
 let trackerStopper = null;
 let evolutionController = null;
+let lorebookController = null;
+
+export function registerLorebookTaskController(controller) {
+    if (typeof controller?.submit !== 'function' || typeof controller?.stop !== 'function' || typeof controller?.isRunning !== 'function') {
+        throw new TypeError('Lorebook submit, stop and running handlers are required.');
+    }
+    lorebookController = controller;
+    return () => { if (lorebookController === controller) lorebookController = null; };
+}
+
+export function submitLorebookTask(options = {}) {
+    if (!lorebookController) return Promise.reject(new Error('The Lorebook task controller is not ready.'));
+    return lorebookController.submit({ options: structuredClone(options) });
+}
+
+export function stopLorebookTask() {
+    if (!lorebookController) return Promise.reject(new Error('The Lorebook task controller is not ready.'));
+    return lorebookController.stop();
+}
+
+export function isLorebookTaskRunning() { return Boolean(lorebookController?.isRunning()); }
 
 export function registerEvolutionTaskController(controller) {
     if (typeof controller?.submit !== 'function' || typeof controller?.stop !== 'function') throw new TypeError('Evolution submit and stop handlers are required.');

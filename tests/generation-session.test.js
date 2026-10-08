@@ -229,9 +229,21 @@ describe('foreground generation session', () => {
         ] } })).toMatchObject({ text: 'Manual State Tracker work failed. Retry it or stop the remaining work.', actions: ['retry', 'stop'] });
     });
 
+    test('Lorebook audit status identifies its own remaining jobs and failure controls', () => {
+        const run = { ...committed(), mode: 'manual', agentKind: 'lorebook-agent', jobs: [
+            { kind: 'lorebook-agent', required: true, status: 'succeeded' },
+            { kind: 'lorebook-agent', required: true, status: 'running' },
+            { kind: 'lorebook-agent', required: true, status: 'queued' },
+        ] };
+        expect(describeGenerationSession({ run })).toMatchObject({ text: 'Lorebook Agent is working: 2 required jobs remain.', actions: ['stop'] });
+        expect(describeGenerationSession({ run: { ...run, status: 'barrier_failed' } })).toMatchObject({
+            text: 'Manual Lorebook Agent work failed. Retry it or stop the remaining work.', actions: ['retry', 'stop'] });
+    });
+
     test.each([
         ['startTracker', 'submitTracker', 'state-tracker'],
         ['startEvolution', 'submitEvolution', 'map-evolution'],
+        ['startLorebook', 'submitLorebook', 'lorebook-agent'],
     ])('%s waits for all required work, never adds or redraws a Narrator message', async (startMethod, submitMethod, kind) => {
         const updates = stream();
         const manual = { ...committed(), mode: 'manual', assistantMessageId: null, assistantMessage: null,

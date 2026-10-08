@@ -302,7 +302,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -2002,6 +2002,22 @@ registerEvolutionTaskController(createManualTaskController({
             maxTokens: Math.max(1000, Number(settings.mapEvolutionMaxTokens) || 25000) };
     },
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-evolution',
+        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
+            getChatCompletionModel, getPresetManager } }),
+    refresh: refreshFirstPartyCampaign,
+}));
+
+registerLorebookTaskController(createManualTaskController({
+    session: generationSession, submitTask: options => generationSession.submitLorebook(options), label: 'Lorebook Agent', kind: 'lorebook-agent',
+    flush: flushFirstPartyMultihogState,
+    getSettings: async () => {
+        const settings = await getFirstPartyMultihogSettings();
+        return { connectionSource: settings.routerConnectionSource || 'default',
+            connectionProfileId: settings.routerConnectionProfileId || '',
+            completionPresetId: settings.routerCompletionPresetId || '',
+            maxTokens: Math.max(0, Number(settings.routerMaxTokens) || 0) };
+    },
+    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-lorebook',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
     refresh: refreshFirstPartyCampaign,

@@ -104,8 +104,8 @@ describe('master framework power button', () => {
         expect(indexSource).toContain('runtimeState.updateAgentPanelDisabledRef()');
         expect(panelBuilderSource).toContain('const agentLive = isLorebookAgentRuntimeActive(s)');
         expect(panelBuilderSource).toContain('sidebarCheck.checked = !!s.routerEnabled');
-        expect(indexSource).toContain('isLorebookAgentRuntimeActive(settings) && bootChatId');
-        expect(indexSource).toContain('if (!isLorebookAgentRuntimeActive(s2))');
+        expect(indexSource).toContain('if (isLorebookAgentRuntimeActive(settings)) ap.classList.remove');
+        expect(indexSource).not.toContain('syncCampaignPrefixAndWorldsForChat');
         expect(indexSource).not.toContain('refreshExtensionPrompt');
         expect(indexSource).not.toContain("setExtensionPrompt('rpg_tracker_lore'");
     });

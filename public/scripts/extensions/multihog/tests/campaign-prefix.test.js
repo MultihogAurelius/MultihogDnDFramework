@@ -50,9 +50,9 @@ describe('prefix override wiring', () => {
         expect(source).not.toContain('chatStates');
     });
 
-    it('settings UI anchors override edits to the current chat', () => {
+    it('settings UI no longer offers name-derived campaign ownership', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(source).toContain('routerCampaignPrefixOverrideAnchorChatId');
-        expect(source).toContain('settings.routerCampaignPrefix = getEffectiveRouterCampaignPrefix(chatId)');
+        expect(source).not.toContain('routerCampaignPrefixOverrideAnchorChatId');
+        expect(source).not.toContain('settings.routerCampaignPrefix = getEffectiveRouterCampaignPrefix(chatId)');
     });
 });

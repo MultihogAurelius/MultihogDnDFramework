@@ -9,7 +9,6 @@ export function wireAgentWorldProgression({
     formatInWorldTime,
     getSettings,
     parseInWorldTime,
-    syncCampaignPrefixAndWorldsForChat,
 }) {
         const persistFields = async (...fields) => {
             try {
@@ -47,9 +46,6 @@ export function wireAgentWorldProgression({
                 if (!await persistFields('worldProgressionEnabled')) return;
                 updateAgentWorldStatus();
                 $('#rpg_world_progression_enabled').prop('checked', s.worldProgressionEnabled);
-                if (runtimeState.currentChatId) {
-                    await syncCampaignPrefixAndWorldsForChat(runtimeState.currentChatId, 'toggle-world-progression');
-                }
             });
         }
 

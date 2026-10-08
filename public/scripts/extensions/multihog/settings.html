@@ -967,16 +967,10 @@
                                 title="Preference used only while Multihog Framework is powered on. The panel ⏻ (or Enable Multihog Framework above) stops Lorebook Agent injection and auto-passes without clearing this checkbox."></i>
                         </label>
 
+                        <p style="font-size: 10px; opacity: 0.65; line-height: 1.4;">Lore belongs to this chat’s immutable campaign scope. Renaming a chat or book does not change ownership. Use Branch Campaign to create an independent copy.</p>
                         <div style="margin-bottom: 8px; font-size: 10px; opacity: 0.65; line-height: 1.4; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <span>Effective campaign prefix: <span id="rpg_tracker_router_prefix_display" style="font-family: monospace; opacity: 0.9;">—</span></span>
-                            <button id="rpg_tracker_activate_books_btn" title="Activate campaign lorebooks now" style="padding: 1px 7px; font-size: 10px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); border-radius: 4px; color: inherit; cursor: pointer; white-space: nowrap;">Activate Books</button>
-                            <button id="rpg_tracker_clone_stack_btn" title="Duplicate all campaign lorebooks under a new prefix for branching" style="padding: 1px 7px; font-size: 10px; background: rgba(100,180,255,0.12); border: 1px solid rgba(100,180,255,0.3); border-radius: 4px; color: inherit; cursor: pointer; white-space: nowrap;">Clone Stack</button>
                             <button id="rt-agent-router-full-audit" title="Audit the entire chat history and forcefully reconstruct lorebooks" style="padding: 1px 7px; font-size: 10px; background: rgba(255,100,100,0.12); border: 1px solid rgba(255,100,100,0.3); border-radius: 4px; color: inherit; cursor: pointer; white-space: nowrap;">Full Audit</button>
                         </div>
-                        <label style="font-size: 10px; opacity: 0.7;" title="Leave blank to derive the prefix from the current chat file name (sanitized).">Campaign prefix override (optional)</label>
-                        <input id="rpg_tracker_router_prefix_override" type="text" class="text_pole" placeholder="Blank = use chat file name" autocomplete="off" />
-                        <div style="font-size: 9px; opacity: 0.5; line-height: 1.35; margin-bottom: 6px;">Use the same root as your lorebook names (e.g. type <span style="font-family:monospace">amelia</span> for books like <span style="font-family:monospace">amelia_NPCs</span>). Non-alphanumeric characters become underscores.</div>
-                        
                         <div class="inline-drawer">
                             <div class="inline-drawer-toggle inline-drawer-header">
                                 <b>Connection Settings</b>
@@ -1224,16 +1218,6 @@
                             </div>
                         </div>
 
-                        <details id="rpg_tracker_lore_activation_debug_wrap" style="margin-top: 12px; opacity: 0.55;">
-                            <summary style="cursor: pointer; user-select: none; font-size: 10px; color: inherit; list-style: none;" title="Prefix matching, ST APIs, and /world slash diagnostics">Lore activation debug</summary>
-                            <div style="margin-top: 8px; font-size: 10px; line-height: 1.35;">
-                                <div class="flex-container gap-1" style="flex-wrap: wrap; margin-bottom: 8px;">
-                                    <button type="button" id="rpg_tracker_lore_debug_capture" class="menu_button interactable" style="font-size: 10px; padding: 2px 8px;">Capture now</button>
-                                    <button type="button" id="rpg_tracker_lore_debug_resync" class="menu_button interactable" style="font-size: 10px; padding: 2px 8px;">Re-sync chat to worlds</button>
-                                </div>
-                                <pre id="rpg_tracker_lore_activation_debug_pre" style="margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 10px; line-height: 1.25; padding: 8px; border-radius: 4px; background: rgba(0,0,0,0.2); border: 1px solid rgba(127,127,127,0.25);"></pre>
-                            </div>
-                        </details>
                     </div>
                 </div>
             </div>

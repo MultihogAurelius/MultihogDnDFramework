@@ -2828,18 +2828,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:readloreactivationdebugsnapshot:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "readLoreActivationDebugSnapshot",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || '';",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:synclocationimagedependentui:syncAgentImmersionUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -2981,42 +2969,6 @@
       "feature": "Application entry: Render agent modules",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:activatecampaignbooks:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "activateCampaignBooks",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:activatecampaignbooks:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "activateCampaignBooks",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId,",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:clonecampaignstack:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "cloneCampaignStack",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || '';",
       "occurrenceIndex": 0
     },
     {
@@ -3872,42 +3824,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:index-js:init:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || ctx.getCurrentChatId?.() || ctx.chatId || '',",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:init:currentChatId:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || ctx.getCurrentChatId?.() || ctx.chatId || '';",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:index-js:rpg-tracker-lore-debug-resync:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_tracker_lore_debug_resync",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || '';",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:init:renderAgentModules:reader:2",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -4038,30 +3954,6 @@
       "owningController": "world-progression",
       "sourceMatch": "runtimeState.updateAgentWorldStatusRef()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:init:currentChatId:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) {",
-      "occurrenceIndex": 3
-    },
-    {
-      "id": "runtime-state:index-js:init:currentChatId:reader:4",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Application entry: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId, 'toggle-world-progression');",
-      "occurrenceIndex": 4
     },
     {
       "id": "runtime-state:index-js:init:updateAgentWorldStatusRef:reader:2",
@@ -6378,30 +6270,6 @@
       "owningController": "immersion",
       "sourceMatch": "runtimeState.checkRealtimeSceneArt = runRealtimeSceneArtCheck;",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "wireAgentWorldProgression",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "World Progression panel: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId) {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "wireAgentWorldProgression",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "World Progression panel: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId, 'toggle-world-progression');",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:updateAgentWorldStatusRef:writer:0",

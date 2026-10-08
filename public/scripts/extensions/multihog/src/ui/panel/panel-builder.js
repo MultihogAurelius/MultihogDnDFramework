@@ -2,6 +2,7 @@ import { runtimeState } from '../../app/runtime-state.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
+import { getChatIdentity } from '../../../../../chat-state-client.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -629,7 +630,6 @@ export function createPanel(dependencies) {
         MODULE_BOOK_CATEGORY,
         DEFAULT_NPC_SECTIONS,
         DEFAULT_PC_SECTIONS,
-        activateCampaignBooks,
         applyLocationImageData,
         applyLocationImageSetting,
         applyNpcPortraitSetting,
@@ -726,9 +726,7 @@ export function createPanel(dependencies) {
         stopRouterPass,
         stopMapUpdaterPass,
         stopMapEvolutionPass,
-        syncCampaignPrefixAndWorldsForChat,
         syncMemoView,
-        syncRouterPrefixDisplays,
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
         updateChatLinkUI,
@@ -961,7 +959,6 @@ export function createPanel(dependencies) {
             formatInWorldTime,
             getSettings,
             parseInWorldTime,
-            syncCampaignPrefixAndWorldsForChat,
         });
         const updateAgentWorldStatus = agentWorldProgression.updateStatus;
 
@@ -1797,8 +1794,7 @@ export function createPanel(dependencies) {
             try {
                 const s = getSettings();
                 const prefix = (s.routerCampaignPrefix || '').trim();
-                // We will check !prefix and return AFTER rendering the Player Character,
-                // so that the PC tab renders even if no lorebooks exist.
+                const hasCampaign = getChatIdentity().state === 'loaded';
                 // ── Player Character Rendering ──
                 if (runtimeState.currentChatId && s.playerCharacter) {
                     const pc = s.playerCharacter;
@@ -2095,7 +2091,7 @@ export function createPanel(dependencies) {
                     try {
                         if (gen !== _manifestRenderGen) return;
                         console.time('[RPG Tracker] getLorebookManifest');
-                        const manifest = prefix ? await getLorebookManifest(!forceFullRefresh) : [];
+                        const manifest = hasCampaign ? await getLorebookManifest(!forceFullRefresh) : [];
                         console.timeEnd('[RPG Tracker] getLorebookManifest');
 
                         if (gen !== _manifestRenderGen) return;
@@ -2104,17 +2100,17 @@ export function createPanel(dependencies) {
 
                         const displayGroups = groupLorebookManifest(manifest, {
                             prefix,
-                            ensureNpcs: Boolean(prefix),
-                            ensureLocations: Boolean(prefix && dungeonRealityEnabled),
+                            ensureNpcs: hasCampaign,
+                            ensureLocations: Boolean(hasCampaign && dungeonRealityEnabled),
                         });
 
                         // list.innerHTML = ''; // DO NOT CLEAR! This wipes the instantly-rendered PC card!
 
-                        if (!prefix) {
+                        if (!hasCampaign) {
                             if (gen !== _manifestRenderGen) return;
                             const msg = document.createElement('div');
                             msg.style.cssText = 'text-align: center; opacity: 0.5; font-size: 0.769em; padding: 10px;';
-                            msg.innerHTML = 'Set a Campaign Prefix to see records.';
+                            msg.textContent = 'Open a chat to see its campaign records.';
                             list.appendChild(msg);
                             return;
                         }
@@ -5338,23 +5334,6 @@ ${namingRule}`;
         }
         syncAgentImmersionUi();
 
-        const activateBooksBtn = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-activate-books'));
-        if (activateBooksBtn) activateBooksBtn.addEventListener('click', async () => {
-            activateBooksBtn.disabled = true;
-            const origOpacity = activateBooksBtn.style.opacity;
-            activateBooksBtn.style.opacity = '1';
-            try {
-                const count = await activateCampaignBooks({ debugSource: 'manual:agent-activate-books' });
-                toastr['success'](`Activated ${count} campaign lorebook${count === 1 ? '' : 's'}.`);
-                await refreshManifest('manual-button');
-            } catch (e) {
-                toastr['error']('Failed to activate campaign lorebooks.');
-            } finally {
-                activateBooksBtn.disabled = false;
-                activateBooksBtn.style.opacity = origOpacity;
-            }
-        });
-
         // Initial manifest load is deferred until the Lorebook Agent panel is opened.
         // refreshManifest() runs from the agent toggle handler and manual refresh button.
 
@@ -5656,8 +5635,6 @@ ${namingRule}`;
             });
         }
 
-        // Prefix is auto-derived from chat id — sync settings + agent footer readouts
-        syncRouterPrefixDisplays(settings.routerCampaignPrefix || '');
 
 
         const maxTur = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-max-turns'));
@@ -6113,7 +6090,6 @@ ${namingRule}`;
                     agentPanel.style.display = 'flex';
                     document.body.appendChild(agentPanel);
                     moveAgentHeaderToDetached();
-                    syncRouterPrefixDisplays(s.routerCampaignPrefix || '');
                     runtimeState.renderRouterUI();
                     refreshManifest();
 
@@ -6497,9 +6473,7 @@ ${namingRule}`;
         if (agentPanel) {
             agentPanel.style.display = isAgent ? 'flex' : 'none';
         }
-
         if (isAgent) {
-            syncRouterPrefixDisplays(s.routerCampaignPrefix || '');
             if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
             void Promise.resolve(refreshManifest()).then(() => {
                 runtimeState.syncAgentImmersionUi();

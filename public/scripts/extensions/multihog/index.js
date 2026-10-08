@@ -1,5 +1,5 @@
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
@@ -89,7 +89,6 @@ import {
 import { createPanel as buildPanel } from './src/ui/panel/panel-builder.js';
 import { createChatStateLoader } from './src/features/chat/chat-state-loader.js';
 import { stripDungeonMapSection } from './dungeon-reality.js';
-import { cloneCampaignStackToPrefix } from './src/features/chat/clone-campaign-stack.js';
 import { branchCampaignChat } from './src/features/chat/branch-campaign.js';
 import {
     initSettingsOverlay,
@@ -671,26 +670,6 @@ async function confirmAndPurgeWorldHistory() {
     }
 }
 
-/** Last lorebook /world sync diagnostics (JSON-serializable). */
-let _loreActivationDebugLast = /** @type {Record<string, any>|null} */ (null);
-
-/**
- * Updates the Lorebook Agent debug <pre> if the panel exists.
- */
-function renderLoreActivationDebugPanel() {
-    const pre = document.getElementById('rpg_tracker_lore_activation_debug_pre');
-    if (!pre) return;
-    if (!_loreActivationDebugLast) {
-        pre.textContent = '(no data yet — use Capture now in Extension Settings > Lorebook Agent, or switch chats / Activate Books.)';
-        return;
-    }
-    try {
-        pre.textContent = JSON.stringify(_loreActivationDebugLast, null, 2);
-    } catch (_) {
-        pre.textContent = String(_loreActivationDebugLast);
-    }
-}
-
 function sleepMs(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -708,97 +687,6 @@ async function fetchAssociatedLorebookCatalog(scopeId = getSettings().lorebookSc
         books: Array.isArray(payload?.books) ? payload.books : [],
         entries: Array.isArray(payload?.entries) ? payload.entries : [],
     };
-}
-
-/**
- * Read-only snapshot of chat id, prefixes, ST APIs, and which books would match (no slash commands).
- * @param {string} source
- * @returns {Promise<Record<string, any>>}
- */
-async function readLoreActivationDebugSnapshot(source) {
-    const s = getSettings();
-    const chatId = runtimeState.currentChatId || '';
-    const scopeId = s.lorebookScopeId || chatId;
-    let entries = [];
-    let books = [];
-    let status = 0;
-    try {
-        const response = await fetch('/api/worldinfo/catalog', {
-            method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ scopeId }),
-        });
-        status = response.status;
-        if (response.ok) {
-            const payload = await response.json();
-            entries = payload.entries || [];
-            books = payload.books || [];
-        }
-    } catch (_) { /* reflected by status 0 */ }
-    return {
-        ts: new Date().toISOString(),
-        source,
-        routerEnabled: !!s.routerEnabled,
-        chatLinkEnabled: !!s.chatLinkEnabled,
-        chatId,
-        scopeId,
-        catalogStatus: status,
-        associatedBooks: books,
-        associatedEntryCount: entries.length,
-        nativeActivationCommands: 0,
-    };
-}
-
-/**
- * Re-runs the same prefix + active campaign + /world pipeline as CHAT_CHANGED,
- * without waiting 800ms. For troubleshooting ST worlds not toggling.
- * @param {string} newChatId
- * @param {string} source
- */
-async function syncCampaignPrefixAndWorldsForChat(newChatId, source) {
-    const s2 = getSettings();
-    if (!newChatId) {
-        _loreActivationDebugLast = {
-            ts: new Date().toISOString(),
-            source,
-            stopped: 'empty chat id',
-        };
-        renderLoreActivationDebugPanel();
-        return;
-    }
-    if (!isLorebookAgentRuntimeActive(s2)) {
-        _loreActivationDebugLast = {
-            ts: new Date().toISOString(),
-            source,
-            newChatId,
-            stopped: 'routerDisabled (Lorebook Agent off - no prefix/world sync)',
-        };
-        renderLoreActivationDebugPanel();
-        return;
-    }
-    if (!s2.lorebookScopeId) s2.lorebookScopeId = newChatId;
-    if (!s2.routerCampaignPrefix) {
-        s2.routerCampaignPrefix = sanitizeCampaignPrefixString(newChatId);
-        syncRouterPrefixDisplays(s2.routerCampaignPrefix);
-    }
-    try {
-        const count = await activateCampaignBooks({
-            debugSource: source,
-            syncMeta: { newChatId },
-        });
-        _loreActivationDebugLast = {
-            ts: new Date().toISOString(), source, newChatId,
-            scopeId: s2.lorebookScopeId, associatedBookCount: count,
-        };
-    } catch (e) {
-        _loreActivationDebugLast = {
-            ...(_loreActivationDebugLast || {}),
-            ts: new Date().toISOString(),
-            source,
-            syncError: String(e?.message || e),
-        };
-        renderLoreActivationDebugPanel();
-    }
-    renderLoreActivationDebugPanel();
-    void scheduleAgentManifestRefresh();
 }
 
 /**
@@ -1652,116 +1540,6 @@ export const _sectionPages = sectionPages;
 /** @type {Array<{prePassSnapshot: object, postPassState: object}>} */
 
 
-/**
- * Activates every lorebook that belongs to the current campaign in SillyTavern's
- * world-info system (equivalent to toggling them ON in the World Info panel).
- * Uses the full ST lorebook registry filtered by campaign prefix, so keyless
- * lorebooks that never appear in activeRouterKeys are still caught.
- * @param {{ debugSource?: string, syncMeta?: Record<string, any>, registry?: object, allNames?: string[] }} [opts]
- * @returns {Promise<number>} Count of books turned on.
- */
-async function activateCampaignBooks(opts = {}) {
-    const debugSource = opts.debugSource || 'activateCampaignBooks';
-    const s = getSettings();
-    const scopeId = s.lorebookScopeId || runtimeState.currentChatId;
-    if (!scopeId) return 0;
-    s.lorebookScopeId = scopeId;
-    const payload = await fetchAssociatedLorebookCatalog(scopeId);
-    const bookNames = payload.books;
-    s.campaignBooks = bookNames;
-    await persistLorebookScopeState();
-    await commitUiFields(['lorebookScopeId']);
-    _loreActivationDebugLast = {
-        ts: new Date().toISOString(), source: debugSource,
-        trackedChatId: runtimeState.currentChatId,
-        scopeId, associatedBooks: bookNames,
-        syncMeta: opts.syncMeta || null,
-        nativeActivationCommands: 0,
-    };
-    renderLoreActivationDebugPanel();
-    return bookNames.length;
-}
-
-/**
- * Duplicates every lorebook in the current campaign stack under a new prefix.
- * Each book like `OldPrefix_NPCs` becomes `NewPrefix_NPCs`.
- * If the book name IS the prefix (the root book), it becomes `NewPrefix`.
- * @returns {Promise<void>}
- */
-async function cloneCampaignStack() {
-    const s = getSettings();
-    const ctx = SillyTavern.getContext();
-    const liveChatId = ctx.getCurrentChatId?.() || ctx.chatId || runtimeState.currentChatId || '';
-
-    const currentPrefix = (
-        getEffectiveRouterCampaignPrefix(liveChatId)
-        || s.routerCampaignPrefix
-        || ''
-    ).trim();
-    if (!currentPrefix) {
-        toastr['warning']('No campaign prefix is active. Activate the Lorebook Agent and load a chat first.', 'Clone Stack');
-        return;
-    }
-
-    let newPrefixRaw = '';
-    try {
-        newPrefixRaw = await ctx.Popup.show.input(
-            'Clone Lorebook Stack',
-            `<p>All lorebooks under prefix <strong>${currentPrefix}</strong> will be duplicated.</p>` +
-            `<p>Enter the new prefix for the cloned stack (e.g. <code>Eldoria_Branch1</code>).<br>` +
-            `<small>Tip: use <b>General &amp; Visuals → Core &amp; Branching → Branch Campaign</b> to create the ST branch and copy Multihog data in one step.</small></p>`,
-            ''
-        );
-    } catch (_) {
-        return;
-    }
-
-    if (!newPrefixRaw && newPrefixRaw !== 0) return;
-    const newPrefix = sanitizeCampaignPrefixString(String(newPrefixRaw).trim());
-    if (!newPrefix) {
-        toastr['warning']('New prefix cannot be empty or contain only special characters.', 'Clone Stack');
-        return;
-    }
-    if (newPrefix.toLowerCase() === currentPrefix.toLowerCase()) {
-        toastr['warning']('New prefix is the same as the current prefix. Please choose a different name.', 'Clone Stack');
-        return;
-    }
-
-    toastr['info'](`Cloning lorebooks to prefix "${newPrefix}"…`, 'Clone Stack');
-    const result = await cloneCampaignStackToPrefix(currentPrefix, newPrefix);
-
-    if (result.matchingCount === 0) {
-        toastr['warning'](`No lorebooks found for prefix "${currentPrefix}". Nothing to clone.`, 'Clone Stack');
-        return;
-    }
-
-    if (result.collisions?.length) {
-        toastr['error'](
-            `Clone aborted to protect existing lorebooks:\n${result.collisions.join(', ')}\n`
-            + 'Choose a different prefix, or rename/delete the conflicting books first.',
-            'Clone Stack',
-            { timeOut: 12000 }
-        );
-        return;
-    }
-
-    if (result.errors.length === 0) {
-        toastr['success'](
-            `Cloned ${result.cloned} lorebook${result.cloned === 1 ? '' : 's'} → prefix "${newPrefix}".\n` +
-            `Use Branch Campaign, or create a branch chat whose sanitized name matches "${newPrefix}".`,
-            'Clone Stack',
-            { timeOut: 8000 }
-        );
-    } else {
-        toastr['warning'](
-            `Cloned ${result.cloned}/${result.matchingCount} books. Errors:\n${result.errors.join('\n')}`,
-            'Clone Stack',
-            { timeOut: 10000 }
-        );
-    }
-}
-
-
 // ── Chat-Linked State (deferred from state-manager.js — touches DOM + runtimeState.historyViewIndex) ──
 
 export function refreshQuestPrompt(s) {
@@ -1812,18 +1590,6 @@ const loadChatState = createChatStateLoader({
 });
 
 
-/**
- * Updates the campaign prefix readout in Extension settings and the Lorebook Agent panel.
- * @param {string} [raw] - Prefix string, or empty / whitespace for "—".
- */
-function syncRouterPrefixDisplays(raw) {
-    const label = (raw && String(raw).trim()) ? String(raw).trim() : '—';
-    const settingsEl = document.getElementById('rpg_tracker_router_prefix_display');
-    if (settingsEl) settingsEl.textContent = label;
-    const agentEl = document.getElementById('rt-agent-router-prefix-display');
-    if (agentEl) agentEl.textContent = label;
-}
-
 /** Adopt an explicitly opened core chat, never an extension refresh signal. */
 export async function openCommittedChat(identity) {
     if (identity?.state !== 'loaded' && identity?.state !== 'unloaded') return;
@@ -1837,7 +1603,6 @@ export async function openCommittedChat(identity) {
     runtimeState.hasActiveDungeonMap = false;
     runtimeState.applyServerRunSnapshot.reset();
     resetRouterTick(false);
-    syncRouterPrefixDisplays(s.routerCampaignPrefix || '');
     loadChatState(resolvedId);
     if (!resolvedId) runtimeState.updateUiMemo(s.currentMemo || '');
     if (s.chatSetupLinkEnabled) syncAllNarratorTogglesForUnlockState();
@@ -3364,7 +3129,6 @@ function createPanel() {
         MODULE_BOOK_CATEGORY,
         DEFAULT_NPC_SECTIONS,
         DEFAULT_PC_SECTIONS,
-        activateCampaignBooks,
         applyLocationImageData,
         applyLocationImageSetting,
         applyNpcPortraitSetting,
@@ -3461,9 +3225,7 @@ function createPanel() {
         stopRouterPass,
         stopMapUpdaterPass,
         stopMapEvolutionPass,
-        syncCampaignPrefixAndWorldsForChat,
         syncMemoView,
-        syncRouterPrefixDisplays,
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
         updateChatLinkUI,
@@ -5206,14 +4968,6 @@ export const multihogReady = (async function init() {
 
         // Migrate legacy base64 portraits after chat state is loaded so loadChatState
         // cannot overwrite freshly migrated paths before the synchronous disk flush.
-
-        // Load immutable scope associations before the first prompt. Managed
-        // books are never toggled in SillyTavern's global World Info state.
-        if (isLorebookAgentRuntimeActive(settings) && bootChatId) {
-            void syncCampaignPrefixAndWorldsForChat(bootChatId, 'BOOTSTRAP').catch(error => {
-                console.warn('[Multihog] Could not load scoped lore associations:', error);
-            });
-        }
 
         // ─── Dice System ───
         registerDiceFunctionTool();
@@ -7430,59 +7184,6 @@ RULES:
             }
         });
 
-        // Prefix display: effective value (override or chat id), not only last saved routerCampaignPrefix
-        function updateSettingsLorePrefixReadout() {
-            const ctx = SillyTavern.getContext();
-            const el = document.getElementById('rpg_tracker_router_prefix_display');
-            if (el) {
-                const eff = getEffectiveRouterCampaignPrefix(ctx.chatId || '');
-                el.textContent = eff || '—';
-            }
-        }
-        updateSettingsLorePrefixReadout();
-
-        $('#rpg_tracker_router_prefix_override').val(settings.routerCampaignPrefixOverride || '').on('input', function () {
-            const raw = String($(this).val() || '');
-            settings.routerCampaignPrefixOverride = raw;
-            if (raw.trim()) {
-                const ctx = SillyTavern.getContext();
-                settings.routerCampaignPrefixOverrideAnchorChatId = String(
-                    runtimeState.currentChatId || ctx.getCurrentChatId?.() || ctx.chatId || '',
-                );
-            } else {
-                settings.routerCampaignPrefixOverrideAnchorChatId = '';
-            }
-            const ctx = SillyTavern.getContext();
-            const chatId = runtimeState.currentChatId || ctx.getCurrentChatId?.() || ctx.chatId || '';
-            settings.routerCampaignPrefix = getEffectiveRouterCampaignPrefix(chatId);
-            queueUiFields(['routerCampaignPrefix', 'routerCampaignPrefixOverride', 'routerCampaignPrefixOverrideAnchorChatId']);
-            updateSettingsLorePrefixReadout();
-        });
-
-        $('#rpg_tracker_activate_books_btn').on('click', async function () {
-            const btn = $(this);
-            btn.prop('disabled', true);
-            try {
-                const count = await activateCampaignBooks({ debugSource: 'manual:settings-activate-books' });
-                toastr['success'](`Activated ${count} campaign lorebook${count === 1 ? '' : 's'}.`);
-                await refreshAgentManifestNow();
-            } catch (e) {
-                toastr['error']('Failed to activate campaign lorebooks.');
-            } finally {
-                btn.prop('disabled', false);
-            }
-        });
-
-        $('#rpg_tracker_clone_stack_btn').on('click', async function () {
-            const btn = $(this);
-            btn.prop('disabled', true);
-            try {
-                await cloneCampaignStack();
-            } finally {
-                btn.prop('disabled', false);
-            }
-        });
-
         $('#rpg_tracker_branch_campaign_btn').on('click', async function () {
             const btn = $(this);
             btn.prop('disabled', true);
@@ -7529,34 +7230,6 @@ RULES:
                 toastr.error("Agent Full Audit failed.");
             } finally {
                 $('#rt-agent-router-full-audit, #rt-agent-router-full-audit-panel').prop('disabled', false);
-            }
-        });
-
-        $('#rpg_tracker_lore_debug_capture').on('click', async function () {
-            const btn = $(this);
-            btn.prop('disabled', true);
-            try {
-                _loreActivationDebugLast = await readLoreActivationDebugSnapshot('manual:capture-settings');
-                renderLoreActivationDebugPanel();
-                toastr['info']('Lore debug snapshot captured (read-only, no /world commands).');
-            } catch (_) {
-                toastr['error']('Capture failed.');
-            } finally {
-                btn.prop('disabled', false);
-            }
-        });
-        $('#rpg_tracker_lore_debug_resync').on('click', async function () {
-            const btn = $(this);
-            btn.prop('disabled', true);
-            try {
-                const ctx = SillyTavern.getContext();
-                const id = ctx.chatId || runtimeState.currentChatId || '';
-                await syncCampaignPrefixAndWorldsForChat(id, 'manual:re-sync-settings');
-                toastr['info']('Re-sync finished; see JSON in Lore activation debug below.');
-            } catch (_) {
-                toastr['error']('Re-sync failed.');
-            } finally {
-                btn.prop('disabled', false);
             }
         });
 
@@ -7931,9 +7604,6 @@ RULES:
             if (!await persistWorldProgressionFields(['worldProgressionEnabled'])) return;
             if (typeof runtimeState.updateAgentWorldStatusRef === 'function') {
                 runtimeState.updateAgentWorldStatusRef();
-            }
-            if (runtimeState.currentChatId) {
-                await syncCampaignPrefixAndWorldsForChat(runtimeState.currentChatId, 'toggle-world-progression');
             }
         });
         $wpInterval.val(settings.worldProgressionIntervalHours || 24).on('input', function () {
@@ -8661,8 +8331,6 @@ RULES:
             $('#rt-agent-router-swipe-rollback').prop('checked', s.routerSwipeRollback !== false);
 
             $('#rpg_tracker_router_source').val(s.routerConnectionSource || 'default');
-            updateSettingsLorePrefixReadout();
-            $('#rpg_tracker_router_prefix_override').val(s.routerCampaignPrefixOverride || '');
             $('#rpg_tracker_router_connection_profile').val(s.routerConnectionProfileId || '');
             $('#rpg_tracker_router_completion_preset').val(s.routerCompletionPresetId || '');
 

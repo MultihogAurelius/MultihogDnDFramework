@@ -44,9 +44,12 @@ describe('router.js pin enforcement', () => {
         expect(routerSource).toContain('// Pin implies active');
     });
 
-    it('getLorebookManifest exposes is_pinned and reconciles pinned into active pools', () => {
-        expect(routerSource).toContain('is_pinned: pinnedSet.has(row.id)');
-        expect(routerSource).toContain('for (const id of pinnedSet)');
+    it('getLorebookManifest delegates to the read-only scope catalog', () => {
+        expect(routerSource).toContain('return readCampaignLoreManifest();');
+        const manifest = routerSource.slice(routerSource.indexOf('export async function getLorebookManifest()'),
+            routerSource.indexOf('/** Delete a lorebook entry'));
+        expect(manifest).not.toContain('persistLorebookScopeState');
+        expect(manifest).not.toContain('sanitizeRouterState');
     });
 
     it('server commits ignore deactivate for pinned entries', () => {

@@ -1,10 +1,11 @@
-import { getSettings, getEffectiveRouterCampaignPrefix, persistWorldProgressionTimer, persistMapEvolutionState, sanitizeRouterState } from './state-manager.js';
+import { getSettings, getEffectiveRouterCampaignPrefix, persistWorldProgressionTimer, persistMapEvolutionState } from './state-manager.js';
 import { sendStateRequest } from './llm-client.js';
 import { getRequestHeaders } from '../../../script.js';
 import { cleanMessageContent, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent } from './memo-processor.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { commitEvolutionSandboxCommand } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
+import { readCampaignLoreManifest } from '../../multihog/lore-catalog.js';
 import {
     commitLorebookScopeState,
     listLorebookHistory,
@@ -97,10 +98,7 @@ function getRouterChatId(ctx = SillyTavern.getContext()) {
 function ensureLorebookScopeId(settings = getSettings(), ctx = SillyTavern.getContext()) {
     const chatId = getRouterChatId(ctx);
     if (!chatId) return '';
-    if (!settings.lorebookScopeId) {
-        settings.lorebookScopeId = chatId;
-    }
-    return settings.lorebookScopeId;
+    return settings.lorebookScopeId || chatId;
 }
 
 async function fetchLorebookCatalogResult(bookNames, activeIds = []) {
@@ -973,52 +971,9 @@ Output a JSON object:
     }
 }
 
-/**
- * Fetches a manifest of all campaign-scoped lorebook entries for the UI.
- * @param {boolean} skipUpdate When true, skips backend name probes (fast path).
- */
-export async function getLorebookManifest(skipUpdate = false) {
-    const settings = getSettings();
-    const scopeSanitized = sanitizeRouterState(settings);
-    const scopeId = ensureLorebookScopeId(settings);
-    if (!scopeId) return [];
-    const catalog = await fetchLorebookCatalog([], []);
-    const rows = await readCompactLorebookEntries(catalog.map(row => row.id));
-
-    const activeRouterSet = new Set(settings.activeRouterKeys || []);
-    const activeWorldSet = new Set(settings.activeWorldKeys || []);
-    const pinnedSet = new Set(settings.pinnedRouterKeys || []);
-    let pinReconciled = false;
-    for (const id of pinnedSet) {
-        const row = rows.find(item => item.id === id);
-        if (!row) continue;
-        const isWorld = row.book.toLowerCase().endsWith('_world') || row.book.toLowerCase() === 'world';
-        if (isWorld) {
-            if (!activeWorldSet.has(id)) {
-                activeWorldSet.add(id);
-                if (!settings.activeWorldKeys) settings.activeWorldKeys = [];
-                if (!settings.activeWorldKeys.includes(id)) settings.activeWorldKeys.push(id);
-                pinReconciled = true;
-            }
-        } else if (!activeRouterSet.has(id)) {
-            activeRouterSet.add(id);
-            if (!settings.activeRouterKeys) settings.activeRouterKeys = [];
-            if (!settings.activeRouterKeys.includes(id)) settings.activeRouterKeys.push(id);
-            pinReconciled = true;
-        }
-    }
-    if (scopeSanitized || pinReconciled) await persistLorebookScopeState();
-    return rows.map(row => ({
-        id: row.id,
-        book: row.book,
-        uid: String(row.entry.uid),
-        label: row.entry.comment || row.entry.key?.[0] || row.id,
-        keys: row.entry.key || [],
-        content: row.entry.content,
-        is_active: activeRouterSet.has(row.id) || activeWorldSet.has(row.id),
-        is_pinned: pinnedSet.has(row.id),
-        has_dungeon_map: !!getDungeonMapAttachment(row.entry),
-    }));
+/** Read the current immutable campaign scope without reconciliation writes. */
+export async function getLorebookManifest() {
+    return readCampaignLoreManifest();
 }
 
 /** Delete a lorebook entry by immutable compact ID. */

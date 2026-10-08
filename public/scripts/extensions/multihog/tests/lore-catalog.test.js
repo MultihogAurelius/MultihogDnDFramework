@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
+vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: vi.fn(), getChatViewSignal: vi.fn() }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
+import { getChatIdentity, getChatViewSignal } from '../../../chat-state-client.js';
+import { readStateComponent } from '../src/state/sqlite-state-store.js';
+import { readCampaignLoreContext, readCampaignLoreManifest } from '../../../multihog/lore-catalog.js';
+
+function fixture() {
+    let context = { chatId: 'chat-a', scopeId: 'scope-a', signal: new AbortController().signal };
+    const state = { activeRouterKeys: ['NPC:1'], activeWorldKeys: [], pinnedRouterKeys: ['LOC:2'] };
+    const rows = [
+        { id: 'NPC:1', book: 'Renamed human-readable book', entry: { uid: 0, comment: 'Sera', key: ['Sera'], content: 'Body' } },
+        { id: 'LOC:2', book: 'Unrelated name', entry: { uid: 4, comment: 'Ward', key: [], content: 'Place' } },
+    ];
+    const request = vi.fn(async endpoint => ({ ok: true, json: async () => endpoint.endsWith('/catalog')
+        ? { entries: rows.map(row => ({ id: row.id })), scopeState: { revision: 8, value: state } }
+        : { entries: rows } }));
+    return { request, state, rows, options: { getContext: () => context, request, headers: () => ({}) },
+        navigate(value) { context = value; } };
+}
+
+describe('read-only immutable campaign lore catalog', () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it('reads only acknowledged campaign ownership and never selects by name or prefix', () => {
+        const signal = new AbortController().signal;
+        getChatIdentity.mockReturnValue({ state: 'loaded', chatId: 'immutable-chat' });
+        getChatViewSignal.mockReturnValue(signal);
+        readStateComponent.mockReturnValue({ value: { lorebookScopeId: 'independent-scope' } });
+        expect(readCampaignLoreContext()).toEqual({ chatId: 'immutable-chat', scopeId: 'independent-scope', signal });
+        expect(readStateComponent).toHaveBeenCalledWith('campaign-config',
+            { chatId: 'immutable-chat', fields: ['lorebookScopeId'] });
+        readStateComponent.mockReturnValue({ value: {} });
+        expect(readCampaignLoreContext().scopeId).toBe('immutable-chat');
+        getChatIdentity.mockReturnValue({ state: 'failed', chatId: 'immutable-chat' });
+        expect(readCampaignLoreContext()).toBeNull();
+    });
+
+    it('displays every scoped entry once, uses database pin/activation state, and never writes', async () => {
+        const f = fixture();
+        const before = structuredClone(f.state);
+        const manifest = await readCampaignLoreManifest(f.options);
+        expect(manifest.map(row => row.id)).toEqual(['NPC:1', 'LOC:2']);
+        expect(manifest[0]).toMatchObject({ is_active: true, is_pinned: false, book: 'Renamed human-readable book' });
+        expect(manifest[1]).toMatchObject({ is_active: true, is_pinned: true });
+        expect(f.state).toEqual(before);
+        expect(f.request.mock.calls.map(([endpoint]) => endpoint)).toEqual(['/api/worldinfo/catalog', '/api/worldinfo/entries/read']);
+        expect(JSON.parse(f.request.mock.calls[0][1].body)).toEqual({ scopeId: 'scope-a', includeScopeState: true });
+    });
+
+    it('does not query unscoped books when no chat is loaded', async () => {
+        const f = fixture(); f.navigate(null);
+        expect(await readCampaignLoreManifest(f.options)).toEqual([]);
+        expect(f.request).not.toHaveBeenCalled();
+    });
+
+    it('does not read bodies for an empty scope', async () => {
+        const f = fixture(); f.rows.length = 0;
+        expect(await readCampaignLoreManifest(f.options)).toEqual([]);
+        expect(f.request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['catalog', 'bodies'])('rejects navigation during %s instead of returning another campaign view', async stage => {
+        const f = fixture(); const original = f.request.getMockImplementation();
+        f.request.mockImplementation(async endpoint => {
+            const response = await original(endpoint);
+            if ((stage === 'catalog') === endpoint.endsWith('/catalog')) f.navigate({ chatId: 'chat-b', scopeId: 'scope-b' });
+            return response;
+        });
+        await expect(readCampaignLoreManifest(f.options)).rejects.toMatchObject({ code: 'CAMPAIGN_CHANGED' });
+    });
+
+    it('rejects a revisited view even when its immutable IDs match', async () => {
+        const f = fixture(); const controller = new AbortController();
+        f.navigate({ chatId: 'chat-a', scopeId: 'scope-a', signal: controller.signal });
+        const original = f.request.getMockImplementation();
+        f.request.mockImplementation(async endpoint => { controller.abort(); return original(endpoint); });
+        await expect(readCampaignLoreManifest(f.options)).rejects.toMatchObject({ code: 'CAMPAIGN_CHANGED' });
+    });
+
+    it('fails closed on duplicate IDs or bodies missing from the inspected catalog', async () => {
+        const f = fixture(); f.rows[1].id = 'NPC:1';
+        await expect(readCampaignLoreManifest(f.options)).rejects.toThrow('Duplicate');
+        const g = fixture(); const original = g.request.getMockImplementation();
+        g.request.mockImplementation(async endpoint => endpoint.endsWith('/read')
+            ? { ok: true, json: async () => ({ entries: g.rows.slice(0, 1) }) } : original(endpoint));
+        await expect(readCampaignLoreManifest(g.options)).rejects.toThrow('changed while reading');
+    });
+
+    it('removes the old activation/clone/prefix controls and startup reconciliation', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const settings = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+        const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        for (const symbol of ['activateCampaignBooks', 'cloneCampaignStack', 'syncCampaignPrefixAndWorldsForChat', 'syncRouterPrefixDisplays']) {
+            expect(source).not.toContain(symbol); expect(panel).not.toContain(symbol);
+        }
+        for (const id of ['rpg_tracker_activate_books_btn', 'rpg_tracker_clone_stack_btn', 'rpg_tracker_router_prefix_override', 'rpg_tracker_lore_debug_resync']) {
+            expect(settings).not.toContain(id);
+        }
+        expect(panel).not.toContain('const manifest = prefix ?');
+        expect(source).toContain('await branchCampaignChat()');
+        expect(existsSync(new URL('../src/features/chat/clone-campaign-stack.js', import.meta.url))).toBe(false);
+    });
+});

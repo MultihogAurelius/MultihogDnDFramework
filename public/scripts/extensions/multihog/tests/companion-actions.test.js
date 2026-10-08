@@ -123,8 +123,6 @@ I can take care of both.
         });
         configureRuntimeActions({
             sendDirectPrompt,
-            runRouterPass: vi.fn(),
-            isRouterRunning: vi.fn().mockReturnValue(false),
         });
         sendAgentTurn
             .mockResolvedValueOnce({
@@ -163,8 +161,6 @@ I can take care of both.
         });
         configureRuntimeActions({
             sendDirectPrompt,
-            runRouterPass: vi.fn(),
-            isRouterRunning: vi.fn().mockReturnValue(false),
         });
         sendAgentTurn
             .mockResolvedValueOnce({
@@ -195,11 +191,11 @@ I can take care of both.
             changed: true,
             message: 'State Tracker updated.',
         });
-        const runRouterPass = vi.fn().mockResolvedValue(true);
+        const submitLorebook = vi.fn().mockResolvedValue({ status: 'finalized' });
+        const { registerLorebookTaskController } = await import('../../../chat-submission-service.js');
+        registerLorebookTaskController({ submit: submitLorebook, stop: vi.fn(), isRunning: () => false });
         configureRuntimeActions({
             sendDirectPrompt,
-            runRouterPass,
-            isRouterRunning: vi.fn().mockReturnValue(false),
         });
         sendAgentTurn
             .mockResolvedValueOnce({
@@ -230,9 +226,27 @@ I can take care of both.
         ], new AbortController().signal);
 
         expect(sendDirectPrompt).toHaveBeenCalledWith('Set gold to 40.');
-        expect(runRouterPass).toHaveBeenCalledWith(null, 'Record the masked woman.', null, true);
+        expect(submitLorebook).toHaveBeenCalledWith({ options: { mode: 'direct', instruction: 'Record the masked woman.' } });
         expect(sendAgentTurn).toHaveBeenCalledTimes(3);
         expect(reply).toBe('Both updates completed.');
+    });
+
+    it('never dispatches a late Companion command or follow-up onto a changed chat view', async () => {
+        await setMultihogSettings({ routerEnabled: true });
+        const { sendAgentTurn } = await import('../llm-client.js');
+        const { registerLorebookTaskController } = await import('../../../chat-submission-service.js');
+        const { invalidateChatView } = await import('../../../chat-state-client.js');
+        const submit = vi.fn();
+        registerLorebookTaskController({ submit, stop: vi.fn(), isRunning: () => false });
+        sendAgentTurn.mockImplementationOnce(async () => {
+            invalidateChatView();
+            return { content: '', toolCall: { name: 'command_lorebook_agent', args: { instruction: 'Original campaign only.' }, id: 'late' } };
+        });
+        const { runCompanionAgentLoop } = await import('../adventure-companion.js');
+        const reply = await runCompanionAgentLoop([{ role: 'user', content: 'Do the command.' }], new AbortController().signal);
+        expect(reply).toContain('no command was sent');
+        expect(submit).not.toHaveBeenCalled();
+        expect(sendAgentTurn).toHaveBeenCalledTimes(1);
     });
 
     it('executes a Map Updater command via fallback tags', async () => {
@@ -249,8 +263,6 @@ I can take care of both.
         const { configureRuntimeActions } = await import('../src/app/runtime-bridge.js');
         configureRuntimeActions({
             sendDirectPrompt: vi.fn(),
-            runRouterPass: vi.fn(),
-            isRouterRunning: vi.fn().mockReturnValue(false),
         });
         sendAgentTurn
             .mockResolvedValueOnce({

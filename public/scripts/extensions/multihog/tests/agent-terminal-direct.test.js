@@ -29,7 +29,9 @@ describe('agent terminal direct prompts', () => {
         expect(markup).not.toContain('id="rt-agent-prompt-btn"');
         expect(builder).toContain('wireAgentTerminalDirectPrompts');
         expect(builder).not.toContain("queryAgentUi('#rt-agent-prompt-btn')");
-        expect(direct).toContain("runRouterPass(combinedNarrative, msg, lookback, true)");
+        expect(direct).toContain("lorebookTask.run({ mode: 'direct', instruction: msg, lookback })");
+        expect(direct).not.toContain('runRouterPass');
+        expect(direct).not.toContain('getNarrativeBlocks');
         expect(direct).toMatch(/directInstruction: msg,\s*lookback,/);
         expect(direct).toContain('inferMapArchitectArgs');
         expect(direct).toContain('const siteRoot = directive?.site || activeSiteRoot');

@@ -7,11 +7,12 @@ import { sendAgentTurn } from './llm-client.js';
 import { getSettings, persistCompanionState } from './state-manager.js';
 import { cleanToolCallMessage, memoForGmContext } from './memo-processor.js';
 import { runtimeState } from './src/app/runtime-state.js';
-import { isRouterRunning, runRouterPass, sendDirectPrompt } from './src/app/runtime-bridge.js';
+import { sendDirectPrompt } from './src/app/runtime-bridge.js';
+import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { formatDungeonMapForPlayer, stripDungeonMapSection } from './dungeon-reality.js';
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
-import { submitUserMessage } from '../../chat-submission-service.js';
+import { isLorebookTaskRunning, submitUserMessage } from '../../chat-submission-service.js';
 import { saveGlobalFields } from './src/state/sqlite-state-store.js';
 
 const DOC_URL = new URL('./docs/multihogDnDdoc.md', import.meta.url).pathname;
@@ -913,7 +914,9 @@ function summarizeMapUpdaterCompanionResult(result) {
  * @param {any} action
  * @returns {Promise<{action:string, success:boolean, status:string, message:string, terminal?:boolean}>}
  */
-async function executeCompanionAction(action) {
+async function executeCompanionAction(action, lorebookTask) {
+    if (!lorebookTask.isCurrent()) return { action: 'Companion command', success: false, status: 'detached',
+        message: 'The chat view changed; no command was sent to the new campaign.' };
     try {
         if (action.name === 'act_for_user') {
             const settings = getSettings();
@@ -1049,7 +1052,7 @@ async function executeCompanionAction(action) {
                 message: 'Lorebook Agent is disabled.',
             };
         }
-        if (isRouterRunning()) {
+        if (isLorebookTaskRunning()) {
             return {
                 action: 'Lorebook Agent',
                 success: false,
@@ -1057,8 +1060,8 @@ async function executeCompanionAction(action) {
                 message: 'Lorebook Agent is already running.',
             };
         }
-        const completed = await runRouterPass(null, action.instruction, null, true);
-        return completed === true
+        const completed = await lorebookTask.run({ mode: 'direct', instruction: action.instruction });
+        return completed.success
             ? {
                 action: 'Lorebook Agent',
                 success: true,
@@ -1068,8 +1071,8 @@ async function executeCompanionAction(action) {
             : {
                 action: 'Lorebook Agent',
                 success: false,
-                status: 'failed',
-                message: 'Lorebook Agent command did not complete.',
+                status: completed.status,
+                message: completed.message || 'Lorebook Agent command did not complete.',
             };
     } catch (err) {
         const actionLabel = action.name === 'command_state_tracker'
@@ -1149,6 +1152,7 @@ export function formatPlayerTurnCommentary(action, modelText = '', completedActi
  * @returns {Promise<string>}
  */
 export async function runCompanionAgentLoop(messages, signal) {
+    const lorebookTask = captureLorebookTask({ notifyError: () => {} });
     const settings = getAdventureCompanionRequestSettings(getSettings());
     let actionCount = 0;
     const completedActions = [];
@@ -1167,6 +1171,7 @@ export async function runCompanionAgentLoop(messages, signal) {
             }
             throw err;
         }
+        if (!lorebookTask.isCurrent()) return 'The chat view changed; no command was sent to the new campaign.';
         const nativeAction = result?.toolCall
             ? normalizeCompanionAction(result.toolCall.name, result.toolCall.args)
             : null;
@@ -1197,7 +1202,7 @@ export async function runCompanionAgentLoop(messages, signal) {
                     },
                 }],
             });
-            const actionResult = await executeCompanionAction(nativeAction);
+            const actionResult = await executeCompanionAction(nativeAction, lorebookTask);
             actionCount++;
             completedActions.push(actionResult);
             if (actionResult.success && actionResult.terminal) {
@@ -1214,7 +1219,7 @@ export async function runCompanionAgentLoop(messages, signal) {
         messages.push({ role: 'assistant', content: result.content || '' });
         const batchResults = [];
         for (const action of requestedActions) {
-            const actionResult = await executeCompanionAction(action);
+            const actionResult = await executeCompanionAction(action, lorebookTask);
             actionCount++;
             completedActions.push(actionResult);
             batchResults.push(actionResult);

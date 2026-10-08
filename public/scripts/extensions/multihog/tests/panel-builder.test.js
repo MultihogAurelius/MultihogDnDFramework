@@ -10,6 +10,19 @@ import { renderMapEvolutionHistoryHtml } from '../src/ui/panel/dungeon-map-panel
 import { runtimeState } from '../src/app/runtime-state.js';
 
 describe('panel builder', () => {
+    it('sends typed Lorebook intents instead of invoking the browser router loop', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        expect(source).not.toContain('runRouterPass');
+        expect(source).not.toContain('__CLEANUP__');
+        expect(source).toContain("captureLorebookTask().run({ mode: 'update' })");
+        expect(source).toContain("cleanupTask.run({ mode: 'cleanup', entryIds: [item.id], instruction: customInstructions })");
+        expect(source).toContain("cleanupTask.run({ mode: 'cleanup', instruction: customInstructions })");
+        expect(source).toContain('choice && cleanupTask.isCurrent()');
+        expect(source).not.toContain("document.getElementById('rt-entry-clean-instructions')");
+        expect(source).not.toContain("document.getElementById('rt-global-clean-instructions')");
+        expect(source).toContain("popup.content.querySelector('#rt-entry-clean-instructions')");
+        expect(source).toContain("popup.content.querySelector('#rt-global-clean-instructions')");
+    });
     it('commits Lorebook Agent module definitions without a whole-settings save', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         const editor = source.split('const persistRouterDefinition =')[1]?.split('const maxAct =')[0] || '';

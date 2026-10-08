@@ -34,6 +34,10 @@ export function composeManualLorebookPlan(database, chatId, intent) {
         Object.assign(settings, JSON.parse(row.payload));
     }
     hydrateRuntimeView(settings);
+    if (settings.routerBasicMode) {
+        throw new ChatStateError('Legacy tag-based Lorebook mode is retired. Turn off Basic Mode to use the first-party Agent.',
+            'LEGACY_LOREBOOK_MODE_UNSUPPORTED', 409);
+    }
     const scopeId = String(settings.lorebookScopeId || chatId);
     if (intent.mode === 'cleanup') {
         const rows = database.prepare(`SELECT e.public_id AS id, e.revision, e.content FROM entries e

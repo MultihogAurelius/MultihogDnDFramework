@@ -2,6 +2,7 @@
 
 import { AGENT_TERMINAL_TAB_IDS } from './agent-terminal.js';
 import { saveDirectPromptDraft, saveSettingsFields } from '../../state/sqlite-state-store.js';
+import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 
 const DRAFT_KEYS = {
     state_tracker: 'stateTrackerDirectPrompt',
@@ -39,8 +40,6 @@ export function parseMapArchitectCreateDirective(value) {
  * @param {HTMLElement} options.agentPanel
  * @param {() => object} options.getSettings
  * @param {() => boolean} options.agentsBusy
- * @param {(chat: any[], lookback: number, includeHidden?: boolean) => string} options.getNarrativeBlocks
- * @param {(narrative: string, manualPrompt: string|null, lookback: number|null, isManual: boolean) => Promise<any>} options.runRouterPass
  * @param {(msg: string, options?: object) => Promise<any>} options.sendDirectPrompt
  * @param {(opts: object) => Promise<any>} options.runMapUpdaterPass
  * @param {(opts: object) => Promise<any>} options.runMapEvolutionPass
@@ -56,8 +55,6 @@ export function wireAgentTerminalDirectPrompts({
     agentPanel,
     getSettings,
     agentsBusy,
-    getNarrativeBlocks,
-    runRouterPass,
     sendDirectPrompt,
     runMapUpdaterPass,
     runMapEvolutionPass,
@@ -152,6 +149,7 @@ export function wireAgentTerminalDirectPrompts({
         if (!msg) return;
 
         const lookback = readLookback(tabId);
+        const lorebookTask = tabId === 'lorebook_agent' ? captureLorebookTask() : null;
         const lookbackInput = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector(`#rt-terminal-direct-lookback-${tabId}`));
         if (lookbackInput) {
             lookbackInput.value = String(lookback);
@@ -178,11 +176,9 @@ export function wireAgentTerminalDirectPrompts({
         }
 
         if (tabId === 'lorebook_agent') {
-            const s = getSettings();
-            const { chat } = SillyTavern.getContext();
-            const combinedNarrative = getNarrativeBlocks(chat, -1, !!s.routerIncludeHidden);
+            if (!lorebookTask.isCurrent()) return;
             toastr['info']('Running Lorebook Agent with specific command...');
-            await runRouterPass(combinedNarrative, msg, lookback, true);
+            await lorebookTask.run({ mode: 'direct', instruction: msg, lookback });
             return;
         }
 

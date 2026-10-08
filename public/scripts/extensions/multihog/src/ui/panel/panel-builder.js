@@ -1,5 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
+import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -709,7 +710,6 @@ export function createPanel(dependencies) {
         runMapUpdaterPass,
         runMapEvolutionPass,
         listMappedEvolutionSites,
-        runRouterPass,
         sanitizeLorebookRecordContent,
         saveNpcToLibrary,
         scaleImageTo512Square,
@@ -1304,6 +1304,7 @@ export function createPanel(dependencies) {
             if (cleanBtn) {
                 cleanBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
+                    const cleanupTask = captureLorebookTask();
                     if (isRouterRunning()) {
                         // @ts-ignore
                         toastr.warning('Agent is already running.', 'Lorebook Agent');
@@ -1319,20 +1320,18 @@ export function createPanel(dependencies) {
                             </div>
                         `;
 
+                    let customInstructions = '';
                     const choice = await Popup.show.confirm('🧹 Targeted Entry Cleanup', promptHtml, {
                         okButton: 'Clean Entry',
-                        cancelButton: 'Cancel'
+                        cancelButton: 'Cancel',
+                        onClose: popup => {
+                            const input = /** @type {HTMLTextAreaElement|null} */ (popup.content.querySelector('#rt-entry-clean-instructions'));
+                            customInstructions = input?.value.trim() || '';
+                        },
                     });
 
-                    if (choice) {
-                        const textarea = document.getElementById('rt-entry-clean-instructions');
-                        const customInstructions = textarea ? textarea.value.trim() : '';
-
-                        let manualPrompt = `__CLEANUP__::${item.id}`;
-                        if (customInstructions) {
-                            manualPrompt += `::${customInstructions}`;
-                        }
-                        runRouterPass(null, manualPrompt, null, true);
+                    if (choice && cleanupTask.isCurrent()) {
+                        await cleanupTask.run({ mode: 'cleanup', entryIds: [item.id], instruction: customInstructions });
                     }
                 });
             }
@@ -3348,8 +3347,8 @@ export function createPanel(dependencies) {
                                     if (cleanBtn) cleanBtn.addEventListener('click', async (e) => {
                                         e.stopPropagation();
                                         if (isRouterRunning()) { toastr['warning']('Agent is busy.'); return; }
-                                        await runRouterPass(null, `__CLEANUP__::${item.id}`, null, true);
-                                        await refreshManifest();
+                                        const result = await captureLorebookTask().run({ mode: 'cleanup', entryIds: [item.id] });
+                                        if (result.success) await refreshManifest();
                                     });
 
                                     const pinBtn = card.querySelector('.rt-npc-pin');
@@ -5805,11 +5804,8 @@ ${namingRule}`;
                     toastr.warning('An agent is already running.', 'Lorebook Agent');
                     return;
                 }
-                const s = getSettings();
-                const { chat } = SillyTavern.getContext();
-                const combinedNarrative = getNarrativeBlocks(chat, -1, !!s.routerIncludeHidden);
                 toastr['info']('Starting Lorebook Agent pass...');
-                await runRouterPass(combinedNarrative, null, s.routerLookback || 4, true);
+                await captureLorebookTask().run({ mode: 'update' });
             };
             const runManualMapUpdater = async () => {
                 if (agentsBusy()) {
@@ -5967,6 +5963,7 @@ ${namingRule}`;
             if (cleanupRunBtn) {
                 cleanupRunBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
+                    const cleanupTask = captureLorebookTask();
                     closeCleanupDropdown();
 
                     if (isRouterRunning()) {
@@ -5986,18 +5983,19 @@ ${namingRule}`;
                             </div>
                         `;
 
+                    let customInstructions = '';
                     const choice = await Popup.show.confirm('🧹 Global Lorebook Cleanup', promptHtml, {
                         okButton: 'Clean All Bloated',
-                        cancelButton: 'Cancel'
+                        cancelButton: 'Cancel',
+                        onClose: popup => {
+                            const input = /** @type {HTMLTextAreaElement|null} */ (popup.content.querySelector('#rt-global-clean-instructions'));
+                            customInstructions = input?.value.trim() || '';
+                        },
                     });
 
-                    if (choice) {
-                        const textarea = document.getElementById('rt-global-clean-instructions');
-                        const customInstructions = textarea ? textarea.value.trim() : '';
-                        let manualPrompt = '__CLEANUP__';
-                        if (customInstructions) manualPrompt += `::::${customInstructions}`;
+                    if (choice && cleanupTask.isCurrent()) {
                         toastr['info']('Starting lorebook cleanup mode...', 'Lorebook Agent');
-                        await runRouterPass(null, manualPrompt, null, true);
+                        await cleanupTask.run({ mode: 'cleanup', instruction: customInstructions });
                     }
                 });
             }
@@ -6369,8 +6367,6 @@ ${namingRule}`;
         agentPanel,
         getSettings,
         agentsBusy: () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning(),
-        getNarrativeBlocks,
-        runRouterPass,
         sendDirectPrompt,
         runMapUpdaterPass,
         runMapEvolutionPass,

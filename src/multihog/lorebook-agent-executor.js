@@ -317,6 +317,10 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
             output: { skipped: 'not_due', turns: cadence.userTurns } });
     }
+    if (settings.routerBasicMode) {
+        throw new MultihogStateError('Legacy tag-based Lorebook mode is retired. Turn off Basic Mode to use the first-party Agent.',
+            'LEGACY_LOREBOOK_MODE_UNSUPPORTED', 409);
+    }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
     const generationProfile = generationProfileFor(run, LOREBOOK_AGENT_JOB_KIND);
     resolveProviderEndpoint(generationProfile);

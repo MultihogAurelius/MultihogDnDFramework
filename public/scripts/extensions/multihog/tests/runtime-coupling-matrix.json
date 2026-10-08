@@ -1,30 +1,6 @@
 {
   "bridge": [
     {
-      "id": "bridge-import:adventure-companion-js:module:isRouterRunning:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "(module)",
-      "symbol": "isRouterRunning",
-      "role": "import",
-      "feature": "Adventure Companion: Lorebook Agent busy flag",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "isRouterRunning",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:adventure-companion-js:module:runRouterPass:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "(module)",
-      "symbol": "runRouterPass",
-      "role": "import",
-      "feature": "Adventure Companion: Run a Lorebook Agent pass",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runRouterPass",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:adventure-companion-js:module:sendDirectPrompt:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
@@ -46,30 +22,6 @@
       "feature": "Adventure Companion: Send a State Tracker direct prompt",
       "owningController": "state-tracker",
       "sourceMatch": "sendDirectPrompt(action.instruction)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:adventure-companion-js:executecompanionaction:isRouterRunning:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "isRouterRunning",
-      "role": "reader",
-      "feature": "Adventure Companion: Lorebook Agent busy flag",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "isRouterRunning()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:adventure-companion-js:executecompanionaction:runRouterPass:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "runRouterPass",
-      "role": "reader",
-      "feature": "Adventure Companion: Run a Lorebook Agent pass",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runRouterPass(null, action.instruction, null, true)",
       "occurrenceIndex": 0
     },
     {
@@ -573,14 +525,13 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, runRouterPass, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFo…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFormat, updateSta…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
         "autoApplySysprompt",
         "fetchBaseSyspromptRaw",
         "sendDirectPrompt",
-        "runRouterPass",
         "isRouterRunning",
         "refreshAgentManifestNow",
         "syncTimeFormatSettingsUi",

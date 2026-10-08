@@ -679,6 +679,13 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(lore.listHistory(chat.chatId)).toEqual([]);
     });
 
+    test.each(['update', 'direct', 'cleanup', 'audit'])('legacy tag mode cannot silently route a manual %s task through a different contract', mode => {
+        field('global-config', 'routerBasicMode', true);
+        expect(() => chats.queueLorebookTask(request({ mode, instruction: mode === 'direct' ? 'Do work.' : '' })))
+            .toThrow(expect.objectContaining({ code: 'LEGACY_LOREBOOK_MODE_UNSUPPORTED' }));
+        expect(state.getActiveGenerationRun(chat.chatId)).toBeNull();
+    });
+
     test('queue failure leaves no partial run; one retry produces one job and closes the turn barrier', () => {
         chats.testHooks.beforeCommit = () => { throw new Error('Queue failure'); };
         expect(() => chats.queueLorebookTask(request())).toThrow('Queue failure');

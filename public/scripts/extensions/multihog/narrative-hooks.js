@@ -10,7 +10,8 @@
 import { getSettings } from './state-manager.js';
 import { isCombatActive } from './llm-client.js';
 import { cleanMessageContent } from './memo-processor.js';
-import { runRouterPass, saveSceneToLorebook, isRouterRunning } from './router.js';
+import { saveSceneToLorebook, isRouterRunning } from './router.js';
+import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { stopMapUpdaterPass } from './map-updater.js';
 import { stopMapEvolutionPass } from './map-evolution.js';
 import { recordSchedulerEvent } from './swipe-scheduler-debug.js';
@@ -562,16 +563,17 @@ export function registerDiceSlashCommand() {
                 if (lookback === null) lookback = settings.routerDirectLookback || 10;
             }
 
-            const { chat } = SillyTavern.getContext();
-            const combinedNarrative = getNarrativeBlocks(chat, -1, !!settings.routerIncludeHidden);
             if (!quiet && typeof toastr !== 'undefined') {
                 toastr.info(
                     manualPrompt ? 'Running Lorebook Agent with specific command...' : 'Starting Lorebook Agent pass...',
                     'Lorebook Agent',
                 );
             }
-            await runRouterPass(combinedNarrative, manualPrompt, lookback, true);
-            return manualPrompt ? 'Lorebook Agent command started.' : 'Lorebook Agent pass started.';
+            const result = await captureLorebookTask({ notifyError: () => {} }).run({
+                mode: manualPrompt ? 'direct' : 'update', instruction: manualPrompt || '', lookback,
+            });
+            return result.success ? 'Lorebook Agent task completed.'
+                : result.message || 'Lorebook Agent task did not complete.';
         },
         helpString: 'Run the Lorebook Agent (useful after /sendas, which does not auto-trigger it). '
             + 'Aliases: /la, /lbagent, /router. '

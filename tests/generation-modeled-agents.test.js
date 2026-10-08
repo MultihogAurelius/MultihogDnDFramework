@@ -205,6 +205,37 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(lore.readEntries([id])[0].entry.content).toContain('Species: Human');
     });
 
+    test('all parallel read calls receive correctly paired observations before the sole commit', async () => {
+        const { args, id } = loreExecutorFixture();
+        let round = 0;
+        await executeLorebookAgentJob({ ...args, provider: { async *dispatch(input) {
+            if (round++ === 0) {
+                yield { type: 'tool_call', id: 'read-one', name: 'read_entry', arguments: JSON.stringify({ id }) };
+                yield { type: 'tool_call', id: 'read-two', name: 'read_entry', arguments: JSON.stringify({ id }) };
+                return;
+            }
+            expect(input.messages.at(-3).tool_calls.map(call => call.id)).toEqual(['read-one', 'read-two']);
+            expect(input.messages.slice(-2).map(message => message.tool_call_id)).toEqual(['read-one', 'read-two']);
+            expect(input.messages.slice(-2).every(message => message.content.includes('Original lore.'))).toBe(true);
+            yield { type: 'tool_call', name: 'commit', arguments: '{}' };
+        } } });
+        expect(round).toBe(2);
+    });
+
+    test.each(['mixed-commit', 'duplicate-call-id', 'oversized-output', 'invalid-search'])('invalid tool round fails without dropping actions or writing: %s', async mode => {
+        const { args, id } = loreExecutorFixture();
+        const before = lore.getBook('Scoped NPCs');
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            if (mode === 'oversized-output') { yield { type: 'delta', text: 'X'.repeat(2 * 1024 * 1024 + 1) }; return; }
+            if (mode === 'invalid-search') { yield { type: 'tool_call', name: 'grep_lore', arguments: '{"query":42}' }; return; }
+            yield { type: 'tool_call', id: 'duplicate', name: mode === 'mixed-commit' ? 'commit' : 'read_entry',
+                arguments: mode === 'mixed-commit' ? JSON.stringify({ rewrite: [{ id, content: 'Must not land.' }] }) : JSON.stringify({ id }) };
+            yield { type: 'tool_call', id: 'duplicate', name: 'read_entry', arguments: JSON.stringify({ id }) };
+        } } })).rejects.toMatchObject({ code: mode === 'oversized-output' ? 'LOREBOOK_AGENT_OUTPUT_LIMIT' : 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(lore.getBook('Scoped NPCs')).toEqual(before);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+    });
+
     test('Lorebook Agent cannot read a valid compact ID outside its complete scoped catalog', async () => {
         const { args, job } = loreExecutorFixture();
         lore.replaceBook('Private foreign lore', { entries: { 0: { uid: 0, comment: 'Foreign', content: 'Foreign body.' } } },

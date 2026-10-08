@@ -336,11 +336,17 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             let content = '';
+            let outputCharacters = 0;
             const calls = [];
             for await (const event of provider.dispatch({
                 purpose: LOREBOOK_AGENT_JOB_KIND, runId: run.id, jobId: job.id,
                 profile, secrets, messages: conversation, tools,
             })) {
+                outputCharacters += event.type === 'delta' ? String(event.text || '').length
+                    : event.type === 'tool_call' ? String(event.arguments || '').length : 0;
+                if (outputCharacters > 2 * 1024 * 1024 || (event.type === 'tool_call' && calls.length >= 64)) {
+                    throw new MultihogStateError('Lorebook Agent output exceeded its bounded tool budget.', 'LOREBOOK_AGENT_OUTPUT_LIMIT', 502);
+                }
                 if (event.type === 'delta' && event.text) content += event.text;
                 if (event.type === 'tool_call') calls.push(event);
             }
@@ -349,9 +355,12 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 if (fallback) calls.push(fallback);
             }
             if (!calls.length) throw new MultihogStateError('Lorebook Agent returned no action.', 'LOREBOOK_AGENT_NO_ACTION', 502);
+            if (calls.some(call => call.name === 'commit') && calls.length !== 1) {
+                throw new MultihogStateError('Commit must be the sole action in its tool round.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+            }
             const call = calls[0];
-            const args = parseArguments(call);
             if (call.name === 'commit') {
+                const args = parseArguments(call);
                 const prepared = prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, Boolean(manual));
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
@@ -362,28 +371,42 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                         initializedRelationshipCount: prepared.core.initializedRelationshipCount },
                 });
             }
-            let observation;
-            if (call.name === 'read_entry') {
-                const id = String(args.id || '');
-                if (!knownIds.has(id)) throw new MultihogStateError('read_entry requires an ID from this campaign catalog.',
-                    'LOREBOOK_AGENT_INVALID_ACTION', 502);
-                const row = lore.readEntries([id])[0];
-                observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${row.entry.content || ''}` : 'Entry not found.';
-            } else if (call.name === 'grep_lore') {
-                if (isConcatenatedNameDump(args.query)) {
-                    observation = 'Do not search to establish existence. The archive index is the complete catalog.';
-                } else {
-                    const hits = lore.searchEntries(args.query, { scopeId, limit: 20 });
-                    observation = hits.length ? hits.map(row => `[${row.id}] ${row.label}: ${row.excerpt}`).join('\n') : 'No body matches.';
+            const observations = [];
+            const callIds = new Set();
+            for (const [index, call] of calls.entries()) {
+                const args = parseArguments(call);
+                const callId = call.id || `call-${round}-${index}`;
+                if (typeof callId !== 'string' || callId.length > 256 || callIds.has(callId)) {
+                    throw new MultihogStateError('Tool call IDs must be unique bounded strings.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
                 }
-            } else {
-                throw new MultihogStateError(`Unsupported Lorebook Agent tool: ${call.name}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+                callIds.add(callId);
+                let observation;
+                if (call.name === 'read_entry') {
+                    const id = String(args.id || '');
+                    if (!knownIds.has(id) || !lore.catalog({ scopeId }).some(row => row.id === id)) {
+                        throw new MultihogStateError('read_entry requires an ID from this campaign catalog.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+                    }
+                    const row = lore.readEntries([id])[0];
+                    observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${row.entry.content || ''}` : 'Entry not found.';
+                } else if (call.name === 'grep_lore') {
+                    if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 512) {
+                        throw new MultihogStateError('grep_lore requires one bounded search phrase.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+                    }
+                    if (isConcatenatedNameDump(args.query)) {
+                        observation = 'Do not search to establish existence. The archive index is the complete catalog.';
+                    } else {
+                        const hits = lore.searchEntries(args.query, { scopeId, limit: 20 });
+                        observation = hits.length ? hits.map(row => `[${row.id}] ${row.label}: ${row.excerpt}`).join('\n') : 'No body matches.';
+                    }
+                } else {
+                    throw new MultihogStateError(`Unsupported Lorebook Agent tool: ${call.name}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+                }
+                observations.push({ call, callId, observation });
             }
-            conversation.push({ role: 'assistant', content: content || null, tool_calls: [{
-                id: call.id || `call-${round}`, type: 'function',
-                function: { name: call.name, arguments: call.arguments || '{}' },
-            }] });
-            conversation.push({ role: 'tool', tool_call_id: call.id || `call-${round}`, content: observation });
+            conversation.push({ role: 'assistant', content: content || null, tool_calls: observations.map(({ call, callId }) => ({
+                id: callId, type: 'function', function: { name: call.name, arguments: call.arguments || '{}' },
+            })) });
+            conversation.push(...observations.map(({ callId, observation }) => ({ role: 'tool', tool_call_id: callId, content: observation })));
         }
     } catch (error) {
         if (error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') throw error;

@@ -59,7 +59,8 @@ import {
 import { RENDERING_TAGS_LIBRARY, sectionPages, configureRuntimeActions } from './src/app/runtime-bridge.js';
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
 import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
-import { scalePanelBackgroundImage, getPanelBgConfig, applyPanelBackgroundToDom, applyTrackerThemeToDom, readPanelAppearance, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
+import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerThemeToDom, readPanelAppearance, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
+import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
     commitGlobalValues,
     flushStateSaves,
@@ -342,18 +343,6 @@ async function persistConnectionSettingsFields(keys, delay = 0) {
     } catch (error) {
         console.error('[Multihog] Connection settings could not be saved:', error);
         toastr.error('Connection settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
-
-async function persistPanelBackgroundField(key) {
-    try {
-        // Media must be stored before the configuration reference is committed.
-        await saveSettingsFields([key]);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] Panel background could not be saved:', error);
-        toastr.error('Panel background was not saved. Reload before editing again.', 'Multihog');
         return false;
     }
 }
@@ -4879,135 +4868,14 @@ export const multihogReady = (async function init() {
         });
 
         // Panel background images (State Tracker + detached Lorebook Agent)
-        /** @param {string} idPrefix @param {{ dayKey: string, nightKey: string, strengthKey: string }} keys */
-        const wirePanelBgControls = (idPrefix, keys, dayToast, nightToast) => {
-            const syncUi = () => {
-                const cfg = getPanelBgConfig(settings, keys);
-                const dayPreview = /** @type {HTMLElement|null} */ (document.getElementById(`${idPrefix}_preview`));
-                const nightPreview = /** @type {HTMLElement|null} */ (document.getElementById(`${idPrefix}_night_preview`));
-                const overlayInp = /** @type {HTMLInputElement|null} */ (document.getElementById(`${idPrefix}_overlay`));
-                const overlayVal = document.getElementById(`${idPrefix}_overlay_val`);
-                const urlInp = /** @type {HTMLInputElement|null} */ (document.getElementById(`${idPrefix}_url`));
-                if (dayPreview) dayPreview.style.backgroundImage = cfg.daySrc ? `url(${JSON.stringify(cfg.daySrc)})` : 'none';
-                if (nightPreview) nightPreview.style.backgroundImage = cfg.nightSrc ? `url(${JSON.stringify(cfg.nightSrc)})` : 'none';
-                if (overlayInp) overlayInp.value = String(Math.round(cfg.strength * 100));
-                if (overlayVal) overlayVal.textContent = `${Math.round(cfg.strength * 100)}%`;
-                if (urlInp && cfg.daySrc.startsWith('http')) urlInp.value = cfg.daySrc;
-                else if (urlInp && !cfg.daySrc) urlInp.value = '';
-            };
-            syncUi();
-
-            const persist = async (/** @type {'day'|'night'} */ which, /** @type {string} */ src) => {
-                let stored = (src || '').trim();
-                if (stored.startsWith('data:image/')) {
-                    try {
-                        stored = await scalePanelBackgroundImage(stored);
-                    } catch (err) {
-                        console.error(err);
-                        toastr['warning']('Could not process that image.', 'RPG Tracker');
-                        return false;
-                    }
-                } else if (stored && !/^https?:\/\//i.test(stored) && !stored.startsWith('data:')) {
-                    toastr['warning']('Use an https image URL or upload a file.', 'RPG Tracker');
-                    return false;
-                }
-                const key = which === 'day' ? keys.dayKey : keys.nightKey;
-                settings[key] = stored;
-                const saved = await persistPanelBackgroundField(key);
-                syncUi();
-                applyPanelBackgroundToDom();
-                return saved;
-            };
-
-            const uploadBtn = document.getElementById(`${idPrefix}_upload`);
-            const fileInp = /** @type {HTMLInputElement|null} */ (document.getElementById(`${idPrefix}_file`));
-            if (uploadBtn && fileInp) {
-                uploadBtn.addEventListener('click', () => fileInp.click());
-                fileInp.addEventListener('change', async () => {
-                    const file = fileInp.files?.[0];
-                    fileInp.value = '';
-                    if (!file) return;
-                    try {
-                        if (await persist('day', String(await fileToDataUrl(file)))) {
-                            toastr['success'](dayToast, 'RPG Tracker');
-                        }
-                    } catch (err) {
-                        console.error(err);
-                        toastr['warning']('Could not read that file.', 'RPG Tracker');
-                    }
-                });
-            }
-
-            const nightUploadBtn = document.getElementById(`${idPrefix}_night_upload`);
-            const nightFileInp = /** @type {HTMLInputElement|null} */ (document.getElementById(`${idPrefix}_night_file`));
-            if (nightUploadBtn && nightFileInp) {
-                nightUploadBtn.addEventListener('click', () => nightFileInp.click());
-                nightFileInp.addEventListener('change', async () => {
-                    const file = nightFileInp.files?.[0];
-                    nightFileInp.value = '';
-                    if (!file) return;
-                    try {
-                        if (await persist('night', String(await fileToDataUrl(file)))) {
-                            toastr['success'](nightToast, 'RPG Tracker');
-                        }
-                    } catch (err) {
-                        console.error(err);
-                        toastr['warning']('Could not read that file.', 'RPG Tracker');
-                    }
-                });
-            }
-
-            document.getElementById(`${idPrefix}_clear`)?.addEventListener('click', () => {
-                settings[keys.dayKey] = '';
-                void persistPanelBackgroundField(keys.dayKey);
-                syncUi();
-                applyPanelBackgroundToDom();
-            });
-            document.getElementById(`${idPrefix}_night_clear`)?.addEventListener('click', () => {
-                settings[keys.nightKey] = '';
-                void persistPanelBackgroundField(keys.nightKey);
-                syncUi();
-                applyPanelBackgroundToDom();
-            });
-
-            const urlInp = /** @type {HTMLInputElement|null} */ (document.getElementById(`${idPrefix}_url`));
-            urlInp?.addEventListener('change', async () => {
-                const url = urlInp.value.trim();
-                if (!url) {
-                    settings[keys.dayKey] = '';
-                    void persistPanelBackgroundField(keys.dayKey);
-                    syncUi();
-                    applyPanelBackgroundToDom();
-                    return;
-                }
-                await persist('day', url);
-            });
-
-            const overlayInp = /** @type {HTMLInputElement|null} */ (document.getElementById(`${idPrefix}_overlay`));
-            overlayInp?.addEventListener('input', () => {
-                const val = Math.max(0, Math.min(100, parseInt(overlayInp.value, 10) || 0));
-                settings[keys.strengthKey] = val;
-                const overlayVal = document.getElementById(`${idPrefix}_overlay_val`);
-                if (overlayVal) overlayVal.textContent = `${val}%`;
-                applyPanelBackgroundToDom();
-            });
-            overlayInp?.addEventListener('change', () => { void persistVisualSettingsFields([keys.strengthKey]); });
-
-            return syncUi;
-        };
-
-        const syncTrackerPanelBgUi = wirePanelBgControls(
-            'rpg_tracker_panel_bg',
-            PANEL_BG_TRACKER_KEYS,
-            'State Tracker background set.',
-            'State Tracker night background set.',
-        );
-        const syncAgentPanelBgUi = wirePanelBgControls(
-            'rpg_agent_panel_bg',
-            PANEL_BG_AGENT_KEYS,
-            'Lorebook Agent background set.',
-            'Lorebook Agent night background set.',
-        );
+        const syncTrackerPanelBgUi = bindPanelBackgroundControls({
+            idPrefix: 'rpg_tracker_panel_bg', keys: PANEL_BG_TRACKER_KEYS, readFile: fileToDataUrl,
+            dayToast: 'State Tracker background set.', nightToast: 'State Tracker night background set.',
+        });
+        const syncAgentPanelBgUi = bindPanelBackgroundControls({
+            idPrefix: 'rpg_agent_panel_bg', keys: PANEL_BG_AGENT_KEYS, readFile: fileToDataUrl,
+            dayToast: 'Lorebook Agent background set.', nightToast: 'Lorebook Agent night background set.',
+        });
         runtimeState.syncPanelBgSettingsUi = () => {
             syncTrackerPanelBgUi();
             syncAgentPanelBgUi();

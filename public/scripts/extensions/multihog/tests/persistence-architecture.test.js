@@ -314,7 +314,8 @@ describe('SQLite-only persistence architecture', () => {
             source.indexOf("$('#rpg_tracker_pollinations_key').val('')", source.indexOf("$('#rpg_tracker_debug').prop('checked'")),
         );
         expect(visuals).not.toContain('saveSettings(');
-        expect(visuals).toContain('persistPanelBackgroundField(key)');
+        expect(visuals).toContain('bindPanelBackgroundControls({');
+        expect(source).not.toContain('persistPanelBackgroundField');
         expect(visuals).toContain("persistVisualSettingsFields(['portraitStoryLookback'], 600)");
         expect(visuals).toContain("'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt'");
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');

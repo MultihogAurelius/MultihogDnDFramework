@@ -4424,18 +4424,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:router-js:runrouterpass:resetRouterAutoTick:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "runRouterPass",
-      "symbol": "resetRouterAutoTick",
-      "role": "reader",
-      "feature": "Lorebook Agent: Reset lorebook auto-tick",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.resetRouterAutoTick('lore_agent_pass_complete')",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:router-js:runworldprogressionpass:renderRouterUI:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/router.js",

@@ -22,23 +22,24 @@ The altar is visibly scorched.`,
 
     it('keeps [MAP] out of Lorebook Agent context and defers occupancy to Map Updater', () => {
         const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
+        const contextSource = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-context.js', import.meta.url), 'utf8');
+        const executorSource = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8');
         const hookSource = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
         const immersionSource = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
         const defaultsSource = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
         const updaterSource = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
         const updaterPrompt = readFileSync(new URL('../map-updater-prompt.js', import.meta.url), 'utf8');
         expect(routerSource).toContain('getDungeonMapAttachment(entry)');
-        expect(routerSource).toContain('stripDungeonMapSection(entry.content)');
-        expect(routerSource).not.toContain("name: 'inspect_map'");
-        expect(routerSource).not.toContain('commitProperties.map');
-        expect(routerSource).toContain('formatMappedSiteAgentNote');
-        expect(routerSource).toContain('Map occupancy (areas, assets, routes, interiors) is maintained by the Map Updater');
-        expect(routerSource).toContain('LOCATION_FOOTER_LAG_NOTE');
+        expect(contextSource).toContain('lorebookVisibleContent(row.entry.content)');
+        expect(executorSource).not.toContain("name: 'inspect_map'");
+        expect(executorSource).not.toContain('commitProperties.map');
+        expect(contextSource).toContain('Map occupancy is maintained by the Map Updater');
+        expect(contextSource).toContain('Parsed from the narrator status footer and may lag');
         expect(hookSource).not.toContain('syncDungeonLoreAgentActivation');
         expect(hookSource).not.toContain('buildMappedSitesInjection');
         expect(hookSource).not.toContain('stripDungeonRealityBlocksFromPrompt');
         expect(hookSource).not.toContain('runMapUpdaterPass');
-        expect(routerSource).toContain('const dungeonRealityEnabled = isLocationMappingEnabled');
+        expect(contextSource).toContain('isLocationMappingEnabled(settings)');
         expect(immersionSource).toContain('isLocationMappingEnabled(s)');
         expect(defaultsSource).toContain('private \\`[MAP]...[/MAP]\\`');
         expect(defaultsSource).toContain('maintained by the Map Updater');

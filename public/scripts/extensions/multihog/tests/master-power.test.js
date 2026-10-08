@@ -80,12 +80,10 @@ describe('master framework power button', () => {
     });
 
     it('gates router passes and keyword scans without global book mutations during chat load', () => {
-        expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings) || isRouterRunning()) return');
-        expect(routerSource).toContain('return _routerRunning || isLorebookTaskRunning()');
+        expect(routerSource).toContain('return isLorebookTaskRunning()');
+        expect(routerSource).not.toContain('_routerRunning');
         expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings)) return []');
-        expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings)) return');
         expect(companionSource).toContain('if (!isLorebookAgentRuntimeActive(settings))');
-        // Chat loading restores scoped activation state, regardless of power state.
         expect(chatLoaderSource).not.toContain('disableManagedEntries');
     });
 

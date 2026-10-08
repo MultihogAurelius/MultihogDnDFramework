@@ -18,10 +18,8 @@ describe('Combat Profile router guidance scopes to a single combatant', () => {
     it('applies the same scope rule to both the agent (tool-call) and basic (text-format) guidance variants', () => {
         expect(DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_BASIC).toContain('CRITICAL — ONE COMBATANT PER PROFILE');
         expect(DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_AGENT).toContain('CRITICAL — ONE COMBATANT PER PROFILE');
-        expect(DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_AGENT).toContain('Example (updating only "Schwarzenegev"');
-        expect(DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_BASIC).toContain('[[UPDATE_CORE: Marcus Thorne');
-        expect(routerSource).toContain('resolveCombatProfileGuidance(settings, !!(activeCombatBlock || partyMechanicalBlock), \'basic\')');
-        expect(routerSource).toContain('resolveCombatProfileGuidance(settings, !!(activeCombatBlock || partyMechanicalBlock), \'agent\')');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8')).toContain("resolveCombatProfileGuidance(settings, Boolean(combat || party), 'agent')");
+        expect(routerSource).not.toContain('resolveCombatProfileGuidance(');
     });
 
     it('replaces the old malformed comma-flattened example with one matching the real per-entity [COMBAT] stat block shape', () => {
@@ -40,10 +38,9 @@ describe('Combat Profile router guidance scopes to a single combatant', () => {
     });
 
     it('tells the agent to patch existing party Combat Profiles after level-up without inventing new ones', () => {
-        expect(DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_BASIC).toContain('PARTY LEVEL SYNC');
         expect(DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_AGENT).toContain('Do NOT create a Combat Profile from [PARTY] if none exists');
-        expect(routerSource).toContain('## PARTY MECHANICAL STATE');
-        expect(routerSource).toContain('extractPartyBlock(settings.currentMemo)');
-        expect(routerSource).toContain('${pcCharacterSeedSection}${activeCombatSection}${partyMechanicalSection}## NARRATIVE');
+        const prompt = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8');
+        expect(prompt).toContain('extractPartyBlock(memo)');
+        expect(prompt).toContain('## PARTY MECHANICAL STATE');
     });
 });

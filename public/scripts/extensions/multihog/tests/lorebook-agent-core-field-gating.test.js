@@ -46,23 +46,22 @@ describe('getEligibleCoreFieldNames', () => {
     });
 });
 
-describe('router.js core-field gating wiring', () => {
-    it('threads isManual into applyAction', () => {
-        expect(routerSource).toContain('async function applyAction(action, allBooks = {}, currentTime = \'\', breadcrumb = \'\', isManual = false, mutationId = \'\')');
-        expect(routerSource).toContain('await applyAction(basicAction, archiveBooks, currentTime, breadcrumb, isManual, _routerSnapshotRunId)');
-        expect(routerSource).toContain('const commitResult = await applyAction(args, archiveBooks, currentTime, breadcrumb, isManual, _routerSnapshotRunId)');
+describe('server-owned core-field gating wiring', () => {
+    it('threads manual intent into the atomic server core preparation', () => {
+        expect(routerSource).not.toContain('async function applyAction(');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('prepareLorebookCoreUpdates({ lore, catalog, args, settings, operations, tracker, manual })');
     });
 
     it('hard-rejects non-Combat-Profile core updates on automatic passes', () => {
-        expect(routerSource).toMatch(/if \(!isManual && !isAppearanceField\(item\.field\) && !isEquipmentField\(item\.field\)\s*&& !isCombatProfileField\(item\.field\)\)/);
-        expect(routerSource).toContain('Automatic pass rejected core update');
+        const core = readFileSync(new URL('../../../../../src/multihog/lorebook-core-updates.js', import.meta.url), 'utf8');
+        expect(core).toContain('const fields = eligibleLorebookCoreFields(settings, manual)');
+        expect(core).toContain('if (!canonical) invalid');
     });
 
     it('commit.core enum uses eligibleCoreFields (not the full section list)', () => {
-        expect(routerSource).toContain('const eligibleCoreFields = getEligibleCoreFieldNames(coreSections, isManual)');
-        expect(routerSource).toContain("field:   { type: 'string', enum: eligibleCoreFields, description: 'The exact eligible [CORE] field to update this pass.' }");
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('enum: eligibleLorebookCoreFields(settings, manual)');
         expect(fragmentSource).toContain('AUTOMATIC PASS RESTRICTION: Combat Profile is the only [CORE] field');
-        expect(routerSource).toContain('resolveAutoPassRestriction(settings, isManual, eligibleCoreFieldsList)');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8')).toContain('resolveAutoPassRestriction(settings, manual, fields)');
     });
 
     it('Body/Species/Worn Equipment sections exist with clear, non-overlapping descriptions', () => {
@@ -76,7 +75,7 @@ describe('router.js core-field gating wiring', () => {
 
     it('prompts nudge chronicle entries for notable existing-NPC moments', () => {
         expect(fragmentSource).toContain('For notable existing-NPC moments that do not change any [CORE] field');
-        expect(routerSource).toContain('resolveExistingNpcNudge(settings)');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8')).toContain('resolveExistingNpcNudge(settings)');
         expect(moduleInstrSource).toContain('For notable existing-NPC moments that do not change any [CORE] field');
     });
 

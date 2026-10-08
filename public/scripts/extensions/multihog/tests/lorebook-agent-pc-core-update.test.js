@@ -102,25 +102,25 @@ describe('PC Body/Worn Equipment bio patching', () => {
     });
 });
 
-describe('router.js PC core-update wiring', () => {
-    it('detects PC sentinels before lorebook resolution and routes to applyPcCoreUpdate', () => {
-        expect(routerSource).toContain('function applyPcCoreUpdate(pc, field, content)');
-        expect(routerSource).toContain("if (isPcCoreTarget(item.id, nextPlayerCharacter?.name || ''))");
-        expect(routerSource).toContain('const result = applyPcCoreUpdate(nextPlayerCharacter, item.field, item.content)');
-        expect(routerSource).toContain("PC updates are limited to Body and Worn Equipment");
+describe('server-owned PC core-update wiring', () => {
+    it('routes the exact PC sentinel to the restricted player-card updater', () => {
+        const core = readFileSync(new URL('../../../../../src/multihog/lorebook-core-updates.js', import.meta.url), 'utf8');
+        expect(core).toContain("if (item.id === 'PC')");
+        expect(core).toContain('The linked PC supports only explicit Body and Worn Equipment updates.');
+        expect(routerSource).not.toContain('function applyPcCoreUpdate(');
     });
 
-    it('commit.appearance/commit.equipment schemas accept PC sentinel ids', () => {
-        expect(routerSource).toContain('or "{{user}}" / "player" / "pc" / PC name for the Player Character card');
-        expect(routerSource).toContain('You may update the Player Character\'s own Body via');
-        expect(routerSource).toContain('You may update the Player Character\'s own Worn Equipment via');
-        expect(routerSource).toContain('commitProperties.equipment = {');
+    it('appearance and equipment tools accept exactly PC, not names or macros', () => {
+        const prompt = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8');
+        expect(prompt).toContain('accepts exactly "PC" for appearance/equipment, never a name or macro');
+        const executor = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8');
+        expect(executor).toContain("appearance: visualUpdate(");
+        expect(executor).toContain("equipment: visualUpdate(");
     });
 
-    it('parses UPDATE_EQUIPMENT tags into action.equipment, mapped to field Worn Equipment', () => {
-        expect(routerSource).toContain('const equipRegex = /\\[\\[UPDATE_EQUIPMENT:');
-        expect(routerSource).toContain("action.equipment.push({ id, content })");
-        expect(routerSource).toContain("...(action.equipment || []).map(item => ({ id: item.id, field: 'Worn Equipment', content: item.content }))");
+    it('uses typed equipment operations without the retired tag parser', () => {
+        expect(routerSource).not.toContain('function parseBasicTags(');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-core-updates.js', import.meta.url), 'utf8')).toContain("...(args.equipment || []).map(item => ({ ...item, field: 'Worn Equipment', pcAllowed: true }))");
     });
 
     it('module instructions allow PC Body/Worn Equipment updates without creating a PC lorebook entry', () => {

@@ -78,10 +78,15 @@ describe('resolveBooksToScan', () => {
 });
 
 describe('Lorebook Agent existence catalog wiring', () => {
-    it('does not tell the agent to grep before recording', () => {
+    it('has no competing browser Agent loop or name-based write parser', () => {
         const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-        expect(router).not.toContain('look up existing data before recording');
-        expect(router).toContain('do not search to confirm');
-        expect(router).toContain('Do not call grep_lore, inspect_book, or read_entry to check whether an entry exists');
+        for (const symbol of ['runRouterPass', 'parseBasicTags', 'async function applyAction', 'sendAgentTurn', '_routerController']) {
+            expect(router).not.toContain(symbol);
+        }
+    });
+
+    it('does not tell the agent to grep before recording', () => {
+        const prompt = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8');
+        expect(prompt).toContain('complete entity catalog. Never search to establish existence.');
     });
 });

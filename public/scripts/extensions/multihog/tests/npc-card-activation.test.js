@@ -38,6 +38,6 @@ describe('NPC card / lore activation after a newly created entry', () => {
         expect(router).toContain('async function loadWorldInfoFresh');
         expect(router).not.toContain('worldInfoCache');
         expect(router).toContain('export function rememberCampaignBook');
-        expect(router).toContain('for (const row of await fetchScopedLorebookRows())');
+        expect(router).toContain('const scopedRows = await fetchScopedLorebookRows();');
     });
 });

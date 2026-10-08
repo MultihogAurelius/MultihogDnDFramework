@@ -66,7 +66,7 @@ const COMPONENT_KEYS = Object.freeze({
         'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
         'systemPromptTemplate', 'userPromptSuffix', 'modules', 'blockOrder', 'stockPrompts',
         'modulePageSizes', 'routerCampaignPrefix', 'routerLookback',
-        'pcCharacterBlockSeeded', 'routerDirectPrompt', 'routerDirectLookback',
+        'routerDirectPrompt', 'routerDirectLookback',
         'stateTrackerDirectPrompt', 'mapUpdaterDirectPrompt', 'mapUpdaterDirectLookback',
         'mapUpdaterDirectPromptOpen', 'mapEvolutionDirectPrompt', 'mapEvolutionDirectLookback',
         'mapArchitectDirectPrompt', 'mapArchitectDirectLookback', 'routerDefaultPosition',

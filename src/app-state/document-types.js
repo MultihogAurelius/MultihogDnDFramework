@@ -19,7 +19,7 @@ export const MULTIHOG_CAMPAIGN_PROJECTION_KEYS = Object.freeze([
     'mapEvolutionLastSiteId', 'mapEvolutionTickScope',
     'mapEvolutionTickCount', 'mapEvolutionTickRandomize', 'mapEvolutionSelectedSiteIds',
     'mapEvolutionIntervalHoursBySite', 'mapEvolutionWorldReportLookback',
-    'mapEvolutionWorldReportApplications', 'pcCharacterBlockSeeded', 'routerDirectPrompt',
+    'mapEvolutionWorldReportApplications', 'routerDirectPrompt',
     'routerDirectLookback', 'stateTrackerDirectPrompt', 'mapUpdaterDirectPrompt',
     'mapUpdaterDirectLookback', 'mapUpdaterDirectPromptOpen', 'mapEvolutionDirectPrompt',
     'mapEvolutionDirectLookback', 'mapArchitectDirectPrompt', 'mapArchitectDirectLookback',

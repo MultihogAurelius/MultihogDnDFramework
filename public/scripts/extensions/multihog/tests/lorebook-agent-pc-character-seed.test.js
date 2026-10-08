@@ -34,26 +34,21 @@ describe('extractPartyBlock', () => {
     });
 });
 
-describe('cold-start PC [CHARACTER] seed wiring', () => {
-    it('defaults pcCharacterBlockSeeded to false', () => {
-        expect(defaultsSource).toContain('pcCharacterBlockSeeded: false');
+describe('committed PC [CHARACTER] context wiring', () => {
+    it('does not define an obsolete one-shot seed flag', () => {
+        expect(defaultsSource).not.toContain('pcCharacterBlockSeeded');
     });
 
-    it('persists and restores the flag per chat', () => {
-        expect(registrySource).toContain("'pcCharacterBlockSeeded'");
+    it('does not persist a one-shot seed flag with the campaign', () => {
+        expect(registrySource).not.toContain('pcCharacterBlockSeeded');
         expect(storeSource).toContain('mergeCampaignComponents(data.campaign)');
-        expect(storeSource).toContain('applyCampaignState(runtime');
-        expect(storeSource).toContain("? campaign[key]");
     });
 
-    it('injects the CHARACTER block once on the first runRouterPass into both prompts', () => {
-        expect(routerSource).toContain('if (!settings.pcCharacterBlockSeeded)');
-        expect(routerSource).toContain('## PLAYER CHARACTER SHEET (initial reference — one-time)');
-        expect(routerSource).toContain('settings.pcCharacterBlockSeeded = true');
-        expect(routerSource).toContain('${pcCharacterSeedSection}${activeCombatSection}${partyMechanicalSection}## NARRATIVE');
-        // Both basic and agent user prompts include the seed section placeholder.
-        const seedUsages = routerSource.match(/\$\{pcCharacterSeedSection\}/g) || [];
-        expect(seedUsages.length).toBeGreaterThanOrEqual(2);
+    it('reads the current committed CHARACTER block for every server pass', () => {
+        expect(routerSource).not.toContain('pcCharacterBlockSeeded');
+        const context = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-context.js', import.meta.url), 'utf8');
+        expect(context).toContain('extractCharacterBlock(settings.currentMemo)');
+        expect(context).toContain('## PLAYER CHARACTER SHEET (committed reference)');
     });
 });
 

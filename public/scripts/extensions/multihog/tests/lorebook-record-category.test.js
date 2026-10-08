@@ -145,17 +145,16 @@ describe('prompt + router wiring for required category', () => {
         expect(defaultsSource).toContain('MISSING required "category": "NPC"');
     });
 
-    it('builds text-format commit instructions from the live category list', () => {
-        expect(routerSource).toContain('category is REQUIRED and must use one of these enabled values');
-        expect(routerSource).toContain('const categoryChoiceText = categoryEnum.map');
-        expect(routerSource).toContain('AVAILABLE RECORD CATEGORIES (AUTHORITATIVE FOR THIS PASS)');
-        expect(routerSource).not.toContain('NPC|LOC|FAC|QUEST|EVENT');
+    it('builds server tool schemas from the enabled category list', () => {
+        const executor = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8');
+        expect(executor).toContain('enum: categories');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8')).toContain('## AVAILABLE RECORD CATEGORIES');
     });
 
-    it('applyAction resolves category via resolveRecordCategoryTag and skips unknown', () => {
-        expect(routerSource).toContain('resolveRecordCategoryTag(record, knownTags, fallbackTag)');
-        expect(routerSource).toContain('missing or unrecognized category');
-        expect(routerSource).toContain('const writableCategoryMap = buildRouterCategoryMap(settings)');
-        expect(routerSource).not.toContain('idealTargetBook = catName ? (prefix ? `${prefix}_${catMap[catName]}` : catMap[catName]) : baseBook');
+    it('rejects disabled or unknown categories before committing any server action', () => {
+        const executor = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8');
+        expect(executor).toContain('if (!enabledCategories(settings).includes(category))');
+        expect(executor).toContain('LOREBOOK_AGENT_INVALID_ACTION');
+        expect(routerSource).not.toContain('async function applyAction(');
     });
 });

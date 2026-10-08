@@ -49,28 +49,25 @@ describe('router.js pin enforcement', () => {
         expect(routerSource).toContain('for (const id of pinnedSet)');
     });
 
-    it('applyAction silently ignores deactivate for pinned entries', () => {
-        expect(routerSource).toContain('nextActive = nextActive.filter(id => !deactivate.includes(id) || pinned.has(id));');
-        expect(routerSource).toContain('nextWorldActive = nextWorldActive.filter(id => !deactivate.includes(id) || pinned.has(id));');
+    it('server commits ignore deactivate for pinned entries', () => {
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('map(assertKnown).filter(id => !pinned.has(id))');
     });
 
     it('budget accounting excludes the location-owned active map root', () => {
-        expect(routerSource).toContain("const budgetActiveKeys = (settings.activeRouterKeys || []).filter(id => id !== activeDungeonEntryId);");
-        expect(routerSource).toContain('computeUnpinnedActiveCount(budgetActiveKeys, settings.pinnedRouterKeys)');
-        expect(routerSource).toContain('Active entries: ${activeCount} / ${maxActive}');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-context.js', import.meta.url), 'utf8')).toContain('activeIds.filter(id => !pinned.has(id) && id !== currentSite?.entryId).length');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('unpinned active entries; maximum');
     });
 
     it('budget banner forbids lazy-prune-to-cap and treats keyword hits as provisional', () => {
-        expect(routerSource).toContain('CONTEXT OWNERSHIP: You decide the active set');
-        expect(routerSource).toContain('Do not lazy-prune to the cap and stop');
-        expect(routerSource).toContain('That is the floor, not the whole job');
-        expect(routerSource).toContain('keyword hits are not protected');
-        expect(routerSource).toContain('${budgetLine}${curationInstruction}${overflowInstruction}');
+        expect(defaultsSource).toContain('Do Not Lazy-Prune');
+        expect(defaultsSource).toContain('deactivating only enough to hit');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('keywordActivatedKeys: []');
     });
 
-    it('Basic Mode applies deactivate-only tag passes', () => {
-        expect(routerSource).toContain('basicAction.deactivate.length > 0');
-        expect(routerSource).toContain('Deactivations: ${basicAction.deactivate.length}');
+    it('retired Basic Mode fails explicitly instead of invoking a browser parser', () => {
+        expect(routerSource).not.toContain('function parseBasicTags(');
+        expect(readFileSync(new URL('../../../../../src/multihog/manual-lorebook-plan.js', import.meta.url), 'utf8')).toContain('LEGACY_LOREBOOK_MODE_UNSUPPORTED');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('LEGACY_LOREBOOK_MODE_UNSUPPORTED');
     });
 
     it('keyword auto-expire and overflow eviction skip pinned ids', () => {
@@ -79,9 +76,9 @@ describe('router.js pin enforcement', () => {
     });
 
     it('delete/consolidate paths strip pinnedRouterKeys', () => {
-        expect(routerSource).toContain('nextPinned = nextPinned.filter(id => !removed.has(id));');
-        expect(routerSource).toContain('nextPinned = nextPinned.filter(id => id !== resolved.publicId);');
-        expect(routerSource).toContain('pinnedRouterKeys: nextPinned');
+        const executor = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8');
+        expect(executor).toContain('...(args.delete_ids || []), ...consolidated');
+        expect(executor).toContain('pinnedRouterKeys: (scope.value.pinnedRouterKeys || []).filter(id => !deleted.has(id))');
     });
 });
 

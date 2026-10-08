@@ -7,6 +7,7 @@ import { formatAgentChatLogFromIndex } from '../../public/scripts/extensions/mul
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
+import { protectCoreBlock } from '../../public/scripts/extensions/multihog/src/state/lorebook-protected-content.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -66,7 +67,7 @@ function toolDefinitions(categories) {
         type: 'function',
         function: {
             name: 'commit',
-            description: 'Atomically commit all lore and activation changes, then finish.',
+            description: 'Atomically commit all lore and activation changes, then finish. Generic rewrite and consolidation preserve existing CORE identity and objective MAP blocks; they cannot edit those blocks.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -171,7 +172,7 @@ function validateCommit(args) {
     }
 }
 
-function prepareCommit(args, settings, catalog, scope, scopeBooks, expectedBookRevisions) {
+function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions) {
     validateCommit(args);
     const known = new Set(catalog.map(row => row.id));
     const operations = [];
@@ -194,9 +195,13 @@ function prepareCommit(args, settings, catalog, scope, scopeBooks, expectedBookR
         if (!known.has(value)) throw new MultihogStateError(`Unknown lore entry ID: ${value}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
         return value;
     };
+    const protectedRewrite = (id, content) => {
+        const original = lore.readEntries([id])[0]?.entry.content || '';
+        return protectCoreBlock(original, content);
+    };
     for (const update of args.update || []) operations.push({ op: 'append', id: assertKnown(update.id), content: update.content });
     for (const rewrite of args.rewrite || []) operations.push({
-        op: 'replace', id: assertKnown(rewrite.id), content: rewrite.content,
+        op: 'replace', id: assertKnown(rewrite.id), content: protectedRewrite(rewrite.id, rewrite.content),
     });
     for (const rename of args.rename || []) operations.push({
         op: 'patch', id: assertKnown(rename.id),
@@ -210,7 +215,7 @@ function prepareCommit(args, settings, catalog, scope, scopeBooks, expectedBookR
         const survivorId = assertKnown(item.survivor);
         const targetIds = (item.targets || []).map(assertKnown).filter(id => id !== survivorId);
         for (const id of targetIds) consolidated.add(id);
-        operations.push({ op: 'consolidate', survivorId, targetIds, content: item.content });
+        operations.push({ op: 'consolidate', survivorId, targetIds, content: protectedRewrite(survivorId, item.content) });
     }
 
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
@@ -317,7 +322,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             if (call.name === 'commit') {
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
-                    loreRepository: lore, loreWrite: prepareCommit(args, settings, catalog, scope, scopeBooks, expectedBookRevisions),
+                    loreRepository: lore, loreWrite: prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions),
                     componentWrites: [watermarkWrite(scheduler, messages)], output: {},
                 });
             }

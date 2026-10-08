@@ -168,4 +168,30 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
         expect(lore.verifySearchIndex()).toBe(true);
     });
+
+    test.each(['rewrite', 'consolidate'])('generic %s preserves CORE and objective MAP blocks even if omitted or replaced', async verb => {
+        const core = '[CORE]\nSpecies: Human\nBody: Tall, dark hair.\n[/CORE]';
+        const map = '[MAP]\n{"version":3,"site":"Sera camp","areas":[],"assets":[]}\n[/MAP]';
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'seed-protected-content',
+            operations: [{ op: 'replace', id, content: `${core}\nOld story.\n${map}` }] });
+        const queued = chats.queueLorebookTask(request());
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const args = { repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch() {
+                const content = verb === 'rewrite' ? 'Condensed story.'
+                    : '[CORE]Wrong identity[/CORE]\n[CORE]Second wrong identity[/CORE]\nCondensed story.\n[MAP]Wrong map[/MAP]\n[MAP]Second wrong map[/MAP]';
+                yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ [verb]: [verb === 'rewrite'
+                    ? { id, content } : { survivor: id, targets: [], content }] }) };
+            } } };
+        await executeLorebookAgentJob(args);
+        const content = lore.readEntries([id])[0].entry.content;
+        expect(content).toContain(core);
+        expect(content).toContain(map);
+        expect(content).toContain('Condensed story.');
+        expect(content).not.toContain('Wrong');
+        expect(content).not.toContain('wrong');
+        expect(content.match(/\[CORE\]/g)).toHaveLength(1);
+        expect(content.match(/\[MAP\]/g)).toHaveLength(1);
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+    });
 });

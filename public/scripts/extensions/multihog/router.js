@@ -22,6 +22,7 @@ import {
     resolveExistingNpcNudge,
 } from './src/state/lorebook-runtime-fragments.js';
 import { buildKeyringText, grepLoreInBooks, isConcatenatedNameDump, isSkeletonBookName } from './src/state/lorebook-keyring.js';
+import { protectCoreBlock } from './src/state/lorebook-protected-content.js';
 import {
     buildLorebookEntryIndex,
     compactLorebookId,
@@ -3557,42 +3558,6 @@ function deduplicateContent(existing, delta) {
     });
     return newLines.join('\n').trim();
 }
-
-/**
- * Ensures that if the original content had a [CORE] ... [/CORE] block,
- * that block is preserved exactly in the new/rewritten content.
- * Prevents the model from shortening, modifying, or removing the CORE block.
- * @param {string} originalContent
- * @param {string} newContent
- * @returns {string}
- */
-function protectCoreBlock(originalContent, newContent) {
-    if (!originalContent) return newContent;
-    let protectedContent = String(newContent || '');
-    const coreRegex = /\[CORE\]([\s\S]*?)\[\/CORE\]/i;
-    const originalCoreMatch = originalContent.match(coreRegex);
-    if (originalCoreMatch) {
-        const originalCoreBlock = originalCoreMatch[0];
-        const newCoreMatch = protectedContent.match(coreRegex);
-        protectedContent = newCoreMatch
-            ? protectedContent.replace(coreRegex, originalCoreBlock)
-            : `${originalCoreBlock}${protectedContent ? `\n${protectedContent}` : ''}`;
-    }
-
-    // [MAP] is objective canon. Generic cleanup/rewrite operations may see it
-    // for context but cannot touch it; only validated map transactions mutate it.
-    const mapRegex = /\[MAP\]([\s\S]*?)\[\/MAP\]/i;
-    const originalMapMatch = originalContent.match(mapRegex);
-    if (originalMapMatch) {
-        const originalMapBlock = originalMapMatch[0];
-        const newMapMatch = protectedContent.match(mapRegex);
-        protectedContent = newMapMatch
-            ? protectedContent.replace(mapRegex, originalMapBlock)
-            : `${protectedContent.trimEnd()}${protectedContent.trim() ? '\n\n' : ''}${originalMapBlock}`;
-    }
-    return protectedContent;
-}
-
 
 /**
  * Estimates token count using a ~4 chars/token heuristic.

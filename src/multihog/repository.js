@@ -1459,7 +1459,20 @@ export class MultihogRepository {
     }
 
     completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null,
-        loreWrite = null, loreRepository = null }) {
+        loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null }) {
+        if (!Array.isArray(componentChecks) || componentChecks.length > 7
+            || new Set(componentChecks.map(check => check?.component)).size !== componentChecks.length
+            || componentChecks.some(check => !Object.values(MULTIHOG_COMPONENTS).includes(check?.component)
+                || check.component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG
+                || !Number.isInteger(check.expectedRevision) || check.expectedRevision < 0)
+            || (loreChecks && (!Number.isInteger(loreChecks.expectedScopeRevision) || loreChecks.expectedScopeRevision < 0
+                || !loreChecks.expectedBookRevisions || typeof loreChecks.expectedBookRevisions !== 'object'
+                || Array.isArray(loreChecks.expectedBookRevisions)
+                || Object.keys(loreChecks.expectedBookRevisions).length > 64
+                || Object.values(loreChecks.expectedBookRevisions).some(revision => !Number.isInteger(revision) || revision < 0)))
+            || (error && (componentChecks.length || loreChecks))) {
+            throw new MultihogStateError('Job input checks must contain bounded inspected revisions.', 'INVALID_JOB_INPUT_CHECKS', 400);
+        }
         if (!Array.isArray(componentWrites) || componentWrites.length > 7
             || (error && (componentWrites.length || scopeWrite || loreWrite)) || new Set(componentWrites.map(write => write?.component)).size !== componentWrites.length) {
             throw new MultihogStateError('Job component writes must be distinct, bounded and attached to a successful result.',
@@ -1470,6 +1483,7 @@ export class MultihogRepository {
             mutationId: `job-complete:${jobId}:${leaseToken}`,
             request: { action: 'job.complete', jobId, leaseToken, output, error,
                 ...(componentWrites.length ? { componentWrites } : {}), ...(scopeWrite ? { scopeWrite } : {}),
+                ...(componentChecks.length ? { componentChecks } : {}), ...(loreChecks ? { loreChecks } : {}),
                 ...(loreWrite ? { loreWrite } : {}) }, apply: () => {
                 const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
                 if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
@@ -1486,8 +1500,26 @@ export class MultihogRepository {
                 }
                 if (!error) {
                     const run = this.getGenerationRun(job.run_id);
-                    const effectTarget = componentWrites.length || scopeWrite || loreWrite
+                    const effectTarget = componentWrites.length || scopeWrite || loreWrite || loreChecks
                         ? getJobGenerationRun(this, run.jobs.find(item => item.id === job.id)) : run;
+                    // Read-only dependencies are checked under the same write lock
+                    // as acknowledgement, without creating fake writes or undo data.
+                    for (const check of componentChecks) {
+                        const actual = this.getComponent(CAMPAIGN_SCOPE, job.chat_id, check.component).revision;
+                        if (actual !== check.expectedRevision) throw new MultihogRevisionConflictError(check.expectedRevision, actual);
+                    }
+                    if (loreChecks) {
+                        const scopeId = String(effectTarget.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id);
+                        const actual = Number(this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0);
+                        if (actual !== loreChecks.expectedScopeRevision) throw new MultihogRevisionConflictError(loreChecks.expectedScopeRevision, actual);
+                        for (const [name, expected] of Object.entries(loreChecks.expectedBookRevisions)) {
+                            const book = this.database.prepare(`SELECT b.revision FROM lorebooks b JOIN scope_books s ON s.lorebook_id = b.id
+                                WHERE s.scope_id = ? AND b.name = ? COLLATE NOCASE`).get(scopeId, name);
+                            if (!book || Number(book.revision) !== expected) {
+                                throw new MultihogStateError('An inspected scoped lorebook changed during generation.', 'REVISION_CONFLICT', 409);
+                            }
+                        }
+                    }
                     const evolutionBefore = job.kind === 'map-evolution' && run.mode === 'manual'
                         ? captureEvolutionLeaves(this, job.chat_id, componentWrites, loreWrite?.operations) : null;
                     let loreResult;

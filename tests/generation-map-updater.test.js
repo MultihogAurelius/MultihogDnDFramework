@@ -248,6 +248,161 @@ describe('server-owned Map Updater execution', () => {
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
     });
 
+    test.each([JSON.stringify(OCCUPANCY), '{"noop":true}'])('a scope edit during response %s rejects completion without advancing watermarks', async response => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        const before = lore.getBook(`${PREFIX}_Locations`);
+        let changed;
+        const provider = { async *dispatch() {
+            const scope = lore.getScopeState(chat.chatId);
+            const id = lore.catalog({ scopeId: chat.chatId })[0].id;
+            lore.saveScopeState({ scopeId: chat.chatId, mutationId: 'manual-pin', expectedRevision: scope.revision,
+                state: { ...scope.value, pinnedRouterKeys: [id] } });
+            changed = lore.getScopeState(chat.chatId);
+            yield { type: 'delta', text: response };
+        } };
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.getScopeState(chat.chatId)).toEqual(changed);
+        expect(lore.getBook(`${PREFIX}_Locations`)).toEqual(before);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('a no-op cannot acknowledge a map edited during the response', async () => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        let edited;
+        const provider = { async *dispatch() {
+            const book = lore.getBook(`${PREFIX}_Locations`);
+            book.entries[0].content += '\nA concurrent hand edit.';
+            lore.replaceBook(`${PREFIX}_Locations`, book, { expectedRevision: lore.getBookRevision(`${PREFIX}_Locations`) });
+            edited = lore.getBook(`${PREFIX}_Locations`);
+            yield { type: 'delta', text: '{"noop":true}' };
+        } };
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.getBook(`${PREFIX}_Locations`)).toEqual(edited);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
+
+    test('a party roster edit during generation rejects a result based on the old tracker', async () => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        let tracker;
+        const provider = { async *dispatch() {
+            commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo', value: '[PARTY]\nNew party member\n[/PARTY]' }], 'roster-edit');
+            tracker = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+            yield { type: 'delta', text: JSON.stringify(OCCUPANCY) };
+        } };
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER)).toEqual(tracker);
+        expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
+
+    test('oversized UTF-8 output fails before committing any map or watermark', async () => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        const provider = scriptedProvider([{ type: 'delta', text: '界'.repeat(700_000) }]);
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'MAP_UPDATER_RESPONSE_TOO_LARGE' });
+        expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
+
+    test('departure and arrival inspect their maps before either provider response', async () => {
+        seedLocationsBook();
+        const departedSite = 'Old Vault';
+        const departed = lore.getBook(`${PREFIX}_Locations`);
+        departed.entries[0].comment = departedSite;
+        departed.entries[0].key = [departedSite];
+        departed.entries[0].content = departed.entries[0].content.replaceAll(SITE, departedSite);
+        // Imports allocate independent compact IDs for the departed map.
+        departed.entries[0].extensions = { rpgCategory: 'LOC' };
+        lore.replaceBook('Departure Atlas', departed, { scopeId: chat.chatId });
+        commit(MULTIHOG_COMPONENTS.MAP, [{ type: 'set', path: 'mapUpdaterLastSiteRoot', value: departedSite }], 'previous-site');
+        const job = claimUpdater();
+        const beforeMap = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP);
+        const prompts = [];
+        let edited;
+        const provider = { async *dispatch(request) {
+            prompts.push(request.messages[1].content);
+            if (prompts.length === 1) {
+                const book = lore.getBook(`${PREFIX}_Locations`);
+                book.entries[0].content = book.entries[0].content.replace('"Ossuary"', '"A changed arrival map"');
+                lore.replaceBook(`${PREFIX}_Locations`, book, { expectedRevision: lore.getBookRevision(`${PREFIX}_Locations`) });
+                edited = lore.getBook(`${PREFIX}_Locations`);
+            }
+            yield { type: 'delta', text: '{"noop":true}' };
+        } };
+        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(prompts).toHaveLength(2);
+        expect(prompts[0]).toContain('SITE EXIT CLEANUP');
+        expect(prompts[1]).toContain('ossuary | Ossuary');
+        expect(prompts[1]).not.toContain('A changed arrival map');
+        expect(lore.getBook(`${PREFIX}_Locations`)).toEqual(edited);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP)).toEqual(beforeMap);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
+
+    test('re-entering the pending departure map runs one occupancy pass, not competing replacements of the same entry', async () => {
+        seedLocationsBook();
+        commit(MULTIHOG_COMPONENTS.MAP, [
+            { type: 'set', path: 'mapUpdaterLastSiteRoot', value: SITE },
+            { type: 'set', path: 'mapUpdaterPendingExitRoot', value: SITE },
+        ], 'pending-reentry');
+        const job = claimUpdater();
+        commit(MULTIHOG_COMPONENTS.SCHEDULER, [
+            { type: 'set', path: 'mapUpdaterLastRunChatLength', value: chats.getChat(chat.chatId).messages.length },
+        ], 'not-due-but-reentered');
+        const capture = {};
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(OCCUPANCY) }], capture) });
+        expect(capture.requests).toHaveLength(1);
+        expect(capture.requests[0].messages[1].content).not.toContain('SITE EXIT CLEANUP');
+        expect(mapDocument().areas[0].knowledge).toBe('VISITED');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP).value)
+            .toMatchObject({ mapUpdaterPendingExitRoot: '', mapUpdaterLastSiteRoot: SITE });
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+    });
+
+    test.each([
+        { componentChecks: null },
+        { componentChecks: [{ component: 'unknown', expectedRevision: 0 }] },
+        { componentChecks: [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: -1 }] },
+        { componentChecks: [{ component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision: 0 }] },
+        { componentChecks: Array(8).fill({ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: 0 }) },
+        { loreChecks: { expectedScopeRevision: 0, expectedBookRevisions: [] } },
+        { loreChecks: { expectedScopeRevision: -1, expectedBookRevisions: {} } },
+        { loreChecks: { expectedScopeRevision: 0, expectedBookRevisions: { Atlas: '1' } } },
+    ])('malformed job input checks fail without completing the job: %j', checks => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...checks }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_JOB_INPUT_CHECKS' }));
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('disabling Multihog skips automatic occupancy without dispatch', async () => {
+        seedLocationsBook();
+        const global = multihog.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            expectedRevision: global.revision, mutationId: 'disable-multihog', operations: [{ type: 'set', path: 'enabled', value: false }] });
+        const job = claimUpdater();
+        let dispatched = false;
+        const provider = { async *dispatch() { dispatched = true; throw new Error('Should not dispatch'); } };
+        const result = await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider });
+        expect(dispatched).toBe(false);
+        expect(result.jobs.find(item => item.id === job.id)).toMatchObject({ status: 'succeeded', output: { changed: false, skipped: 'disabled' } });
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
+
     test('skips occupancy when location mapping is off', async () => {
         seedLocationsBook();
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [{
@@ -356,22 +511,33 @@ describe('server-owned Map Updater execution', () => {
             status: 'succeeded',
             output: expect.objectContaining({ changed: false, noop: true }),
         });
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
         expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value)
             .toMatchObject({ mapUpdaterLastRunChatLength: 2 });
     });
 
-    test('treats an empty occupancy response as succeeded without failing the turn', async () => {
+    test('four empty responses fail the required barrier and never advance the watermark', async () => {
         seedLocationsBook();
-        const queued = finalizeTurn();
-        await worker([{ type: 'done', finishReason: 'stop' }]).waitForIdle();
-        const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater');
+        const initial = claimUpdater();
+        const coordinator = worker([{ type: 'done', finishReason: 'stop' }]);
+        // Release the explicitly claimed fixture job for the coordinator.
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0 WHERE id = ?").run(initial.id);
+        for (let attempt = 0; attempt < 4; attempt++) {
+            await coordinator.waitForIdle();
+            if (attempt < 3) multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(initial.id);
+        }
+        const run = multihog.getGenerationRun(initial.runId);
+        const job = run.jobs.find(item => item.kind === 'map-updater');
         expect(job.required).toBe(true);
         expect(job).toMatchObject({
-            status: 'succeeded',
-            output: expect.objectContaining({ changed: false, skipped: 'empty-response' }),
+            status: 'failed', attempts: 4,
+            error: expect.objectContaining({ code: 'MAP_UPDATER_EMPTY_RESPONSE' }),
         });
-        expect(multihog.getGenerationRun(queued.runId).status).not.toBe('barrier_failed');
+        expect(run.status).toBe('barrier_failed');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
         expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
     });
 });

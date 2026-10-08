@@ -35,6 +35,7 @@ import { generationProfileFor } from './generation-profile-selection.js';
 export const MAP_UPDATER_JOB_KIND = 'map-updater';
 export const MAP_UPDATER_LEASE_MS = 3 * 60 * 1000;
 const MAX_CORRECTION_ATTEMPTS = 1;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -211,8 +212,15 @@ function cadenceDue(settings, chatLength) {
 
 async function collectText(provider, request) {
     let output = '';
+    let bytes = 0;
     for await (const event of provider.dispatch(request)) {
-        if (event.type === 'delta' && event.text) output += event.text;
+        if (event.type === 'delta' && event.text) {
+            bytes += Buffer.byteLength(event.text, 'utf8');
+            if (bytes > MAX_RESPONSE_BYTES) {
+                throw new MultihogStateError('Map Updater output exceeds the response limit.', 'MAP_UPDATER_RESPONSE_TOO_LARGE', 502);
+            }
+            output += event.text;
+        }
     }
     return output;
 }
@@ -236,10 +244,9 @@ function watermarkWrites(scheduler, map, chatLength, { stamp = true, mapOps = []
 }
 
 async function runOccupancyPass({
-    repository, chats, lore, job, run, provider, secrets, settings, messages, chatLength,
-    siteRoot = '', trigger = 'normal', deferWatermark = false,
+    lore, job, run, provider, secrets, settings, messages,
+    loadedContext, trigger = 'normal', deferWatermark = false,
 }) {
-    const loadedContext = loadDungeonMapContext({ lore, chats, run, settings, siteRoot });
     if (loadedContext.skipped) return loadedContext;
     const loaded = { context: loadedContext, currentLocation: loadedContext.currentLocation };
     const exitPass = trigger === 'site_exit';
@@ -293,7 +300,7 @@ async function runOccupancyPass({
             }
             break;
         }
-        if (isMapUpdaterNoop(parsed.value) || !text(lastOutput)) {
+        if (isMapUpdaterNoop(parsed.value)) {
             return { ok: true, noop: true, siteRoot: loadedContext.siteRoot, stamp: !deferWatermark };
         }
         const committed = prepareDungeonMapTransaction({
@@ -320,17 +327,10 @@ async function runOccupancyPass({
             loreOperations: committed.operations || [], expectedBookRevisions: committed.expectedBookRevisions || {},
         };
     }
-    if (text(lastOutput)) {
-        throw new MultihogStateError('Map Updater returned an invalid transaction after correction.',
-            'MAP_UPDATER_INVALID_TRANSACTION', 502, lastIssues);
-    }
-    return {
-        ok: false,
-        skipped: 'empty-response',
-        errors: lastIssues,
-        siteRoot: loadedContext.siteRoot,
-        stamp: !deferWatermark,
-    };
+    throw new MultihogStateError(text(lastOutput)
+        ? 'Map Updater returned an invalid transaction after correction.'
+        : 'Map Updater returned no transaction after correction.',
+    text(lastOutput) ? 'MAP_UPDATER_INVALID_TRANSACTION' : 'MAP_UPDATER_EMPTY_RESPONSE', 502, lastIssues);
 }
 
 /**
@@ -351,18 +351,18 @@ export async function executeMapUpdaterJob({
     const settings = mapUpdaterSettings(repository, run);
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     const map = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.MAP);
-    if (settings.mapUpdaterEnabled === false) return completeSkip(repository, job, 'disabled');
+    const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
+    if (settings.enabled === false || settings.mapUpdaterEnabled === false) return completeSkip(repository, job, 'disabled');
     if (!isLocationMappingEnabled(settings)) return completeSkip(repository, job, 'location_mapping_off');
+    if (!lore) return completeSkip(repository, job, 'no_active_map');
     const generationProfile = generationProfileFor(run, MAP_UPDATER_JOB_KIND);
     const agentRun = { ...run, profile: generationProfile };
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const chatLength = messages.length;
-    const currentRoot = (() => {
-        const loaded = loadDungeonMapContext({ lore, chats, run, settings });
-        return loaded.skipped ? '' : text(loaded.siteRoot);
-    })();
+    const currentContext = loadDungeonMapContext({ lore, chats, run, settings });
+    const currentRoot = currentContext.skipped ? '' : text(currentContext.siteRoot);
     const previousRoot = text(settings.mapUpdaterLastSiteRoot);
     let pendingExitRoot = text(settings.mapUpdaterPendingExitRoot);
     const rootsDiffer = normalizeDungeonLabel(previousRoot) !== normalizeDungeonLabel(currentRoot);
@@ -371,21 +371,28 @@ export async function executeMapUpdaterJob({
         pendingExitRoot = previousRoot;
         mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: previousRoot });
     }
-    const forceBuilding = Boolean(currentRoot && (() => {
-        const loaded = loadDungeonMapContext({ lore, chats, run, settings });
-        if (loaded.skipped) return false;
-        return Boolean(resolveBuildingPopulationTarget(loaded.document, loaded.currentLocation));
-    })());
+    const forceBuilding = Boolean(currentRoot && resolveBuildingPopulationTarget(currentContext.document, currentContext.currentLocation));
     const due = cadenceDue(settings, chatLength) || forceBuilding || Boolean(pendingExitRoot);
     if (!due) return completeSkip(repository, job, 'not_due');
 
+    // Inspect both maps before the first provider yield. The second pass must
+    // not silently adopt an edit made while the departure pass was running.
+    const exitContext = pendingExitRoot ? loadDungeonMapContext({ lore, chats, run, settings, siteRoot: pendingExitRoot }) : null;
+    const resumedPendingSite = Boolean(exitContext?.entryId && exitContext.entryId === currentContext.entryId);
+    if (resumedPendingSite) mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: '' });
+    const expectedBookRevisions = Object.fromEntries([exitContext, currentContext]
+        .filter(context => context && !context.skipped).map(context => [context.bookName, context.bookRevision]));
+    const expectedScopeRevision = lore.getScopeState(settings.lorebookScopeId || run.chatId).revision;
+    const componentChecks = [[MULTIHOG_COMPONENTS.TRACKER, tracker], [MULTIHOG_COMPONENTS.SCHEDULER, scheduler],
+        [MULTIHOG_COMPONENTS.MAP, map]].map(([component, inspected]) => ({ component, expectedRevision: inspected.revision }));
+
     try {
-        const occupancyDue = cadenceDue(settings, chatLength) || forceBuilding;
+        const occupancyDue = cadenceDue(settings, chatLength) || forceBuilding || resumedPendingSite;
         let exitResult = null;
-        if (pendingExitRoot) {
+        if (pendingExitRoot && !resumedPendingSite) {
             exitResult = await runOccupancyPass({
-                repository, chats, lore, job, run: agentRun, provider, secrets, settings, messages, chatLength,
-                siteRoot: pendingExitRoot, trigger: 'site_exit', deferWatermark: occupancyDue,
+                lore, job, run: agentRun, provider, secrets, settings, messages,
+                loadedContext: exitContext, trigger: 'site_exit', deferWatermark: occupancyDue,
             });
             mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: '' });
             if (currentRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: currentRoot });
@@ -396,7 +403,8 @@ export async function executeMapUpdaterJob({
         let occupancy = null;
         if (occupancyDue) {
             occupancy = await runOccupancyPass({
-                repository, chats, lore, job, run: agentRun, provider, secrets, settings, messages, chatLength,
+                lore, job, run: agentRun, provider, secrets, settings, messages,
+                loadedContext: currentContext,
             });
             if (occupancy.siteRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: occupancy.siteRoot });
         }
@@ -408,10 +416,11 @@ export async function executeMapUpdaterJob({
         const passes = [exitResult, occupancy].filter(Boolean);
         const operations = passes.flatMap(pass => pass.loreOperations || []);
         const componentWrites = watermarkWrites(scheduler, map, chatLength, { stamp, mapOps });
-        const loreWrite = operations.length ? { operations, expectedScopeRevision: lore.getScopeState(settings.lorebookScopeId || run.chatId).revision,
+        const loreWrite = operations.length ? { operations, expectedScopeRevision,
             expectedBookRevisions: Object.assign({}, ...passes.map(pass => pass.expectedBookRevisions || {})) } : null;
         return repository.completeJob({
             jobId: job.id, leaseToken: job.leaseToken, componentWrites, loreWrite, loreRepository: lore,
+            componentChecks, loreChecks: { expectedScopeRevision, expectedBookRevisions },
             output: {
                 changed: occupancy?.ok === true && occupancy?.noop === false,
                 ok: occupancy ? occupancy.ok !== false : exitResult?.ok !== false,

@@ -1,4 +1,4 @@
-import { protectCoreBlock } from '../../public/scripts/extensions/multihog/src/state/lorebook-protected-content.js';
+import { prepareLorebookRewrite, validateLorebookConsolidation } from './lorebook-mutation-policy.js';
 import { MultihogStateError } from './errors.js';
 
 export const LOREBOOK_CLEANUP_INSTRUCTIONS = `## CLEANUP-ONLY PASS
@@ -32,7 +32,7 @@ export function prepareLorebookCleanup({ args, candidates, catalog, lore, readId
     for (const item of args.rewrite || []) {
         if (!item.content.trim()) invalid('Cleanup cannot erase an entry.');
         const row = inspect(item.id);
-        const content = protectCoreBlock(row.content, item.content);
+        const content = prepareLorebookRewrite(row.content, item.content);
         operations.push({ op: 'replace', id: row.id, content: anchored([row], content) });
     }
     for (const item of args.consolidate || []) {
@@ -42,13 +42,11 @@ export function prepareLorebookCleanup({ args, candidates, catalog, lore, readId
         }
         const survivor = inspect(item.survivor);
         const targets = item.targets.map(inspect);
-        const survivorCore = survivor.content.match(/\[CORE\][\s\S]*?\[\/CORE\]/gi) || [];
         for (const target of targets) {
-            if (target.category !== survivor.category || /\[MAP\]/i.test(target.content)) invalid('Cleanup cannot consolidate categories or remove a mapped entry.');
-            const cores = target.content.match(/\[CORE\][\s\S]*?\[\/CORE\]/gi) || [];
-            if (cores.some(core => !survivorCore.includes(core))) invalid('Cleanup cannot discard a different protected identity block.');
+            if (target.category !== survivor.category) invalid('Cleanup cannot consolidate categories.');
         }
-        const content = protectCoreBlock(survivor.content, item.content);
+        validateLorebookConsolidation(survivor.content, targets.map(row => row.content));
+        const content = prepareLorebookRewrite(survivor.content, item.content);
         operations.push({ op: 'consolidate', survivorId: survivor.id, targetIds: targets.map(row => row.id),
             content: anchored([survivor, ...targets], content) });
     }

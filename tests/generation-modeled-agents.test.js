@@ -182,6 +182,27 @@ describe('complete server-owned modeled-agent pipeline', () => {
         return { id, job, args: { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET } };
     }
 
+    test.each([false, true])('automatic story window honors user-turn lookback and a zero watermark (since last pass: %s)', async sinceLastRun => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'lookback', name: 'Lookback fixture', mutationId: 'lookback-chat',
+            messages: [{ is_user: true, mes: 'First question must survive a zero watermark.' },
+                { is_user: false, mes: 'First answer.' }, { is_system: true, mes: 'Tool bookkeeping one.' },
+                { is_system: true, mes: 'Tool bookkeeping two.' }, { is_user: true, mes: 'Previous question.' },
+                { is_user: false, mes: 'Previous answer.' }] });
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'routerLookbackSinceLastRun', value: sinceLastRun },
+            { type: 'set', path: 'routerLookbackSinceLastUser', value: false },
+            { type: 'set', path: 'routerLookback', value: 1 },
+        ], 'story-window');
+        const { args } = loreExecutorFixture();
+        await executeLorebookAgentJob({ ...args, provider: { async *dispatch(input) {
+            const narrative = input.messages[1].content.split('## NARRATIVE SINCE LAST PASS\n')[1];
+            expect(narrative).toContain('Ask after Captain Venn.');
+            expect(narrative.includes('First question must survive')).toBe(sinceLastRun);
+            expect(narrative.includes('Previous question.')).toBe(sinceLastRun);
+            yield { type: 'tool_call', name: 'commit', arguments: '{}' };
+        } } });
+    });
+
     test.each([false, true])('automatic core updates enforce Combat Profile-only identity rules (forbidden Species: %s)', async forbidden => {
         const { args, id } = loreExecutorFixture();
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'core-seed', operations: [{ op: 'replace', id,

@@ -656,6 +656,29 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(lore.readEntries([id])[0].entry.content).toBe(content);
     });
 
+    test.each(['record', 'update', 'rewrite', 'cleanup'])('unowned protected content rolls back the entire %s pass', async mode => {
+        const original = lore.getBook('Human readable people');
+        const scope = lore.getScopeState(chat.chatId);
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const content = '[MAP]Forged objective coordinates.[/MAP]';
+        const action = mode === 'record'
+            ? { update: [{ id, content: 'Valid sibling change.' }], record: [{ category: 'LOC', label: 'Forged map', content }] }
+            : mode === 'cleanup' ? { rewrite: [{ id, content }] }
+                : { [mode]: [{ id, content }] };
+        if (mode === 'cleanup') await expect(executeCleanup(action)).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        else {
+            chats.queueLorebookTask(request());
+            const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+            await expect(executeLorebookAgentJob({ repository: state, chats, lore, job, directories,
+                readSecret: () => 'fixture-secret', provider: coreProvider(action) }))
+                .rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        }
+        expect(lore.getBook('Human readable people')).toEqual(original);
+        expect(lore.getScopeState(chat.chatId)).toEqual(scope);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+    });
+
     test('queue failure leaves no partial run; one retry produces one job and closes the turn barrier', () => {
         chats.testHooks.beforeCommit = () => { throw new Error('Queue failure'); };
         expect(() => chats.queueLorebookTask(request())).toThrow('Queue failure');
@@ -716,6 +739,12 @@ describe('durable manual Lorebook Agent foundation', () => {
         const map = '[MAP]\n{"version":3,"site":"Sera camp","areas":[],"assets":[]}\n[/MAP]';
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'seed-protected-content',
             operations: [{ op: 'replace', id, content: `${core}\nOld story.\n${map}` }] });
+        let targetId;
+        if (verb === 'consolidate') {
+            const duplicate = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'protected-duplicate',
+                operations: [{ op: 'create', book: 'Human readable people', category: 'NPC', label: 'Sera duplicate', content: 'Same captain.' }] });
+            targetId = duplicate.affectedIds[0];
+        }
         const queued = chats.queueLorebookTask(request());
         const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
         const args = { repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
@@ -723,7 +752,7 @@ describe('durable manual Lorebook Agent foundation', () => {
                 const content = verb === 'rewrite' ? 'Condensed story.'
                     : '[CORE]Wrong identity[/CORE]\n[CORE]Second wrong identity[/CORE]\nCondensed story.\n[MAP]Wrong map[/MAP]\n[MAP]Second wrong map[/MAP]';
                 yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ [verb]: [verb === 'rewrite'
-                    ? { id, content } : { survivor: id, targets: [], content }] }) };
+                    ? { id, content } : { survivor: id, targets: [targetId], content }] }) };
             } } };
         await executeLorebookAgentJob(args);
         const content = lore.readEntries([id])[0].entry.content;

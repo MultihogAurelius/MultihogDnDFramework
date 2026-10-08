@@ -37,6 +37,7 @@ Use only immutable compact IDs from that catalog for existing entries; names and
 The linked player card accepts exactly "PC" for appearance/equipment, never a name or macro.
 Initial relationship rel items address a record in this same commit: "$record:0", "$record:1", etc. Never use an existing NPC ID here.
 Generic rewrite/consolidation cannot change CORE or MAP; use explicit eligible core-field tools instead.
+New records may contain one complete CORE block, never MAP. Append accepts narrative only. Consolidation requires distinct targets, cannot remove a mapped entry, and cannot discard a different CORE identity.
 Call commit exactly once when finished, as the sole action of its round. Empty commit {} is a valid no-change result.
 Native tools are preferred. Text-only output must use Action: toolname({"arg":"value"}).
 ## AVAILABLE RECORD CATEGORIES

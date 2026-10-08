@@ -7,7 +7,7 @@ import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex } from '../../p
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
-import { protectCoreBlock } from '../../public/scripts/extensions/multihog/src/state/lorebook-protected-content.js';
+import { prepareLorebookRewrite, validateLorebookAppend, validateLorebookConsolidation, validateLorebookRecord } from './lorebook-mutation-policy.js';
 import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
 import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
@@ -211,7 +211,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         operations.push({
             op: 'create', book: categoryBook(category, settings, catalog, scopeBooks), category,
             label: String(record.label || '').trim(), keys: (record.keys || []).map(String).slice(0, 6),
-            content: String(record.content || '').trim(),
+            content: validateLorebookRecord(String(record.content || '').trim()),
         });
         createdRefs.push(`$created:${operationIndex}`);
     }
@@ -222,9 +222,9 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     };
     const protectedRewrite = (id, content) => {
         const original = lore.readEntries([id])[0]?.entry.content || '';
-        return protectCoreBlock(original, content);
+        return prepareLorebookRewrite(original, content);
     };
-    for (const update of args.update || []) operations.push({ op: 'append', id: assertKnown(update.id), content: update.content });
+    for (const update of args.update || []) operations.push({ op: 'append', id: assertKnown(update.id), content: validateLorebookAppend(update.content) });
     for (const rewrite of args.rewrite || []) operations.push({
         op: 'replace', id: assertKnown(rewrite.id), content: protectedRewrite(rewrite.id, rewrite.content),
     });
@@ -238,7 +238,12 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     const consolidated = new Set();
     for (const item of args.consolidate || []) {
         const survivorId = assertKnown(item.survivor);
-        const targetIds = (item.targets || []).map(assertKnown).filter(id => id !== survivorId);
+        const targetIds = (item.targets || []).map(assertKnown);
+        if (!targetIds.length || targetIds.includes(survivorId) || new Set(targetIds).size !== targetIds.length) {
+            throw new MultihogStateError('Consolidation needs distinct targets and a separate survivor.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+        }
+        validateLorebookConsolidation(lore.readEntries([survivorId])[0]?.entry.content || '',
+            lore.readEntries(targetIds).map(row => row.entry.content));
         for (const id of targetIds) consolidated.add(id);
         operations.push({ op: 'consolidate', survivorId, targetIds, content: protectedRewrite(survivorId, item.content) });
     }

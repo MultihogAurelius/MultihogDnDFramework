@@ -101,10 +101,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
 
                     <!-- Quick Settings Drawer -->
                     <div id="rt-agent-settings-drawer" style="display: ${settings.agentSettingsOpen !== false ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
-                        <label style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; cursor: pointer; opacity: 0.8; font-size: 0.846em;" title="Use simple text tags [[NPC: Name | Desc]] instead of complex tools. Better for small models.">
-                            Basic Mode (tag-based, no tool calls)
-                            <input type="checkbox" id="rt-agent-router-basic" ${settings.routerBasicMode ? 'checked' : ''}>
-                        </label>
+                        ${settings.routerBasicMode ? '<button id="rt-agent-retire-basic" class="menu_button">Disable retired Basic Mode to use the first-party Agent</button>' : ''}
 
                         <label style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; cursor: pointer; opacity: 0.8; font-size: 0.846em;" title="When enabled, the extension's keyword scanner is fully disabled. SillyTavern's native lorebook keyword system handles all keyword-based entry activation. The agent will not auto-activate or auto-expire entries based on keywords.">
                             Native Keyword Activation

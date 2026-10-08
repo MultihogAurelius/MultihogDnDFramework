@@ -268,8 +268,8 @@ describe('SQLite-only persistence architecture', () => {
     it('saves Lorebook Agent cadence and injection controls by their owning fields', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const cadence = source.slice(
-            source.indexOf("$('#rpg_tracker_router_basic_mode')"),
-            source.indexOf('// NPC and PC Card Settings bindings', source.indexOf("$('#rpg_tracker_router_basic_mode')")),
+            source.indexOf("$('#rpg_tracker_router_retire_basic')"),
+            source.indexOf('// NPC and PC Card Settings bindings', source.indexOf("$('#rpg_tracker_router_retire_basic')")),
         );
         const injection = source.slice(
             source.indexOf('// New Entry Settings Bindings'),
@@ -290,7 +290,8 @@ describe('SQLite-only persistence architecture', () => {
             source.indexOf('// One-time notice after migrating NPC word targets', source.indexOf("$('#rpg_tracker_router_btn_reset_prompt').on('click'")),
         );
         expect(prompts).not.toContain('saveSettings(');
-        expect(prompts).toContain('persistLorebookAgentFields(fields, 600)');
+        expect(prompts).toContain("persistLorebookAgentFields(['routerSystemPromptTemplate'], 600)");
+        expect(prompts).not.toContain('limitMatch');
         expect(prompts).toContain('persistLorebookAgentFields([key], 600)');
         expect(prompts).toContain('lorebookPromptTemplateKeys(scope)');
     });

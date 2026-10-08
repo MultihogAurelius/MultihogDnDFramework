@@ -1102,15 +1102,16 @@ export function createPanel(dependencies) {
             });
         }
 
-        // ── Agent World Progression Toggle ──
-        const basicCheck = agentPanel.querySelector('#rt-agent-router-basic');
-        if (basicCheck) {
-            basicCheck.addEventListener('change', (e) => {
+        // Old saved configurations may be disabled explicitly, but never enabled again.
+        const retireBasic = agentPanel.querySelector('#rt-agent-retire-basic');
+        if (retireBasic) {
+            retireBasic.addEventListener('click', async () => {
                 const s = getSettings();
-                s.routerBasicMode = (/** @type {HTMLInputElement} */ (e.target)).checked;
-                $('#rpg_tracker_router_basic_mode').prop('checked', s.routerBasicMode);
-                persistOwnedFields(['routerBasicMode'], 'Lorebook Agent basic mode');
-                runtimeState.syncSettingsUi();
+                s.routerBasicMode = false;
+                if (await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')) {
+                    retireBasic.remove();
+                    runtimeState.syncSettingsUi();
+                } else s.routerBasicMode = true;
             });
         }
 

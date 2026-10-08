@@ -1449,8 +1449,7 @@ export function setUseDdMmYyFormat(isDate) {
     }
     rebuildAllModuleInstructions(s);
     adjustAllStoredTemplatesForTimeFormat(s);
-    $('#rpg_tracker_router_prompt').val(s.routerBasicMode ? s.routerBasicSystemPromptTemplate : s.routerSystemPromptTemplate);
-    $('#rpg_tracker_router_modular_prompt').val(s.routerModularPromptTemplate);
+    $('#rpg_tracker_router_prompt').val(s.routerSystemPromptTemplate);
     $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
     refreshOrderList();
     runtimeState.renderAgentModules();
@@ -1473,8 +1472,7 @@ export function setUse24hTime(is24h) {
     if (parsedMins != null) s.initialTime = formatTimeOfDay(parsedMins, s.use24hTime);
     rebuildAllModuleInstructions(s);
     adjustAllStoredTemplatesForTimeFormat(s);
-    $('#rpg_tracker_router_prompt').val(s.routerBasicMode ? s.routerBasicSystemPromptTemplate : s.routerSystemPromptTemplate);
-    $('#rpg_tracker_router_modular_prompt').val(s.routerModularPromptTemplate);
+    $('#rpg_tracker_router_prompt').val(s.routerSystemPromptTemplate);
     $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
     refreshOrderList();
     runtimeState.renderAgentModules();
@@ -7564,11 +7562,13 @@ RULES:
             }
         });
 
-        $('#rpg_tracker_router_basic_mode').prop('checked', settings.routerBasicMode).on('change', function () {
-            settings.routerBasicMode = $(this).prop('checked');
-            $('#rt-agent-router-basic').prop('checked', settings.routerBasicMode);
-            void persistLorebookAgentFields(['routerBasicMode']);
-            if (typeof syncRouterPromptUi === 'function') syncRouterPromptUi();
+        $('#rpg_tracker_router_retire_basic').toggle(!!settings.routerBasicMode).on('click', async function () {
+            settings.routerBasicMode = false;
+            if (await persistLorebookAgentFields(['routerBasicMode'])) {
+                $(this).hide();
+                $('#rt-agent-retire-basic').remove();
+                syncRouterPromptUi();
+            } else settings.routerBasicMode = true;
         });
         $('#rpg_tracker_router_native_keyword_activation').prop('checked', settings.routerNativeKeywordActivation).on('change', function () {
             settings.routerNativeKeywordActivation = $(this).prop('checked');
@@ -7819,40 +7819,15 @@ RULES:
 
         let isSyncingRouterPrompt = false;
         function syncRouterPromptUi() {
-            const isBasic = !!settings.routerBasicMode;
             const $prompt = $('#rpg_tracker_router_prompt');
-            const $modularWrap = $('#rpg_tracker_router_modular_prompt_wrap');
-            const $modular = $('#rpg_tracker_router_modular_prompt');
-            const $agentContextWrap = $('#rpg_tracker_router_agent_context_wrap');
             const $agentContext = $('#rpg_tracker_router_agent_context');
-            const $fragmentsBasic = $('#rpg_tracker_router_fragments_basic');
-            const $fragmentsAgent = $('#rpg_tracker_router_fragments_agent');
-            const $desc = $('#rpg_tracker_router_prompt_desc');
-            const $btn = $('#rpg_tracker_router_btn_reset_prompt');
-
             isSyncingRouterPrompt = true;
-            if (isBasic) {
-                $desc.html('The editable <strong>Basic Mode</strong> base prompt. Its format/module template is editable below; dynamic placeholders are expanded only for each request.');
-                $prompt.val(settings.routerBasicSystemPromptTemplate || '');
-                $modular.val(settings.routerModularPromptTemplate || '');
-                $modularWrap.show();
-                $agentContextWrap.hide();
-                $fragmentsBasic.show();
-                $fragmentsAgent.hide();
-                $btn.html('<i class="fa-solid fa-arrow-rotate-left"></i> Reset Basic Mode Prompts');
-            } else {
-                $desc.html('The editable <strong>Agent Mode</strong> base prompt. Shared rules are editable below; action/tool schemas are generated from enabled modules at request time.');
-                $prompt.val(settings.routerSystemPromptTemplate || '');
-                $modularWrap.hide();
-                $agentContext.val(settings.routerAgentSharedContextTemplate || '');
-                $agentContextWrap.show();
-                $fragmentsBasic.hide();
-                $fragmentsAgent.show();
-                $btn.html('<i class="fa-solid fa-arrow-rotate-left"></i> Reset Agent Mode Prompts');
-            }
-            $('#rpg_tracker_router_combat_guidance_basic').val(settings.routerCombatProfileGuidanceBasicTemplate || '');
+            $('#rpg_tracker_router_prompt_desc').html('The editable <strong>first-party Agent</strong> base prompt. Shared rules are editable below; tool schemas are generated from enabled modules for each request.');
+            $prompt.val(settings.routerSystemPromptTemplate || '');
+            $agentContext.val(settings.routerAgentSharedContextTemplate || '');
+            $('#rpg_tracker_router_agent_context_wrap, #rpg_tracker_router_fragments_agent').show();
+            $('#rpg_tracker_router_btn_reset_prompt').html('<i class="fa-solid fa-arrow-rotate-left"></i> Reset Agent Prompts');
             $('#rpg_tracker_router_combat_guidance_agent').val(settings.routerCombatProfileGuidanceAgentTemplate || '');
-            $('#rpg_tracker_router_rel_section_basic').val(settings.routerRelSectionBasicTemplate || '');
             $('#rpg_tracker_router_rel_section_agent').val(settings.routerRelSectionAgentTemplate || '');
             $('#rpg_tracker_router_auto_pass_restriction').val(settings.routerAutoPassRestrictionTemplate || '');
             $('#rpg_tracker_router_manual_pass_restriction').val(settings.routerManualPassRestrictionTemplate || '');
@@ -7862,53 +7837,26 @@ RULES:
             if (typeof (/** @type {any} */ ($prompt)).trigger === 'function') {
                 (/** @type {any} */ ($prompt)).trigger('autosize.resize');
             }
-            if (typeof (/** @type {any} */ (isBasic ? $modular : $agentContext)).trigger === 'function') {
-                (/** @type {any} */ (isBasic ? $modular : $agentContext)).trigger('autosize.resize');
+            if (typeof (/** @type {any} */ $agentContext).trigger === 'function') {
+                (/** @type {any} */ $agentContext).trigger('autosize.resize');
             }
         }
 
         $('#rpg_tracker_router_prompt').on('input', function () {
             if (isSyncingRouterPrompt) return;
             const val = String($(this).val() || '');
-            const fields = [];
-            if (settings.routerBasicMode) {
-                settings.routerBasicSystemPromptTemplate = val;
-                fields.push('routerBasicSystemPromptTemplate');
-            } else {
-                settings.routerSystemPromptTemplate = val;
-                fields.push('routerSystemPromptTemplate');
-            }
-            // If user edited the limit in the text directly, sync back to the settings inputs!
-            const limitMatch = val.match(/You are limited to \*\*(\d+) active entries\*\*/i)
-                || val.match(/Maximum Active Entities:\s*\*\*(\d+)\*\*/i);
-            if (limitMatch && limitMatch[1]) {
-                const parsed = parseInt(limitMatch[1], 10);
-                if (parsed > 0 && parsed !== settings.routerMaxActivations) {
-                    settings.routerMaxActivations = parsed;
-                    $('#rpg_tracker_router_max_activations').val(parsed);
-                    $('#rt-agent-router-max-activations').val(parsed);
-                    fields.push('routerMaxActivations');
-                }
-            }
-            void persistLorebookAgentFields(fields, 600);
+            settings.routerSystemPromptTemplate = val;
+            void persistLorebookAgentFields(['routerSystemPromptTemplate'], 600);
         });
 
         $('#rpg_tracker_router_agent_context').on('input', function () {
-            if (isSyncingRouterPrompt || settings.routerBasicMode) return;
+            if (isSyncingRouterPrompt) return;
             settings.routerAgentSharedContextTemplate = String($(this).val() || '');
             void persistLorebookAgentFields(['routerAgentSharedContextTemplate'], 600);
         });
 
-        $('#rpg_tracker_router_modular_prompt').on('input', function () {
-            if (isSyncingRouterPrompt || !settings.routerBasicMode) return;
-            settings.routerModularPromptTemplate = String($(this).val() || '');
-            void persistLorebookAgentFields(['routerModularPromptTemplate'], 600);
-        });
-
         const routerFragmentBindings = [
-            ['#rpg_tracker_router_combat_guidance_basic', 'routerCombatProfileGuidanceBasicTemplate'],
             ['#rpg_tracker_router_combat_guidance_agent', 'routerCombatProfileGuidanceAgentTemplate'],
-            ['#rpg_tracker_router_rel_section_basic', 'routerRelSectionBasicTemplate'],
             ['#rpg_tracker_router_rel_section_agent', 'routerRelSectionAgentTemplate'],
             ['#rpg_tracker_router_auto_pass_restriction', 'routerAutoPassRestrictionTemplate'],
             ['#rpg_tracker_router_manual_pass_restriction', 'routerManualPassRestrictionTemplate'],
@@ -7923,16 +7871,12 @@ RULES:
         }
 
         $('#rpg_tracker_router_btn_reset_prompt').on('click', async function () {
-            const isBasic = !!settings.routerBasicMode;
-            const modeName = isBasic ? 'Basic Mode' : 'Agent Mode';
-            const promptLabel = isBasic ? 'base, format/module, and runtime-fragment prompts' : 'base, shared-context, and runtime-fragment prompts';
-            if (!confirm(`Reset ${modeName} ${promptLabel} to default?`)) return;
-
-            const scope = isBasic ? 'basic' : 'agent';
+            if (!confirm('Reset Agent base, shared-context and runtime-fragment prompts to default?')) return;
+            const scope = 'agent';
             resetLorebookPromptTemplates(settings, scope);
             syncRouterPromptUi();
             if (await persistLorebookAgentFields(lorebookPromptTemplateKeys(scope))) {
-                toastr['success'](`${modeName} prompts reset to default.`, 'RPG Tracker');
+                toastr['success']('Agent prompts reset to default.', 'RPG Tracker');
             }
         });
 
@@ -8710,8 +8654,7 @@ RULES:
                     else ap.classList.add('is-agent-disabled');
                 }
             }
-            $('#rpg_tracker_router_basic_mode').prop('checked', !!s.routerBasicMode);
-            $('#rt-agent-router-basic').prop('checked', !!s.routerBasicMode);
+            $('#rpg_tracker_router_retire_basic').toggle(!!s.routerBasicMode);
             $('#rpg_tracker_router_native_keyword_activation').prop('checked', !!s.routerNativeKeywordActivation);
             $('#rt-agent-router-native-kw').prop('checked', !!s.routerNativeKeywordActivation);
             $('#rpg_tracker_router_include_hidden').prop('checked', !!s.routerIncludeHidden);

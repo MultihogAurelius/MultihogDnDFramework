@@ -1008,10 +1008,7 @@
                             </div>
                             <div class="inline-drawer-content">
                                 <div class="flex-container flexFlowColumn gap-1">
-                                    <label class="checkbox_label">
-                                        <input id="rpg_tracker_router_basic_mode" type="checkbox" />
-                                        <span>Basic Mode (tag-based, no tool calls)</span>
-                                    </label>
+                                    <button id="rpg_tracker_router_retire_basic" class="menu_button" style="display:none;">Disable retired Basic Mode to use the first-party Agent</button>
                                     <label class="checkbox_label">
                                         <input id="rpg_tracker_router_native_keyword_activation" type="checkbox" />
                                         <span>Native Keyword Activation</span>
@@ -1193,15 +1190,10 @@
                             <div class="inline-drawer-content">
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <div id="rpg_tracker_router_prompt_desc" style="font-size: 10px; opacity: 0.7; margin-bottom: 4px; line-height: 1.3;">
-                                        Editable prompt template for the currently active Lorebook Agent mode.
+                                        Editable prompt template for the first-party Lorebook Agent.
                                     </div>
-                                    <div style="font-size: 9px; opacity: 0.52; margin-bottom: 5px; line-height: 1.35;">Dynamic placeholders such as <span style="font-family:monospace">{{maxActivations}}</span>, <span style="font-family:monospace">{{formatLines}}</span>, and <span style="font-family:monospace">{{autoPassRestriction}}</span> are resolved for each request without changing this saved template.</div>
+                                    <div style="font-size: 9px; opacity: 0.52; margin-bottom: 5px; line-height: 1.35;">Dynamic placeholders such as <span style="font-family:monospace">{{maxActivations}}</span>, <span style="font-family:monospace">{{fieldInstructions}}</span>, and <span style="font-family:monospace">{{autoPassRestriction}}</span> are resolved for each request without changing this saved template. Use the activation-cap control to change the limit; prompt prose does not change configuration.</div>
                                     <textarea id="rpg_tracker_router_prompt" class="text_pole autoSetHeight" rows="12"></textarea>
-                                    <div id="rpg_tracker_router_modular_prompt_wrap" style="display:none; margin-top:8px;">
-                                        <label style="font-size:10px; font-weight:600;">Basic Format &amp; Module Template</label>
-                                        <div style="font-size:9px; opacity:0.52; margin:3px 0 5px; line-height:1.35;">Inserted at <span style="font-family:monospace">{{modularPrompt}}</span> in the Basic base prompt. Enabled modules and custom tags expand at <span style="font-family:monospace">{{formatLines}}</span>.</div>
-                                        <textarea id="rpg_tracker_router_modular_prompt" class="text_pole autoSetHeight" rows="12"></textarea>
-                                    </div>
                                     <div id="rpg_tracker_router_agent_context_wrap" style="display:none; margin-top:8px;">
                                         <label style="font-size:10px; font-weight:600;">Agent Shared Context Template</label>
                                         <div style="font-size:9px; opacity:0.52; margin:3px 0 5px; line-height:1.35;">Rules appended after the Agent base prompt. Native tool schemas and text-action contracts remain generated from the enabled modules.</div>
@@ -1212,12 +1204,6 @@
                                             <summary style="cursor:pointer; user-select:none; font-size:10px; font-weight:600; opacity:0.85;">Runtime Prompt Fragments (editable)</summary>
                                             <div style="font-size:9px; opacity:0.52; margin:6px 0 8px; line-height:1.35;">
                                                 These used to be hardcoded in the extension. Branch selection (auto vs manual pass, combat active, relationship bars on/off) still happens at request time; edit the wording here. Placeholders such as <span style="font-family:monospace">{{eligibleCoreFields}}</span>, <span style="font-family:monospace">{{max}}</span>, and <span style="font-family:monospace">{{p30}}</span> expand per request.
-                                            </div>
-                                            <div id="rpg_tracker_router_fragments_basic" style="display:none;">
-                                                <label style="font-size:10px; font-weight:600;">Combat Profile Guidance (Basic)</label>
-                                                <textarea id="rpg_tracker_router_combat_guidance_basic" class="text_pole autoSetHeight" rows="6" style="margin-bottom:8px;"></textarea>
-                                                <label style="font-size:10px; font-weight:600;">Relationship Section (Basic)</label>
-                                                <textarea id="rpg_tracker_router_rel_section_basic" class="text_pole autoSetHeight" rows="6" style="margin-bottom:8px;"></textarea>
                                             </div>
                                             <div id="rpg_tracker_router_fragments_agent" style="display:none;">
                                                 <label style="font-size:10px; font-weight:600;">Combat Profile Guidance (Agent)</label>

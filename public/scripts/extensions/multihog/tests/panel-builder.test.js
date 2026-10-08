@@ -8,8 +8,26 @@ import {
 } from '../src/ui/panel/panel-builder.js';
 import { renderMapEvolutionHistoryHtml } from '../src/ui/panel/dungeon-map-panel.js';
 import { runtimeState } from '../src/app/runtime-state.js';
+import { buildPanelMarkup } from '../src/ui/panel/panel-markup.js';
 
 describe('panel builder', () => {
+    it('never offers the retired tag-based mode and exposes only a one-way disable action for old configuration', () => {
+        const settings = { enabled: true, currentMemo: '', routerBasicMode: true, routerBasicSystemPromptTemplate: 'Custom old prompt.' };
+        expect(buildPanelMarkup({ settings, agentPanelCollapsedClass: '' })).toContain('id="rt-agent-retire-basic"');
+        expect(settings.routerBasicSystemPromptTemplate).toBe('Custom old prompt.');
+        settings.routerBasicMode = false;
+        const markup = buildPanelMarkup({ settings, agentPanelCollapsedClass: '' });
+        expect(markup).not.toContain('id="rt-agent-retire-basic"');
+        expect(markup).not.toContain('rt-agent-router-basic');
+        const entry = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const html = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+        expect(entry).not.toContain('settings.routerBasicMode = $(this)');
+        expect(entry).not.toContain('routerBasicSystemPromptTemplate');
+        expect(entry).not.toContain('rpg_tracker_router_modular_prompt');
+        expect(html).not.toContain('rpg_tracker_router_fragments_basic');
+        expect(html).not.toContain('rpg_tracker_router_basic_mode');
+    });
+
     it('sends typed Lorebook intents instead of invoking the browser router loop', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         expect(source).not.toContain('runRouterPass');
@@ -34,7 +52,7 @@ describe('panel builder', () => {
     it('saves panel changes by owning field, including debounced inputs and cross-field edits', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         for (const call of [
-            "persistOwnedFields(['routerBasicMode'], 'Lorebook Agent basic mode')",
+            "await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')",
             "persistOwnedFields(['paused'], 'Tracker pause')",
             "persistOwnedFieldsDebounced(['routerMaxActivations'], 'Lorebook Agent activation cap')",
             "persistOwnedFieldsDebounced(['routerMaxKeywordOverflow'], 'Lorebook Agent keyword overflow')",

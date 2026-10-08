@@ -252,17 +252,19 @@ function watermarkWrite(scheduler, messages) {
 /** Run one scheduled, server-owned Lorebook Agent pass with the complete inactive keyring. */
 export async function executeLorebookAgentJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
+    const manual = run.mode === 'manual' && run.promptSnapshot?.agentKind === LOREBOOK_AGENT_JOB_KIND
+        ? run.promptSnapshot.manualLorebook : null;
     const settings = runtimeSettings(repository, run);
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     const messages = chats.getChat(run.chatId).messages || [];
-    if (settings.routerEnabled === false) {
+    if (!manual && settings.routerEnabled === false) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'disabled' } });
     }
-    if (settings.routerPaused) {
+    if (!manual && settings.routerPaused) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'paused' } });
     }
     const cadence = dueForPass(messages, settings);
-    if (!cadence.due) {
+    if (!manual && !cadence.due) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
             output: { skipped: 'not_due', turns: cadence.userTurns } });
     }
@@ -271,6 +273,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const scopeId = String(settings.lorebookScopeId || run.chatId);
+    if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued lore scope is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
     const catalog = lore.catalog({ scopeId });
     const scope = lore.getScopeState(scopeId);
     const scopeBooks = lore.listScopeBooks(scopeId);
@@ -287,7 +290,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         `## ACTIVE MEMORY\n${activeMemory(lore, activeIds) || 'None.'}`,
         `## ARCHIVE INDEX (COMPLETE INACTIVE CATALOG)\n${keyring || 'None.'}`,
         `## TRACKER MEMO\n${settings.currentMemo || '(empty)'}`,
-        `## NARRATIVE SINCE LAST PASS\n${storyWindow(messages, cadence.watermark, settings) || '(none)'}`,
+        `## NARRATIVE SINCE LAST PASS\n${(manual ? manual.narrative : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
+        ...(manual?.instruction ? [`## USER INSTRUCTION\n${manual.instruction}`] : []),
     ].join('\n\n');
     const conversation = [{ role: 'system', content: system }, { role: 'user', content: user }];
     const tools = toolDefinitions(categories);

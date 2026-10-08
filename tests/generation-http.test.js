@@ -31,6 +31,11 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             readSecret: () => 'fixture-secret',
             provider: { async *dispatch(request) {
                 captures.push({ purpose: request.purpose, profile: request.profile, messages: request.messages });
+                if (request.purpose === 'lorebook-agent') {
+                    yield { type: 'tool_call', name: 'commit', arguments: '{}' };
+                    yield { type: 'done' };
+                    return;
+                }
                 if (request.purpose !== 'narrator') {
                     yield { type: 'delta', text: request.purpose === 'map-evolution' ? '{"noop":true}' : 'NO_CHANGES_DETECTED' };
                     yield { type: 'done' };
@@ -94,6 +99,27 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         return post('/start', { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
+
+    test('manual Lorebook HTTP runs require revisions and expose durable status without private prompts', async () => {
+        const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            profileId: 'http-profile', expectedProfileRevision: 1, mutationId: 'manual-lore-http',
+            options: { mode: 'direct', instruction: 'Inspect the complete catalog.', lookback: 0 } };
+        expect((await post('/lorebook/start', { ...request, loadToken: null })).status).toBe(428);
+        expect((await post('/lorebook/start', { ...request, expectedProfileRevision: 99 })).status).toBe(409);
+        expect((await post('/lorebook/start', { ...request, options: { transcript: 'Forged' } })).status).toBe(400);
+        const queued = await post('/lorebook/start', request);
+        expect(queued.status).toBe(202);
+        expect((await post('/lorebook/start', request)).body).toEqual(queued.body);
+        for (let i = 0; i < 100 && multihog.getGenerationRun(queued.body.runId).status !== 'finalized'; i++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        const result = await (await fetch(`${url}/${queued.body.runId}`)).json();
+        expect(result).toMatchObject({ mode: 'manual', agentKind: 'lorebook-agent', status: 'finalized',
+            assistantMessageId: null, draft: null });
+        expect(JSON.stringify(result)).not.toMatch(/fixture-secret|Inspect the complete catalog/);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(captures.map(capture => capture.purpose)).toEqual(['lorebook-agent']);
+    });
 
     test('manual Tracker route uses revisioned committed inputs and never adds chat messages', async () => {
         const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,

@@ -26,6 +26,7 @@ import { promoteNarratorToolEffects, releaseAbortedNarratorToolEffects } from '.
 import { composeManualTrackerPlan, validateManualTrackerOptions } from '../multihog/manual-tracker-plan.js';
 import { captureBranchBaseline, cloneBranchState } from '../multihog/branch-state.js';
 import { composeManualEvolutionPlan, validateManualEvolutionOptions } from '../multihog/manual-evolution-plan.js';
+import { composeManualLorebookPlan, validateManualLorebookOptions } from '../multihog/manual-lorebook-plan.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1269,6 +1270,11 @@ export class ChatStateRepository {
             kind: 'map-evolution', intent: validateManualEvolutionOptions(options) });
     }
 
+    queueLorebookTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, options = {} }) {
+        return this.#queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision,
+            kind: 'lorebook-agent', intent: validateManualLorebookOptions(options) });
+    }
+
     #queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, kind, intent }) {
         const id = String(chatId || '');
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !profileId
@@ -1291,7 +1297,10 @@ export class ChatStateRepository {
                 const snapshot = { id: profile.id, name: profile.name, provider: profile.provider,
                     revision: Number(profile.revision), config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}) };
                 const plan = kind === 'state-tracker' ? composeManualTrackerPlan(this.database, id, intent)
-                    : composeManualEvolutionPlan(this.database, id, intent);
+                    : kind === 'map-evolution' ? composeManualEvolutionPlan(this.database, id, intent)
+                        : composeManualLorebookPlan(this.database, id, intent);
+                const planKey = kind === 'state-tracker' ? 'manualPlan'
+                    : kind === 'map-evolution' ? 'manualEvolution' : 'manualLorebook';
                 const chunks = kind === 'state-tracker' ? plan.chunks.length : 1;
                 const components = Object.fromEntries(this.database.prepare(`SELECT component_name, revision, payload FROM multihog_components
                     WHERE (scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config')
@@ -1307,8 +1316,7 @@ export class ChatStateRepository {
                 this.database.prepare(`INSERT INTO multihog_generation_runs(id, chat_id, selected_variant_id, status,
                     profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at)
                     VALUES (?, ?, ?, 'streaming', ?, ?, ?, ?, ?, ?)`).run(runId, id, selected?.variant_id || null,
-                    json(snapshot), json({ mode: 'manual', agentKind: kind, components,
-                        ...(kind === 'state-tracker' ? { manualPlan: plan } : { manualEvolution: plan }) }),
+                    json(snapshot), json({ mode: 'manual', agentKind: kind, components, [planKey]: plan }),
                     json(inputRevisions), mutationId, now, now);
                 let predecessor = null;
                 for (let index = 0; index < chunks; index++) {

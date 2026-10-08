@@ -146,7 +146,8 @@ describe('server-owned utility generation', () => {
     });
 
     test.each(['not json', '[]', '{}', JSON.stringify({ '--rt-custom-bg': 'red' }),
-        ...['red; color:green', 'url(https://example.test/pixel)', 'u\\72l(https://example.test)', 'red\nblue', '</style>', 'red/*comment*/']
+        ...['red; color:green', 'url(https://example.test/pixel)', 'image-set("/pixel.png" 1x)',
+            '-webkit-image-set("/pixel.png" 1x)', 'image("/pixel.png")', 'u\\72l(https://example.test)', 'red\nblue', '</style>', 'red/*comment*/']
             .map(value => JSON.stringify(Object.fromEntries(THEME_KEYS.map(key => [key, value]))))])
     ('rejects invalid theme output %s', content => {
         expect(() => parseGeneratedTheme(content)).toThrow(expect.objectContaining({ code: 'INVALID_THEME_OUTPUT' }));

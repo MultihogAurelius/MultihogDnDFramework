@@ -32,7 +32,7 @@ Make a coherent, beautiful theme that creatively follows the description. No mar
             structuredOutput: 'prefer', schemaName: 'tracker_theme', strictSchema: true,
             resultContract: 'tracker-theme-v1',
             jsonSchema: { type: 'object', additionalProperties: false, required: [...THEME_KEYS],
-                properties: Object.fromEntries(THEME_KEYS.map(key => [key, { type: 'string' }])) } },
+                properties: Object.fromEntries(THEME_KEYS.map(key => [key, { type: 'string', maxLength: 2_048 }])) } },
     };
 }
 
@@ -49,7 +49,7 @@ export function parseGeneratedTheme(content) {
         || Object.keys(parsed).some(key => !THEME_KEYS.includes(key))
         || THEME_KEYS.filter(key => !Object.hasOwn(parsed, key)).length > 3
         || Object.values(parsed).some(value => typeof value !== 'string' || !value.trim() || value.length > 2_048
-            || /[{};<>\x00-\x1f]|url\s*\(|expression\s*\(|@import|\/\*|\\/i.test(value))) {
+            || /[{};<>\x00-\x1f]|(?:url|image|image-set|-webkit-image-set|cross-fade|paint|expression)\s*\(|(?:https?|data|file|javascript):|@import|\/\*|\\/i.test(value))) {
         throw new MultihogStateError('The provider returned unsupported or unsafe theme properties.', 'INVALID_THEME_OUTPUT', 422);
     }
     return Object.fromEntries(THEME_KEYS.filter(key => Object.hasOwn(parsed, key)).map(key => [key, parsed[key].trim()]));

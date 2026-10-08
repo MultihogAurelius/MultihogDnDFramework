@@ -109,7 +109,8 @@ function parseTextAction(value) {
 function parseArguments(call) {
     try {
         const parsed = JSON.parse(String(call?.arguments || '{}').replace(/,\s*([}\]])/g, '$1'));
-        return asObject(parsed);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected object');
+        return parsed;
     } catch {
         throw new MultihogStateError('Lorebook Agent returned malformed tool arguments.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
     }
@@ -134,10 +135,44 @@ function dueForPass(messages, settings) {
     return { due: userTurns >= Math.max(1, Number(settings.routerRunEvery) || 1), watermark, userTurns };
 }
 
-function prepareCommit(lore, run, args, settings, catalog) {
-    const scopeId = String(settings.lorebookScopeId || run.chatId);
-    const scope = lore.getScopeState(scopeId);
-    const scopeBooks = lore.listScopeBooks(scopeId);
+function validateCommit(args) {
+    const shapes = {
+        record: ['label', 'keys', 'content', 'category'], update: ['id', 'content'],
+        rewrite: ['id', 'content'], rename: ['id', 'label', 'keys'],
+        consolidate: ['targets', 'survivor', 'content'],
+        activate: null, deactivate: null, delete_ids: null,
+    };
+    const invalid = () => { throw new MultihogStateError('Lorebook Agent returned an unsupported or malformed commit.',
+        'LOREBOOK_AGENT_INVALID_ACTION', 502); };
+    if (Object.keys(args).some(key => !Object.hasOwn(shapes, key))
+        || Buffer.byteLength(JSON.stringify(args)) > 2 * 1024 * 1024) invalid();
+    for (const [key, items] of Object.entries(args)) {
+        if (!Array.isArray(items) || items.length > 1000) invalid();
+        for (const item of items) {
+            const shape = shapes[key];
+            if (!shape) {
+                if (typeof item !== 'string' || !item) invalid();
+                continue;
+            }
+            if (!item || typeof item !== 'object' || Array.isArray(item)
+                || Object.keys(item).some(field => !shape.includes(field))) invalid();
+            for (const [field, value] of Object.entries(item)) {
+                if (field === 'keys' || field === 'targets') {
+                    if (!Array.isArray(value) || value.length > (field === 'keys' ? 6 : 1000)
+                        || value.some(text => typeof text !== 'string' || !text.trim())) invalid();
+                } else if (typeof value !== 'string') invalid();
+            }
+            const required = key === 'record' ? ['label', 'category', 'content']
+                : key === 'consolidate' ? ['survivor', 'content', 'targets']
+                    : key === 'rename' ? ['id'] : ['id', 'content'];
+            if (required.some(field => !Object.hasOwn(item, field))
+                || (key === 'rename' && item.label === undefined && item.keys === undefined)) invalid();
+        }
+    }
+}
+
+function prepareCommit(args, settings, catalog, scope, scopeBooks, expectedBookRevisions) {
+    validateCommit(args);
     const known = new Set(catalog.map(row => row.id));
     const operations = [];
     const createdRefs = [];
@@ -180,7 +215,7 @@ function prepareCommit(lore, run, args, settings, catalog) {
 
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
     const deleted = new Set([...(args.delete_ids || []), ...consolidated]);
-    const deactivated = new Set((args.deactivate || []).filter(id => !pinned.has(id)));
+    const deactivated = new Set((args.deactivate || []).map(assertKnown).filter(id => !pinned.has(id)));
     const nextActive = [...new Set([
         ...(scope.value.activeRouterKeys || []).filter(id => !deleted.has(id) && !deactivated.has(id)),
         ...(args.activate || []).map(assertKnown),
@@ -200,6 +235,7 @@ function prepareCommit(lore, run, args, settings, catalog) {
     return {
         operations,
         scopeState: nextState, expectedScopeRevision: scope.revision,
+        expectedBookRevisions,
     };
 }
 
@@ -235,8 +271,11 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const scopeId = String(settings.lorebookScopeId || run.chatId);
-    let catalog = lore.catalog({ scopeId });
+    const catalog = lore.catalog({ scopeId });
     const scope = lore.getScopeState(scopeId);
+    const scopeBooks = lore.listScopeBooks(scopeId);
+    const expectedBookRevisions = Object.fromEntries(scopeBooks.map(name => [name, lore.getBookRevision(name)]));
+    const knownIds = new Set(catalog.map(row => row.id));
     const activeIds = (scope.value.activeRouterKeys || []).filter(id => catalog.some(row => row.id === id));
     const categories = enabledCategories(settings);
     const keyring = buildKeyringText(catalog, activeIds);
@@ -274,13 +313,16 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             if (call.name === 'commit') {
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
-                    loreRepository: lore, loreWrite: prepareCommit(lore, run, args, settings, catalog),
+                    loreRepository: lore, loreWrite: prepareCommit(args, settings, catalog, scope, scopeBooks, expectedBookRevisions),
                     componentWrites: [watermarkWrite(scheduler, messages)], output: {},
                 });
             }
             let observation;
             if (call.name === 'read_entry') {
-                const row = lore.readEntries([String(args.id || '')])[0];
+                const id = String(args.id || '');
+                if (!knownIds.has(id)) throw new MultihogStateError('read_entry requires an ID from this campaign catalog.',
+                    'LOREBOOK_AGENT_INVALID_ACTION', 502);
+                const row = lore.readEntries([id])[0];
                 observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${row.entry.content || ''}` : 'Entry not found.';
             } else if (call.name === 'grep_lore') {
                 if (isConcatenatedNameDump(args.query)) {
@@ -297,7 +339,6 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 function: { name: call.name, arguments: call.arguments || '{}' },
             }] });
             conversation.push({ role: 'tool', tool_call_id: call.id || `call-${round}`, content: observation });
-            catalog = lore.catalog({ scopeId });
         }
     } catch (error) {
         if (error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') throw error;

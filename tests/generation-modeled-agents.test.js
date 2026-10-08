@@ -12,6 +12,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { executeMapEvolutionJob } from '../src/multihog/map-evolution-executor.js';
+import { executeLorebookAgentJob } from '../src/multihog/lorebook-agent-executor.js';
 
 const SECRET = 'sk-modeled-agent-test';
 
@@ -167,6 +168,69 @@ describe('complete server-owned modeled-agent pipeline', () => {
             expect(() => view.catalog({ scopeId: chat.chatId })).toThrow();
             expect(() => lore.withTransaction(multihog.database, () => Promise.resolve())).toThrow('must not yield');
         } finally { multihog.database.exec('ROLLBACK'); }
+    });
+
+    function loreExecutorFixture() {
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+        ], 'enable-lore-executor');
+        lore.replaceBook('Scoped NPCs', { entries: { 0: { uid: 0, comment: 'Sera', key: ['Sera'],
+            content: 'Original lore.', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
+        const id = lore.catalog({ scopeId: chat.chatId })[0].id;
+        const { job } = claimLoreCompletion();
+        return { id, job, args: { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET } };
+    }
+
+    test('Lorebook Agent cannot read a valid compact ID outside its complete scoped catalog', async () => {
+        const { args, job } = loreExecutorFixture();
+        lore.replaceBook('Private foreign lore', { entries: { 0: { uid: 0, comment: 'Foreign', content: 'Foreign body.' } } },
+            { scopeId: 'foreign-scope' });
+        const foreignId = lore.catalog({ scopeId: 'foreign-scope' })[0].id;
+        let requests = 0;
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            requests++;
+            yield { type: 'tool_call', name: 'read_entry', arguments: JSON.stringify({ id: foreignId }) };
+        } } })).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(requests).toBe(1);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(row => row.id === job.id).status).toBe('running');
+    });
+
+    test.each(['scope', 'book'])('Lorebook Agent rejects a concurrent %s edit instead of adopting a newer base', async target => {
+        const { args, id, job } = loreExecutorFixture();
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            if (target === 'scope') {
+                const scope = lore.getScopeState(chat.chatId);
+                lore.commitEntries({ scopeId: chat.chatId, mutationId: 'concurrent-scope', operations: [],
+                    expectedScopeRevision: scope.revision, scopeState: { ...scope.value, pinnedRouterKeys: [id] } });
+            } else {
+                lore.commitEntries({ scopeId: chat.chatId, mutationId: 'concurrent-body',
+                    operations: [{ op: 'replace', id, content: 'Hand edited lore.' }] });
+            }
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ rewrite: [{ id, content: 'Stale agent lore.' }] }) };
+        } } })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.readEntries([id])[0].entry.content).toBe(target === 'book' ? 'Hand edited lore.' : 'Original lore.');
+        if (target === 'scope') expect(lore.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual([id]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(row => row.id === job.id).status).toBe('running');
+    });
+
+    test.each([
+        '[]', 'null', '{"unsupported":[]}', '{"update":{}}', '{"activate":[42]}',
+        '{"deactivate":["NPC:999999"]}', '{"record":[{"category":"NPC","label":"X"}]}',
+        '{"rename":[{"id":"NPC:1"}]}', '{"record":[{"category":"NPC","label":"X","content":"Y","keys":[1]}]}',
+    ])('Lorebook Agent rejects malformed or unsupported commits without advancing its watermark: %s', async argumentsText => {
+        const { args } = loreExecutorFixture();
+        const before = lore.getBook('Scoped NPCs');
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            yield { type: 'tool_call', name: 'commit', arguments: argumentsText };
+        } } })).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(lore.getBook('Scoped NPCs')).toEqual(before);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
     });
 
     test('runs every scheduled pass and gives Lorebook Agent the complete inactive catalog', async () => {

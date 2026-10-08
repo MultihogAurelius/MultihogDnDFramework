@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 
 export const POST_TURN_KINDS = Object.freeze([
     'map-and-relationships', 'keyword-activation', 'state-tracker', 'combat-rng',
-    'map-updater', 'world-progression', 'map-evolution', 'lorebook-agent', 'world-progression-recheck',
+    'map-updater', 'world-progression', 'map-evolution', 'lorebook-agent', 'lorebook-cleanup', 'world-progression-recheck',
 ]);
 
 /** Queue the same required graph for a finalized reply and a derived-state rebuild. */
@@ -17,7 +17,8 @@ export function queuePostTurnPipeline(database, { runId, chatId, inputRevisions,
         'world-progression': [ids['combat-rng']],
         'map-evolution': [ids['combat-rng']],
         'lorebook-agent': [ids['map-updater'], ids['world-progression'], ids['map-evolution']],
-        'world-progression-recheck': [ids['lorebook-agent']],
+        'lorebook-cleanup': [ids['lorebook-agent']],
+        'world-progression-recheck': [ids['lorebook-cleanup']],
     };
     const insert = database.prepare(`INSERT INTO multihog_generation_jobs(
         id, run_id, chat_id, kind, required, status, dependencies_json, input_revisions_json,

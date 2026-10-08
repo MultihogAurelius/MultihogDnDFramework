@@ -13,7 +13,7 @@ export const MULTIHOG_CAMPAIGN_PROJECTION_KEYS = Object.freeze([
     'dungeonMapHistory', 'lastDelta', 'customPortraits', 'customLocationImages', 'modules',
     'blockOrder', 'stockPrompts', 'quests', 'historyIndex', 'activeRouterKeys', 'activeWorldKeys',
     'keywordActivatedKeys', 'routerLog', 'routerCampaignPrefix', 'routerLookback',
-    'routerLastRunChatLength', 'routerLastRunAt', 'mapUpdaterLastRunChatLength', 'mapUpdaterLastRunAt',
+    'routerLastRunChatLength', 'routerLastRunAt', 'routerCompletedPasses', 'mapUpdaterLastRunChatLength', 'mapUpdaterLastRunAt',
     'mapUpdaterLastSiteRoot', 'mapUpdaterPendingExitRoot', 'mapEvolutionLastFiredBySite',
     'mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite', 'dungeonMapRevealAll',
     'mapEvolutionLastSiteId', 'mapEvolutionTickScope',

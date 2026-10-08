@@ -170,7 +170,7 @@ export class GenerationCoordinator {
         }
         if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
             const job = this.repository.claimNextJob({
-                kinds: [LOREBOOK_AGENT_JOB_KIND], leaseMs: LOREBOOK_AGENT_LEASE_MS,
+                kinds: [LOREBOOK_AGENT_JOB_KIND, 'lorebook-cleanup'], leaseMs: LOREBOOK_AGENT_LEASE_MS,
             });
             if (job) {
                 this.#launchJob(job, executeLorebookAgentJob, 'Lorebook Agent', 'LOREBOOK_AGENT_EXECUTION_FAILED');

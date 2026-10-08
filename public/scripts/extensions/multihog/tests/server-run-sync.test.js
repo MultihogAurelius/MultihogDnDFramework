@@ -15,6 +15,15 @@ const run = (status, jobs, overrides = {}) => ({ id: 'run-1', chatId: 'chat-1', 
 const job = (kind, status) => ({ kind, status });
 
 describe('server-owned run status', () => {
+    it('keeps the agent busy while required cleanup runs or awaits retry', () => {
+        const { apply, calls } = setup();
+        apply(run('streaming', [job('lorebook-agent', 'succeeded'), job('lorebook-cleanup', 'running')], { updatedAt: 1 }));
+        apply(run('streaming', [job('lorebook-cleanup', 'waiting_retry')], { updatedAt: 2 }));
+        expect(calls.agent).toEqual([true]);
+        apply(run('finalized', [job('lorebook-cleanup', 'succeeded')], { updatedAt: 3 }));
+        expect(calls.agent).toEqual([true, false]);
+    });
+
     it('tracks busy indicators, but never guesses a component commit from job success', () => {
         const { apply, deps, calls } = setup();
         apply(run('streaming', [job('state-tracker', 'running'), job('lorebook-agent', 'queued')]));

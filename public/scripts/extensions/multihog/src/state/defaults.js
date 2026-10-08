@@ -723,6 +723,8 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         routerLastRunChatLength: 0,          // watermark: chat.length when the agent last ran (indexing only, not shown to user)
 
+        routerCompletedPasses: 0,           // committed automatic passes; owns durable cleanup cadence
+
         routerLastRunAt: 0,                   // epoch ms: when the agent last completed a pass (for display)
 
 

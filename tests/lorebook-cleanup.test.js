@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { prepareLorebookCleanup } from '../src/multihog/lorebook-cleanup.js';
+import { prepareLorebookCleanup, selectLorebookCleanupCandidates } from '../src/multihog/lorebook-cleanup.js';
 
 const base = '[CORE]\nSpecies: Human\n[/CORE]';
 function prepare(args, { contents = {}, categories = {}, readIds = ['NPC:1', 'NPC:2'], selected = ['NPC:1', 'NPC:2'] } = {}) {
@@ -10,6 +10,16 @@ function prepare(args, { contents = {}, categories = {}, readIds = ['NPC:1', 'NP
 }
 
 describe('bounded cleanup mutation policy', () => {
+    test('candidate thresholds exclude private map data and metadata stays bounded', () => {
+        const rows = [{ id: 'LOC:1', revision: 2, content: 'Small.\n[MAP]' + 'X'.repeat(10000) + '[/MAP]' },
+            { id: 'NPC:2', revision: 3, content: 'Visible'.repeat(1000) }];
+        expect(selectLorebookCleanupCandidates(rows, {})).toEqual([{ id: 'NPC:2', revision: 3 }]);
+        expect(selectLorebookCleanupCandidates(rows, {}, ['LOC:1'])).toEqual([{ id: 'LOC:1', revision: 2 }]);
+        expect(() => selectLorebookCleanupCandidates(rows, {}, ['NPC:999'])).toThrow(expect.objectContaining({ code: 'LORE_SCOPE_CONFLICT' }));
+        expect(() => selectLorebookCleanupCandidates(Array.from({ length: 257 }, (_, index) => ({ id: `NPC:${index}`, content: 'x' })),
+            { routerCleanupUseThreshold: false })).toThrow(expect.objectContaining({ code: 'AGENT_PLAN_TOO_LARGE' }));
+    });
+
     test('consolidates inspected same-category duplicates while retaining protected identity and a source time anchor', () => {
         const operations = prepare({ consolidate: [{ survivor: 'NPC:1', targets: ['NPC:2'], content: '[Day 3] Captain of the watch.' }] });
         expect(operations).toEqual([{ op: 'consolidate', survivorId: 'NPC:1', targetIds: ['NPC:2'],

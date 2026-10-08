@@ -182,6 +182,125 @@ describe('complete server-owned modeled-agent pipeline', () => {
         return { id, job, args: { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET } };
     }
 
+    function scheduledCleanupFixture({ count = 1, every = 2, threshold = false, enabled = true, frameworkEnabled = true,
+        paused = false, runEvery = 1 } = {}) {
+        commit(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, [
+            { type: 'set', path: 'enabled', value: frameworkEnabled },
+            { type: 'set', path: 'routerEnabled', value: enabled },
+            { type: 'set', path: 'routerPaused', value: paused },
+            { type: 'set', path: 'routerRunEvery', value: runEvery },
+            { type: 'set', path: 'routerCleanupEvery', value: every },
+            { type: 'set', path: 'routerCleanupUseThreshold', value: threshold },
+        ], 'cleanup-config');
+        commit(MULTIHOG_COMPONENTS.SCHEDULER, [{ type: 'set', path: 'routerCompletedPasses', value: count }], 'cleanup-count');
+        lore.replaceBook('Cleanup NPCs', { entries: { 0: { uid: 0, comment: 'Sera', key: ['Sera'],
+            content: '[CORE]Species: Human[/CORE]\n[Day 1] A captain with a lengthy repeating chronicle.',
+            extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
+        const id = lore.catalog({ scopeId: chat.chatId })[0].id;
+        const queued = finalizedTurn();
+        multihog.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded'
+            WHERE run_id = ? AND kind NOT IN ('lorebook-agent', 'lorebook-cleanup', 'world-progression-recheck')`).run(queued.runId);
+        const job = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
+        const args = { repository: multihog, chats, lore, directories, readSecret: () => SECRET };
+        return { id, job, queued, args };
+    }
+
+    test.each([{ enabled: false }, { frameworkEnabled: false }, { paused: true }, { runEvery: 2 }])(
+        'skipped automatic passes never count or schedule cleanup: %j', async options => {
+            const { args, job } = scheduledCleanupFixture(options);
+            const before = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+            const provider = { async *dispatch() { throw new Error('unexpected provider request'); } };
+            await executeLorebookAgentJob({ ...args, job, provider });
+            const cleanup = multihog.claimNextJob({ kinds: ['lorebook-cleanup'] });
+            await executeLorebookAgentJob({ ...args, job: cleanup, provider });
+            expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(before);
+        });
+
+    test.each([0, 1])('cleanup cadence counts committed automatic passes, not attempts (previous count: %s)', async count => {
+        const { job, queued, args } = scheduledCleanupFixture({ count });
+        const provider = { async *dispatch() { yield { type: 'tool_call', name: 'commit', arguments: '{}' }; } };
+        const before = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        multihog.testHooks.beforeCommit = () => { throw new Error('fail before automatic commit'); };
+        await expect(executeLorebookAgentJob({ ...args, job, provider })).rejects.toThrow('fail before automatic commit');
+        delete multihog.testHooks.beforeCommit;
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(before);
+        expect(multihog.claimNextJob({ kinds: ['lorebook-cleanup'] })).toBeNull();
+        await executeLorebookAgentJob({ ...args, job, provider });
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.routerCompletedPasses).toBe(count + 1);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(row => row.id === job.id).output)
+            .toMatchObject({ passCount: count + 1, cleanupDue: count === 1 });
+        const cleanup = multihog.claimNextJob({ kinds: ['lorebook-cleanup'] });
+        expect(cleanup).toMatchObject({ required: true, dependencies: [job.id] });
+        expect(multihog.claimNextJob({ kinds: ['world-progression-recheck'] })).toBeNull();
+        if (!count) {
+            const result = await executeLorebookAgentJob({ ...args, job: cleanup,
+                provider: { async *dispatch() { throw new Error('unexpected cleanup request'); } } });
+            expect(result.jobs.find(row => row.id === cleanup.id).output.skipped).toBe('cleanup_not_due');
+        }
+    });
+
+    test('due cleanup resumes after restart and atomically preserves protected lore, count and the required barrier', async () => {
+        const { job, queued, id } = scheduledCleanupFixture();
+        await executeLorebookAgentJob({ repository: multihog, chats, lore, directories, job, readSecret: () => SECRET,
+            provider: { async *dispatch() { yield { type: 'tool_call', name: 'commit', arguments: '{}' }; } } });
+        multihog.close();
+        multihog = new MultihogRepository(directories.root);
+        const cleanup = multihog.claimNextJob({ kinds: ['lorebook-cleanup'] });
+        const before = lore.readEntries([id])[0];
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        const args = { repository: multihog, chats, lore, directories, job: cleanup, readSecret: () => SECRET };
+        const provider = () => {
+            let round = 0;
+            return { async *dispatch(request) {
+                expect(Object.keys(request.tools.find(tool => tool.function.name === 'commit').function.parameters.properties))
+                    .toEqual(['rewrite', 'consolidate']);
+                if (round++ === 0) yield { type: 'tool_call', name: 'read_entry', arguments: JSON.stringify({ id }) };
+                else yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ rewrite: [{ id, content: '[Day 1] Captain.' }] }) };
+            } };
+        };
+        multihog.testHooks.beforeCommit = () => { throw new Error('cleanup commit failure'); };
+        await expect(executeLorebookAgentJob({ ...args, provider: provider() })).rejects.toThrow('cleanup commit failure');
+        delete multihog.testHooks.beforeCommit;
+        expect(lore.readEntries([id])[0]).toEqual(before);
+        expect(multihog.claimNextJob({ kinds: ['world-progression-recheck'] })).toBeNull();
+        const result = await executeLorebookAgentJob({ ...args, provider: provider() });
+        expect(result.jobs.find(row => row.id === cleanup.id)).toMatchObject({ status: 'succeeded', output: { changed: true } });
+        expect(lore.readEntries([id])[0].entry.content).toContain('[CORE]Species: Human[/CORE]');
+        expect(lore.readEntries([id])[0].entry.content).toContain('[Day 1] Captain.');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+        const recheck = multihog.claimNextJob({ kinds: ['world-progression-recheck'] });
+        expect(recheck.dependencies).toEqual([cleanup.id]);
+        multihog.completeJob({ jobId: recheck.id, leaseToken: recheck.leaseToken, output: { skipped: 'test' } });
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+    });
+
+    test('repeated required cleanup failure blocks the next generation without erasing the normal pass', async () => {
+        const { job, queued, args } = scheduledCleanupFixture();
+        await executeLorebookAgentJob({ ...args, job,
+            provider: { async *dispatch() { yield { type: 'tool_call', name: 'commit', arguments: '{}' }; } } });
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        for (let attempt = 0; attempt < 4; attempt++) {
+            const cleanup = multihog.claimNextJob({ kinds: ['lorebook-cleanup'] });
+            multihog.completeJob({ jobId: cleanup.id, leaseToken: cleanup.leaseToken,
+                error: { code: 'CLEANUP_TEST_FAILURE', message: 'Provider unavailable.' } });
+            if (attempt < 3) multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(cleanup.id);
+        }
+        expect(multihog.getGenerationRun(queued.runId)).toMatchObject({ status: 'barrier_failed' });
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
+        expect(multihog.claimNextJob({ kinds: ['world-progression-recheck'] })).toBeNull();
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+    });
+
+    test('due cleanup with no threshold candidates completes locally without a provider request', async () => {
+        const { job, queued, args } = scheduledCleanupFixture({ threshold: true });
+        await executeLorebookAgentJob({ ...args, job,
+            provider: { async *dispatch() { yield { type: 'tool_call', name: 'commit', arguments: '{}' }; } } });
+        const cleanup = multihog.claimNextJob({ kinds: ['lorebook-cleanup'] });
+        await executeLorebookAgentJob({ ...args, job: cleanup,
+            provider: { async *dispatch() { throw new Error('unexpected provider request'); } } });
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(row => row.id === cleanup.id).output.skipped).toBe('no_cleanup_candidates');
+    });
+
     test.each([false, true])('automatic story window honors user-turn lookback and a zero watermark (since last pass: %s)', async sinceLastRun => {
         chat = chats.createChat({ kind: 'character', ownerKey: 'lookback', name: 'Lookback fixture', mutationId: 'lookback-chat',
             messages: [{ is_user: true, mes: 'First question must survive a zero watermark.' },
@@ -354,7 +473,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
 
         const run = multihog.getGenerationRun(queued.runId);
         for (const kind of ['state-tracker', 'map-updater', 'world-progression', 'map-evolution',
-            'lorebook-agent', 'world-progression-recheck']) {
+            'lorebook-agent', 'lorebook-cleanup', 'world-progression-recheck']) {
             expect(run.jobs.find(job => job.kind === kind)).toMatchObject({ required: true, status: 'succeeded' });
         }
         expect(run.status).toBe('finalized');

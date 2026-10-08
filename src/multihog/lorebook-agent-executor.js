@@ -11,7 +11,7 @@ import { prepareLorebookRewrite, validateLorebookAppend, validateLorebookConsoli
 import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
 import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
-import { LOREBOOK_CLEANUP_INSTRUCTIONS, prepareLorebookCleanup } from './lorebook-cleanup.js';
+import { LOREBOOK_CLEANUP_INSTRUCTIONS, prepareLorebookCleanup, selectLorebookCleanupCandidates } from './lorebook-cleanup.js';
 import { LOREBOOK_FULL_AUDIT_INSTRUCTION } from '../../public/scripts/extensions/multihog/src/state/module-instructions.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds, searchLorebookVisibleBodies, visibleLorebookCatalog }
@@ -280,12 +280,13 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     } };
 }
 
-function watermarkWrite(scheduler, messages) {
+function watermarkWrite(scheduler, messages, automatic) {
     return {
         component: MULTIHOG_COMPONENTS.SCHEDULER, expectedRevision: scheduler.revision,
         operations: [
             { type: 'set', path: 'routerLastRunChatLength', value: messages.length },
             { type: 'set', path: 'routerLastRunAt', value: Date.now() },
+            ...(automatic ? [{ type: 'set', path: 'routerCompletedPasses', value: automatic.passCount }] : []),
         ],
     };
 }
@@ -303,17 +304,25 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     if (audit && !audit.chunks[chunkIndex].narrative) return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
         output: { skipped: 'no_audit_narrative', affectedIds: [], chunkIndex, chunkCount: audit.chunks.length } });
     const settings = runtimeSettings(repository, run);
+    const scheduledCleanup = job.kind === 'lorebook-cleanup';
+    if (scheduledCleanup) {
+        const predecessor = run.jobs.find(item => job.dependencies.includes(item.id) && item.kind === LOREBOOK_AGENT_JOB_KIND);
+        if (!predecessor || predecessor.status !== 'succeeded' || !predecessor.output?.cleanupDue) {
+            return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+                output: { skipped: 'cleanup_not_due' } });
+        }
+    }
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
     const messages = chats.getChat(run.chatId).messages || [];
-    if (!manual && settings.routerEnabled === false) {
+    if (!manual && (settings.enabled === false || settings.routerEnabled === false)) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'disabled' } });
     }
     if (!manual && settings.routerPaused) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'paused' } });
     }
     const cadence = dueForPass(messages, settings);
-    if (!manual && !cadence.due) {
+    if (!manual && !scheduledCleanup && !cadence.due) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
             output: { skipped: 'not_due', turns: cadence.userTurns } });
     }
@@ -328,7 +337,10 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued lore scope is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
     const catalog = visibleLorebookCatalog(lore.catalog({ scopeId }));
-    const cleanup = manual?.mode === 'cleanup' ? manual : null;
+    const cleanup = manual?.mode === 'cleanup' ? manual : scheduledCleanup ? {
+        candidates: selectLorebookCleanupCandidates(lore.readEntries(catalog.filter(row => String(row.category).toUpperCase() !== 'WORLD')
+            .map(row => row.id)).map(row => ({ id: row.id, revision: row.revision, content: row.entry.content })), settings),
+    } : null;
     if (cleanup) {
         const candidates = lore.readEntries(cleanup.candidates.map(row => row.id));
         if (cleanup.candidates.some(row => !catalog.some(entry => entry.id === row.id)
@@ -364,6 +376,12 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         ...(cleanup ? [`## SELECTED CLEANUP ENTRIES\n${cleanup.candidates.map(row => row.id).join('\n')}`] : []),
     ].join('\n\n');
     const conversation = [{ role: 'system', content: system }, { role: 'user', content: user }];
+    const passCount = Number(scheduler.value.routerCompletedPasses || 0) + 1;
+    if (!cleanup && !manual && (!Number.isSafeInteger(passCount) || passCount < 1)) {
+        throw new MultihogStateError('Lorebook automatic-pass count is invalid.', 'INVALID_SCHEDULER_STATE', 409);
+    }
+    const cleanupEvery = Math.max(0, Math.min(100, Math.floor(Number(settings.routerCleanupEvery) || 0)));
+    const automatic = !cleanup && !manual ? { passCount, cleanupDue: cleanupEvery > 0 && passCount % cleanupEvery === 0 } : null;
     const tools = toolDefinitions(categories, settings, Boolean(manual));
     if (cleanup) {
         const commit = tools.find(tool => tool.function.name === 'commit').function;
@@ -423,10 +441,11 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
                     loreRepository: lore, loreWrite: prepared.loreWrite,
-                    componentWrites: [...(cleanup || (audit && chunkIndex !== audit.chunks.length - 1) ? [] : [watermarkWrite(scheduler, messages)]), ...(prepared.core.trackerOperations.length
+                    componentWrites: [...(cleanup || (audit && chunkIndex !== audit.chunks.length - 1) ? [] : [watermarkWrite(scheduler, messages, automatic)]), ...(prepared.core.trackerOperations.length
                         ? [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: tracker.revision, operations: prepared.core.trackerOperations }] : [])],
                     output: { affectedCoreIds: prepared.core.affectedCoreIds, trackerChanged: prepared.core.trackerOperations.length > 0,
                         initializedRelationshipCount: prepared.core.initializedRelationshipCount,
+                        ...(automatic || {}),
                         ...(audit ? { chunkIndex, chunkCount: audit.chunks.length } : {}) },
                 });
             }

@@ -1,5 +1,21 @@
 import { prepareLorebookRewrite, validateLorebookConsolidation } from './lorebook-mutation-policy.js';
 import { MultihogStateError } from './errors.js';
+import { lorebookVisibleContent } from './lorebook-agent-context.js';
+
+/** Candidate metadata is bounded; private MAP payload never contributes to the cleanup threshold. */
+export function selectLorebookCleanupCandidates(rows, settings, entryIds = null) {
+    const eligible = new Set(rows.map(row => row.id));
+    if (entryIds?.some(id => !eligible.has(id))) {
+        throw new MultihogStateError('Cleanup targets must be eligible entries in this campaign.', 'LORE_SCOPE_CONFLICT', 409);
+    }
+    const threshold = Math.max(1, Number(settings.routerCleanupTokenThreshold) || 300);
+    const selected = rows.filter(row => entryIds ? entryIds.includes(row.id)
+        : settings.routerCleanupUseThreshold === false || Math.ceil(lorebookVisibleContent(row.content).length / 4) >= threshold);
+    if (selected.length > 256) {
+        throw new MultihogStateError('Select at most 256 entries for cleanup.', 'AGENT_PLAN_TOO_LARGE', 413);
+    }
+    return selected.map(({ id, revision }) => ({ id, revision }));
+}
 
 export const LOREBOOK_CLEANUP_INSTRUCTIONS = `## CLEANUP-ONLY PASS
 Compress the selected entries without losing unique facts. Prefer 30–60% of the original length, but preserve facts over size.

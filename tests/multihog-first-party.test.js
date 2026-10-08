@@ -639,14 +639,14 @@ describe('first-party Multihog state', () => {
         expect(finalized).toMatchObject({ status: 'streaming', revision: 3 });
         expect(multihog.getGenerationRun(queued.runId).jobs.map(job => job.kind)).toEqual(expect.arrayContaining([
             'map-and-relationships', 'keyword-activation', 'state-tracker', 'combat-rng',
-            'map-updater', 'world-progression', 'map-evolution', 'lorebook-agent', 'world-progression-recheck',
+            'map-updater', 'world-progression', 'map-evolution', 'lorebook-agent', 'lorebook-cleanup', 'world-progression-recheck',
         ]));
         expect(multihog.getGenerationRun(queued.runId).jobs.filter(job => [
             'map-and-relationships', 'keyword-activation', 'combat-rng',
         ].includes(job.kind)).every(job => job.required)).toBe(true);
         expect(multihog.getGenerationRun(queued.runId).jobs.filter(job => [
             'state-tracker', 'map-updater', 'world-progression', 'map-evolution',
-            'lorebook-agent', 'world-progression-recheck',
+            'lorebook-agent', 'lorebook-cleanup', 'world-progression-recheck',
         ].includes(job.kind)).every(job => job.required)).toBe(true);
         let claimed;
         while ((claimed = multihog.claimNextJob())) {

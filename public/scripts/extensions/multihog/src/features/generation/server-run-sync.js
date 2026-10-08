@@ -2,7 +2,7 @@ const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrie
 const ACTIVE_JOB_STATUSES = new Set(['queued', 'running', 'waiting_retry', 'awaiting_client_tool']);
 const TRACKER_JOB_KINDS = new Set(['state-tracker']);
 const AGENT_JOB_KINDS = new Set([
-    'lorebook-agent', 'map-updater', 'map-evolution', 'world-progression', 'world-progression-recheck',
+    'lorebook-agent', 'lorebook-cleanup', 'map-updater', 'map-evolution', 'world-progression', 'world-progression-recheck',
 ]);
 
 function hasActiveJob(jobs, kinds) {

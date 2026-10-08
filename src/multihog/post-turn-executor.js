@@ -20,6 +20,7 @@ export const MODELED_AGENT_KINDS = Object.freeze([
     'world-progression',
     'map-evolution',
     'lorebook-agent',
+    'lorebook-cleanup',
     'world-progression-recheck',
 ]);
 

@@ -5,6 +5,7 @@ import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex }
 import { measurePromptText } from './prompt-accounting.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 import { lorebookVisibleContent } from './lorebook-agent-context.js';
+import { selectLorebookCleanupCandidates } from './lorebook-cleanup.js';
 
 export function validateManualLorebookOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -44,18 +45,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
             JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN lorebooks b ON b.id = e.lorebook_id
             WHERE s.scope_id = ? AND upper(e.category) != 'WORLD' AND lower(b.name) NOT LIKE '%\\_skeleton' ESCAPE '\\'
             ORDER BY e.id`).all(scopeId);
-        const eligible = new Set(rows.map(row => row.id));
-        if (intent.entryIds?.some(id => !eligible.has(id))) {
-            throw new ChatStateError('Cleanup targets must be eligible entries in this campaign.', 'LORE_SCOPE_CONFLICT', 409);
-        }
-        const threshold = Math.max(1, Number(settings.routerCleanupTokenThreshold) || 300);
-        const selected = rows.filter(row => intent.entryIds ? intent.entryIds.includes(row.id)
-            : settings.routerCleanupUseThreshold === false
-                || Math.ceil(lorebookVisibleContent(row.content).length / 4) >= threshold);
-        if (selected.length > 256) {
-            throw new ChatStateError('Select at most 256 entries for cleanup.', 'AGENT_PLAN_TOO_LARGE', 413);
-        }
-        return { ...intent, scopeId, candidates: selected.map(({ id, revision }) => ({ id, revision })),
+        return { ...intent, scopeId, candidates: selectLorebookCleanupCandidates(rows, settings, intent.entryIds),
             narrative: '', messageIds: [], messageCount: 0 };
     }
     const messages = database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')

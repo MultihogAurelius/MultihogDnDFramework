@@ -35,7 +35,7 @@ const COMPONENT_KEYS = Object.freeze({
         'playerCharacter', 'npcRelationshipMax', 'npcRelationshipValues', 'npcRelationshipLog',
     ]),
     [MULTIHOG_COMPONENTS.SCHEDULER]: Object.freeze([
-        'routerLastRunChatLength', 'routerLastRunAt', 'mapUpdaterLastRunChatLength',
+        'routerLastRunChatLength', 'routerLastRunAt', 'routerCompletedPasses', 'mapUpdaterLastRunChatLength',
         'mapUpdaterLastRunAt', 'mapEvolutionLastFiredBySite', 'mapEvolutionTickScope',
         'mapEvolutionTickCount', 'mapEvolutionTickRandomize', 'mapEvolutionIntervalHoursBySite',
         'worldProgressionLocationLastAdvanced', 'worldProgressionLastFiredAtMinutes',

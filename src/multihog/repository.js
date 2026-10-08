@@ -1492,7 +1492,7 @@ export class MultihogRepository {
                         ? captureEvolutionLeaves(this, job.chat_id, componentWrites, loreWrite?.operations) : null;
                     let loreResult;
                     if (loreWrite) {
-                        if (!['lorebook-agent', 'world-progression', 'world-progression-recheck', 'map-updater', 'map-evolution'].includes(job.kind)
+                        if (!['lorebook-agent', 'lorebook-cleanup', 'world-progression', 'world-progression-recheck', 'map-updater', 'map-evolution'].includes(job.kind)
                             || !loreRepository || scopeWrite || !Number.isInteger(loreWrite.expectedScopeRevision)) {
                             throw new MultihogStateError('Invalid atomic job lore write.', 'INVALID_JOB_LORE_WRITE', 400);
                         }

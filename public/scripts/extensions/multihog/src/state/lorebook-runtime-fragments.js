@@ -12,7 +12,7 @@ import { getNpcRelationshipMax, relPctOfMax } from './relationship-math.js';
 function expandFragmentTemplate(template, values = {}) {
     let result = String(template || '');
     for (const [key, value] of Object.entries(values)) {
-        result = result.replaceAll(`{{${key}}}`, String(value ?? ''));
+        result = result.replaceAll(`{{${key}}}`, () => String(value ?? ''));
     }
     return result;
 }

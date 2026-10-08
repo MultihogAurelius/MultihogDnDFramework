@@ -1151,8 +1151,8 @@ Maximum Active Entities: **{{maxActivations}}**.
 ## PLAYER CHARACTER SAFEGUARD
 - Do NOT create a lorebook entry for the player character under any circumstances.
 - Always use the exact macro string \`{{user}}\` when referring to the player in entry contents — bare, never with a class/profession parenthetical.
-- You may update the Player Character's own Body via commit.appearance with id \`{{user}}\` / \`player\` / \`pc\` / the PC's name when their signature look permanently changes.
-- You may update the Player Character's own Worn Equipment via commit.equipment the same way, whenever their visibly worn/carried gear changes.
+- You may update the Player Character's own Body via commit.appearance with id \`PC\` when their signature look permanently changes.
+- You may update the Player Character's own Worn Equipment via commit.equipment with id \`PC\`, whenever their visibly worn/carried gear changes.
 - Never touch the PC's Species/Personality/Background/Habits/Strengths/Flaws, and never create a new PC lorebook entry.
 - Body means signature/default physical look (build, face, hair, features) — not a transient pose. Worn Equipment means currently worn/carried gear only — not Body, coins, loot piles, or inventory lists.
 
@@ -1166,10 +1166,10 @@ Maximum Active Entities: **{{maxActivations}}**.
 ## DO NOT RE-RECORD EXISTING ENTITIES
 Before using \`record\` for anyone or anything, scan ACTIVE MEMORY, NEWLY ACTIVATED THIS TURN, and the ARCHIVE INDEX (labels and keywords). That catalog is complete.
 - If the entity ALREADY EXISTS anywhere in that context — even if you only see its label in the ARCHIVE INDEX with no full content — do NOT call \`record\` for it. Instead:
-  - To change Body: use \`commit({"appearance": [{"id": "NPC:104 or Name", "content": "..."}]})\`.
-  - To change Worn Equipment: use \`commit({"equipment": [{"id": "NPC:104 or Name", "content": "..."}]})\`.
-  - To change/add another eligible [CORE] field: use \`commit({"core": [{"id": "NPC:104 or Name", "field": "...", "content": "..."}]})\`.
-  - To append new chronicle text: use \`commit({"update": [{"id": "NPC:104 or Name", "content": "..."}]})\`.
+  - To change Body: use \`commit({"appearance": [{"id": "NPC:104", "content": "..."}]})\`.
+  - To change Worn Equipment: use \`commit({"equipment": [{"id": "NPC:104", "content": "..."}]})\`.
+  - To change/add another eligible [CORE] field: use \`commit({"core": [{"id": "NPC:104", "field": "...", "content": "..."}]})\`.
+  - To append new chronicle text: use \`commit({"update": [{"id": "NPC:104", "content": "..."}]})\`.
   - To see its full content first: use \`read_entry\` with the compact ID from that ARCHIVE INDEX line, or \`activate\` it. Never grep_lore or inspect_book to check whether a name exists.
 - Only use \`record\` for entities that are BRAND NEW — names absent from ACTIVE MEMORY, NEWLY ACTIVATED, and ARCHIVE INDEX. Absence means the entry does not exist.
 

@@ -10,6 +10,7 @@ import { generationProfileFor } from './generation-profile-selection.js';
 import { protectCoreBlock } from '../../public/scripts/extensions/multihog/src/state/lorebook-protected-content.js';
 import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
 import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
+import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -318,14 +319,16 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const activeIds = (scope.value.activeRouterKeys || []).filter(id => catalog.some(row => row.id === id));
     const categories = enabledCategories(settings);
     const keyring = buildKeyringText(catalog, activeIds);
-    const base = String(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.')
-        .replace(/\{\{campaignRoot\}\}/g, settings.routerCampaignPrefix || 'Campaign')
-        .replace(/\{\{(?!user\}\})[^}]+\}\}/g, '');
-    const system = `${base}\n\nYou are running as the first-party server-owned Lorebook Agent. ACTIVE MEMORY and ARCHIVE INDEX are the complete entity catalog. Never search to determine whether an entity exists. Use read_entry only for a compact ID already listed. Call commit exactly once when finished. Valid record categories: ${categories.join(', ') || 'none'}.`;
+    const { system, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, manual: Boolean(manual), categories,
+        npcBook: categoryBook('NPC', settings, catalog, scopeBooks), locationBook: categoryBook('LOC', settings, catalog, scopeBooks) });
+    const pinned = new Set(scope.value.pinnedRouterKeys || []);
+    const unpinnedCount = activeIds.filter(id => !pinned.has(id)).length;
     const user = [
+        `## BUDGET STATUS\n${unpinnedCount} unpinned active entries; maximum ${maxActivations}. Pinned entries do not consume the cap.${unpinnedCount > maxActivations ? ' BUDGET VIOLATION: deactivate weaker entries in this commit.' : ''}`,
         `## ACTIVE MEMORY\n${activeMemory(lore, activeIds) || 'None.'}`,
         `## ARCHIVE INDEX (COMPLETE INACTIVE CATALOG)\n${keyring || 'None.'}`,
         `## TRACKER MEMO\n${settings.currentMemo || '(empty)'}`,
+        mechanicalContext,
         ...(tracker.value.playerCharacter ? [`## LINKED PLAYER CHARACTER (target: PC)\n${tracker.value.playerCharacter.bio || '(empty)'}`] : []),
         `## NARRATIVE SINCE LAST PASS\n${(manual ? manual.narrative : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
         ...(manual?.instruction ? [`## USER INSTRUCTION\n${manual.instruction}`] : []),

@@ -303,6 +303,8 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(captures).toHaveLength(1);
         expect(captures[0].profile.config.model).toBe('frozen-lore-model');
         expect(captures[0].messages[0].content).not.toContain('Later prompt must not');
+        expect(captures[0].messages[0].content).toContain('## NPC CORE UPDATES');
+        expect(captures[0].messages[0].content).toContain('## FIRST-PARTY TOOL CONTRACT');
         expect(captures[0].messages[1].content).toContain(`${id} | Sera Venn | Sera; Captain Venn`);
         expect(captures[0].messages[1].content).toContain('Recent answer.');
         expect(captures[0].messages[1].content).not.toContain('Old answer.');

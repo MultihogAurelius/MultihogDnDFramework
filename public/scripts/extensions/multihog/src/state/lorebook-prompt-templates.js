@@ -53,7 +53,7 @@ export function resetLorebookPromptTemplates(settings, scope = 'all', defaults =
 export function expandLorebookPromptTemplate(template, values = {}) {
     let result = String(template || '');
     for (const [key, value] of Object.entries(values)) {
-        result = result.replaceAll(`{{${key}}}`, String(value ?? ''));
+        result = result.replaceAll(`{{${key}}}`, () => String(value ?? ''));
     }
     return result;
 }

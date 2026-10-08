@@ -1,0 +1,49 @@
+import { expandLorebookPromptTemplate } from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
+import { adjustPromptTimestamps, extractPartyBlock } from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
+import { resolveAutoPassRestriction, resolveCombatProfileGuidance, resolveExistingNpcNudge, resolveRelSection }
+    from '../../public/scripts/extensions/multihog/src/state/lorebook-runtime-fragments.js';
+import { eligibleLorebookCoreFields } from './lorebook-core-updates.js';
+
+/** Compose from the queued configuration and inspected campaign, never the visible browser chat. */
+export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook }) {
+    const memo = String(settings.currentMemo || '');
+    const combat = memo.match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i)?.[0] || '';
+    const party = extractPartyBlock(memo) || '';
+    const fields = eligibleLorebookCoreFields(settings, manual).join(', ');
+    const categoryInstructions = [
+        ...Object.values(settings.routerModules || {}), ...(settings.routerCustomTags || []),
+    ].filter(module => module?.enabled !== false && categories.includes(String(module?.tag || '').toUpperCase()))
+        .map(module => `- ${String(module.tag).toUpperCase()}: ${module.instruction || ''}`).join('\n');
+    const values = {
+        campaignRoot: settings.routerCampaignPrefix || 'Campaign',
+        campaignNpcBook: npcBook,
+        campaignLocBook: locationBook,
+        maxActivations: Math.max(1, Number(settings.routerMaxActivations) || 12),
+        eligibleCoreFields: fields,
+        autoPassRestriction: resolveAutoPassRestriction(settings, manual, fields),
+        existingNpcNudge: resolveExistingNpcNudge(settings),
+        fieldInstructions: categoryInstructions,
+        combatProfileGuidance: resolveCombatProfileGuidance(settings, Boolean(combat || party), 'agent'),
+        relSection: resolveRelSection(settings, 'agent'),
+        pcAppearanceGuidance: 'The linked player card uses only id "PC" for appearance/equipment. Never create a PC lore entry.',
+    };
+    const expand = template => adjustPromptTimestamps(expandLorebookPromptTemplate(template, values), settings);
+    const system = [
+        expand(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.'),
+        expand(settings.routerAgentSharedContextTemplate || ''),
+        `## FIRST-PARTY TOOL CONTRACT (authoritative if a customized template uses older tool syntax)
+ACTIVE MEMORY and ARCHIVE INDEX together are the complete entity catalog. Never search to establish existence.
+Use only immutable compact IDs from that catalog for existing entries; names and aliases are not tool IDs.
+The linked player card accepts exactly "PC" for appearance/equipment, never a name or macro.
+Initial relationship rel items address a record in this same commit: "$record:0", "$record:1", etc. Never use an existing NPC ID here.
+Generic rewrite/consolidation cannot change CORE or MAP; use explicit eligible core-field tools instead.
+Call commit exactly once when finished, as the sole action of its round. Empty commit {} is a valid no-change result.
+Native tools are preferred. Text-only output must use Action: toolname({"arg":"value"}).
+## AVAILABLE RECORD CATEGORIES
+${categories.join(', ') || 'None. Do not create entries.'}`,
+    ].filter(Boolean).join('\n\n');
+    return { system, mechanicalContext: [
+        combat && `## ACTIVE COMBAT STATE\n${combat}`,
+        party && `## PARTY MECHANICAL STATE\n${party}`,
+    ].filter(Boolean).join('\n\n'), maxActivations: values.maxActivations };
+}

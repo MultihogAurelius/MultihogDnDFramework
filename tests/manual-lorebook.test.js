@@ -9,6 +9,8 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { executeLorebookAgentJob } from '../src/multihog/lorebook-agent-executor.js';
+import { maintainRecoveryBases } from '../src/app-state/backup.js';
+import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
 describe('durable manual Lorebook Agent foundation', () => {
     let directories, app, chats, lore, state, chat, profile, id;
@@ -144,5 +146,26 @@ describe('durable manual Lorebook Agent foundation', () => {
         await executeLorebookAgentJob(args);
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(id);
+    });
+
+    test('corrupted-primary recovery retains the acknowledged manual job, lore history and receipt', async () => {
+        await maintainRecoveryBases(chats);
+        const input = request({ mode: 'direct', instruction: 'Record the alliance.', lookback: 1 });
+        const queued = chats.queueLorebookTask(input);
+        await worker().waitForIdle();
+        const expected = lore.readEntries([id])[0];
+        const scope = lore.getScopeState(chat.chatId);
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable manual lore database');
+        recoverUserStateDatabase(directories); open();
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.queueLorebookTask(input).runId).toBe(queued.runId);
+        expect(lore.readEntries([id])[0]).toEqual(expected);
+        expect(lore.getScopeState(chat.chatId)).toEqual(scope);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.routerLastRunChatLength).toBe(4);
+        expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        expect(lore.verifySearchIndex()).toBe(true);
     });
 });

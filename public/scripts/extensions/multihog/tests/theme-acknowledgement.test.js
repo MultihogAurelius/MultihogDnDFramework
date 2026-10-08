@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 const services = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn(), send: vi.fn(), apply: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: services.read, commitGlobalValues: services.commit }));
-vi.mock('../llm-client.js', () => ({ sendStateRequest: services.send }));
+vi.mock('../../../multihog/theme-generation-client.js', () => ({ generateTrackerTheme: services.send }));
 vi.mock('../src/ui/panel/panel-appearance.js', () => ({ applyTrackerThemeToDom: services.apply }));
 
 const keys = ['bg', 'blur', 'border', 'text', 'text-muted', 'font', 'font-mono', 'accent', 'accent-dim',
@@ -21,7 +21,7 @@ describe('acknowledged theme actions', () => {
             value = { ...value, ...structuredClone(values) }; revision++;
             return { revision, value: structuredClone(values) };
         });
-        services.send.mockResolvedValue(JSON.stringify(theme));
+        services.send.mockResolvedValue(theme);
         fields = new Map([
             ['rpg_tracker_theme_prompt', { value: 'An ocean theme' }],
             ['rpg_tracker_theme_generate', { disabled: false }],
@@ -57,7 +57,7 @@ describe('acknowledged theme actions', () => {
         services.send.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
         const pending = module.openThemeWizard();
         revision++;
-        finish(JSON.stringify(theme)); await pending;
+        finish(theme); await pending;
         expect(value.customTheme).toBeNull();
         expect(services.apply).not.toHaveBeenCalled();
         expect(globalThis.toastr.success).not.toHaveBeenCalled();
@@ -104,5 +104,8 @@ describe('acknowledged theme actions', () => {
         expect(source).not.toContain('saveGlobalFields(');
         expect(source).not.toContain('runtime-bridge.js');
         expect(source).not.toContain('persistThemeFields');
+        expect(source).not.toContain('sendStateRequest');
+        expect(source).not.toContain('JSON.parse');
+        expect(source).not.toContain('systemPrompt');
     });
 });

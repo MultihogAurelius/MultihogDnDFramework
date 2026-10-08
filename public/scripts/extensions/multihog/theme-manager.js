@@ -1,4 +1,4 @@
-import { sendStateRequest } from './llm-client.js';
+import { generateTrackerTheme } from '../../multihog/theme-generation-client.js';
 import { applyTrackerThemeToDom } from './src/ui/panel/panel-appearance.js';
 import { commitGlobalValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { createBarColorController } from './src/features/bar-color-controller.js';
@@ -53,36 +53,9 @@ export function applyCustomTheme(vars) {
     tag.textContent = css;
 }
 
-export async function openThemeWizard(isIteration = false) {
+export async function openThemeWizard(isIteration = false, { headers } = {}) {
     const view = readThemeSettings();
     const settings = view.value;
-
-    const systemPrompt = `You are a CSS theme designer for a dark-UI RPG tracker panel.
-The user will describe a visual theme in plain language. You must output ONLY a valid JSON object with these exact keys and CSS values:
-
-{
-  "--rt-custom-bg": "<CSS background value, usually rgba()>",
-  "--rt-custom-blur": "<blur() value, e.g. blur(12px)>",
-  "--rt-custom-border": "<full CSS border, e.g. 1px solid #rrggbb>",
-  "--rt-custom-text": "<primary text color, hex or rgba>",
-  "--rt-custom-text-muted": "<secondary/dimmed text color>",
-  "--rt-custom-font": "<font-family stack>",
-  "--rt-custom-font-mono": "<monospace font-family stack>",
-  "--rt-custom-accent": "<main accent/highlight color>",
-  "--rt-custom-accent-dim": "<accent color at ~40% opacity, rgba()>",
-  "--rt-custom-accent-bg": "<accent color at ~10-15% opacity, rgba()>",
-  "--rt-custom-card-border": "<full CSS border for inner cards>",
-  "--rt-custom-shadow": "<box-shadow value>",
-  "--rt-custom-header-bg": "<header background, usually semi-transparent>",
-  "--rt-custom-card-bg": "<card body background, semi-transparent>",
-  "--rt-custom-card-header": "<card header background, semi-transparent>"
-}
-
-Rules:
-- Output ONLY the JSON object. No markdown, no code fences, no explanation.
-- All colors must be valid CSS. Prefer rgba() for backgrounds (allow transparency).
-- Make the theme visually coherent and beautiful. Lean into the user's description creatively.
-- Ensure text colors have sufficient contrast against the background for readability.`;
 
     const statusEl = document.getElementById('rpg_tracker_theme_wizard_status');
     const generateBtn = /** @type {HTMLButtonElement|null} */ (document.getElementById('rpg_tracker_theme_generate'));
@@ -101,52 +74,15 @@ Rules:
         return;
     }
 
-    const iterationContext = (isIteration && settings.customTheme)
-        ? `\n\nCURRENT THEME STATE (JSON):\n${JSON.stringify(settings.customTheme, null, 2)}\n\nUser wants to CHANGE this theme as follows: ${promptText}`
-        : `\n\nUser description: ${promptText}`;
-
     if (generateBtn) generateBtn.disabled = true;
     if (iterateBtn) iterateBtn.disabled = true;
     setStatus(isIteration ? '⚡ Refining theme.' : '⚡ Generating theme.');
 
-    let raw = '';
-    try {
-        raw = await sendStateRequest(settings, systemPrompt, iterationContext, null, { callerId: 'theme-wizard', scope: 'global' });
-    } catch (err) {
-        setStatus(`❌ Request failed: ${err.message}`, true);
-        if (generateBtn) generateBtn.disabled = false;
-        if (iterateBtn) iterateBtn.disabled = false;
-        return;
-    }
-
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-        setStatus('❌ AI did not return valid JSON. Try a different prompt or model.', true);
-        if (generateBtn) generateBtn.disabled = false;
-        if (iterateBtn) iterateBtn.disabled = false;
-        return;
-    }
-
     let vars;
     try {
-        vars = JSON.parse(jsonMatch[0]);
-    } catch (e) {
-        setStatus('❌ Failed to parse AI response as JSON.', true);
-        if (generateBtn) generateBtn.disabled = false;
-        if (iterateBtn) iterateBtn.disabled = false;
-        return;
-    }
-
-    const expected = [
-        '--rt-custom-bg', '--rt-custom-blur', '--rt-custom-border',
-        '--rt-custom-text', '--rt-custom-text-muted', '--rt-custom-font',
-        '--rt-custom-font-mono', '--rt-custom-accent', '--rt-custom-accent-dim',
-        '--rt-custom-accent-bg', '--rt-custom-card-border', '--rt-custom-shadow',
-        '--rt-custom-header-bg', '--rt-custom-card-bg', '--rt-custom-card-header',
-    ];
-    const missing = expected.filter(k => !vars[k]);
-    if (missing.length > 3) {
-        setStatus(`❌ AI response is missing too many theme keys: ${missing.join(', ')}`, true);
+        vars = await generateTrackerTheme({ description: promptText, iterate: isIteration, view, headers });
+    } catch (error) {
+        setStatus(`❌ Request failed: ${error.message}`, true);
         if (generateBtn) generateBtn.disabled = false;
         if (iterateBtn) iterateBtn.disabled = false;
         return;

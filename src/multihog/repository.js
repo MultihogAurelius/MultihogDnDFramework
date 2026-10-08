@@ -24,6 +24,7 @@ import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
+import { buildThemeGenerationPayload, validateThemeIntent } from './theme-generation.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
 import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
@@ -898,6 +899,8 @@ export class MultihogRepository {
         messages,
         tools = [],
         policy = {},
+        intent,
+        expectedGlobalRevision,
         mutationId,
     }) {
         const cleanCallerId = String(callerId || '').trim();
@@ -912,16 +915,28 @@ export class MultihogRepository {
                 'INVALID_UTILITY_REQUEST', 400);
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
-        validateUtilityPayload(messages, tools, policy);
+        if (intent !== undefined) {
+            validateThemeIntent(intent);
+            if (scope !== GLOBAL_SCOPE || cleanCallerId !== 'theme-wizard' || cleanPurpose !== 'Theme Wizard'
+                || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
+                || messages !== undefined || !Array.isArray(tools) || tools.length
+                || !policy || typeof policy !== 'object' || Array.isArray(policy) || Object.keys(policy).length) {
+                throw new MultihogStateError('Theme jobs require an inspected global revision and server-owned prompt policy.', 'INVALID_THEME_INTENT', 400);
+            }
+        } else {
+            if (cleanCallerId === 'theme-wizard') throw new MultihogStateError('Theme Wizard requires a server-owned intent.', 'INVALID_THEME_INTENT', 400);
+            validateUtilityPayload(messages, tools, policy);
+        }
         const now = Date.now();
         return commitGenerationMutation(this, {
             mutationId,
             request: {
                 action: 'utility.queue', callerId: cleanCallerId, purpose: cleanPurpose, scope,
                 chatId: cleanChatId, expectedChatRevision, profileId: cleanProfileId,
-                expectedProfileRevision, messages, tools, policy,
+                expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision,
             },
             apply: () => {
+                let payload = { messages, tools, policy };
                 const profile = this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?')
                     .get(cleanProfileId);
                 if (!profile) {
@@ -948,6 +963,11 @@ export class MultihogRepository {
                         WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`)
                         .get()?.revision || 0);
                     inputRevisions.globalConfig = globalRevision;
+                    if (intent !== undefined) {
+                        if (globalRevision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, globalRevision);
+                        payload = buildThemeGenerationPayload(intent, this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
+                        validateUtilityPayload(payload.messages, payload.tools, payload.policy);
+                    }
                 }
                 const profileSnapshot = profileRow(profile);
                 const runId = crypto.randomUUID();
@@ -958,8 +978,8 @@ export class MultihogRepository {
                 ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`)
                     .run(runId, cleanCallerId, cleanPurpose, scope,
                         scope === GLOBAL_SCOPE ? GLOBAL_SCOPE_ID : cleanChatId, cleanChatId,
-                        profile.id, Number(profile.revision), serialize(profileSnapshot), serialize(messages),
-                        serialize(tools), serialize(policy), serialize(inputRevisions), mutationId, now, now);
+                        profile.id, Number(profile.revision), serialize(profileSnapshot), serialize(payload.messages),
+                        serialize(payload.tools), serialize(payload.policy), serialize(inputRevisions), mutationId, now, now);
                 this.#pruneUtilityRunsWithinTransaction(now);
                 return { runId, status: 'queued', callerId: cleanCallerId, purpose: cleanPurpose,
                     scope, scopeId: scope === GLOBAL_SCOPE ? GLOBAL_SCOPE_ID : cleanChatId,

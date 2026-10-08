@@ -5491,14 +5491,14 @@ export const multihogReady = (async function init() {
 
         // Theme Wizard buttons
         document.getElementById('rpg_tracker_theme_generate')?.addEventListener('click', () => {
-            openThemeWizard(false);
+            void openThemeWizard(false, { headers: getRequestHeaders() });
         });
         document.getElementById('rpg_tracker_theme_iterate')?.addEventListener('click', () => {
             if (!readThemeSettings().value.customTheme) {
                 toastr['info']('No custom theme to iterate on. Generating a new one instead.', 'Theme Wizard');
-                openThemeWizard(false);
+                void openThemeWizard(false, { headers: getRequestHeaders() });
             } else {
-                openThemeWizard(true);
+                void openThemeWizard(true, { headers: getRequestHeaders() });
             }
         });
 

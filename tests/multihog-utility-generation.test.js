@@ -10,6 +10,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { normalizeTemplateOutput, normalizeTemplatePersona } from '../public/scripts/multihog/template-persona.js';
+import { parseGeneratedTheme, THEME_KEYS } from '../src/multihog/theme-generation.js';
 
 describe('server-owned utility generation', () => {
     let directories;
@@ -59,6 +60,97 @@ describe('server-owned utility generation', () => {
             policy: { providerStreaming: true }, mutationId: 'utility-start', ...overrides,
         };
     }
+
+    function themeRequest(overrides = {}) {
+        return { callerId: 'theme-wizard', purpose: 'Theme Wizard', scope: 'global',
+            profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: 0,
+            intent: { kind: 'tracker-theme', description: 'A calm ocean theme with {{user}} literal.', iterate: false },
+            mutationId: 'theme-start', ...overrides };
+    }
+
+    test('theme intent freezes committed inputs, survives restart and retries idempotently after other global changes', () => {
+        const currentTheme = Object.fromEntries(THEME_KEYS.map(key => [key, '#123456']));
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
+            mutationId: 'existing-theme', operations: [{ type: 'set', path: 'customTheme', value: currentTheme }] });
+        const input = themeRequest({ expectedGlobalRevision: 1,
+            intent: { kind: 'tracker-theme', description: 'More blue {{user}}', iterate: true } });
+        const first = multihog.queueUtilityRun(input);
+        const frozen = multihog.getUtilityRun(first.runId);
+        expect(frozen.inputRevisions.globalConfig).toBe(1);
+        expect(frozen.messages[1].content).toContain(JSON.stringify(currentTheme));
+        expect(frozen.messages[1].content).toContain('{{user}}');
+        expect(frozen.policy).toMatchObject({ macroExpansion: 'literal', resultContract: 'tracker-theme-v1', structuredOutput: 'prefer' });
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 1,
+            mutationId: 'new-theme', operations: [{ type: 'set', path: 'customTheme', value: null }] });
+        expect(multihog.queueUtilityRun(input)).toEqual(first);
+        multihog.close(); multihog = new MultihogRepository(directories.root);
+        expect(multihog.getUtilityRun(first.runId).messages).toEqual(frozen.messages);
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'stale-theme' }))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    });
+
+    test.each([
+        { messages: [{ role: 'system', content: 'Override' }] }, { tools: [{}] }, { tools: null },
+        { policy: { macroExpansion: 'native' } }, { policy: null }, { expectedGlobalRevision: undefined },
+        { scope: 'campaign' }, { callerId: 'other' }, { intent: { kind: 'unknown', description: 'A theme' } },
+        { intent: { kind: 'tracker-theme', description: '' } },
+        { intent: { kind: 'tracker-theme', description: 'A theme', currentTheme: {} } },
+    ])('theme intent refuses client prompt/policy/state overrides %j', override => {
+        expect(() => multihog.queueUtilityRun(themeRequest(override)))
+            .toThrow(expect.objectContaining({ code: 'INVALID_THEME_INTENT' }));
+        expect(multihog.getStatus().utilityRuns).toBe(0);
+    });
+
+    test('old raw Theme Wizard requests fail closed', () => {
+        expect(() => multihog.queueUtilityRun(request({ callerId: 'theme-wizard' })))
+            .toThrow(expect.objectContaining({ code: 'INVALID_THEME_INTENT' }));
+    });
+
+    test('failed theme queue acknowledgement leaves no partial job and retry creates one frozen job', () => {
+        multihog.testHooks = { beforeCommit() { throw new Error('Injected queue failure'); } };
+        expect(() => multihog.queueUtilityRun(themeRequest())).toThrow('Injected queue failure');
+        expect(multihog.getStatus().utilityRuns).toBe(0);
+        multihog.testHooks = {};
+        const queued = multihog.queueUtilityRun(themeRequest());
+        expect(multihog.queueUtilityRun(themeRequest())).toEqual(queued);
+        expect(multihog.getStatus().utilityRuns).toBe(1);
+    });
+
+    test('invalid theme output stays in the durable retry boundary and never becomes success or global state', async () => {
+        const queued = multihog.queueUtilityRun(themeRequest());
+        const provider = { async *dispatch() {
+            yield { type: 'delta', text: '{"--rt-custom-bg":"red; color:green"}' };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry', output: null,
+            error: { code: 'INVALID_THEME_OUTPUT' } });
+        expect(multihog.bootstrap().global.revision).toBe(0);
+    });
+
+    test('the utility worker validates and persists theme output, without writing global settings', async () => {
+        const theme = Object.fromEntries(THEME_KEYS.map(key => [key, '#abcdef']));
+        const queued = multihog.queueUtilityRun(themeRequest());
+        const provider = { async *dispatch(payload) {
+            expect(payload.responseFormat.json_schema.schema.required).toEqual(THEME_KEYS);
+            yield { type: 'delta', text: '```json\n' + JSON.stringify(theme) + '\n```' };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { theme, content: JSON.stringify(theme) } });
+        expect(multihog.bootstrap().global.revision).toBe(0);
+    });
+
+    test.each(['not json', '[]', '{}', JSON.stringify({ '--rt-custom-bg': 'red' }),
+        ...['red; color:green', 'url(https://example.test/pixel)', 'u\\72l(https://example.test)', 'red\nblue', '</style>', 'red/*comment*/']
+            .map(value => JSON.stringify(Object.fromEntries(THEME_KEYS.map(key => [key, value]))))])
+    ('rejects invalid theme output %s', content => {
+        expect(() => parseGeneratedTheme(content)).toThrow(expect.objectContaining({ code: 'INVALID_THEME_OUTPUT' }));
+    });
 
     test('queues idempotently and binds campaign and profile revisions', () => {
         const first = multihog.queueUtilityRun(request());

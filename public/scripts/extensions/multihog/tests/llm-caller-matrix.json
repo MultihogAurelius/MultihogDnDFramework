@@ -407,20 +407,6 @@
       "scope": "campaign"
     },
     {
-      "id": "theme-wizard",
-      "feature": "Theme wizard",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "openThemeWizard",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(settings, systemPrompt, iterationContext, null, { callerId: 'theme-wizard', scope: 'global' })",
-      "promptType": "theme-json",
-      "streaming": "off",
-      "structuredOutput": "prompt-json",
-      "cancellation": "none",
-      "connectionSettings": "tracker-settings",
-      "scope": "global"
-    },
-    {
       "id": "ui-custom-module-ai",
       "feature": "Custom module AI editor",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",

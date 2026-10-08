@@ -9,6 +9,7 @@ import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from
 import { generationProfileFor } from './generation-profile-selection.js';
 import { protectCoreBlock } from '../../public/scripts/extensions/multihog/src/state/lorebook-protected-content.js';
 import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
+import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -103,6 +104,11 @@ function toolDefinitions(categories, settings, manual) {
                         properties: { id: { type: 'string', description: 'Scoped NPC compact ID. Not PC.' },
                             field: { type: 'string', enum: eligibleLorebookCoreFields(settings, manual) }, content: { type: 'string' } },
                         required: ['id', 'field', 'content'], additionalProperties: false } },
+                    ...(settings.npcRelationshipBars ? { rel: { type: 'array',
+                        description: 'INITIAL values only for NPCs created by record in this same commit. id must be $record:0 for the first record, $record:1 for the second, etc. Never award ongoing changes here.',
+                        items: { type: 'object', properties: { id: { type: 'string', pattern: '^\\$record:(0|[1-9][0-9]*)$' },
+                            field: { type: 'string', enum: ['friendship', 'affection'] }, delta: { type: 'integer', minimum: -10000, maximum: 10000 } },
+                        required: ['id', 'field', 'delta'], additionalProperties: false } } } : {}),
                 },
             },
         },
@@ -154,6 +160,7 @@ function validateCommit(args) {
         rewrite: ['id', 'content'], rename: ['id', 'label', 'keys'],
         consolidate: ['targets', 'survivor', 'content'],
         appearance: ['id', 'content'], equipment: ['id', 'content'], core: ['id', 'field', 'content'],
+        rel: ['id', 'field', 'delta'],
         activate: null, deactivate: null, delete_ids: null,
     };
     const invalid = () => { throw new MultihogStateError('Lorebook Agent returned an unsupported or malformed commit.',
@@ -174,10 +181,13 @@ function validateCommit(args) {
                 if (field === 'keys' || field === 'targets') {
                     if (!Array.isArray(value) || value.length > (field === 'keys' ? 6 : 1000)
                         || value.some(text => typeof text !== 'string' || !text.trim())) invalid();
+                } else if (key === 'rel' && field === 'delta') {
+                    if (!Number.isSafeInteger(value)) invalid();
                 } else if (typeof value !== 'string') invalid();
             }
             const required = key === 'record' ? ['label', 'category', 'content']
                 : key === 'consolidate' ? ['survivor', 'content', 'targets']
+                    : key === 'rel' ? ['id', 'field', 'delta']
                     : key === 'core' ? ['id', 'field', 'content']
                     : key === 'rename' ? ['id'] : ['id', 'content'];
             if (required.some(field => !Object.hasOwn(item, field))
@@ -233,6 +243,9 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     }
 
     const core = prepareLorebookCoreUpdates({ lore, catalog, args, settings, operations, tracker, manual });
+    const relationships = prepareInitialNpcRelationships(args, settings);
+    core.trackerOperations.push(...relationships.operations);
+    core.initializedRelationshipCount = relationships.initializedCount;
     operations.push(...core.loreOperations);
 
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
@@ -345,7 +358,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                     loreRepository: lore, loreWrite: prepared.loreWrite,
                     componentWrites: [watermarkWrite(scheduler, messages), ...(prepared.core.trackerOperations.length
                         ? [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: tracker.revision, operations: prepared.core.trackerOperations }] : [])],
-                    output: { affectedCoreIds: prepared.core.affectedCoreIds, trackerChanged: prepared.core.trackerOperations.length > 0 },
+                    output: { affectedCoreIds: prepared.core.affectedCoreIds, trackerChanged: prepared.core.trackerOperations.length > 0,
+                        initializedRelationshipCount: prepared.core.initializedRelationshipCount },
                 });
             }
             let observation;

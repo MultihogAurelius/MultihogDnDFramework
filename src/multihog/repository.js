@@ -26,6 +26,7 @@ import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { buildThemeGenerationPayload, validateThemeIntent } from './theme-generation.js';
 import { pruneVariantEffectData } from './effect-retention.js';
+import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
 import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
 import { captureTrackerMaps, historyChecksum, historyRows, readHistoryBlob, recordTrackerHistory, replaceHistoryRows,
@@ -1548,7 +1549,7 @@ export class MultihogRepository {
                             { action: 'scope.keyword-activation', scopeId, scopeRevision }, now, effectTarget);
                     }
                     const componentRevisions = {};
-                    for (const write of componentWrites) {
+                    for (const write of resolveCreatedRelationshipWrites(componentWrites, loreResult, job.kind)) {
                         // Neither chat targets nor variant ownership come from the caller's write envelope.
                         const result = this.#applyComponentWrite({
                             scope: CAMPAIGN_SCOPE, scopeId: job.chat_id, component: write?.component,
@@ -1566,6 +1567,7 @@ export class MultihogRepository {
                     const committedOutput = componentWrites.length || scopeWrite || loreWrite ? { ...output,
                         ...(evolutionBefore ? { evolutionUndoAvailable, evolutionHistoryId: evolutionUndoAvailable ? evolutionHistoryId : null } : {}),
                         ...(loreResult ? { changed: loreResult.affectedIds.length > 0, affectedIds: loreResult.affectedIds,
+                            created: loreResult.created, revisions: loreResult.revisions,
                             undoAvailable: loreResult.undoAvailable, projection: loreResult.projection } : {}),
                         ...(componentWrites.length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,

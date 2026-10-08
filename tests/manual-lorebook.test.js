@@ -181,6 +181,112 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
+    test('new NPC relationships are allocated, clamped and acknowledged under actual compact IDs', async () => {
+        field('campaign-config', 'npcRelationshipBars', true);
+        const { result, queued } = await executeManualAction({
+            record: [{ category: 'NPC', label: 'Mira', keys: ['Mira'], content: '[CORE]\nBody: River pilot.\n[/CORE]' },
+                { category: 'NPC', label: 'Bren', keys: ['Bren'], content: 'Mira’s rival.' }],
+            rel: [{ id: '$record:0', field: 'friendship', delta: 999 }, { id: '$record:0', field: 'affection', delta: -15 },
+                { id: '$record:1', field: 'friendship', delta: -30 }],
+        });
+        const output = result.jobs[0].output;
+        expect(output.initializedRelationshipCount).toBe(2);
+        expect(output.created).toHaveLength(2);
+        const ids = output.created.map(item => item.id);
+        expect(ids.every(id => /^NPC:[1-9]\d*$/.test(id))).toBe(true);
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(tracker.npcRelationshipValues[ids[0]]).toEqual({ friendship: 150, affection: -15 });
+        expect(tracker.npcRelationshipValues[ids[1]]).toEqual({ friendship: -30, affection: 0 });
+        expect(tracker.npcRelationshipValues[id]).toBeUndefined();
+        expect(tracker.npcRelationshipLog[ids[0]]).toHaveLength(2);
+        expect(tracker.npcRelationshipLog[ids[0]][0].source).toBe('lorebook_initial');
+        expect(JSON.stringify(tracker)).not.toContain('$created:');
+        expect(JSON.stringify(tracker)).not.toContain('$record:');
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toEqual(expect.arrayContaining(ids));
+        close(); open();
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value).toEqual(tracker);
+        expect(state.getGenerationRun(queued.runId).jobs[0].output.created).toEqual(output.created);
+        expect(chats.queueLorebookTask(request()).runId).toBe(queued.runId);
+    });
+
+    test.each([
+        { id: 'NPC:1', field: 'friendship', delta: 5 }, { id: '$record:1', field: 'friendship', delta: 5 },
+        { id: '$record:0', field: 'unknown', delta: 5 }, { id: '$record:0', field: 'friendship', delta: 1.5 },
+        { id: '$record:0', field: 'friendship', delta: 10001 },
+    ])('invalid initial relationship rolls back new NPC creation %#', async rel => {
+        field('campaign-config', 'npcRelationshipBars', true);
+        const before = lore.catalog({ scopeId: chat.chatId });
+        await expect(executeManualAction({ record: [{ category: 'NPC', label: 'Must not exist', content: 'New NPC' }], rel: [rel] }))
+            .rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual(before);
+    });
+
+    test('relationship initialization is refused when disabled', async () => {
+        const action = { record: [{ category: 'NPC', label: 'Must not exist', content: 'New NPC' }],
+            rel: [{ id: '$record:0', field: 'friendship', delta: 5 }] };
+        field('campaign-config', 'npcRelationshipBars', false);
+        await expect(executeManualAction(action)).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+    });
+
+    test.each(['duplicate', 'not-npc'])('relationship initialization refuses %s targets atomically', async reason => {
+        field('campaign-config', 'npcRelationshipBars', true);
+        const rel = { id: '$record:0', field: 'friendship', delta: 5 };
+        await expect(executeManualAction({ record: [{ category: reason === 'not-npc' ? 'LOC' : 'NPC',
+            label: 'Must not exist', content: 'Temporary fixture.' }], rel: reason === 'duplicate' ? [rel, rel] : [rel] }))
+            .rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+    });
+
+    test('a concurrent tracker edit rejects new NPC creation and its starting relationship together', async () => {
+        field('campaign-config', 'npcRelationshipBars', true);
+        await expect(executeManualAction({ record: [{ category: 'NPC', label: 'Must not exist', content: 'Temporary fixture.' }],
+            rel: [{ id: '$record:0', field: 'friendship', delta: 5 }] },
+        () => field('tracker', 'npcRelationshipValues', { [id]: { friendship: 42, affection: 0 } })))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.npcRelationshipValues[id].friendship).toBe(42);
+    });
+
+    test('corruption recovery preserves actual relationship IDs and never installs temporary references', async () => {
+        field('campaign-config', 'npcRelationshipBars', true);
+        await maintainRecoveryBases(chats);
+        const { queued } = await executeManualAction({ record: [{ category: 'NPC', label: 'Mira', content: 'River pilot.' }],
+            rel: [{ id: '$record:0', field: 'friendship', delta: 25 }] });
+        const expected = state.getComponent('campaign', chat.chatId, 'tracker');
+        const newId = state.getGenerationRun(queued.runId).jobs[0].output.created[0].id;
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable relationship database');
+        recoverUserStateDatabase(directories); open();
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.queueLorebookTask(request()).runId).toBe(queued.runId);
+        expect(lore.readEntries([newId])[0].entry.comment).toBe('Mira');
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(expected);
+        expect(expected.value.npcRelationshipValues[newId].friendship).toBe(25);
+        expect(JSON.stringify(expected.value)).not.toContain('$created:');
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
+
+    test('a failed atomic new-NPC commit leaves neither lore nor relationship state', async () => {
+        field('campaign-config', 'npcRelationshipBars', true);
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const queued = chats.queueLorebookTask(request());
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const args = { repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: coreProvider({ record: [{ category: 'NPC', label: 'Mira', content: 'River pilot.' }],
+                rel: [{ id: '$record:0', field: 'friendship', delta: 20 }] }) };
+        state.testHooks.beforeCommit = () => { throw new Error('Atomic creation failure'); };
+        await expect(executeLorebookAgentJob(args)).rejects.toThrow('Atomic creation failure');
+        delete state.testHooks.beforeCommit;
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+        await executeLorebookAgentJob(args);
+        const result = state.getGenerationRun(queued.runId);
+        expect(result.status).toBe('finalized');
+        const newId = result.jobs[0].output.created[0].id;
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.npcRelationshipValues[newId].friendship).toBe(20);
+    });
+
     test('freezes committed context and profile, survives restart and commits without appending chat messages', async () => {
         const input = request({ mode: 'direct', instruction: 'Record the new alliance with {{user}} literally.', lookback: 1 });
         const queued = chats.queueLorebookTask(input);

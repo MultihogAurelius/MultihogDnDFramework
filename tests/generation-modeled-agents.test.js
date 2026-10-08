@@ -293,6 +293,12 @@ describe('complete server-owned modeled-agent pipeline', () => {
             extensions: { rpgCategory: 'NPC' },
         } } }, { scopeId: chat.chatId });
         const id = book.data.entries[0].extensions.multihogStableId;
+        const archived = lore.replaceBook('Renamable places', { entries: { 0: { uid: 0, key: ['Northern ward'],
+            comment: 'Old Ward', content: 'Inactive body must not be included.', extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        const archiveId = archived.data.entries[0].extensions.multihogStableId;
+        const seed = lore.replaceBook('World_Skeleton', { entries: { 0: { uid: 0, key: ['Sera'],
+            comment: 'Hidden seed', content: 'Hidden seed body.', extensions: { rpgCategory: 'WORLD' } } } }, { scopeId: chat.chatId });
+        const seedId = seed.data.entries[0].extensions.multihogStableId;
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
             { type: 'set', path: 'routerRunEvery', value: 1 },
             { type: 'set', path: 'routerCampaignPrefix', value: 'Campaign' },
@@ -333,7 +339,13 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(run.status).toBe('finalized');
         expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(id);
         const loreRequest = requests.find(request => request.tools?.some(tool => tool.function?.name === 'commit'));
-        expect(loreRequest.messages.map(message => message.content).join('\n')).toContain(`${id} | Sera Venn | Sera; Captain Venn`);
+        const prompt = loreRequest.messages.map(message => message.content).join('\n');
+        expect(prompt).toContain(`### [NEWLY ACTIVATED] Sera Venn\nID: ${id}`);
+        expect(prompt).toContain(`${archiveId} | Old Ward | Northern ward`);
+        expect(prompt).not.toContain('Inactive body must not be included.');
+        expect(prompt).not.toContain('Hidden seed');
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).not.toContain(seedId);
+        expect(lore.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([]);
         expect(loreRequest.profile.config.model).toBe('lore/model');
         const trackerRequest = requests.find(request => request.messages.some(message =>
             String(message.content).includes('OUTPUT ONLY CHANGED SECTIONS')));

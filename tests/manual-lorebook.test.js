@@ -615,6 +615,47 @@ describe('durable manual Lorebook Agent foundation', () => {
             .toEqual(expect.any(String));
     });
 
+    test.each([false, true])('keyword activation is curated atomically, including pinned entries (pinned: %s)', async pinned => {
+        lore.saveScopeState({ scopeId: chat.chatId, mutationId: 'keyword-fixture', expectedRevision: 0,
+            state: { keywordActivatedKeys: [id], pinnedRouterKeys: pinned ? [id] : [] } });
+        chats.queueLorebookTask(request());
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch(input) {
+                expect(input.messages[1].content).toContain(`### [NEWLY ACTIVATED] Sera Venn${pinned ? ' [PINNED]' : ''}\nID: ${id}`);
+                expect(input.messages[1].content).not.toContain(`${id} | Sera Venn`);
+                yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ deactivate: [id] }) };
+            } } });
+        expect(lore.getScopeState(chat.chatId).value).toMatchObject({
+            activeRouterKeys: pinned ? [id] : [], keywordActivatedKeys: [], pinnedRouterKeys: pinned ? [id] : [],
+        });
+    });
+
+    test('read and grep observations omit MAP data while the committed original remains unchanged', async () => {
+        const content = 'Public café.\n[MAP]private-coordinate[/MAP]';
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'map-observation', operations: [{ op: 'replace', id, content }] });
+        chats.queueLorebookTask(request());
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        let round = 0;
+        await executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch(input) {
+                if (round++ === 0) {
+                    yield { type: 'tool_call', id: 'read', name: 'read_entry', arguments: JSON.stringify({ id }) };
+                    yield { type: 'tool_call', id: 'grep-private', name: 'grep_lore', arguments: JSON.stringify({ query: 'private-coordinate' }) };
+                    yield { type: 'tool_call', id: 'grep-public', name: 'grep_lore', arguments: JSON.stringify({ query: 'café' }) };
+                } else {
+                    const observations = input.messages.filter(message => message.role === 'tool');
+                    expect(observations).toHaveLength(3);
+                    expect(observations[0].content).toContain('Public café.');
+                    expect(observations[1].content).not.toContain(id);
+                    expect(observations[2].content).toContain(id);
+                    expect(JSON.stringify(observations)).not.toMatch(/private-coordinate|\[MAP\]/);
+                    yield { type: 'tool_call', name: 'commit', arguments: '{}' };
+                }
+            } } });
+        expect(lore.readEntries([id])[0].entry.content).toBe(content);
+    });
+
     test('queue failure leaves no partial run; one retry produces one job and closes the turn barrier', () => {
         chats.testHooks.beforeCommit = () => { throw new Error('Queue failure'); };
         expect(() => chats.queueLorebookTask(request())).toThrow('Queue failure');

@@ -3,7 +3,7 @@ import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-regist
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { MODULE_BOOK_CATEGORY } from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 import { buildKeyringText, isConcatenatedNameDump } from '../../public/scripts/extensions/multihog/src/state/lorebook-keyring.js';
-import { formatAgentChatLogFromIndex } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -14,6 +14,8 @@ import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 import { LOREBOOK_CLEANUP_INSTRUCTIONS, prepareLorebookCleanup } from './lorebook-cleanup.js';
 import { LOREBOOK_FULL_AUDIT_INSTRUCTION } from '../../public/scripts/extensions/multihog/src/state/module-instructions.js';
 import { measurePromptText } from './prompt-accounting.js';
+import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds, searchLorebookVisibleBodies, visibleLorebookCatalog }
+    from './lorebook-agent-context.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -139,16 +141,11 @@ function parseArguments(call) {
     }
 }
 
-function activeMemory(lore, ids) {
-    return lore.readEntries(ids).map(row => `### [ACTIVE] ${row.entry.comment || row.label || row.id}\nID: ${row.id}\nContent: ${row.entry.content || ''}`)
-        .join('\n\n');
-}
-
 function storyWindow(messages, watermark, settings) {
-    const start = watermark > 0 && watermark < messages.length
-        ? watermark
-        : Math.max(0, messages.length - Math.max(2, Number(settings.routerLookback || 4) * 2));
-    return formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), watermark > 0);
+    const sinceLastRun = settings.routerLookbackSinceLastRun !== false;
+    const start = sinceLastRun ? (watermark <= messages.length ? watermark : 0)
+        : findNthUserMessageStartIdx(messages, settings.routerLookbackSinceLastUser ? 1 : Math.max(1, Number(settings.routerLookback) || 4));
+    return formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), sinceLastRun);
 }
 
 function dueForPass(messages, settings) {
@@ -256,14 +253,14 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     const deleted = new Set([...(args.delete_ids || []), ...consolidated]);
     const deactivated = new Set((args.deactivate || []).map(assertKnown).filter(id => !pinned.has(id)));
     const nextActive = [...new Set([
-        ...(scope.value.activeRouterKeys || []).filter(id => !deleted.has(id) && !deactivated.has(id)),
+        ...scopedActiveLoreIds(scope.value, catalog).filter(id => !deleted.has(id) && !deactivated.has(id)),
         ...(args.activate || []).map(assertKnown),
         ...createdRefs,
     ])];
     const nextState = {
         ...scope.value,
         activeRouterKeys: nextActive,
-        keywordActivatedKeys: (scope.value.keywordActivatedKeys || []).filter(id => !deleted.has(id)),
+        keywordActivatedKeys: [],
         pinnedRouterKeys: (scope.value.pinnedRouterKeys || []).filter(id => !deleted.has(id)),
         campaignBooks: [...new Set([...scopeBooks, ...operations.filter(op => op.op === 'create').map(op => op.book)])],
         routerLog: [...(scope.value.routerLog || []), {
@@ -321,7 +318,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued lore scope is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
-    const catalog = lore.catalog({ scopeId });
+    const catalog = visibleLorebookCatalog(lore.catalog({ scopeId }));
     const cleanup = manual?.mode === 'cleanup' ? manual : null;
     if (cleanup) {
         const candidates = lore.readEntries(cleanup.candidates.map(row => row.id));
@@ -336,20 +333,20 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const scopeBooks = lore.listScopeBooks(scopeId);
     const expectedBookRevisions = Object.fromEntries(scopeBooks.map(name => [name, lore.getBookRevision(name)]));
     const knownIds = new Set(catalog.map(row => row.id));
-    const activeIds = (scope.value.activeRouterKeys || []).filter(id => catalog.some(row => row.id === id));
+    const context = composeLorebookAgentContext({ lore, catalog, scope: scope.value, settings, messages });
+    const { activeIds, unpinnedCount } = context;
     const categories = enabledCategories(settings);
     const keyring = buildKeyringText(catalog, activeIds);
     const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, manual: Boolean(manual), categories,
         npcBook: categoryBook('NPC', settings, catalog, scopeBooks), locationBook: categoryBook('LOC', settings, catalog, scopeBooks) });
     const system = cleanup ? `${baseSystem}\n\n${LOREBOOK_CLEANUP_INSTRUCTIONS}`
         : audit ? `${baseSystem}\n\n${LOREBOOK_FULL_AUDIT_INSTRUCTION}` : baseSystem;
-    const pinned = new Set(scope.value.pinnedRouterKeys || []);
-    const unpinnedCount = activeIds.filter(id => !pinned.has(id)).length;
     const user = [
         `## BUDGET STATUS\n${unpinnedCount} unpinned active entries; maximum ${maxActivations}. Pinned entries do not consume the cap.${unpinnedCount > maxActivations ? ' BUDGET VIOLATION: deactivate weaker entries in this commit.' : ''}`,
-        `## ACTIVE MEMORY\n${activeMemory(lore, activeIds) || 'None.'}`,
+        `## ACTIVE MEMORY\n${context.activeMemory || 'None.'}`,
+        `## NEWLY ACTIVATED THIS TURN\n${context.newlyActivated || 'None.'}`,
         `## ARCHIVE INDEX (COMPLETE INACTIVE CATALOG)\n${keyring || 'None.'}`,
-        `## TRACKER MEMO\n${settings.currentMemo || '(empty)'}`,
+        context.context,
         mechanicalContext,
         ...(tracker.value.playerCharacter ? [`## LINKED PLAYER CHARACTER (target: PC)\n${tracker.value.playerCharacter.bio || '(empty)'}`] : []),
         `## NARRATIVE ${audit ? `AUDIT (CHUNK ${chunkIndex + 1}/${audit.chunks.length})` : 'SINCE LAST PASS'}\n${(audit ? audit.chunks[chunkIndex].narrative
@@ -436,12 +433,12 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 let observation;
                 if (call.name === 'read_entry') {
                     const id = String(args.id || '');
-                    if (!knownIds.has(id) || !lore.catalog({ scopeId }).some(row => row.id === id)) {
+                    if (!knownIds.has(id) || !visibleLorebookCatalog(lore.catalog({ scopeId })).some(row => row.id === id)) {
                         throw new MultihogStateError('read_entry requires an ID from this campaign catalog.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
                     }
                     const row = lore.readEntries([id])[0];
                     if (row) readIds.add(id);
-                    observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${row.entry.content || ''}` : 'Entry not found.';
+                    observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${lorebookVisibleContent(row.entry.content)}` : 'Entry not found.';
                 } else if (call.name === 'grep_lore') {
                     if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 512) {
                         throw new MultihogStateError('grep_lore requires one bounded search phrase.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
@@ -449,7 +446,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                     if (isConcatenatedNameDump(args.query)) {
                         observation = 'Do not search to establish existence. The archive index is the complete catalog.';
                     } else {
-                        const hits = lore.searchEntries(args.query, { scopeId, limit: 20 });
+                        const current = new Set(visibleLorebookCatalog(lore.catalog({ scopeId })).map(row => row.id));
+                        const hits = searchLorebookVisibleBodies(lore, catalog.filter(row => current.has(row.id)), args.query);
                         observation = hits.length ? hits.map(row => `[${row.id}] ${row.label}: ${row.excerpt}`).join('\n') : 'No body matches.';
                     }
                 } else {

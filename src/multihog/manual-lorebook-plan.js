@@ -4,6 +4,7 @@ import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
+import { lorebookVisibleContent } from './lorebook-agent-context.js';
 
 export function validateManualLorebookOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -46,7 +47,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
         const threshold = Math.max(1, Number(settings.routerCleanupTokenThreshold) || 300);
         const selected = rows.filter(row => intent.entryIds ? intent.entryIds.includes(row.id)
             : settings.routerCleanupUseThreshold === false
-                || Math.ceil(row.content.replace(/\[MAP\][\s\S]*?\[\/MAP\]/gi, '').length / 4) >= threshold);
+                || Math.ceil(lorebookVisibleContent(row.content).length / 4) >= threshold);
         if (selected.length > 256) {
             throw new ChatStateError('Select at most 256 entries for cleanup.', 'AGENT_PLAN_TOO_LARGE', 413);
         }
@@ -83,13 +84,14 @@ function composeLorebookAudit(database, settings, chatId, scopeId, intent, messa
         .filter(module => module?.enabled !== false && module?.tag).map(module => String(module.tag).toUpperCase()))];
     const { system } = composeLorebookAgentPrompt({ settings, manual: true, categories, npcBook: 'NPCs', locationBook: 'Locations' });
     const scope = JSON.parse(database.prepare('SELECT state_json FROM scope_state WHERE scope_id = ?').get(scopeId)?.state_json || '{}');
-    const active = new Set(scope.activeRouterKeys || []);
+    const active = new Set(['activeRouterKeys', 'keywordActivatedKeys', 'pinnedRouterKeys'].flatMap(key => scope[key] || []));
     const activeIds = [...active];
     const rows = database.prepare(`SELECT e.id, e.public_id, e.label,
         CASE WHEN e.public_id IN (${activeIds.length ? activeIds.map(() => '?').join(',') : 'NULL'}) THEN e.content ELSE '' END AS content
-        FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? ORDER BY e.id`).all(...activeIds, scopeId);
+        FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN lorebooks b ON b.id = e.lorebook_id
+        WHERE s.scope_id = ? AND lower(b.name) NOT LIKE '%\\_skeleton' ESCAPE '\\' ORDER BY e.id`).all(...activeIds, scopeId);
     const keys = database.prepare('SELECT value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
-    const catalogContext = rows.map(row => active.has(row.public_id) ? `${row.public_id} ${row.label}\n${row.content}`
+    const catalogContext = rows.map(row => active.has(row.public_id) ? `${row.public_id} ${row.label}\n${lorebookVisibleContent(row.content)}`
         : `${row.public_id} | ${row.label} | ${keys.all(row.id).map(key => key.value).join('; ')}`).join('\n');
     const tracker = JSON.parse(database.prepare(`SELECT payload FROM multihog_components
         WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`).get(chatId)?.payload || '{}');

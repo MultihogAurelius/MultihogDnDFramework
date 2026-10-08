@@ -68,7 +68,9 @@ export function buildKeyringText(source, activeKeys = []) {
         groups.get(group).push(`${id} | ${label || 'Unnamed'} | ${(keys || []).join('; ')}`.trimEnd());
     };
     if (Array.isArray(source)) {
-        for (const row of source) add(row.category, row.id, row.label, row.keys);
+        for (const row of source) {
+            if (!isSkeletonBookName(row.book)) add(row.category, row.id, row.label, row.keys);
+        }
     } else {
         for (const [bookName, bookData] of Object.entries(source || {})) {
             if (isSkeletonBookName(bookName) || !bookData?.entries) continue;

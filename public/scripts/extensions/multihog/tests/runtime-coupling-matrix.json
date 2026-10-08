@@ -2120,42 +2120,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:theme-manager-js:module:applyTrackerThemeToDom:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "(module)",
-      "symbol": "applyTrackerThemeToDom",
-      "role": "import",
-      "feature": "Theme manager: Apply tracker theme to the DOM",
-      "owningController": "theme",
-      "sourceMatch": "applyTrackerThemeToDom",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:theme-manager-js:openthemewizard:applyTrackerThemeToDom:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "openThemeWizard",
-      "symbol": "applyTrackerThemeToDom",
-      "role": "reader",
-      "feature": "Theme manager: Apply tracker theme to the DOM",
-      "owningController": "theme",
-      "sourceMatch": "applyTrackerThemeToDom('rt-theme-custom')",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:theme-manager-js:sel:applyTrackerThemeToDom:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/theme-manager.js",
-      "enclosingName": "sel",
-      "symbol": "applyTrackerThemeToDom",
-      "role": "reader",
-      "feature": "Theme manager: Apply tracker theme to the DOM",
-      "owningController": "theme",
-      "sourceMatch": "applyTrackerThemeToDom('rt-theme-custom')",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:ui-editors-js:module:autoApplySysprompt:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",

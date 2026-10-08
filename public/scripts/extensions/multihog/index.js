@@ -32,7 +32,7 @@ import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortr
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
 import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
-import { applyCustomTheme, openThemeWizard, refreshSavedThemesList, undoThemeChange } from './theme-manager.js';
+import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
 import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo, activateSillyTavernPersona } from './character-creator.js';
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 import { bindCharacterCreationConnectionSettings } from './character-creation-connection.js';
@@ -5653,21 +5653,22 @@ export const multihogReady = (async function init() {
         }
 
         // Theme Select + Wizard
+        const themeSettings = readThemeSettings().value;
         const themeSelect = $('#rpg_tracker_theme_select');
-        themeSelect.val(settings.trackerTheme || 'rt-theme-native');
+        themeSelect.val(themeSettings.trackerTheme || 'rt-theme-native');
 
         const wizardBlock = document.getElementById('rpg_tracker_theme_wizard_block');
         const showHideWizard = (theme) => {
             if (wizardBlock) wizardBlock.style.display = theme === 'rt-theme-custom' ? 'block' : 'none';
         };
-        showHideWizard(settings.trackerTheme || 'rt-theme-native');
+        showHideWizard(themeSettings.trackerTheme || 'rt-theme-native');
 
         // Theme Wizard buttons
         document.getElementById('rpg_tracker_theme_generate')?.addEventListener('click', () => {
             openThemeWizard(false);
         });
         document.getElementById('rpg_tracker_theme_iterate')?.addEventListener('click', () => {
-            if (!settings.customTheme) {
+            if (!readThemeSettings().value.customTheme) {
                 toastr['info']('No custom theme to iterate on. Generating a new one instead.', 'Theme Wizard');
                 openThemeWizard(false);
             } else {
@@ -5676,36 +5677,41 @@ export const multihogReady = (async function init() {
         });
 
         // Restore saved custom theme on settings load
-        if (settings.customTheme) applyCustomTheme(settings.customTheme);
+        if (themeSettings.customTheme) applyCustomTheme(themeSettings.customTheme);
 
-        themeSelect.on('change', function () {
+        themeSelect.on('change', async function () {
             const newTheme = String($(this).val());
-            settings.trackerTheme = newTheme;
-            void persistVisualSettingsFields(['trackerTheme']);
-            showHideWizard(newTheme);
-            applyTrackerThemeToDom(newTheme);
+            try {
+                await selectTrackerTheme(newTheme);
+                showHideWizard(newTheme);
+            } catch (error) {
+                themeSelect.val(readThemeSettings().value.trackerTheme);
+                toastr.error(error.message, 'Theme save failed');
+            }
         });
 
         document.getElementById('rpg_tracker_theme_save')?.addEventListener('click', async () => {
-            if (!settings.customTheme) {
+            const view = readThemeSettings();
+            if (!view.value.customTheme) {
                 toastr['warning']('No custom theme to save. Generate one first!', 'Theme Wizard');
                 return;
             }
             const name = prompt('Enter a name for this theme:', 'My Custom Theme');
             if (name && name.trim()) {
                 const trimmedName = name.trim();
-                if (settings.savedThemes && settings.savedThemes[trimmedName]) {
+                let overwrite = false;
+                if (Object.hasOwn(view.value.savedThemes || {}, trimmedName)) {
                     if (!confirm(`A theme named "${trimmedName}" already exists. Overwrite?`)) return;
+                    overwrite = true;
                 }
-                if (!settings.savedThemes) settings.savedThemes = {};
-                settings.savedThemes[trimmedName] = JSON.parse(JSON.stringify(settings.customTheme));
-                if (!await persistVisualSettingsFields(['savedThemes'])) return;
+                try { await saveThemeToLibrary(trimmedName, view, overwrite); }
+                catch (error) { toastr.error(error.message, 'Theme library save failed'); return; }
                 refreshSavedThemesList();
                 toastr['success'](`Saved "${name}" to library.`, 'Theme Library');
             }
         });
         document.getElementById('rpg_tracker_theme_wizard_undo')?.addEventListener('click', () => {
-            undoThemeChange(settings);
+            void undoThemeChange().catch(error => toastr.error(error.message, 'Theme Undo failed'));
         });
 
         refreshSavedThemesList();

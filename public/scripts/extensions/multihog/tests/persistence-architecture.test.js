@@ -405,8 +405,10 @@ describe('SQLite-only persistence architecture', () => {
         );
         expect(appearance).not.toContain('saveSettings(');
         expect(appearance).toContain("persistVisualSettingsFields(['panelLayoutMode'])");
-        expect(appearance).toContain("persistVisualSettingsFields(['trackerTheme'])");
-        expect(appearance).toContain("persistVisualSettingsFields(['savedThemes'])");
+        expect(appearance).toContain('await selectTrackerTheme(newTheme)');
+        expect(appearance).toContain('await saveThemeToLibrary(trimmedName, view, overwrite)');
+        expect(appearance).not.toContain('settings.savedThemes');
+        expect(appearance).not.toContain('settings.trackerTheme');
         expect(appearance).toContain("persistVisualSettingsFields(['fontSize'], 600)");
         expect(appearance).toContain("persistVisualSettingsFields(['agentFontSize'], 600)");
     });

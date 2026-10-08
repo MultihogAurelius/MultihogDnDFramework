@@ -1,17 +1,30 @@
-import { getSettings } from './state-manager.js';
 import { sendStateRequest } from './llm-client.js';
-import { applyTrackerThemeToDom } from './src/app/runtime-bridge.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { applyTrackerThemeToDom } from './src/ui/panel/panel-appearance.js';
+import { commitGlobalValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { createBarColorController } from './src/features/bar-color-controller.js';
 import { resolveBarBackground } from './src/features/bar-colors.js';
 
 let themeUndoStack = [];
 let closeActiveRecolor;
 
-function persistThemeFields(keys) {
-    void saveGlobalFields(keys).catch(error => {
-        console.error('[Multihog] Theme setting save failed:', error);
-    });
+export function readThemeSettings() {
+    return readStateComponent('global-config', { fields: ['customTheme', 'trackerTheme', 'savedThemes',
+        'connectionSource', 'connectionProfileId', 'completionPresetId', 'maxTokens', 'debugMode'] });
+}
+
+export async function selectTrackerTheme(theme, view = readThemeSettings()) {
+    const result = await commitGlobalValues({ trackerTheme: theme }, { expectedRevision: view.revision });
+    applyTrackerThemeToDom(result.value.trackerTheme);
+    return result;
+}
+
+export async function saveThemeToLibrary(name, view, overwrite = false) {
+    const label = String(name || '').trim();
+    if (!label || label.length > 80) throw new Error('Use a theme name of 1–80 characters.');
+    if (!view?.value.customTheme) throw new Error('Generate a custom theme before saving it.');
+    if (Object.hasOwn(view.value.savedThemes || {}, label) && !overwrite) throw new Error('That saved theme already exists.');
+    return commitGlobalValues({ savedThemes: { ...view.value.savedThemes, [label]: view.value.customTheme } },
+        { expectedRevision: view.revision });
 }
 
 /**
@@ -41,7 +54,8 @@ export function applyCustomTheme(vars) {
 }
 
 export async function openThemeWizard(isIteration = false) {
-    const settings = getSettings();
+    const view = readThemeSettings();
+    const settings = view.value;
 
     const systemPrompt = `You are a CSS theme designer for a dark-UI RPG tracker panel.
 The user will describe a visual theme in plain language. You must output ONLY a valid JSON object with these exact keys and CSS values:
@@ -138,13 +152,17 @@ Rules:
         return;
     }
 
-    if (settings.customTheme) {
-        themeUndoStack.push(JSON.parse(JSON.stringify(settings.customTheme)));
-        if (themeUndoStack.length > 20) themeUndoStack.shift();
+    const after = { customTheme: vars, trackerTheme: 'rt-theme-custom' };
+    try {
+        await commitGlobalValues(after, { expectedRevision: view.revision });
+    } catch (error) {
+        setStatus(`❌ Theme was not saved: ${error.message}`, true);
+        if (generateBtn) generateBtn.disabled = false;
+        if (iterateBtn) iterateBtn.disabled = false;
+        return;
     }
-    settings.customTheme = vars;
-    settings.trackerTheme = 'rt-theme-custom';
-    persistThemeFields(['customTheme', 'trackerTheme']);
+    themeUndoStack.push({ before: { customTheme: settings.customTheme, trackerTheme: settings.trackerTheme }, after });
+    if (themeUndoStack.length > 20) themeUndoStack.shift();
     applyCustomTheme(vars);
 
     applyTrackerThemeToDom('rt-theme-custom');
@@ -160,10 +178,11 @@ Rules:
 }
 
 export function refreshSavedThemesList() {
-    const settings = getSettings();
     const container = document.getElementById('rpg_tracker_saved_themes_container');
     const list = document.getElementById('rpg_tracker_saved_themes_list');
     if (!container || !list) return;
+    const view = readThemeSettings();
+    const settings = view.value;
 
     const entries = Object.entries(settings.savedThemes || {});
     if (entries.length === 0) {
@@ -188,11 +207,14 @@ export function refreshSavedThemesList() {
         nameSpan.style.cursor = 'pointer';
         nameSpan.className = 'interactable';
         nameSpan.title = 'Click to load this theme';
-        nameSpan.addEventListener('click', () => {
-            settings.customTheme = JSON.parse(JSON.stringify(vars));
-            settings.trackerTheme = 'rt-theme-custom';
-            persistThemeFields(['customTheme', 'trackerTheme']);
-            applyCustomTheme(settings.customTheme);
+        nameSpan.addEventListener('click', async () => {
+            try {
+                await commitGlobalValues({ customTheme: vars, trackerTheme: 'rt-theme-custom' }, { expectedRevision: view.revision });
+            } catch (error) {
+                toastr.error(error.message, 'Theme load failed');
+                return;
+            }
+            applyCustomTheme(vars);
 
             // Update UI
             const sel = /** @type {HTMLSelectElement} */ (document.getElementById('rpg_tracker_theme_select'));
@@ -205,6 +227,7 @@ export function refreshSavedThemesList() {
                 statusEl.style.color = 'inherit';
                 statusEl.textContent = `⚡ Loaded library theme: ${name}`;
             }
+            refreshSavedThemesList();
         });
 
         const delBtn = document.createElement('i');
@@ -212,10 +235,16 @@ export function refreshSavedThemesList() {
         delBtn.style.fontSize = '0.8em';
         delBtn.style.opacity = '0.5';
         delBtn.title = 'Delete theme';
-        delBtn.addEventListener('click', () => {
+        delBtn.addEventListener('click', async () => {
             if (confirm(`Are you sure you want to delete the theme "${name}"?`)) {
-                delete settings.savedThemes[name];
-                persistThemeFields('savedThemes');
+                const savedThemes = { ...settings.savedThemes };
+                delete savedThemes[name];
+                try {
+                    await commitGlobalValues({ savedThemes }, { expectedRevision: view.revision });
+                } catch (error) {
+                    toastr.error(error.message, 'Theme deletion failed');
+                    return;
+                }
                 refreshSavedThemesList();
                 toastr['info'](`Deleted theme: ${name}`, 'Theme Library');
             }
@@ -474,15 +503,24 @@ function resolvePickerColor(background, targetEl) {
     return `#${rgb.slice(1, 4).map(value => Number(value).toString(16).padStart(2, '0')).join('')}`;
 }
 
-export function undoThemeChange(settings) {
+export async function undoThemeChange() {
     if (themeUndoStack.length === 0) {
         toastr['info']('No steps to undo.', 'Theme Wizard');
         return;
     }
-    const prev = themeUndoStack.pop();
-    settings.customTheme = prev;
-    persistThemeFields('customTheme');
-    applyCustomTheme(prev);
+    const view = readThemeSettings();
+    const record = themeUndoStack.at(-1);
+    if (Object.entries(record.after).some(([key, value]) => JSON.stringify(view.value[key]) !== JSON.stringify(value))) {
+        throw new Error('The theme changed after this step. Undo will not overwrite a different theme.');
+    }
+    await commitGlobalValues(record.before, { expectedRevision: view.revision });
+    themeUndoStack.pop();
+    applyCustomTheme(record.before.customTheme);
+    applyTrackerThemeToDom(record.before.trackerTheme);
+    const select = document.getElementById('rpg_tracker_theme_select');
+    if (select) select.value = record.before.trackerTheme;
+    const wizard = document.getElementById('rpg_tracker_theme_wizard_block');
+    if (wizard) wizard.style.display = record.before.trackerTheme === 'rt-theme-custom' ? 'block' : 'none';
     const statusEl = document.getElementById('rpg_tracker_theme_wizard_status');
     if (statusEl) {
         statusEl.style.display = 'block';

@@ -13,7 +13,6 @@ vi.mock('../router.js', () => ({ isRouterRunning: () => false, loadAllMappedSite
     }));
 vi.mock('../map-evolution.js', () => ({ isMapEvolutionRunning: () => false, listMappedEvolutionSites: vi.fn(),
     runMapEvolutionPass: mocks.evolve }));
-vi.mock('../map-updater.js', () => ({ isMapUpdaterRunning: () => false }));
 
 import { debugSimulateTicks } from '../map-evolution-debug.js';
 

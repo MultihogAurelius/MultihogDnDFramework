@@ -1,15 +1,18 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { captureLorebookTask } from '../public/scripts/multihog/lorebook-actions.js';
+import { captureUpdaterTask } from '../public/scripts/multihog/updater-actions.js';
 
-function fixture() {
+function baseFixture(capture) {
     let chatId = 'A';
     let view = new AbortController();
     const deps = { getIdentity: () => ({ chatId }), getViewSignal: () => view.signal,
-        submit: jest.fn(async () => ({ status: 'finalized', chatId: 'A' })), notifyError: jest.fn() };
-    return { deps, action: captureLorebookTask(deps), navigate(id) { view.abort(); view = new AbortController(); chatId = id; } };
+        submit: jest.fn(async () => ({ status: 'finalized', chatId: 'A',
+            jobs: [{ kind: 'map-updater', status: 'succeeded', output: { ok: true } }] })), notifyError: jest.fn() };
+    return { deps, action: capture(deps), navigate(id) { view.abort(); view = new AbortController(); chatId = id; } };
 }
 
-describe('manual Lorebook UI intents', () => {
+describe.each([['Lorebook', captureLorebookTask], ['Map Updater', captureUpdaterTask]])('manual %s UI intents', (_label, capture) => {
+    const fixture = () => baseFixture(capture);
     test('clones only intent and waits for the acknowledged outcome', async () => {
         const f = fixture();
         const options = { mode: 'cleanup', entryIds: ['NPC:1'], instruction: 'Keep names.' };
@@ -18,7 +21,7 @@ describe('manual Lorebook UI intents', () => {
         const pending = f.action.run(options);
         options.entryIds.push('NPC:2');
         expect(f.deps.submit).toHaveBeenCalledWith({ mode: 'cleanup', entryIds: ['NPC:1'], instruction: 'Keep names.' });
-        finish({ status: 'finalized', chatId: 'A' });
+        finish({ status: 'finalized', chatId: 'A', jobs: [{ kind: 'map-updater', status: 'succeeded', output: { ok: true } }] });
         await expect(pending).resolves.toMatchObject({ success: true, status: 'finalized', chatId: 'A' });
     });
 
@@ -50,4 +53,15 @@ describe('manual Lorebook UI intents', () => {
         const f = fixture(); f.deps.submit.mockResolvedValue({ status });
         await expect(f.action.run()).resolves.toMatchObject({ success: false, status });
     });
+});
+
+test('Map Updater reports only an acknowledged owned job outcome', async () => {
+    const f = baseFixture(captureUpdaterTask);
+    f.deps.submit.mockResolvedValue({ status: 'finalized', jobs: [{ kind: 'map-updater', status: 'succeeded', output: { ok: true, noop: true, changed: false } }] });
+    await expect(f.action.run({ siteId: 'LOC:1', instruction: 'Open the gate.' }))
+        .resolves.toMatchObject({ success: true, ok: true, noop: true });
+    f.deps.submit.mockResolvedValue({ status: 'finalized', jobs: [{ kind: 'map-updater', status: 'succeeded', output: { skipped: 'location_mapping_off' } }] });
+    await expect(f.action.run()).resolves.toMatchObject({ success: false, ok: false, skipped: 'location_mapping_off' });
+    f.deps.submit.mockResolvedValue({ status: 'finalized', jobs: [] });
+    await expect(f.action.run()).resolves.toMatchObject({ success: false, ok: false });
 });

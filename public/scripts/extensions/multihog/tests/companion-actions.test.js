@@ -257,8 +257,9 @@ I can take care of both.
         });
         const { sendAgentTurn } = await import('../llm-client.js');
         const { runtimeState } = await import('../src/app/runtime-state.js');
-        const runMapUpdaterPass = vi.fn().mockResolvedValue({ ok: true });
-        runtimeState.runMapUpdaterPassRef = runMapUpdaterPass;
+        const { registerUpdaterTaskController } = await import('../../../chat-submission-service.js');
+        const submit = vi.fn().mockResolvedValue({ status: 'finalized', jobs: [{ kind: 'map-updater', status: 'succeeded', output: { ok: true } }] });
+        registerUpdaterTaskController({ submit, stop: vi.fn(), isRunning: () => false });
         runtimeState.isLoreOrMapAgentBusyRef = () => false;
         const { configureRuntimeActions } = await import('../src/app/runtime-bridge.js');
         configureRuntimeActions({
@@ -280,11 +281,8 @@ I can take care of both.
             { role: 'user', content: 'Remove that mistaken chair asset from the map.' },
         ], new AbortController().signal);
 
-        expect(runMapUpdaterPass).toHaveBeenCalledWith({
-            isManual: true,
-            lookback: 8,
-            directInstruction: 'Remove asset diner-tipped-chair from the map.',
-        });
+        expect(submit).toHaveBeenCalledWith({ options: { lookback: 8,
+            instruction: 'Remove asset diner-tipped-chair from the map.' } });
         expect(reply).toBe('Removed the clutter asset from the map.');
     });
 

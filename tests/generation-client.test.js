@@ -18,6 +18,7 @@ import {
     startServerTrackerTask,
     startServerEvolutionTask,
     startServerLorebookTask,
+    startServerUpdaterTask,
     syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
 import { beginChatLoad, clearChatIdentity, getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
@@ -75,6 +76,7 @@ describe('browser generation subscriber', () => {
         ['Tracker', startServerTrackerTask, '/api/generation/tracker/start'],
         ['Evolution', startServerEvolutionTask, '/api/generation/evolution/start'],
         ['Lorebook', startServerLorebookTask, '/api/generation/lorebook/start'],
+        ['Updater', startServerUpdaterTask, '/api/generation/updater/start'],
     ])('manual %s barrier waiting retries its own endpoint with the same identity and mutation', async (_label, startTask, endpoint) => {
         setLoadedChatIdentity({ chatId: 'chat-1', revision: 2, loadToken: 'token-2' });
         const calls = [];

@@ -997,7 +997,7 @@ describe('Map Evolution', () => {
         const memory = readFileSync(new URL('../../../../../src/multihog/evolution-memory.js', import.meta.url), 'utf8');
         const promptBuilder = readFileSync(new URL('../map-evolution-prompt-builder.js', import.meta.url), 'utf8');
         const evolution = browserEvolution + executor + memory + promptBuilder;
-        const updater = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
+        const updater = readFileSync(new URL('../../../../../src/multihog/map-updater-executor.js', import.meta.url), 'utf8');
         const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         const panelMarkup = readFileSync(new URL('../src/ui/panel/panel-markup.js', import.meta.url), 'utf8');
@@ -1051,7 +1051,7 @@ describe('Map Evolution', () => {
         expect(evolution).not.toContain("from './map-updater.js'");
         expect(evolution).not.toContain('normalizeReportOutcomes');
 
-        expect(updater).toContain('isMapEvolutionRunning()');
+        expect(updater).toContain('repository.completeJob');
         expect(updater).not.toContain('EVOLVED');
         expect(updater).not.toContain('groundMapsAfterWorldProgression');
 

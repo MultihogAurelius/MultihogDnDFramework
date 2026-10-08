@@ -31,7 +31,7 @@ import {
     listMappedEvolutionSites,
     runMapEvolutionPass,
 } from './map-evolution.js';
-import { isMapUpdaterRunning } from './map-updater.js';
+import { isUpdaterTaskRunning as isMapUpdaterRunning } from '../../chat-submission-service.js';
 
 export { MAP_ASSET_KINDS, replaceMemoCurrentTime };
 

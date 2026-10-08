@@ -9,6 +9,7 @@ import { cleanToolCallMessage, memoForGmContext } from './memo-processor.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { sendDirectPrompt } from './src/app/runtime-bridge.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
+import { captureUpdaterTask } from '../../multihog/updater-actions.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { formatDungeonMapForPlayer, stripDungeonMapSection } from './dungeon-reality.js';
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
@@ -914,7 +915,7 @@ function summarizeMapUpdaterCompanionResult(result) {
  * @param {any} action
  * @returns {Promise<{action:string, success:boolean, status:string, message:string, terminal?:boolean}>}
  */
-async function executeCompanionAction(action, lorebookTask) {
+async function executeCompanionAction(action, lorebookTask, updaterTask) {
     if (!lorebookTask.isCurrent()) return { action: 'Companion command', success: false, status: 'detached',
         message: 'The chat view changed; no command was sent to the new campaign.' };
     try {
@@ -1018,25 +1019,11 @@ async function executeCompanionAction(action, lorebookTask) {
                     message: 'Another agent is already running.',
                 };
             }
-            const run = runtimeState.runMapUpdaterPassRef;
-            if (typeof run !== 'function') {
-                return {
-                    action: 'Map Updater',
-                    success: false,
-                    status: 'unavailable',
-                    message: 'Map Updater is not available yet.',
-                };
-            }
             const lookback = settings.mapUpdaterDirectLookback ?? settings.routerLookback ?? 10;
-            const result = await run({
-                isManual: true,
-                lookback,
-                directInstruction: action.instruction,
-            });
+            const result = await updaterTask.run({ lookback: Math.min(100, lookback), instruction: action.instruction });
+            if (!updaterTask.isCurrent() || result.detached) return { action: 'Map Updater', success: false, status: 'detached',
+                message: 'The chat view changed; this command cannot refresh another campaign.' };
             const summary = summarizeMapUpdaterCompanionResult(result);
-            if (summary.success && result?.ok && !result?.noop && typeof runtimeState.refreshImmersionView === 'function') {
-                await runtimeState.refreshImmersionView();
-            }
             return {
                 action: 'Map Updater',
                 ...summary,
@@ -1153,6 +1140,7 @@ export function formatPlayerTurnCommentary(action, modelText = '', completedActi
  */
 export async function runCompanionAgentLoop(messages, signal) {
     const lorebookTask = captureLorebookTask({ notifyError: () => {} });
+    const updaterTask = captureUpdaterTask({ notifyError: () => {} });
     const settings = getAdventureCompanionRequestSettings(getSettings());
     let actionCount = 0;
     const completedActions = [];
@@ -1202,7 +1190,7 @@ export async function runCompanionAgentLoop(messages, signal) {
                     },
                 }],
             });
-            const actionResult = await executeCompanionAction(nativeAction, lorebookTask);
+            const actionResult = await executeCompanionAction(nativeAction, lorebookTask, updaterTask);
             actionCount++;
             completedActions.push(actionResult);
             if (actionResult.success && actionResult.terminal) {
@@ -1219,7 +1207,7 @@ export async function runCompanionAgentLoop(messages, signal) {
         messages.push({ role: 'assistant', content: result.content || '' });
         const batchResults = [];
         for (const action of requestedActions) {
-            const actionResult = await executeCompanionAction(action, lorebookTask);
+            const actionResult = await executeCompanionAction(action, lorebookTask, updaterTask);
             actionCount++;
             completedActions.push(actionResult);
             batchResults.push(actionResult);

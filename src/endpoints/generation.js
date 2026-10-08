@@ -63,6 +63,13 @@ router.post('/lorebook/start', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.post('/updater/start', (request, response) => {
+    try {
+        const result = getChatStateRepository(request.user.directories).queueUpdaterTask(request.body || {});
+        response.status(202).json(result);
+    } catch (error) { sendError(response, error); }
+});
+
 router.get('/active', (request, response) => {
     try {
         const chatId = String(request.query.chatId || '');

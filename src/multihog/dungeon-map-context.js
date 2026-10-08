@@ -61,18 +61,19 @@ function siteContext(bookName, book, site, currentLocation, extra = {}) {
  * `siteRoot` selects an explicit map (exit / inspector); otherwise the
  * narrator footer chooses the active site.
  */
-export function loadDungeonMapContext({ lore, chats, run, settings, siteRoot = '' }) {
+export function loadDungeonMapContext({ lore, chats, run, settings, siteRoot = '', siteId = '' }) {
     if (!lore) return { skipped: 'no_active_map' };
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const currentLocation = findLatestDungeonLocation(messages);
     const requested = text(siteRoot);
-    if (!requested && !currentLocation) return { skipped: 'no_active_map' };
+    if (!siteId && !requested && !currentLocation) return { skipped: 'no_active_map' };
     const candidates = [];
     for (const bookName of lore.listScopeBooks(settings?.lorebookScopeId || run.chatId)) {
         const book = lore.getBook(bookName);
         if (!book?.entries) continue;
         const sites = listMappedSiteDocuments(book.entries, bookName);
-        const matches = requested ? sites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(requested))
+        const matches = siteId ? sites.filter(site => site.entryId === siteId)
+            : requested ? sites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(requested))
             : sites.filter(site => locationContainsSiteRoot(currentLocation, site.siteRoot));
         for (const site of matches) {
             const context = siteContext(bookName, book, site, currentLocation, {
@@ -88,7 +89,7 @@ export function loadDungeonMapContext({ lore, chats, run, settings, siteRoot = '
     if (chosen && candidates.some((item, i) => i > 0 && normalizeDungeonLabel(item.siteRoot) === normalizeDungeonLabel(chosen.siteRoot))) {
         throw new MultihogStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
     }
-    return chosen || { skipped: requested ? 'no_such_map' : 'no_active_map' };
+    return chosen || { skipped: requested || siteId ? 'no_such_map' : 'no_active_map' };
 }
 
 function mapTransactionSignature(value) {

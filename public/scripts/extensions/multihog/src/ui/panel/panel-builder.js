@@ -1,6 +1,7 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
+import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -707,7 +708,6 @@ export function createPanel(dependencies) {
         runMapArchitect,
         inferMapArchitectArgs,
         runRealtimeSceneArtCheck,
-        runMapUpdaterPass,
         runMapEvolutionPass,
         listMappedEvolutionSites,
         sanitizeLorebookRecordContent,
@@ -5816,7 +5816,9 @@ ${namingRule}`;
                 const s = getSettings();
                 toastr['info']('Starting Map Updater pass...');
                 updateAgentStatusIndicator(isRouterRunning());
-                const result = await runMapUpdaterPass({ isManual: true, lookback: s.routerLookback || 4 });
+                const task = captureUpdaterTask();
+                const result = await task.run({ lookback: Math.min(100, s.routerLookback || 4) });
+                if (!task.isCurrent() || result.detached) return;
                 updateAgentStatusIndicator(isRouterRunning());
                 const skipped = result?.skipped;
                 if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') toastr.warning('Persistent Maps is off.', 'Map Updater');
@@ -6369,7 +6371,6 @@ ${namingRule}`;
         getSettings,
         agentsBusy: () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning(),
         sendDirectPrompt,
-        runMapUpdaterPass,
         runMapEvolutionPass,
         listMappedEvolutionSites,
         promptMappedEvolutionSites,

@@ -2,12 +2,12 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import {
     abortServerGeneration, applyRunSnapshotToChatIdentity, continueServerGenerationStale,
     followGenerationEvents, getActiveServerGeneration, getServerGeneration, isNarratorCommitted,
-    isTerminalGenerationStatus, retryServerGeneration, startServerGeneration, startServerTrackerTask, startServerEvolutionTask, startServerLorebookTask,
+    isTerminalGenerationStatus, retryServerGeneration, startServerGeneration, startServerTrackerTask, startServerEvolutionTask, startServerLorebookTask, startServerUpdaterTask,
 } from '../generation-client.js';
 
 const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required && job.status === 'failed');
 const UNWAIVABLE_JOBS = new Set(['narrator', 'prompt-snapshot', 'derived-rebuild-context']);
-const MANUAL_LABELS = { 'state-tracker': 'State Tracker', 'map-evolution': 'Map Evolution', 'lorebook-agent': 'Lorebook Agent' };
+const MANUAL_LABELS = { 'state-tracker': 'State Tracker', 'map-evolution': 'Map Evolution', 'lorebook-agent': 'Lorebook Agent', 'map-updater': 'Map Updater' };
 const manualLabel = run => MANUAL_LABELS[run.agentKind] || MANUAL_LABELS[(run.jobs || []).find(job => MANUAL_LABELS[job.kind])?.kind] || 'Agent';
 
 /** A small UI description, not another persistence or recovery authority. */
@@ -50,7 +50,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
 export function createGenerationSession({
     view = {}, getIdentity = getChatIdentity, getViewSignal = getChatViewSignal,
     discover = getActiveServerGeneration, start = startServerGeneration, startTracker = startServerTrackerTask, follow = followGenerationEvents,
-    startEvolution = startServerEvolutionTask, startLorebook = startServerLorebookTask,
+    startEvolution = startServerEvolutionTask, startLorebook = startServerLorebookTask, startUpdater = startServerUpdaterTask,
     read = getServerGeneration, abort = abortServerGeneration, retry = retryServerGeneration,
     waive = continueServerGenerationStale, adoptIdentity = applyRunSnapshotToChatIdentity,
     requestOptions = () => ({}),
@@ -173,7 +173,8 @@ export function createGenerationSession({
         const session = capture();
         if (!session) return Promise.reject(new Error('A loaded chat is required.'));
         if (starter !== start) session.run = { mode: 'manual', chatId: session.chatId,
-            agentKind: starter === startEvolution ? 'map-evolution' : starter === startLorebook ? 'lorebook-agent' : 'state-tracker' };
+            agentKind: starter === startEvolution ? 'map-evolution' : starter === startLorebook ? 'lorebook-agent'
+                : starter === startUpdater ? 'map-updater' : 'state-tracker' };
         session.preparing = true;
         busy(session, true);
         status(session);
@@ -239,6 +240,7 @@ export function createGenerationSession({
         } finally { if (owns(session)) { session.acting = false; status(session); } }
     }
     return { open, submit, submitTracker: options => submit(options, startTracker),
-        submitEvolution: options => submit(options, startEvolution), submitLorebook: options => submit(options, startLorebook), detach, act,
+        submitEvolution: options => submit(options, startEvolution), submitLorebook: options => submit(options, startLorebook),
+        submitUpdater: options => submit(options, startUpdater), detach, act,
         get run() { return active?.run || null; } };
 }

@@ -2540,42 +2540,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:adventure-companion-js:executecompanionaction:runMapUpdaterPassRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "runMapUpdaterPassRef",
-      "role": "reader",
-      "feature": "Adventure Companion: Run Map Updater pass",
-      "owningController": "map-updater",
-      "sourceMatch": "runtimeState.runMapUpdaterPassRef;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:adventure-companion-js:executecompanionaction:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Adventure Companion: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:adventure-companion-js:executecompanionaction:refreshImmersionView:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Adventure Companion: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:adventure-companion-js:applymorph:renderedViewActive:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
@@ -2777,18 +2741,6 @@
       "feature": "Application entry: Map Evolution tick settings UI callback",
       "owningController": "map-evolution",
       "sourceMatch": "runtimeState.applyMapEvolutionTickSettingsToUiRef = applyMapEvolutionTickSettingsToUi;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:module:runMapUpdaterPassRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "runMapUpdaterPassRef",
-      "role": "writer",
-      "feature": "Application entry: Run Map Updater pass",
-      "owningController": "map-updater",
-      "sourceMatch": "runtimeState.runMapUpdaterPassRef = runMapUpdaterPass;",
       "occurrenceIndex": 0
     },
     {
@@ -4688,18 +4640,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:runMapUpdaterPassRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "runMapUpdaterPassRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Run Map Updater pass",
-      "owningController": "map-updater",
-      "sourceMatch": "runMapUpdaterPassRef:",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:isLoreOrMapAgentBusyRef:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -5274,18 +5214,6 @@
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:runmanual:runMapUpdaterPassRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "runManual",
-      "symbol": "runMapUpdaterPassRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Run Map Updater pass",
-      "owningController": "map-updater",
-      "sourceMatch": "runtimeState.runMapUpdaterPassRef;",
-      "occurrenceIndex": 0
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:runmanual:refreshImmersionView:reader:0",

@@ -37,7 +37,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
                     return;
                 }
                 if (request.purpose !== 'narrator') {
-                    yield { type: 'delta', text: request.purpose === 'map-evolution' ? '{"noop":true}' : 'NO_CHANGES_DETECTED' };
+                    yield { type: 'delta', text: ['map-evolution', 'map-updater'].includes(request.purpose) ? '{"noop":true}' : 'NO_CHANGES_DETECTED' };
                     yield { type: 'done' };
                     return;
                 }
@@ -141,7 +141,8 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(captures[0].purpose).toBe('state-tracker');
     });
 
-    test('manual Evolution HTTP queue uses scoped IDs, revision guards and no Narrator message', async () => {
+    test.each([['Evolution', 'evolution', 'map-evolution'], ['Updater', 'updater', 'map-updater']])
+    ('manual %s HTTP queue uses scoped IDs, revision guards and no Narrator message', async (_label, route, kind) => {
         lore.replaceBook('Atlas', { entries: { 0: { uid: 0, comment: 'Old Ward', key: ['Old Ward'],
             extensions: { rpgCategory: 'LOC' }, content: '[MAP]\n' + JSON.stringify({ version: 3,
                 site: 'Old Ward', kind: 'SETTLEMENT', areas: [{ id: 'square', name: 'Square',
@@ -153,21 +154,21 @@ describe('generation HTTP restart and reconnect acceptance', () => {
                 value: '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]' }] });
         const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'http-evolution', profileId: 'http-profile', expectedProfileRevision: 1,
-            options: { siteIds: [siteId], instruction: 'Review the empty square.' } };
-        expect((await post('/evolution/start', { ...request, loadToken: null })).status).toBe(428);
-        expect((await post('/evolution/start', { ...request, expectedProfileRevision: 99 })).status).toBe(409);
-        const queued = await post('/evolution/start', request);
+            options: { ...(route === 'updater' ? { siteId } : { siteIds: [siteId] }), instruction: 'Review the empty square.' } };
+        expect((await post(`/${route}/start`, { ...request, loadToken: null })).status).toBe(428);
+        expect((await post(`/${route}/start`, { ...request, expectedProfileRevision: 99 })).status).toBe(409);
+        const queued = await post(`/${route}/start`, request);
         expect(queued.status).toBe(202);
-        expect((await post('/evolution/start', request)).body).toEqual(queued.body);
+        expect((await post(`/${route}/start`, request)).body).toEqual(queued.body);
         for (let i = 0; i < 100 && multihog.getGenerationRun(queued.body.runId).status !== 'finalized'; i++) {
             await new Promise(resolve => setTimeout(resolve, 10));
         }
         const result = await (await fetch(`${url}/${queued.body.runId}`)).json();
-        expect(result).toMatchObject({ mode: 'manual', agentKind: 'map-evolution', status: 'finalized',
+        expect(result).toMatchObject({ mode: 'manual', agentKind: kind, status: 'finalized',
             assistantMessageId: null, draft: null });
         expect(JSON.stringify(result)).not.toMatch(/fixture-secret|Review the empty square/);
         expect(chats.getChat(chat.chatId).messages).toEqual([]);
-        expect(captures.map(capture => capture.purpose)).toEqual(['map-evolution']);
+        expect(captures.map(capture => capture.purpose)).toEqual([kind]);
     });
 
     test('Testing Ground HTTP time writes require revisions and retry without applying twice', async () => {

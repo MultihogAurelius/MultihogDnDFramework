@@ -36,7 +36,8 @@ describe('first-party runtime', () => {
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const runtime = readFileSync(new URL('../../../multihog/runtime.js', import.meta.url), 'utf8');
         const extensions = readFileSync(new URL('../../../extensions.js', import.meta.url), 'utf8');
-        const updater = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
+        expect(existsSync(new URL('../map-updater.js', import.meta.url))).toBe(false);
+        const updater = readFileSync(new URL('../../../../../src/multihog/map-updater-executor.js', import.meta.url), 'utf8');
         expect(runtime).not.toContain('installInterceptor');
         expect(runtime).not.toContain('registerPromptContribution');
         expect(runtime).not.toContain('runMultihogPromptContribution');

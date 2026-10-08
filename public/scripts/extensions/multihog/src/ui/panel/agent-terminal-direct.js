@@ -3,6 +3,7 @@
 import { AGENT_TERMINAL_TAB_IDS } from './agent-terminal.js';
 import { saveDirectPromptDraft, saveSettingsFields } from '../../state/sqlite-state-store.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
+import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 
 const DRAFT_KEYS = {
     state_tracker: 'stateTrackerDirectPrompt',
@@ -41,7 +42,6 @@ export function parseMapArchitectCreateDirective(value) {
  * @param {() => object} options.getSettings
  * @param {() => boolean} options.agentsBusy
  * @param {(msg: string, options?: object) => Promise<any>} options.sendDirectPrompt
- * @param {(opts: object) => Promise<any>} options.runMapUpdaterPass
  * @param {(opts: object) => Promise<any>} options.runMapEvolutionPass
  * @param {() => Promise<Array<{siteRoot: string, kind: string, current?: boolean}>>} options.listMappedEvolutionSites
  * @param {(sites: any[], escapeHtml: Function) => Promise<string[]|null>} options.promptMappedEvolutionSites
@@ -56,7 +56,6 @@ export function wireAgentTerminalDirectPrompts({
     getSettings,
     agentsBusy,
     sendDirectPrompt,
-    runMapUpdaterPass,
     runMapEvolutionPass,
     listMappedEvolutionSites,
     promptMappedEvolutionSites,
@@ -150,6 +149,7 @@ export function wireAgentTerminalDirectPrompts({
 
         const lookback = readLookback(tabId);
         const lorebookTask = tabId === 'lorebook_agent' ? captureLorebookTask() : null;
+        const updaterTask = tabId === 'map_updater' ? captureUpdaterTask() : null;
         const lookbackInput = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector(`#rt-terminal-direct-lookback-${tabId}`));
         if (lookbackInput) {
             lookbackInput.value = String(lookback);
@@ -183,15 +183,13 @@ export function wireAgentTerminalDirectPrompts({
         }
 
         if (tabId === 'map_updater') {
+            if (!updaterTask.isCurrent()) return;
             toastr['info']('Running Map Updater with specific command...');
             if (typeof updateAgentStatusIndicator === 'function' && typeof isRouterRunning === 'function') {
                 updateAgentStatusIndicator(isRouterRunning());
             }
-            const result = await runMapUpdaterPass({
-                isManual: true,
-                lookback,
-                directInstruction: msg,
-            });
+            const result = await updaterTask.run({ lookback: Math.min(100, lookback), instruction: msg });
+            if (!updaterTask.isCurrent() || result.detached) return;
             if (typeof updateAgentStatusIndicator === 'function' && typeof isRouterRunning === 'function') {
                 updateAgentStatusIndicator(isRouterRunning());
             }

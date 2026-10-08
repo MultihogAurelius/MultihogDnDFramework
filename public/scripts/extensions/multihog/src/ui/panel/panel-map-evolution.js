@@ -206,7 +206,7 @@ export function wireAgentMapEvolution({
     if (fireNowBtn) {
         fireNowBtn.addEventListener('click', async () => {
             const { isMapEvolutionRunning, runMapEvolutionPass } = await import('../../../map-evolution.js');
-            const { isMapUpdaterRunning } = await import('../../../map-updater.js');
+            const { isUpdaterTaskRunning: isMapUpdaterRunning } = await import('../../../../../chat-submission-service.js');
             const { isRouterRunning } = await import('../../../router.js');
             if (isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning()) {
                 toastr.warning('An agent is already running.', 'Map Evolution');

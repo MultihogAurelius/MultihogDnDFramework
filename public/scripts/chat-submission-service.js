@@ -3,6 +3,27 @@ let trackerSubmitter = null;
 let trackerStopper = null;
 let evolutionController = null;
 let lorebookController = null;
+let updaterController = null;
+
+export function registerUpdaterTaskController(controller) {
+    if (typeof controller?.submit !== 'function' || typeof controller?.stop !== 'function' || typeof controller?.isRunning !== 'function') {
+        throw new TypeError('Map Updater submit, stop and running handlers are required.');
+    }
+    updaterController = controller;
+    return () => { if (updaterController === controller) updaterController = null; };
+}
+
+export function submitUpdaterTask(options = {}) {
+    if (!updaterController) return Promise.reject(new Error('The Map Updater task controller is not ready.'));
+    return updaterController.submit({ options: structuredClone(options) });
+}
+
+export function stopUpdaterTask() {
+    if (!updaterController) return Promise.reject(new Error('The Map Updater task controller is not ready.'));
+    return updaterController.stop();
+}
+
+export function isUpdaterTaskRunning() { return Boolean(updaterController?.isRunning()); }
 
 export function registerLorebookTaskController(controller) {
     if (typeof controller?.submit !== 'function' || typeof controller?.stop !== 'function' || typeof controller?.isRunning !== 'function') {

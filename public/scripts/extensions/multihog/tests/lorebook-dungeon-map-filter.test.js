@@ -27,7 +27,7 @@ The altar is visibly scorched.`,
         const hookSource = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
         const immersionSource = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
         const defaultsSource = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
-        const updaterSource = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
+        const updaterSource = readFileSync(new URL('../../../../../src/multihog/map-updater-executor.js', import.meta.url), 'utf8');
         const updaterPrompt = readFileSync(new URL('../map-updater-prompt.js', import.meta.url), 'utf8');
         expect(routerSource).toContain('getDungeonMapAttachment(entry)');
         expect(contextSource).toContain('lorebookVisibleContent(row.entry.content)');
@@ -43,8 +43,8 @@ The altar is visibly scorched.`,
         expect(immersionSource).toContain('isLocationMappingEnabled(s)');
         expect(defaultsSource).toContain('private \\`[MAP]...[/MAP]\\`');
         expect(defaultsSource).toContain('maintained by the Map Updater');
-        expect(updaterSource).toContain('MAX_CORRECTION_ATTEMPTS = 2');
-        expect(updaterSource).toContain('applyActiveDungeonMapCommit');
+        expect(updaterSource).toContain('MAX_CORRECTION_ATTEMPTS = 1');
+        expect(updaterSource).toContain('prepareDungeonMapTransaction');
         expect(updaterPrompt).toContain('ADD_ASSET kind BUILDING, knowledge KNOWN');
         expect(updaterPrompt).toContain('Never write transient combat into asset.detail or chronicles');
         expect(updaterPrompt).toContain('{"noop":true}');

@@ -65,8 +65,8 @@ describe('immutable-scope map context', () => {
         expect(deletion).not.toContain("indexOf('::')");
         expect(source).toContain('expectedRevision: target.revision');
         expect(source).toContain('target.chatId !== getRouterChatId()');
-        for (const name of ['map-updater', 'map-evolution']) {
-            const agent = readFileSync(new URL(`../${name}.js`, import.meta.url), 'utf8');
+        for (const relative of ['../../../../../src/multihog/map-updater-executor.js', '../map-evolution.js']) {
+            const agent = readFileSync(new URL(relative, import.meta.url), 'utf8');
             expect(agent).not.toContain('swipeSnapshots');
             expect(agent).not.toContain('stampTriggerMessage');
             expect(agent).not.toContain('snapshotCampaignLocationsBook');

@@ -244,6 +244,7 @@ describe('foreground generation session', () => {
         ['startTracker', 'submitTracker', 'state-tracker'],
         ['startEvolution', 'submitEvolution', 'map-evolution'],
         ['startLorebook', 'submitLorebook', 'lorebook-agent'],
+        ['startUpdater', 'submitUpdater', 'map-updater'],
     ])('%s waits for all required work, never adds or redraws a Narrator message', async (startMethod, submitMethod, kind) => {
         const updates = stream();
         const manual = { ...committed(), mode: 'manual', assistantMessageId: null, assistantMessage: null,

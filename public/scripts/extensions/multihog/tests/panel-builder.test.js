@@ -238,7 +238,8 @@ describe('panel builder', () => {
         expect(source).toContain('Direct Prompt</button>');
         expect(source).toContain('bindMapUpdaterDirectControls(popupDom');
         expect(source).toContain('siteRoot: site');
-        expect(source).toContain('runMapUpdaterPassRef');
+        expect(source).toContain('captureUpdaterTask');
+        expect(source).not.toContain('runMapUpdaterPassRef');
     });
 
     it('keeps material Evolution history private until Reveal All is enabled', () => {
@@ -268,7 +269,7 @@ describe('panel builder', () => {
 
     it('expands Run Research Now into Lorebook Agent and Map Updater', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
-        expect(source).toContain('runMapUpdaterPass({ isManual: true, lookback: s.routerLookback || 4 })');
+        expect(source).toContain('task.run({ lookback: Math.min(100, s.routerLookback || 4) })');
         expect(source).toContain('rt-research-lorebook');
         expect(source).toContain('rt-research-map-updater');
         expect(source).toContain('rt-research-map-evolution');

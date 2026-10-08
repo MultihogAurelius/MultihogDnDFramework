@@ -18,7 +18,7 @@ function fixture() {
 }
 
 describe('manual Tracker controller', () => {
-    test.each([['Map Evolution', 'map-evolution'], ['Lorebook Agent', 'lorebook-agent']])
+    test.each([['Map Evolution', 'map-evolution'], ['Lorebook Agent', 'lorebook-agent'], ['Map Updater', 'map-updater']])
     ('%s controller captures intent, refuses navigation and stops only its own task', async (label, kind) => {
         const f = fixture();
         const submitTask = jest.fn(async () => ({ status: 'finalized', chatId: 'A' }));

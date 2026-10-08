@@ -12,7 +12,7 @@ import { isCombatActive } from './llm-client.js';
 import { cleanMessageContent } from './memo-processor.js';
 import { saveSceneToLorebook, isRouterRunning } from './router.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
-import { stopMapUpdaterPass } from './map-updater.js';
+import { stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { stopMapEvolutionPass } from './map-evolution.js';
 import { recordSchedulerEvent } from './swipe-scheduler-debug.js';
 import { runtimeState } from './src/app/runtime-state.js';

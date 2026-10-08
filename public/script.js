@@ -302,7 +302,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -2018,6 +2018,22 @@ registerLorebookTaskController(createManualTaskController({
             maxTokens: Math.max(0, Number(settings.routerMaxTokens) || 0) };
     },
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-lorebook',
+        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
+            getChatCompletionModel, getPresetManager } }),
+    refresh: refreshFirstPartyCampaign,
+}));
+
+registerUpdaterTaskController(createManualTaskController({
+    session: generationSession, submitTask: options => generationSession.submitUpdater(options), label: 'Map Updater', kind: 'map-updater',
+    flush: flushFirstPartyMultihogState,
+    getSettings: async () => {
+        const settings = await getFirstPartyMultihogSettings();
+        return { connectionSource: settings.mapRuntimeConnectionSource || 'default',
+            connectionProfileId: settings.mapRuntimeConnectionProfileId || '',
+            completionPresetId: settings.mapRuntimeCompletionPresetId || '',
+            maxTokens: Math.max(1000, Number(settings.mapUpdaterMaxTokens) || 25000) };
+    },
+    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-updater',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
     refresh: refreshFirstPartyCampaign,

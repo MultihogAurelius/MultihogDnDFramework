@@ -127,20 +127,6 @@
       "scope": "campaign"
     },
     {
-      "id": "map-updater-pass",
-      "feature": "Map Updater",
-      "sourceFile": "public/scripts/extensions/multihog/map-updater.js",
-      "enclosingName": "runMapUpdaterPass",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(requestSettings(settings), systemPrompt, prompt, signal, { callerId: 'map-updater-pass', scope: 'campaign' })",
-      "promptType": "map-occupancy-json",
-      "streaming": "off",
-      "structuredOutput": "prompt-json",
-      "cancellation": "AbortController _mapUpdaterController; abort previous pass",
-      "connectionSettings": "map-runtime-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "portrait-character",
       "feature": "Portrait prompt (character)",
       "sourceFile": "public/scripts/extensions/multihog/portraits.js",

@@ -7,6 +7,7 @@ import { renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml, ensu
 import { serializeDungeonMapDocument, parseEditableDungeonMapJson } from '../../../dungeon-reality.js';
 import { describeEvolutionBacklog, formatEvolutionElapsedMinutes, stripEvolutionDigestSitePrefix } from '../../../map-evolution-lib.js';
 import { loadMappedEvolutionSite, runMapEvolutionPass } from '../../../map-evolution.js';
+import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 
 export const DUNGEON_MAP_DETACHED_KEY = 'rpg_tracker_dungeon_map_detached';
 export const DUNGEON_MAP_GEOMETRY_KEY = 'rpg_tracker_geometry_dungeon_map';
@@ -544,7 +545,6 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
             <div class="rt-dungeon-map-evolution-history"></div>
         </section>`;
     const readable = popupDom.querySelector('.rt-dungeon-map-readable');
-    const rawWrap = popupDom.querySelector('.rt-dungeon-map-raw-wrap');
     const raw = popupDom.querySelector('.rt-dungeon-map-raw');
     const rawSave = popupDom.querySelector('.rt-dungeon-map-raw-save');
     const rawStatus = popupDom.querySelector('.rt-dungeon-map-raw-status');
@@ -691,6 +691,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         await reloadInspectorFromLiveMap();
     });
     bindMapUpdaterDirectControls(popupDom, {
+        siteId,
         siteRoot: site,
         onSuccess: () => reloadInspectorFromLiveMap(),
     });
@@ -851,7 +852,7 @@ function summarizeMapUpdaterResult(result) {
     return { kind: 'error', message: 'Could not apply a valid occupancy update.' };
 }
 
-function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {}) {
+function bindMapUpdaterDirectControls(root, { siteId = null, siteRoot = null, onSuccess } = {}) {
     const scope = root?.querySelector?.('.rt-immersion-map') || root;
     if (!scope) return;
 
@@ -893,11 +894,11 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
             mapUpdaterToast('warning', 'Another agent is already running.');
             return;
         }
-        const run = runtimeState.runMapUpdaterPassRef;
-        if (typeof run !== 'function') {
-            mapUpdaterToast('error', 'Map Updater is not available yet.');
+        if (siteRoot && !siteId) {
+            mapUpdaterToast('error', 'This inspector has no immutable map ID. Reopen it before running Map Updater.');
             return;
         }
+        const task = captureUpdaterTask();
         const s = getSettings();
         const directInstruction = input ? String(input.value || '').trim() : '';
         const lookback = lookbackInput
@@ -910,12 +911,8 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
         for (const button of runButtons) button.disabled = true;
         setStatus('Running Map Updater…');
         try {
-            const result = await run({
-                isManual: true,
-                lookback,
-                directInstruction,
-                siteRoot: siteRoot || null,
-            });
+            const result = await task.run({ lookback: Math.min(100, lookback), instruction: directInstruction, siteId });
+            if (!task.isCurrent() || result.detached) return;
             const summary = summarizeMapUpdaterResult(result);
             mapUpdaterToast(summary.kind, summary.message);
             setStatus(summary.message);
@@ -925,8 +922,9 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
                 } else if (typeof runtimeState.refreshImmersionView === 'function') {
                     await runtimeState.refreshImmersionView();
                 }
+                if (!task.isCurrent()) return;
             }
-            if (clearInput && input) {
+            if (result?.ok && clearInput && input) {
                 input.value = '';
                 if (!siteRoot) {
                     s.mapUpdaterDirectPrompt = '';
@@ -934,11 +932,12 @@ function bindMapUpdaterDirectControls(root, { siteRoot = null, onSuccess } = {})
                 }
             }
         } catch (error) {
+            if (!task.isCurrent()) return;
             const message = String(error?.message || error);
             mapUpdaterToast('error', message);
             setStatus(message);
         } finally {
-            for (const button of runButtons) button.disabled = false;
+            if (task.isCurrent()) for (const button of runButtons) button.disabled = false;
         }
     };
 

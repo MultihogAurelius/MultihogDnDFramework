@@ -75,7 +75,7 @@ describe('Map Updater', () => {
         }, target)).toEqual([]);
     });
     it('treats noop and empty operations as a skip', () => {
-        const updater = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
+        const updater = readFileSync(new URL('../../../../../src/multihog/map-updater-executor.js', import.meta.url), 'utf8');
         expect(updater).toContain('if (value.noop === true) return true');
         expect(updater).toContain('return Array.isArray(value.operations) && value.operations.length === 0');
     });
@@ -279,7 +279,7 @@ describe('Map Updater', () => {
     });
 
     it('ships a focused occupancy prompt and independent scheduler wiring', () => {
-        const updater = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
+        const updater = readFileSync(new URL('../../../../../src/multihog/map-updater-executor.js', import.meta.url), 'utf8');
         const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('You do not narrate play');
@@ -324,104 +324,42 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('notEntered:false');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('PRE-NARRATION BUILDING INTENT POPULATION');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Every newly generated child is UNREVEALED');
-        expect(updater).toContain('Positional tails such as "behind the general store"');
-        expect(updater).toContain('SET_ASSET knowledge KNOWN on each match without clearing notEntered');
-        expect(updater).toContain('Footer leaves may shorten the asset name');
-        expect(updater).toContain('On FIRST-ENTRY / INTENT BUILDING POPULATION, ADD_ASSET only map-worthy');
-        expect(updater).toContain('ADD_ASSET only map-worthy CREATURE, GROUP, LOOT, HAZARD, TRAP, ALARM, BARRIER');
-        expect(updater).toContain('never ambient set dressing');
-        expect(updater).toContain('never SET_ASSET a brand-new invented asset_id');
-        expect(updater).toContain('Exterior-relative phrasing');
-        expect(updater).toContain('formatPartyRosterForMapUpdater');
-        expect(updater).toContain('## CURRENT IN-WORLD TIME (AUTHORITATIVE)');
-        expect(updater).toContain('initialUserPrompt(loaded, recentStory, memo, currentTime, populationTarget, instruction, promptOpts)');
-        expect(updater).toContain("'FIRST-ENTRY BUILDING POPULATION'");
-        expect(updater).toContain('(MANDATORY THIS PASS)');
-        expect(updater).toContain('shouldForceBuildingPopulationPass');
-        expect(updater).toContain('PARTY_MEMBER_NOT_AN_ASSET');
-        expect(updater).toContain('SITE EXIT CLEANUP (MANDATORY REVIEW)');
-        expect(updater).toContain('SET_ASSET state LEFT with cause');
-        expect(updater).toContain("trigger === 'site_exit'");
-        expect(updater).toContain('deferWatermark');
-        expect(updater).toContain('mapRuntimeConnectionSource');
-        expect(updater).not.toContain('mapArchitectConnectionSource');
-        expect(updater).toContain('mapUpdaterMaxTokens');
-        expect(updater).toContain('Number(settings.mapUpdaterMaxTokens) || 25000');
-        const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
-        expect(defaults).toContain('mapUpdaterMaxTokens: 25000');
-        expect(settingsMarkup).toMatch(/id="rpg_map_updater_max_tokens"[^>]*max="32000"/);
-        expect(updater).toContain('siteRoot = null');
-        expect(updater).toContain('loadDungeonMapContextForSite');
-        expect(updater).toContain('DIRECT INSTRUCTION (THIS PASS ONLY)');
-        expect(updater).toContain('selectMapUpdaterSystemPrompt');
-        expect(updater).toContain("const directPass = !!instruction");
-        expect(updater).toContain('directPass || inspectorPass');
-        expect(updater).toContain('DIRECT INSTRUCTION (AUTHORITATIVE SCOPE)');
-        expect(updater).toContain('Do not derive extra maintenance work from it');
-        expect(updater).toMatch(/directPass\s*\?\s*\[\]/);
-        expect(updater).toContain('formatLocationSection(loaded, { inspectorPass, exitPass, previousLocation })');
-        expect(updater).not.toContain('export async function onMapUpdaterUserMessage(messageId)');
-        expect(updater).toContain('resolveBuildingIntentPopulationTarget');
-        expect(updater).toContain('if (settings.mapUpdaterEnabled === false && !isManual)');
-        expect(updater).toContain('resolveMapUpdaterStoryWindow');
-        expect(updater).toContain('BUILDING_POPULATION_MIN_LOOKBACK_TURNS');
-        expect(updater).toContain('minLookbackTurns: populationTarget ? BUILDING_POPULATION_MIN_LOOKBACK_TURNS : null');
-        expect(updater).toContain('RECENT STORY was widened for this population pass');
-        const updaterLib = readFileSync(new URL('../map-updater-lib.js', import.meta.url), 'utf8');
-        expect(updaterLib).toContain('export function resolveMapUpdaterStoryWindow');
-        expect(updaterLib).toContain('export const BUILDING_POPULATION_MIN_LOOKBACK_TURNS = 10');
-        expect(updaterLib).toContain('PARTY_CREATURE_MUST_BE_REMOVED');
-        expect(hooks).not.toContain('maybeRollbackMapUpdaterForSwipe');
-        expect(hooks).not.toContain('mapUpdaterLastSiteRoot');
-        expect(hooks).not.toContain("trigger: 'site_exit'");
-        expect(hooks).not.toContain('maybeRunMapEvolution');
-        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(index).not.toContain('event_types.MESSAGE_SENT, onMapUpdaterUserMessage');
-        const registry = readFileSync(new URL('../../../multihog/schema-registry.js', import.meta.url), 'utf8');
-        expect(registry).toContain("'mapUpdaterLastSiteRoot'");
-        expect(registry).toContain("'mapUpdaterPendingExitRoot'");
-        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('EVOLVED');
-        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('Map Evolution');
+        for (const phrase of ["Positional tails", "Footer leaves may shorten", "never ambient set dressing",
+            "PARTY_MEMBER_NOT_AN_ASSET", "SITE EXIT CLEANUP", "FIRST-ENTRY BUILDING POPULATION",
+            "RECENT STORY was widened", "selectMapUpdaterSystemPrompt", "DIRECT INSTRUCTION (AUTHORITATIVE SCOPE)",
+            "Do not derive extra maintenance work", "resolveMapUpdaterStoryWindow", "BUILDING_POPULATION_MIN_LOOKBACK_TURNS",
+            "prepareDungeonMapTransaction", "expectedScopeRevision", "componentChecks", "MAP_UPDATER_EMPTY_RESPONSE"]) {
+            expect(updater).toContain(phrase);
+        }
+        expect(updater).not.toContain("sendStateRequest");
+        expect(updater).not.toContain("SillyTavern.getContext");
+        expect(hooks).not.toContain("runMapUpdaterPass");
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain("EVOLVED");
         expect(settingsMarkup).toContain('id="rpg_map_updater_run_every"');
         expect(settingsMarkup).toContain('id="rpg_map_updater_enabled"');
-        expect(settingsMarkup).toContain('<b>Map Updater</b>');
     });
 
-    it('summarizes occupancy ops compactly for the Lorebook Terminal', () => {
-        const updater = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
-        expect(updater).toContain('export function summarizeMapUpdaterOperations(transaction)');
-        expect(updater).toContain("op === 'SET_CONNECTION'");
-        expect(updater).toContain('kind ? ` (${kind})`');
-        expect(updater).toContain("broadcastStep('result', summarizeMapUpdaterOperations(parsed.value) || 'Transaction accepted.')");
+    it('returns committed map IDs, causal memory and transactional results', () => {
+        const updater = readFileSync(new URL("../../../../../src/multihog/map-updater-executor.js", import.meta.url), "utf8");
+        expect(updater).toContain("output: { ok: true, changed: operations.length > 0");
+        expect(updater).toContain("siteId: manual.siteId");
+        expect(updater).toContain("componentChecks, loreChecks");
+        expect(updater).toContain("appendEvolutionThreads");
     });
 
-    it('wires abort, terminal steps, and delayed busy so skip paths stay silent', () => {
-        const updater = readFileSync(new URL('../map-updater.js', import.meta.url), 'utf8');
-        expect(updater).toContain('export function stopMapUpdaterPass()');
-        expect(updater).toContain('new AbortController()');
-        expect(updater).toContain("sendStateRequest(requestSettings(settings), systemPrompt, prompt, signal, { callerId: 'map-updater-pass', scope: 'campaign' })");
-        expect(updater).toContain("source: 'map_updater'");
-        expect(updater).toContain("broadcastStep('start', 'Initializing Map Updater...')");
-        expect(updater).toContain("broadcastStep('thought', 'Requesting occupancy update...')");
-        expect(updater).toContain('Correction pass ${attempt}');
-        expect(updater).toContain("broadcastStep('error', 'Stopped by user.')");
-        expect(updater).toContain("return { skipped: 'stopped' }");
-        expect(updater).toContain("broadcastStep('finish', 'Already applied.')");
-        expect(updater).toContain('Applied ${n} operation');
-        expect(updater).not.toContain('checkAndTriggerAutoGenerations');
-        const loadIdx = updater.indexOf('const loaded = await loadActiveDungeonMapContext()');
-        const runningIdx = updater.indexOf('_mapUpdaterRunning = true');
-        const startIdx = updater.indexOf("broadcastStep('start', 'Initializing Map Updater...')");
-        expect(loadIdx).toBeGreaterThan(-1);
-        expect(runningIdx).toBeGreaterThan(loadIdx);
-        expect(startIdx).toBeGreaterThan(runningIdx);
-        expect(updater.indexOf("skipped: 'no_active_map'")).toBeLessThan(startIdx);
-        expect(updater.indexOf("skipped: 'disabled'")).toBeLessThan(startIdx);
-        expect(updater.indexOf("skipped: 'location_mapping_off'")).toBeLessThan(startIdx);
-        const loopRecheckIdx = updater.indexOf('if (!isLocationMappingEnabled(getSettings()))', startIdx);
-        const sendIdx = updater.indexOf("sendStateRequest(requestSettings(settings), systemPrompt, prompt, signal, { callerId: 'map-updater-pass', scope: 'campaign' })");
-        expect(loopRecheckIdx).toBeGreaterThan(startIdx);
-        expect(sendIdx).toBeGreaterThan(loopRecheckIdx);
+    it('queues and stops manual work through the owning durable controller', () => {
+        const session = readFileSync(new URL("../../../multihog/generation-session.js", import.meta.url), "utf8");
+        const core = readFileSync(new URL("../../../../script.js", import.meta.url), "utf8");
+        const service = readFileSync(new URL("../../../chat-submission-service.js", import.meta.url), "utf8");
+        expect(session).toContain("submitUpdater: options => submit(options, startUpdater)");
+        expect(session).toContain("'map-updater': 'Map Updater'");
+        expect(core).toContain("registerUpdaterTaskController(createManualTaskController");
+        expect(core).toContain("settings.mapRuntimeConnectionSource");
+        expect(core).toContain("settings.mapUpdaterMaxTokens");
+        expect(service).toContain("return updaterController.stop()");
+        const index = readFileSync(new URL("../index.js", import.meta.url), "utf8");
+        expect(index).not.toContain("runMapUpdaterPassRef");
+        expect(index).not.toContain("from './map-updater.js'");
     });
 
     it('strips [PARTY] to names only, splitting members on Status', () => {

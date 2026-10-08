@@ -23,7 +23,6 @@ export const runtimeState = {
     updateWorldProgressionLastFiredDisplayRef: null,
     updateMapEvolutionScheduleDisplayRef: null,
     refreshTrackerViewRef: null,
-    runMapUpdaterPassRef: null,
     isLoreOrMapAgentBusyRef: null,
     resetRouterAutoTick: () => {},
     resetTrackerUi: async () => {},

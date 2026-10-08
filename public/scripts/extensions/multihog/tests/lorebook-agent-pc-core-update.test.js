@@ -30,6 +30,10 @@ describe('isPcCoreTarget sentinel matching', () => {
 });
 
 describe('PC Body/Worn Equipment bio patching', () => {
+    it('replaces whitespace-before-colon headers and treats dollar sequences literally', () => {
+        const result = patchLabeledSection('Species: Human\nBody : Old look\nPersonality: Stoic', 'Body', '$& is literal', { isPc: true });
+        expect(result).toEqual({ ok: true, text: 'Species: Human\nBody: $& is literal\nPersonality: Stoic' });
+    });
     it('patches Body in a flat PC bio string', () => {
         const bio = 'Species: Human.\nBody: Tall human with short dark hair.\nEquipment: Leather jacket.\nPersonality: Stoic.\nBackground: Ex-soldier.\n';
         const result = patchLabeledSection(bio, 'Body', 'Tall human with a fresh scar across the left cheek.', { isPc: true });

@@ -56,6 +56,131 @@ describe('durable manual Lorebook Agent foundation', () => {
             yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ update: [{ id, content: 'A trusted ally.' }] }) };
         } } }); }
 
+    function seedCore() {
+        field('tracker', 'playerCharacter', { name: 'Player card name is not its identity', bio: 'Species: Human\nBody : Old look\nWorn Equipment: Old coat\nPersonality: Resolute',
+            customUnknown: { keep: true } });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'core-fixture', operations: [{ op: 'replace', id,
+            content: '[CORE]\nSpecies: Human\nBody: Old look\nWorn Equipment: Old coat\nPersonality: Reserved\nCombat Profile: Old stats\n[/CORE]\nOld story.\n[MAP]\nObjective canon.\n[/MAP]' }] });
+    }
+
+    function coreProvider(action, before = () => {}) { return { async *dispatch() {
+        before(); yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify(action) };
+    } }; }
+
+    async function executeManualAction(action, before) {
+        const queued = chats.queueLorebookTask(request());
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const args = { repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: coreProvider(action, before) };
+        const result = await executeLorebookAgentJob(args);
+        return { queued, result };
+    }
+
+    test('explicit manual core edits compose with generic lore changes and preserve other NPC/PC fields', async () => {
+        seedCore();
+        const { result } = await executeManualAction({
+            update: [{ id, content: 'New story.' }],
+            appearance: [{ id, content: 'Scar over brow; $& is literal.' }, { id: 'PC', content: 'Windburned face; $& literal.' }],
+            equipment: [{ id, content: 'Blue armor.' }, { id: 'PC', content: 'New cloak.' }],
+            core: [{ id, field: 'Species', content: 'Elf' }, { id, field: 'Personality', content: 'Confident' }],
+        });
+        const content = lore.readEntries([id])[0].entry.content;
+        expect(content).toContain('Species: Elf');
+        expect(content).toContain('Body: Scar over brow; $& is literal.');
+        expect(content).toContain('Worn Equipment: Blue armor.');
+        expect(content).toContain('Personality: Confident');
+        expect(content).toContain('Combat Profile: Old stats');
+        expect(content).toContain('New story.');
+        expect(content).toContain('[MAP]\nObjective canon.\n[/MAP]');
+        const pc = state.getComponent('campaign', chat.chatId, 'tracker').value.playerCharacter;
+        expect(pc.bio).toContain('Body: Windburned face; $& literal.');
+        expect(pc.bio).toContain('Worn Equipment: New cloak.');
+        expect(pc.bio).toContain('Species: Human');
+        expect(pc.bio).toContain('Personality: Resolute');
+        expect(pc.customUnknown).toEqual({ keep: true });
+        expect(result.jobs[0].output).toMatchObject({ affectedCoreIds: [id, 'PC'], trackerChanged: true });
+    });
+
+    test.each([
+        actionId => ({ appearance: [{ id: actionId, content: '[MAP]Wrong canon[/MAP]' }] }),
+        actionId => ({ core: [{ id: actionId, field: 'Unknown field', content: 'Wrong' }] }),
+        () => ({ appearance: [{ id: 'NPC:999999', content: 'Wrong target' }] }),
+        () => ({ core: [{ id: 'PC', field: 'Species', content: 'Wrong identity' }] }),
+        actionId => ({ delete_ids: [actionId], appearance: [{ id: actionId, content: 'Deleted target' }] }),
+        () => ({ appearance: [{ id: 'Player card name is not its identity', content: 'Name used as ID' }] }),
+        actionId => ({ appearance: [{ id: actionId, content: 'New look.\nSpecies: Elf' }] }),
+        () => ({ appearance: [{ id: 'PC', content: 'New look. Personality: Evil' }] }),
+    ])('invalid field update rolls back the whole action %#', async makeAction => {
+        seedCore();
+        const book = lore.getBook('Human readable people');
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const history = lore.listHistory(chat.chatId);
+        await expect(executeManualAction({ update: [{ id, content: 'Must not land.' }], ...makeAction(id) }))
+            .rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(lore.getBook('Human readable people')).toEqual(book);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+        expect(lore.listHistory(chat.chatId)).toEqual(history);
+    });
+
+    test('concurrent PC edits reject both proposed PC and lore changes', async () => {
+        seedCore();
+        await expect(executeManualAction({ appearance: [{ id, content: 'New NPC look' }, { id: 'PC', content: 'Stale PC look' }] },
+            () => field('tracker', 'playerCharacter', { name: 'Hand edited card', bio: 'Body: User edit.' })))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.readEntries([id])[0].entry.content).toContain('Body: Old look');
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.playerCharacter.bio).toBe('Body: User edit.');
+    });
+
+    test('manual core fields use the frozen configured section registry', async () => {
+        seedCore();
+        field('global-config', 'npcCoreSections', [{ name: 'Oath', id: 'oath' }, { name: 'Body', id: 'body' }]);
+        const queued = chats.queueLorebookTask(request());
+        field('global-config', 'npcCoreSections', [{ name: 'Later field', id: 'later' }]);
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch(input) {
+                const fields = input.tools.find(tool => tool.function.name === 'commit').function.parameters.properties.core.items.properties.field.enum;
+                expect(fields).toEqual(['Oath']);
+                yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ core: [{ id, field: 'Oath', content: 'Protect the river.' }] }) };
+            } } });
+        expect(lore.readEntries([id])[0].entry.content).toContain('Oath: Protect the river.');
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+    });
+
+    test('an injected completion failure cannot leave an NPC field updated without its PC update', async () => {
+        seedCore();
+        const book = lore.getBook('Human readable people');
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const queued = chats.queueLorebookTask(request());
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        state.testHooks.beforeCommit = () => { throw new Error('Atomic field update failure'); };
+        await expect(executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: coreProvider({ appearance: [{ id, content: 'New NPC look' }, { id: 'PC', content: 'New PC look' }] }) }))
+            .rejects.toThrow('Atomic field update failure');
+        delete state.testHooks.beforeCommit;
+        expect(lore.getBook('Human readable people')).toEqual(book);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+        expect(state.getGenerationRun(queued.runId).jobs[0].status).toBe('running');
+    });
+
+    test('acknowledged NPC and PC core edits recover together after primary corruption', async () => {
+        seedCore();
+        await maintainRecoveryBases(chats);
+        const { queued } = await executeManualAction({ appearance: [{ id, content: 'Recovered NPC look.' },
+            { id: 'PC', content: 'Recovered PC look.' }] });
+        const expectedTracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const expectedLore = lore.readEntries([id])[0];
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable atomic core database');
+        recoverUserStateDatabase(directories); open();
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.queueLorebookTask(request()).runId).toBe(queued.runId);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(expectedTracker);
+        expect(lore.readEntries([id])[0]).toEqual(expectedLore);
+        expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
+
     test('freezes committed context and profile, survives restart and commits without appending chat messages', async () => {
         const input = request({ mode: 'direct', instruction: 'Record the new alliance with {{user}} literally.', lookback: 1 });
         const queued = chats.queueLorebookTask(input);

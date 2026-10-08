@@ -182,6 +182,29 @@ describe('complete server-owned modeled-agent pipeline', () => {
         return { id, job, args: { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET } };
     }
 
+    test.each([false, true])('automatic core updates enforce Combat Profile-only identity rules (forbidden Species: %s)', async forbidden => {
+        const { args, id } = loreExecutorFixture();
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'core-seed', operations: [{ op: 'replace', id,
+            content: '[CORE]\nSpecies: Human\nBody: Old look\nWorn Equipment: Old coat\nCombat Profile: Old stats\n[/CORE]\nOld story.' }] });
+        const action = { appearance: [{ id, content: 'New scar.' }], equipment: [{ id, content: 'Blue armor.' }],
+            core: [{ id, field: forbidden ? 'Species' : 'Combat Profile', content: forbidden ? 'Elf' : 'New stats.' }] };
+        const pending = executeLorebookAgentJob({ ...args, provider: { async *dispatch(input) {
+            const coreSchema = input.tools.find(tool => tool.function.name === 'commit').function.parameters.properties.core;
+            expect(coreSchema.items.properties.field.enum).toEqual(['Combat Profile']);
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify(action) };
+        } } });
+        if (forbidden) {
+            await expect(pending).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+            expect(lore.readEntries([id])[0].entry.content).toContain('Body: Old look');
+        } else {
+            await pending;
+            expect(lore.readEntries([id])[0].entry.content).toContain('Body: New scar.');
+            expect(lore.readEntries([id])[0].entry.content).toContain('Worn Equipment: Blue armor.');
+            expect(lore.readEntries([id])[0].entry.content).toContain('Combat Profile: New stats.');
+        }
+        expect(lore.readEntries([id])[0].entry.content).toContain('Species: Human');
+    });
+
     test('Lorebook Agent cannot read a valid compact ID outside its complete scoped catalog', async () => {
         const { args, job } = loreExecutorFixture();
         lore.replaceBook('Private foreign lore', { entries: { 0: { uid: 0, comment: 'Foreign', content: 'Foreign body.' } } },

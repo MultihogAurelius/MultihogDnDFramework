@@ -8,6 +8,7 @@ import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { protectCoreBlock } from '../../public/scripts/extensions/multihog/src/state/lorebook-protected-content.js';
+import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -48,7 +49,11 @@ function categoryBook(category, settings, catalog, scopeBooks) {
     return prefix ? `${prefix}_${suffix}` : suffix;
 }
 
-function toolDefinitions(categories) {
+function toolDefinitions(categories, settings, manual) {
+    const visualUpdate = description => ({ type: 'array', description, items: { type: 'object',
+        properties: { id: { type: 'string', description: 'Scoped NPC compact ID, or PC for the linked player card.' },
+            content: { type: 'string', description: 'Only the new field value. No section headers, CORE or MAP delimiters.' } },
+        required: ['id', 'content'], additionalProperties: false } });
     return [{
         type: 'function',
         function: {
@@ -91,6 +96,13 @@ function toolDefinitions(categories) {
                     activate: { type: 'array', items: { type: 'string' } },
                     deactivate: { type: 'array', items: { type: 'string' } },
                     delete_ids: { type: 'array', items: { type: 'string' } },
+                    appearance: visualUpdate('Update only Body: signature/default physical look, not gear. NPC compact ID or PC.'),
+                    equipment: visualUpdate('Update only Worn Equipment: visibly worn/carried gear. NPC compact ID or PC.'),
+                    core: { type: 'array', description: manual ? 'Explicit manual NPC identity-field update.'
+                        : 'Automatic NPC core updates are limited to Combat Profile.', items: { type: 'object',
+                        properties: { id: { type: 'string', description: 'Scoped NPC compact ID. Not PC.' },
+                            field: { type: 'string', enum: eligibleLorebookCoreFields(settings, manual) }, content: { type: 'string' } },
+                        required: ['id', 'field', 'content'], additionalProperties: false } },
                 },
             },
         },
@@ -141,6 +153,7 @@ function validateCommit(args) {
         record: ['label', 'keys', 'content', 'category'], update: ['id', 'content'],
         rewrite: ['id', 'content'], rename: ['id', 'label', 'keys'],
         consolidate: ['targets', 'survivor', 'content'],
+        appearance: ['id', 'content'], equipment: ['id', 'content'], core: ['id', 'field', 'content'],
         activate: null, deactivate: null, delete_ids: null,
     };
     const invalid = () => { throw new MultihogStateError('Lorebook Agent returned an unsupported or malformed commit.',
@@ -165,6 +178,7 @@ function validateCommit(args) {
             }
             const required = key === 'record' ? ['label', 'category', 'content']
                 : key === 'consolidate' ? ['survivor', 'content', 'targets']
+                    : key === 'core' ? ['id', 'field', 'content']
                     : key === 'rename' ? ['id'] : ['id', 'content'];
             if (required.some(field => !Object.hasOwn(item, field))
                 || (key === 'rename' && item.label === undefined && item.keys === undefined)) invalid();
@@ -172,7 +186,7 @@ function validateCommit(args) {
     }
 }
 
-function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions) {
+function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual) {
     validateCommit(args);
     const known = new Set(catalog.map(row => row.id));
     const operations = [];
@@ -218,6 +232,9 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         operations.push({ op: 'consolidate', survivorId, targetIds, content: protectedRewrite(survivorId, item.content) });
     }
 
+    const core = prepareLorebookCoreUpdates({ lore, catalog, args, settings, operations, tracker, manual });
+    operations.push(...core.loreOperations);
+
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
     const deleted = new Set([...(args.delete_ids || []), ...consolidated]);
     const deactivated = new Set((args.deactivate || []).map(assertKnown).filter(id => !pinned.has(id)));
@@ -237,11 +254,11 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
             record: createdRefs, delete: args.delete_ids || [], reason: 'Server-owned Lorebook Agent pass.',
         }].slice(-100),
     };
-    return {
+    return { core, loreWrite: {
         operations,
         scopeState: nextState, expectedScopeRevision: scope.revision,
         expectedBookRevisions,
-    };
+    } };
 }
 
 function watermarkWrite(scheduler, messages) {
@@ -261,6 +278,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         ? run.promptSnapshot.manualLorebook : null;
     const settings = runtimeSettings(repository, run);
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+    const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
     const messages = chats.getChat(run.chatId).messages || [];
     if (!manual && settings.routerEnabled === false) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'disabled' } });
@@ -295,11 +313,12 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         `## ACTIVE MEMORY\n${activeMemory(lore, activeIds) || 'None.'}`,
         `## ARCHIVE INDEX (COMPLETE INACTIVE CATALOG)\n${keyring || 'None.'}`,
         `## TRACKER MEMO\n${settings.currentMemo || '(empty)'}`,
+        ...(tracker.value.playerCharacter ? [`## LINKED PLAYER CHARACTER (target: PC)\n${tracker.value.playerCharacter.bio || '(empty)'}`] : []),
         `## NARRATIVE SINCE LAST PASS\n${(manual ? manual.narrative : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
         ...(manual?.instruction ? [`## USER INSTRUCTION\n${manual.instruction}`] : []),
     ].join('\n\n');
     const conversation = [{ role: 'system', content: system }, { role: 'user', content: user }];
-    const tools = toolDefinitions(categories);
+    const tools = toolDefinitions(categories, settings, Boolean(manual));
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -320,10 +339,13 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             const call = calls[0];
             const args = parseArguments(call);
             if (call.name === 'commit') {
+                const prepared = prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, Boolean(manual));
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
-                    loreRepository: lore, loreWrite: prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions),
-                    componentWrites: [watermarkWrite(scheduler, messages)], output: {},
+                    loreRepository: lore, loreWrite: prepared.loreWrite,
+                    componentWrites: [watermarkWrite(scheduler, messages), ...(prepared.core.trackerOperations.length
+                        ? [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: tracker.revision, operations: prepared.core.trackerOperations }] : [])],
+                    output: { affectedCoreIds: prepared.core.affectedCoreIds, trackerChanged: prepared.core.trackerOperations.length > 0 },
                 });
             }
             let observation;

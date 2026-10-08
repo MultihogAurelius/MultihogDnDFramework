@@ -401,9 +401,8 @@ export function patchLabeledSection(text, field, newContent, opts = {}) {
     }
 
     const matchedFieldName = fieldMatch[1];
-    const targetSubstring = `${matchedFieldName}:${fieldMatch[2]}`;
     const replacement = `${matchedFieldName}: ${replacementValue}\n`;
-    return { ok: true, text: body.replace(targetSubstring, replacement) };
+    return { ok: true, text: body.replace(fieldMatch[0], () => replacement) };
 }
 
 function fieldHasColorMarkup(value) {

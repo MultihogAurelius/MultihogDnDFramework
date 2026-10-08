@@ -227,6 +227,120 @@ describe('durable manual Lorebook Agent foundation', () => {
         return { queued, result };
     }
 
+    function auditStory() {
+        field('global-config', 'routerSystemPromptTemplate', 'Audit committed history.');
+        field('global-config', 'routerAgentSharedContextTemplate', 'Preserve all lore facts.');
+        field('global-config', 'fullAuditMaxTokens', 8000);
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'audit-story', operations: Array.from({ length: 4 }, (_, index) => ({ type: 'message.append',
+                payload: { is_user: index % 2 === 0, mes: `Chronology ${index}: ${'river archive fact '.repeat(1000)}` } })) });
+        chat = { ...chat, revision: seeded.revision, loadToken: seeded.loadToken };
+    }
+
+    test('full audit queues immutable chronological chunks and advances the watermark only after the final acknowledged chunk', async () => {
+        auditStory();
+        field('scheduler', 'routerLastRunChatLength', 2);
+        const queued = chats.queueLorebookTask(request({ mode: 'audit' }));
+        const frozen = state.getGenerationRun(queued.runId);
+        const plan = frozen.promptSnapshot.manualLorebook;
+        const orderedJobs = [...frozen.jobs].sort((a, b) => a.payload.manualChunk - b.payload.manualChunk);
+        expect(queued.chunks).toBeGreaterThan(1);
+        expect(frozen.jobs).toHaveLength(plan.chunks.length);
+        expect(plan.chunks.flatMap(chunk => chunk.messageIds)).toEqual(chats.getChat(chat.chatId).messages.map(message => message.message_id));
+        for (let index = 0; index < orderedJobs.length; index++) {
+            expect(orderedJobs[index].dependencies).toEqual(index ? [orderedJobs[index - 1].id] : []);
+        }
+        field('global-config', 'routerSystemPromptTemplate', 'Later prompt must not replace the audit.');
+        close(); open();
+        for (let index = 0; index < plan.chunks.length; index++) {
+            const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+            expect(job.payload.manualChunk).toBe(index);
+            expect(state.claimNextJob({ kinds: ['lorebook-agent'] })).toBeNull();
+            await executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+                provider: { async *dispatch(input) {
+                    expect(input.messages[0].content).toContain('FULL AUDIT: Reconstruct lore');
+                    expect(input.messages[0].content).not.toContain('Later prompt must not');
+                    expect(input.messages[1].content).toContain(plan.chunks[index].narrative);
+                    if (index) expect(input.messages[1].content).toContain(`Audited chunk ${index - 1}.`);
+                    yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ update: [{ id, content: `Audited chunk ${index}.` }], activate: [id] }) };
+                } } });
+            expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.routerLastRunChatLength)
+                .toBe(index === plan.chunks.length - 1 ? plan.messageCount : 2);
+        }
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.queueLorebookTask(request({ mode: 'audit' })).runId).toBe(queued.runId);
+        expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(8);
+    });
+
+    test('an audit chunk failure rolls back only that chunk; its retry cannot repeat preceding acknowledged work', async () => {
+        auditStory();
+        const queued = chats.queueLorebookTask(request({ mode: 'audit' }));
+        const first = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const args = { repository: state, chats, lore, directories, readSecret: () => 'fixture-secret' };
+        await executeLorebookAgentJob({ ...args, job: first, provider: coreProvider({ update: [{ id, content: 'First audit chunk.' }] }) });
+        const second = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const before = lore.readEntries([id])[0];
+        state.testHooks.beforeCommit = () => { throw new Error('Second audit failure'); };
+        await expect(executeLorebookAgentJob({ ...args, job: second, provider: coreProvider({ update: [{ id, content: 'Second audit chunk.' }] }) }))
+            .rejects.toThrow('Second audit failure');
+        delete state.testHooks.beforeCommit;
+        expect(lore.readEntries([id])[0]).toEqual(before);
+        expect(state.getGenerationRun(queued.runId).jobs.find(job => job.id === first.id).status).toBe('succeeded');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.routerLastRunChatLength).toBeUndefined();
+        await executeLorebookAgentJob({ ...args, job: second, provider: coreProvider({ update: [{ id, content: 'Second audit chunk.' }] }) });
+        expect(lore.readEntries([id])[0].entry.content.match(/First audit chunk\./g)).toHaveLength(1);
+        expect(lore.readEntries([id])[0].entry.content.match(/Second audit chunk\./g)).toHaveLength(1);
+    });
+
+    test('an oversized audit message fails queueing rather than silently truncating or creating partial jobs', () => {
+        field('global-config', 'routerSystemPromptTemplate', 'Audit.');
+        field('global-config', 'routerAgentSharedContextTemplate', 'Audit.');
+        field('global-config', 'fullAuditMaxTokens', 8000);
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'oversized-story', operations: [{ type: 'message.append', payload: { is_user: true, mes: 'fact '.repeat(10000) } }] });
+        chat = { ...chat, revision: seeded.revision, loadToken: seeded.loadToken };
+        expect(() => chats.queueLorebookTask(request({ mode: 'audit' }))).toThrow(expect.objectContaining({ code: 'AGENT_PLAN_TOO_LARGE' }));
+        expect(state.getActiveGenerationRun(chat.chatId)).toBeNull();
+    });
+
+    test('an empty audit completes without contacting a provider or advancing the scheduler', async () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Empty audit', mutationId: 'empty-audit', messages: [] });
+        const queued = chats.queueLorebookTask(request({ mode: 'audit' }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const result = await executeLorebookAgentJob({ repository: state, chats, lore, job, directories,
+            provider: { async *dispatch() { throw new Error('Must not dispatch'); } } });
+        expect(result.jobs[0].output.skipped).toBe('no_audit_narrative');
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+    });
+
+    test('corruption recovery resumes an audit after its acknowledged chunk without replaying it as new work', async () => {
+        auditStory();
+        await maintainRecoveryBases(chats);
+        const input = request({ mode: 'audit' });
+        const queued = chats.queueLorebookTask(input);
+        const first = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({ repository: state, chats, lore, job: first, directories, readSecret: () => 'fixture-secret',
+            provider: coreProvider({ update: [{ id, content: 'Recovered first audit chunk.' }] }) });
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable full-audit database');
+        recoverUserStateDatabase(directories); open();
+        expect(chats.queueLorebookTask(input).runId).toBe(queued.runId);
+        expect(state.getGenerationRun(queued.runId).jobs.find(job => job.id === first.id).status).toBe('succeeded');
+        let next;
+        while ((next = state.claimNextJob({ kinds: ['lorebook-agent'] }))) {
+            expect(next.payload.manualChunk).toBeGreaterThan(0);
+            await executeLorebookAgentJob({ repository: state, chats, lore, job: next, directories, readSecret: () => 'fixture-secret',
+                provider: coreProvider({}) });
+        }
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(lore.readEntries([id])[0].entry.content.match(/Recovered first audit chunk\./g)).toHaveLength(1);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.routerLastRunChatLength).toBe(8);
+        expect(lore.verifySearchIndex()).toBe(true);
+    });
+
     test('explicit manual core edits compose with generic lore changes and preserve other NPC/PC fields', async () => {
         seedCore();
         const { result } = await executeManualAction({
@@ -482,6 +596,7 @@ describe('durable manual Lorebook Agent foundation', () => {
         { transcript: 'Forged story' }, { systemPrompt: 'Forged prompt' }, { mode: 'unknown' },
         { mode: 'cleanup', entryIds: [] }, { mode: 'cleanup', entryIds: ['Book::0'] },
         { mode: 'cleanup', entryIds: ['NPC:1', 'NPC:1'] }, { entryIds: ['NPC:1'] },
+        { mode: 'audit', lookback: 1 }, { mode: 'audit', entryIds: ['NPC:1'] },
         { mode: 'direct', instruction: ' ' }, { instruction: 42 }, { lookback: -1 },
         { lookback: 1.5 }, { lookback: 10001 }, { instruction: 'x'.repeat(65537) },
     ])('rejects unsupported or oversized browser input %#', options => {

@@ -1301,7 +1301,7 @@ export class ChatStateRepository {
                         : composeManualLorebookPlan(this.database, id, intent);
                 const planKey = kind === 'state-tracker' ? 'manualPlan'
                     : kind === 'map-evolution' ? 'manualEvolution' : 'manualLorebook';
-                const chunks = kind === 'state-tracker' ? plan.chunks.length : 1;
+                const chunks = kind === 'state-tracker' || (kind === 'lorebook-agent' && intent.mode === 'audit') ? plan.chunks.length : 1;
                 const components = Object.fromEntries(this.database.prepare(`SELECT component_name, revision, payload FROM multihog_components
                     WHERE (scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config')
                     OR (scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config')`).all(id)

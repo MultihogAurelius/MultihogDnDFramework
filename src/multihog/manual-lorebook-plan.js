@@ -2,6 +2,8 @@ import { ChatStateError } from '../chat-state/errors.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
 import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { measurePromptText } from './prompt-accounting.js';
+import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 
 export function validateManualLorebookOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -9,9 +11,10 @@ export function validateManualLorebookOptions(value = {}) {
         throw new ChatStateError('Invalid manual Lorebook Agent options.', 'INVALID_AGENT_OPTIONS', 400);
     }
     const { mode = 'update', instruction = '', lookback = null, entryIds = null } = value;
-    if (!['update', 'direct', 'cleanup'].includes(mode) || typeof instruction !== 'string'
+    if (!['update', 'direct', 'cleanup', 'audit'].includes(mode) || typeof instruction !== 'string'
         || Buffer.byteLength(instruction) > 64 * 1024 || (mode === 'direct' && !instruction.trim())
         || (lookback !== null && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))
+        || (mode === 'audit' && lookback !== null)
         || (entryIds !== null && (mode !== 'cleanup' || !Array.isArray(entryIds) || !entryIds.length || entryIds.length > 256
             || entryIds.some(id => typeof id !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id))
             || new Set(entryIds).size !== entryIds.length))) {
@@ -52,6 +55,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
     }
     const messages = database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
         .all(chatId).map(row => ({ ...JSON.parse(row.payload_json), message_id: row.message_id }));
+    if (intent.mode === 'audit') return composeLorebookAudit(database, settings, chatId, scopeId, intent, messages);
     let start;
     let sinceLastRun = false;
     if (intent.lookback !== null) {
@@ -69,6 +73,52 @@ export function composeManualLorebookPlan(database, chatId, intent) {
         messageIds: messages.slice(start).map(message => message.message_id), messageCount: messages.length };
     if (Buffer.byteLength(JSON.stringify(plan)) > 8 * 1024 * 1024) {
         throw new ChatStateError('The Lorebook Agent story window is too large. Choose a smaller lookback.', 'AGENT_PLAN_TOO_LARGE', 413);
+    }
+    return plan;
+}
+
+/** One immutable narrative plan, with sequential jobs rather than a browser-owned loop. */
+function composeLorebookAudit(database, settings, chatId, scopeId, intent, messages) {
+    const categories = [...new Set([...Object.values(settings.routerModules || {}), ...(settings.routerCustomTags || [])]
+        .filter(module => module?.enabled !== false && module?.tag).map(module => String(module.tag).toUpperCase()))];
+    const { system } = composeLorebookAgentPrompt({ settings, manual: true, categories, npcBook: 'NPCs', locationBook: 'Locations' });
+    const scope = JSON.parse(database.prepare('SELECT state_json FROM scope_state WHERE scope_id = ?').get(scopeId)?.state_json || '{}');
+    const active = new Set(scope.activeRouterKeys || []);
+    const activeIds = [...active];
+    const rows = database.prepare(`SELECT e.id, e.public_id, e.label,
+        CASE WHEN e.public_id IN (${activeIds.length ? activeIds.map(() => '?').join(',') : 'NULL'}) THEN e.content ELSE '' END AS content
+        FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? ORDER BY e.id`).all(...activeIds, scopeId);
+    const keys = database.prepare('SELECT value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
+    const catalogContext = rows.map(row => active.has(row.public_id) ? `${row.public_id} ${row.label}\n${row.content}`
+        : `${row.public_id} | ${row.label} | ${keys.all(row.id).map(key => key.value).join('; ')}`).join('\n');
+    const tracker = JSON.parse(database.prepare(`SELECT payload FROM multihog_components
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`).get(chatId)?.payload || '{}');
+    const contextTokens = Math.max(4000, Math.min(1_000_000, Number(settings.fullAuditMaxTokens) || 32000));
+    const overhead = measurePromptText(`${system}\n${catalogContext}\n${tracker.currentMemo || ''}\n${tracker.playerCharacter?.bio || ''}\n${intent.instruction}`).textTokens;
+    // Leave room for tools, observations, output and lore added by preceding chunks.
+    const budget = contextTokens - overhead - Math.max(3000, Math.ceil(contextTokens * 0.25));
+    if (budget < 1000) throw new ChatStateError('The lore catalog and instructions leave too little full-audit context. Increase the configured budget.',
+        'AGENT_PLAN_TOO_LARGE', 413);
+    const chunks = [];
+    let lines = [], ids = [], used = 0;
+    const flush = () => {
+        if (lines.length) chunks.push({ narrative: lines.join('\n\n'), messageIds: ids });
+        lines = []; ids = []; used = 0;
+    };
+    for (const message of messages) {
+        const line = formatAgentChatLogFromIndex([message], 0, Boolean(settings.routerIncludeHidden), false);
+        if (!line.trim()) continue;
+        const tokens = measurePromptText(line).textTokens;
+        if (tokens > budget) throw new ChatStateError('One message exceeds the Lorebook full-audit context budget. Increase that budget before retrying.',
+            'AGENT_PLAN_TOO_LARGE', 413);
+        if (used + tokens > budget) flush();
+        lines.push(line); ids.push(message.message_id); used += tokens;
+    }
+    flush();
+    if (!chunks.length) chunks.push({ narrative: '', messageIds: [] });
+    const plan = { ...intent, scopeId, chunks, contextTokens, messageCount: messages.length };
+    if (chunks.length > 256 || Buffer.byteLength(JSON.stringify(plan)) > 8 * 1024 * 1024) {
+        throw new ChatStateError('The Lorebook full audit exceeds its bounded plan size.', 'AGENT_PLAN_TOO_LARGE', 413);
     }
     return plan;
 }

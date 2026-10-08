@@ -12,6 +12,8 @@ import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebo
 import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 import { LOREBOOK_CLEANUP_INSTRUCTIONS, prepareLorebookCleanup } from './lorebook-cleanup.js';
+import { LOREBOOK_FULL_AUDIT_INSTRUCTION } from '../../public/scripts/extensions/multihog/src/state/module-instructions.js';
+import { measurePromptText } from './prompt-accounting.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -291,6 +293,13 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const run = getJobGenerationRun(repository, job);
     const manual = run.mode === 'manual' && run.promptSnapshot?.agentKind === LOREBOOK_AGENT_JOB_KIND
         ? run.promptSnapshot.manualLorebook : null;
+    const audit = manual?.mode === 'audit' ? manual : null;
+    const chunkIndex = audit ? job.payload?.manualChunk : 0;
+    if (audit && (!Number.isInteger(chunkIndex) || typeof audit.chunks?.[chunkIndex]?.narrative !== 'string')) {
+        throw new MultihogStateError('The queued Lorebook audit chunk is unavailable.', 'AGENT_PLAN_UNAVAILABLE', 409);
+    }
+    if (audit && !audit.chunks[chunkIndex].narrative) return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+        output: { skipped: 'no_audit_narrative', affectedIds: [], chunkIndex, chunkCount: audit.chunks.length } });
     const settings = runtimeSettings(repository, run);
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
@@ -332,7 +341,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const keyring = buildKeyringText(catalog, activeIds);
     const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, manual: Boolean(manual), categories,
         npcBook: categoryBook('NPC', settings, catalog, scopeBooks), locationBook: categoryBook('LOC', settings, catalog, scopeBooks) });
-    const system = cleanup ? `${baseSystem}\n\n${LOREBOOK_CLEANUP_INSTRUCTIONS}` : baseSystem;
+    const system = cleanup ? `${baseSystem}\n\n${LOREBOOK_CLEANUP_INSTRUCTIONS}`
+        : audit ? `${baseSystem}\n\n${LOREBOOK_FULL_AUDIT_INSTRUCTION}` : baseSystem;
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
     const unpinnedCount = activeIds.filter(id => !pinned.has(id)).length;
     const user = [
@@ -342,7 +352,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         `## TRACKER MEMO\n${settings.currentMemo || '(empty)'}`,
         mechanicalContext,
         ...(tracker.value.playerCharacter ? [`## LINKED PLAYER CHARACTER (target: PC)\n${tracker.value.playerCharacter.bio || '(empty)'}`] : []),
-        `## NARRATIVE SINCE LAST PASS\n${(manual ? manual.narrative : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
+        `## NARRATIVE ${audit ? `AUDIT (CHUNK ${chunkIndex + 1}/${audit.chunks.length})` : 'SINCE LAST PASS'}\n${(audit ? audit.chunks[chunkIndex].narrative
+            : manual ? manual.narrative : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
         ...(manual?.instruction ? [`## USER INSTRUCTION\n${manual.instruction}`] : []),
         ...(cleanup ? [`## SELECTED CLEANUP ENTRIES\n${cleanup.candidates.map(row => row.id).join('\n')}`] : []),
     ].join('\n\n');
@@ -359,6 +370,10 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+            if (audit && measurePromptText(JSON.stringify({ conversation, tools })).textTokens > audit.contextTokens - 1000) {
+                throw new MultihogStateError('The current lore/tool context exceeds the frozen audit budget. Stop this audit and queue a new one with a larger budget.',
+                    'LOREBOOK_AGENT_CONTEXT_LIMIT', 413);
+            }
             let content = '';
             let outputCharacters = 0;
             const calls = [];
@@ -402,10 +417,11 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
                     loreRepository: lore, loreWrite: prepared.loreWrite,
-                    componentWrites: [...(cleanup ? [] : [watermarkWrite(scheduler, messages)]), ...(prepared.core.trackerOperations.length
+                    componentWrites: [...(cleanup || (audit && chunkIndex !== audit.chunks.length - 1) ? [] : [watermarkWrite(scheduler, messages)]), ...(prepared.core.trackerOperations.length
                         ? [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: tracker.revision, operations: prepared.core.trackerOperations }] : [])],
                     output: { affectedCoreIds: prepared.core.affectedCoreIds, trackerChanged: prepared.core.trackerOperations.length > 0,
-                        initializedRelationshipCount: prepared.core.initializedRelationshipCount },
+                        initializedRelationshipCount: prepared.core.initializedRelationshipCount,
+                        ...(audit ? { chunkIndex, chunkCount: audit.chunks.length } : {}) },
                 });
             }
             const observations = [];

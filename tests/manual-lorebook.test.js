@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
@@ -66,6 +67,156 @@ describe('durable manual Lorebook Agent foundation', () => {
     function coreProvider(action, before = () => {}) { return { async *dispatch() {
         before(); yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify(action) };
     } }; }
+
+    function cleanupProvider(action, inspectIds = [id]) {
+        let round = 0;
+        return { async *dispatch(input) {
+            expect(input.messages[0].content).toContain('## CLEANUP-ONLY PASS');
+            expect(Object.keys(input.tools.find(tool => tool.function.name === 'commit').function.parameters.properties))
+                .toEqual(['rewrite', 'consolidate']);
+            if (round++ === 0) {
+                for (const entryId of inspectIds) yield { type: 'tool_call', id: `read-${entryId}`, name: 'read_entry', arguments: JSON.stringify({ id: entryId }) };
+            } else yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify(action) };
+        } };
+    }
+
+    async function executeCleanup(action, { inspectIds = [id], options = { entryIds: [id] } } = {}) {
+        const queued = chats.queueLorebookTask(request({ mode: 'cleanup', ...options }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const result = await executeLorebookAgentJob({ repository: state, chats, lore, job, directories,
+            readSecret: () => 'fixture-secret', provider: cleanupProvider(action, inspectIds) });
+        return { queued, result };
+    }
+
+    test('cleanup freezes selected IDs and revisions, preserves CORE/MAP and does not advance the narrative watermark', async () => {
+        seedCore();
+        field('scheduler', 'routerLastRunChatLength', 2);
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const historyCount = lore.listHistory(chat.chatId).length;
+        const { queued, result } = await executeCleanup({ rewrite: [{ id, content: 'Compressed narrative.' }] });
+        const plan = state.getGenerationRun(queued.runId).promptSnapshot.manualLorebook;
+        expect(plan.candidates).toEqual([{ id, revision: expect.any(Number) }]);
+        expect(plan.narrative).toBe('');
+        expect(JSON.stringify(plan)).not.toContain('Old story.');
+        const content = lore.readEntries([id])[0].entry.content;
+        expect(content).toContain('Species: Human');
+        expect(content).toContain('[MAP]\nObjective canon.\n[/MAP]');
+        expect(content).toContain('Compressed narrative.');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+        expect(result.jobs[0].output.affectedIds).toEqual([id]);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(historyCount + 1);
+        expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
+    });
+
+    test('cleanup rejects a target changed after queueing before contacting the provider', async () => {
+        chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: [id] }));
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'edit-after-cleanup-queue', operations: [{ op: 'append', id, content: 'New fact.' }] });
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        let contacted = false;
+        await expect(executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch() { contacted = true; yield { type: 'delta', text: 'Wrong' }; } } }))
+            .rejects.toMatchObject({ code: 'LORE_SCOPE_CONFLICT' });
+        expect(contacted).toBe(false);
+    });
+
+    test('cleanup with no entries above the configured threshold succeeds without a provider call or component write', async () => {
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const queued = chats.queueLorebookTask(request({ mode: 'cleanup' }));
+        expect(state.getGenerationRun(queued.runId).promptSnapshot.manualLorebook.candidates).toEqual([]);
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const result = await executeLorebookAgentJob({ repository: state, chats, lore, job, directories,
+            readSecret: () => 'fixture-secret', provider: { async *dispatch() { throw new Error('Should not dispatch'); } } });
+        expect(result.jobs[0].output.skipped).toBe('no_cleanup_candidates');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+    });
+
+    test.each(['record', 'update', 'appearance', 'activate', 'deactivate', 'rename', 'core', 'rel', 'delete_ids'])
+    ('cleanup rejects forbidden %s even when the provider bypasses its tool schema', async verb => {
+        const original = lore.getBook('Human readable people');
+        await expect(executeCleanup({ [verb]: [] })).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        expect(lore.getBook('Human readable people')).toEqual(original);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+    });
+
+    test('cleanup never guesses foreign or protected world targets', () => {
+        expect(() => chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: ['NPC:99999'] })))
+            .toThrow(expect.objectContaining({ code: 'LORE_SCOPE_CONFLICT' }));
+        lore.replaceBook('Seed_Skeleton', { entries: { 0: { uid: 0, content: 'Secret seed.', extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        const seedId = lore.catalog({ scopeId: chat.chatId }).find(row => row.book === 'Seed_Skeleton').id;
+        expect(() => chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: [seedId] })))
+            .toThrow(expect.objectContaining({ code: 'LORE_SCOPE_CONFLICT' }));
+    });
+
+    test('cleanup failure before the atomic commit leaves lore, history and scheduler untouched', async () => {
+        const original = lore.getBook('Human readable people');
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const queued = chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: [id] }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const args = { repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret' };
+        state.testHooks.beforeCommit = () => { throw new Error('Cleanup atomic failure'); };
+        await expect(executeLorebookAgentJob({ ...args, provider: cleanupProvider({ rewrite: [{ id, content: 'Concise.' }] }) }))
+            .rejects.toThrow('Cleanup atomic failure');
+        delete state.testHooks.beforeCommit;
+        expect(lore.getBook('Human readable people')).toEqual(original);
+        expect(lore.listHistory(chat.chatId)).toEqual([]);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        await executeLorebookAgentJob({ ...args, provider: cleanupProvider({ rewrite: [{ id, content: 'Concise.' }] }) });
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+    });
+
+    test('cleanup consolidation, scope references and undo data survive restart and corrupted-primary recovery together', async () => {
+        const created = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'duplicate-fixture', operations: [{ op: 'create',
+            book: 'Human readable people', category: 'NPC', label: 'Sera duplicate', keys: ['Captain Venn'], content: 'Captain of the watch.' }] });
+        const duplicate = created.created[0].id;
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'activate-duplicates', operations: [],
+            scopeState: { ...lore.getScopeState(chat.chatId).value, activeRouterKeys: [id, duplicate],
+                keywordActivatedKeys: [duplicate], pinnedRouterKeys: [duplicate] } });
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        await maintainRecoveryBases(chats);
+        const input = request({ mode: 'cleanup', entryIds: [id, duplicate] });
+        const queued = chats.queueLorebookTask(input);
+        close(); open();
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: cleanupProvider({ consolidate: [{ survivor: id, targets: [duplicate], content: 'Sera Venn captains the watch.' }] }, [id, duplicate]) });
+        const expected = lore.readEntries([id])[0];
+        const scope = lore.getScopeState(chat.chatId);
+        expect(lore.readEntries([duplicate])).toEqual([]);
+        expect(scope.value.activeRouterKeys).toEqual([id]);
+        expect(scope.value.keywordActivatedKeys).toEqual([]);
+        expect(scope.value.pinnedRouterKeys).toEqual([]);
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable cleanup database');
+        recoverUserStateDatabase(directories); open();
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.queueLorebookTask(input).runId).toBe(queued.runId);
+        expect(lore.readEntries([id])[0]).toEqual(expected);
+        expect(lore.readEntries([duplicate])).toEqual([]);
+        expect(lore.getScopeState(chat.chatId)).toEqual(scope);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        lore.undoHistory(chat.chatId);
+        expect(lore.verifySearchIndex()).toBe(true);
+        expect(lore.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(lore.readEntries([duplicate])).toHaveLength(1);
+        expect(lore.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual([duplicate]);
+        lore.redoHistory(chat.chatId);
+        expect(lore.verifySearchIndex()).toBe(true);
+        expect(lore.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(lore.readEntries([duplicate])).toEqual([]);
+        // Independently inspect the installed bytes, not a different repository's cached FTS handle.
+        const verification = new DatabaseSync(path.join(directories.root, 'user-state.sqlite3'), { readOnly: true });
+        try {
+            expect(verification.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+            expect(verification.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        } finally { verification.close(); }
+        expect(lore.verifySearchIndex()).toBe(true);
+    });
 
     async function executeManualAction(action, before) {
         const queued = chats.queueLorebookTask(request());
@@ -328,7 +479,9 @@ describe('durable manual Lorebook Agent foundation', () => {
     });
 
     test.each([
-        { transcript: 'Forged story' }, { systemPrompt: 'Forged prompt' }, { mode: 'cleanup' },
+        { transcript: 'Forged story' }, { systemPrompt: 'Forged prompt' }, { mode: 'unknown' },
+        { mode: 'cleanup', entryIds: [] }, { mode: 'cleanup', entryIds: ['Book::0'] },
+        { mode: 'cleanup', entryIds: ['NPC:1', 'NPC:1'] }, { entryIds: ['NPC:1'] },
         { mode: 'direct', instruction: ' ' }, { instruction: 42 }, { lookback: -1 },
         { lookback: 1.5 }, { lookback: 10001 }, { instruction: 'x'.repeat(65537) },
     ])('rejects unsupported or oversized browser input %#', options => {

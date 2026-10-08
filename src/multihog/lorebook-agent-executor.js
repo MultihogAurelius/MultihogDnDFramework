@@ -11,6 +11,7 @@ import { protectCoreBlock } from '../../public/scripts/extensions/multihog/src/s
 import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
 import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
+import { LOREBOOK_CLEANUP_INSTRUCTIONS, prepareLorebookCleanup } from './lorebook-cleanup.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -312,6 +313,16 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued lore scope is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
     const catalog = lore.catalog({ scopeId });
+    const cleanup = manual?.mode === 'cleanup' ? manual : null;
+    if (cleanup) {
+        const candidates = lore.readEntries(cleanup.candidates.map(row => row.id));
+        if (cleanup.candidates.some(row => !catalog.some(entry => entry.id === row.id)
+            || !candidates.some(entry => entry.id === row.id && entry.revision === row.revision))) {
+            throw new MultihogStateError('Cleanup targets changed after this task was queued.', 'LORE_SCOPE_CONFLICT', 409);
+        }
+        if (!cleanup.candidates.length) return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+            output: { skipped: 'no_cleanup_candidates', affectedIds: [] } });
+    }
     const scope = lore.getScopeState(scopeId);
     const scopeBooks = lore.listScopeBooks(scopeId);
     const expectedBookRevisions = Object.fromEntries(scopeBooks.map(name => [name, lore.getBookRevision(name)]));
@@ -319,8 +330,9 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const activeIds = (scope.value.activeRouterKeys || []).filter(id => catalog.some(row => row.id === id));
     const categories = enabledCategories(settings);
     const keyring = buildKeyringText(catalog, activeIds);
-    const { system, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, manual: Boolean(manual), categories,
+    const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, manual: Boolean(manual), categories,
         npcBook: categoryBook('NPC', settings, catalog, scopeBooks), locationBook: categoryBook('LOC', settings, catalog, scopeBooks) });
+    const system = cleanup ? `${baseSystem}\n\n${LOREBOOK_CLEANUP_INSTRUCTIONS}` : baseSystem;
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
     const unpinnedCount = activeIds.filter(id => !pinned.has(id)).length;
     const user = [
@@ -332,9 +344,18 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         ...(tracker.value.playerCharacter ? [`## LINKED PLAYER CHARACTER (target: PC)\n${tracker.value.playerCharacter.bio || '(empty)'}`] : []),
         `## NARRATIVE SINCE LAST PASS\n${(manual ? manual.narrative : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
         ...(manual?.instruction ? [`## USER INSTRUCTION\n${manual.instruction}`] : []),
+        ...(cleanup ? [`## SELECTED CLEANUP ENTRIES\n${cleanup.candidates.map(row => row.id).join('\n')}`] : []),
     ].join('\n\n');
     const conversation = [{ role: 'system', content: system }, { role: 'user', content: user }];
     const tools = toolDefinitions(categories, settings, Boolean(manual));
+    if (cleanup) {
+        const commit = tools.find(tool => tool.function.name === 'commit').function;
+        commit.description = 'Atomically rewrite selected entries or consolidate true duplicates, preserving protected blocks. No other mutations are permitted.';
+        commit.parameters.properties = Object.fromEntries(Object.entries(commit.parameters.properties)
+            .filter(([key]) => ['rewrite', 'consolidate'].includes(key)));
+        commit.parameters.additionalProperties = false;
+    }
+    const readIds = new Set();
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -364,11 +385,24 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             const call = calls[0];
             if (call.name === 'commit') {
                 const args = parseArguments(call);
-                const prepared = prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, Boolean(manual));
+                validateCommit(args);
+                let prepared;
+                if (cleanup) {
+                    const operations = prepareLorebookCleanup({ args, candidates: cleanup.candidates, catalog, lore, readIds });
+                    const removed = new Set(operations.flatMap(op => op.targetIds || []));
+                    const scopeState = { ...scope.value };
+                    for (const key of ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys']) {
+                        if (Array.isArray(scopeState[key])) scopeState[key] = scopeState[key].filter(id => !removed.has(id));
+                    }
+                    prepared = { loreWrite: { operations, scopeState, expectedScopeRevision: scope.revision, expectedBookRevisions },
+                        core: { trackerOperations: [], affectedCoreIds: [], initializedRelationshipCount: 0 } };
+                } else {
+                    prepared = prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, Boolean(manual));
+                }
                 return repository.completeJob({
                     jobId: job.id, leaseToken: job.leaseToken,
                     loreRepository: lore, loreWrite: prepared.loreWrite,
-                    componentWrites: [watermarkWrite(scheduler, messages), ...(prepared.core.trackerOperations.length
+                    componentWrites: [...(cleanup ? [] : [watermarkWrite(scheduler, messages)]), ...(prepared.core.trackerOperations.length
                         ? [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: tracker.revision, operations: prepared.core.trackerOperations }] : [])],
                     output: { affectedCoreIds: prepared.core.affectedCoreIds, trackerChanged: prepared.core.trackerOperations.length > 0,
                         initializedRelationshipCount: prepared.core.initializedRelationshipCount },
@@ -390,6 +424,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                         throw new MultihogStateError('read_entry requires an ID from this campaign catalog.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
                     }
                     const row = lore.readEntries([id])[0];
+                    if (row) readIds.add(id);
                     observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${row.entry.content || ''}` : 'Entry not found.';
                 } else if (call.name === 'grep_lore') {
                     if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 512) {

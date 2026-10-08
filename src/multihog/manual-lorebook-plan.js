@@ -5,16 +5,19 @@ import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex }
 
 export function validateManualLorebookOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).some(key => !['mode', 'instruction', 'lookback'].includes(key))) {
+        || Object.keys(value).some(key => !['mode', 'instruction', 'lookback', 'entryIds'].includes(key))) {
         throw new ChatStateError('Invalid manual Lorebook Agent options.', 'INVALID_AGENT_OPTIONS', 400);
     }
-    const { mode = 'update', instruction = '', lookback = null } = value;
-    if (!['update', 'direct'].includes(mode) || typeof instruction !== 'string'
+    const { mode = 'update', instruction = '', lookback = null, entryIds = null } = value;
+    if (!['update', 'direct', 'cleanup'].includes(mode) || typeof instruction !== 'string'
         || Buffer.byteLength(instruction) > 64 * 1024 || (mode === 'direct' && !instruction.trim())
-        || (lookback !== null && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))) {
+        || (lookback !== null && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))
+        || (entryIds !== null && (mode !== 'cleanup' || !Array.isArray(entryIds) || !entryIds.length || entryIds.length > 256
+            || entryIds.some(id => typeof id !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id))
+            || new Set(entryIds).size !== entryIds.length))) {
         throw new ChatStateError('Invalid manual Lorebook Agent instruction or lookback.', 'INVALID_AGENT_OPTIONS', 400);
     }
-    return { mode, instruction: instruction.trim(), lookback };
+    return { mode, instruction: instruction.trim(), lookback, ...(mode === 'cleanup' ? { entryIds } : {}) };
 }
 
 /** Freeze the requested committed story window, never a browser-supplied transcript. */
@@ -27,6 +30,26 @@ export function composeManualLorebookPlan(database, chatId, intent) {
         Object.assign(settings, JSON.parse(row.payload));
     }
     hydrateRuntimeView(settings);
+    const scopeId = String(settings.lorebookScopeId || chatId);
+    if (intent.mode === 'cleanup') {
+        const rows = database.prepare(`SELECT e.public_id AS id, e.revision, e.content FROM entries e
+            JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN lorebooks b ON b.id = e.lorebook_id
+            WHERE s.scope_id = ? AND upper(e.category) != 'WORLD' AND lower(b.name) NOT LIKE '%\\_skeleton' ESCAPE '\\'
+            ORDER BY e.id`).all(scopeId);
+        const eligible = new Set(rows.map(row => row.id));
+        if (intent.entryIds?.some(id => !eligible.has(id))) {
+            throw new ChatStateError('Cleanup targets must be eligible entries in this campaign.', 'LORE_SCOPE_CONFLICT', 409);
+        }
+        const threshold = Math.max(1, Number(settings.routerCleanupTokenThreshold) || 300);
+        const selected = rows.filter(row => intent.entryIds ? intent.entryIds.includes(row.id)
+            : settings.routerCleanupUseThreshold === false
+                || Math.ceil(row.content.replace(/\[MAP\][\s\S]*?\[\/MAP\]/gi, '').length / 4) >= threshold);
+        if (selected.length > 256) {
+            throw new ChatStateError('Select at most 256 entries for cleanup.', 'AGENT_PLAN_TOO_LARGE', 413);
+        }
+        return { ...intent, scopeId, candidates: selected.map(({ id, revision }) => ({ id, revision })),
+            narrative: '', messageIds: [], messageCount: 0 };
+    }
     const messages = database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
         .all(chatId).map(row => ({ ...JSON.parse(row.payload_json), message_id: row.message_id }));
     let start;
@@ -41,7 +64,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
         start = findNthUserMessageStartIdx(messages, settings.routerLookbackSinceLastUser
             ? 1 : Math.max(1, Number(settings.routerLookback) || 4));
     }
-    const plan = { ...intent, scopeId: String(settings.lorebookScopeId || chatId),
+    const plan = { ...intent, scopeId,
         narrative: formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), sinceLastRun),
         messageIds: messages.slice(start).map(message => message.message_id), messageCount: messages.length };
     if (Buffer.byteLength(JSON.stringify(plan)) > 8 * 1024 * 1024) {

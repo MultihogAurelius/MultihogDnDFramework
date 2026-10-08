@@ -1,0 +1,39 @@
+import { describe, expect, test } from '@jest/globals';
+import { prepareLorebookCleanup } from '../src/multihog/lorebook-cleanup.js';
+
+const base = '[CORE]\nSpecies: Human\n[/CORE]';
+function prepare(args, { contents = {}, categories = {}, readIds = ['NPC:1', 'NPC:2'], selected = ['NPC:1', 'NPC:2'] } = {}) {
+    const content = { 'NPC:1': `${base}\n[Day 2, 10:00] Captain.`, 'NPC:2': `${base}\n[Day 3] Captain of the same watch.`, ...contents };
+    return prepareLorebookCleanup({ args, candidates: selected.map(id => ({ id, revision: 1 })),
+        catalog: Object.keys(content).map(id => ({ id, category: categories[id] || 'NPC' })), readIds: new Set(readIds),
+        lore: { readEntries(ids) { return ids.map(id => ({ id, entry: { content: content[id] } })); } } });
+}
+
+describe('bounded cleanup mutation policy', () => {
+    test('consolidates inspected same-category duplicates while retaining protected identity and a source time anchor', () => {
+        const operations = prepare({ consolidate: [{ survivor: 'NPC:1', targets: ['NPC:2'], content: '[Day 3] Captain of the watch.' }] });
+        expect(operations).toEqual([{ op: 'consolidate', survivorId: 'NPC:1', targetIds: ['NPC:2'],
+            content: expect.stringContaining(base) }]);
+        expect(operations[0].content).toContain('[Day 3]');
+    });
+
+    test.each([
+        [{ rewrite: [{ id: 'NPC:1', content: 'No time anchor.' }] }, {}],
+        [{ rewrite: [{ id: 'NPC:1', content: '' }] }, {}],
+        [{ rewrite: [{ id: 'NPC:1', content: '[Day 2, 10:00] Captain.' }] }, { readIds: [] }],
+        [{ rewrite: [{ id: 'NPC:2', content: '[Day 3] Captain.' }] }, { selected: ['NPC:1'] }],
+        [{ consolidate: [{ survivor: 'NPC:1', targets: ['NPC:2'], content: '[Day 3] Captain.' }] }, { categories: { 'NPC:2': 'EVENT' } }],
+        [{ consolidate: [{ survivor: 'NPC:1', targets: ['NPC:2'], content: '[Day 3] Captain.' }] }, { contents: { 'NPC:2': `${base}\n[MAP]Private[/MAP]` } }],
+        [{ consolidate: [{ survivor: 'NPC:1', targets: ['NPC:2'], content: '[Day 3] Captain.' }] }, { contents: { 'NPC:2': '[CORE]Species: Elf[/CORE]' } }],
+        [{ consolidate: [{ survivor: 'NPC:1', targets: ['NPC:1'], content: '[Day 3] Captain.' }] }, {}],
+        [{ consolidate: [{ survivor: 'NPC:1', targets: ['NPC:2', 'NPC:2'], content: '[Day 3] Captain.' }] }, {}],
+        [{ rewrite: [{ id: 'NPC:1', content: '[Day 2, 10:00] Captain.' }], consolidate: [{ survivor: 'NPC:1', targets: ['NPC:2'], content: '[Day 3] Captain.' }] }, {}],
+    ])('rejects unsafe or uninspected cleanup %#', (args, options) => {
+        expect(() => prepare(args, options)).toThrow(expect.objectContaining({ code: 'LOREBOOK_AGENT_INVALID_ACTION' }));
+    });
+
+    test('does not invent dates when the original has no time anchors', () => {
+        expect(prepare({ rewrite: [{ id: 'NPC:1', content: 'Watch captain.' }] }, { contents: { 'NPC:1': 'Captain of the watch.' } }))
+            .toEqual([{ op: 'replace', id: 'NPC:1', content: 'Watch captain.' }]);
+    });
+});

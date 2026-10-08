@@ -152,8 +152,11 @@ describe('panel builder', () => {
         expect(immersion).toContain('playerFacing: !isDungeonMapRevealAll()');
         expect(indexSource).toContain('applyDungeonMapForHistoryView');
         expect(indexSource).toContain('await refreshTrackerHistory();');
-        const view = indexSource.slice(indexSource.indexOf('function applyDungeonMapForHistoryView()'),
-            indexSource.indexOf('/** CSS class suffixes'));
+        const start = indexSource.indexOf('function applyDungeonMapForHistoryView()');
+        const end = indexSource.indexOf('export function syncMemoView()', start);
+        expect(start).toBeGreaterThan(-1);
+        expect(end).toBeGreaterThan(start);
+        const view = indexSource.slice(start, end);
         expect(view).not.toMatch(/restoreActiveDungeonMapHistory|saveWorldInfoSnapshot|fetch\(/);
         expect(indexSource).not.toContain('liveDungeonMapBackup');
     });

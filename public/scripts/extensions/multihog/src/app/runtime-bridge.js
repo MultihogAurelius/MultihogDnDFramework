@@ -45,7 +45,6 @@ export const runRouterPass = (...args) => invoke('runRouterPass', args);
 export const isRouterRunning = (...args) => invoke('isRouterRunning', args);
 export const refreshAgentManifestNow = (...args) => invoke('refreshAgentManifestNow', args);
 export const syncTimeFormatSettingsUi = (...args) => invoke('syncTimeFormatSettingsUi', args);
-export const applyTrackerThemeToDom = (...args) => invoke('applyTrackerThemeToDom', args);
 export const setUse24hTime = (...args) => invoke('setUse24hTime', args);
 export const setUseDdMmYyFormat = (...args) => invoke('setUseDdMmYyFormat', args);
 export const updateStatusIndicator = (...args) => invoke('updateStatusIndicator', args);

@@ -573,11 +573,10 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, refreshDayNightCycleFromCurrentMemo, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, runRouterPass, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSett…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, runRouterPass, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFo…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
-        "refreshDayNightCycleFromCurrentMemo",
         "autoApplySysprompt",
         "fetchBaseSyspromptRaw",
         "sendDirectPrompt",
@@ -585,7 +584,6 @@
         "isRouterRunning",
         "refreshAgentManifestNow",
         "syncTimeFormatSettingsUi",
-        "applyTrackerThemeToDom",
         "setUse24hTime",
         "setUseDdMmYyFormat",
         "updateStatusIndicator",
@@ -649,7 +647,8 @@
         "syncOnboardingUI",
         "getPillDeselectHandler",
         "setPillDeselectHandler"
-      ]
+      ],
+      "line": 3944
     },
     {
       "id": "bridge-call:index-js:rpg-tracker-add-custom-field-ai:RENDERING_TAGS_LIBRARY:reader:0",
@@ -2082,42 +2081,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-import:src-ui-panel-panel-appearance-js:module:getRuntimeActions:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-appearance.js",
-      "enclosingName": "(module)",
-      "symbol": "getRuntimeActions",
-      "role": "import",
-      "feature": "Panel appearance: Lazy runtime-action proxy",
-      "owningController": "app-entry",
-      "sourceMatch": "getRuntimeActions",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-panel-appearance-js:applytrackerthemetodom:getRuntimeActions:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-appearance.js",
-      "enclosingName": "applyTrackerThemeToDom",
-      "symbol": "getRuntimeActions",
-      "role": "reader",
-      "feature": "Panel appearance: Lazy runtime-action proxy",
-      "owningController": "app-entry",
-      "sourceMatch": "getRuntimeActions().refreshDayNightCycleFromCurrentMemo",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-panel-appearance-js:applytrackerthemetodom:refreshDayNightCycleFromCurrentMemo:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-appearance.js",
-      "enclosingName": "applyTrackerThemeToDom",
-      "symbol": "refreshDayNightCycleFromCurrentMemo",
-      "role": "reader",
-      "feature": "Panel appearance: Refresh day/night from live memo",
-      "owningController": "tracker-panel",
-      "sourceMatch": "getRuntimeActions()",
-      "occurrenceIndex": 0
     },
     {
       "id": "bridge-import:ui-editors-js:module:autoApplySysprompt:import:0",

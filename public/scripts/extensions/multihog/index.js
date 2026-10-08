@@ -13,7 +13,7 @@ import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { captureImageContext } from './portraits.js';
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
 import { computeDelta, escapeHtml, cleanToolCallMessage, cleanMessageContent, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
-import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, renderDayNightBadge, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
+import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { unregisterLogQuestTool } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -59,8 +59,9 @@ import {
 import { RENDERING_TAGS_LIBRARY, sectionPages, configureRuntimeActions } from './src/app/runtime-bridge.js';
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
 import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
-import { scalePanelBackgroundImage, getPanelBgConfig, applyPanelBackgroundToDom, applyTrackerThemeToDom, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
+import { scalePanelBackgroundImage, getPanelBgConfig, applyPanelBackgroundToDom, applyTrackerThemeToDom, readPanelAppearance, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
 import {
+    commitGlobalValues,
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
@@ -2037,7 +2038,8 @@ export async function refreshCommittedCampaign(chatId) {
 
 let handleCommittedGenerationEvents = () => {};
 
-function startCommittedLifecycleFeed() {
+function startCommittedLifecycleFeed(syncSettingsUi) {
+    if (typeof syncSettingsUi !== 'function') throw new TypeError('Committed lifecycle requires its settings renderer.');
     const refresh = async (force = false, loreChanged = false) => {
         const chatId = getActiveDatabaseCampaignId();
         const result = await refreshDatabaseCampaign(chatId, { includeGlobal: true, force });
@@ -3519,53 +3521,6 @@ function applyDungeonMapForHistoryView() {
         ? null : getDungeonMapHistoryEntry(s, runtimeState.historyViewIndex);
 }
 
-/** CSS class suffixes for each day/night phase (paired with rt-phase-* on panels). */
-const DAYNIGHT_PHASE_CLASSES = [
-    'rt-phase-lateNight', 'rt-phase-dawn', 'rt-phase-morning', 'rt-phase-midday',
-    'rt-phase-afternoon', 'rt-phase-sunset', 'rt-phase-night',
-];
-
-/**
- * Applies day/night cycle styling to all tracker panels: phase CSS vars + header badge.
- * @param {object} settings
- * @param {string} memoText
- */
-function applyDayNightCycleUI(settings, memoText) {
-    const timeMatch = (memoText || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-    const currentTimeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-    const phase = currentTimeStr ? getTimeOfDayInfo(currentTimeStr).phase : '';
-    const cycleActive = !!(settings.dayNightCycleEnabled && phase);
-    const bgNightPhase = phase === 'night' || phase === 'lateNight';
-
-    for (const panel of document.querySelectorAll('.rpg-tracker-panel')) {
-        panel.classList.toggle('rt-daynight-active', cycleActive);
-        panel.classList.toggle('rt-bg-night-phase', bgNightPhase);
-        for (const cls of DAYNIGHT_PHASE_CLASSES) panel.classList.remove(cls);
-        if (cycleActive) panel.classList.add(`rt-phase-${phase}`);
-    }
-
-    const daynightSlot = document.getElementById('rt-daynight-badge-slot');
-    if (daynightSlot) {
-        if (cycleActive) {
-            daynightSlot.innerHTML = currentTimeStr ? renderDayNightBadge(currentTimeStr) : '';
-        } else {
-            daynightSlot.innerHTML = '';
-        }
-    }
-}
-
-/** Re-reads [TIME] from memo text and applies day/night panel tint + header badge. */
-function refreshDayNightCycleFromMemo(memoText) {
-    applyDayNightCycleUI(getSettings(), memoText || '');
-}
-
-/** Re-applies day/night cycle from the live memo textarea (or saved memo). */
-function refreshDayNightCycleFromCurrentMemo() {
-    const settings = getSettings();
-    const ta = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rpg-tracker-memo'));
-    refreshDayNightCycleFromMemo(ta ? ta.value : settings.currentMemo || '');
-}
-
 /**
  * Compresses a panel backdrop for settings storage (max edge 1280px, JPEG).
  * @param {string} dataUrl
@@ -3972,6 +3927,7 @@ export const multihogReady = (async function init() {
     const { renderExtensionTemplateAsync } = ctx;
     let _runPromptDefaultsDialog = null;
     let _runPromptDefaultsStartupAction = null;
+    let syncCommittedSettingsUi;
 
     // Load global configuration and the active campaign before building the UI.
     try {
@@ -3989,7 +3945,6 @@ export const multihogReady = (async function init() {
 
     configureRuntimeActions({
         refreshRenderedView,
-        refreshDayNightCycleFromCurrentMemo,
         autoApplySysprompt,
         fetchBaseSyspromptRaw,
         sendDirectPrompt,
@@ -3997,7 +3952,6 @@ export const multihogReady = (async function init() {
         isRouterRunning,
         refreshAgentManifestNow,
         syncTimeFormatSettingsUi,
-        applyTrackerThemeToDom,
         setUse24hTime,
         setUseDdMmYyFormat,
         updateStatusIndicator,
@@ -4905,13 +4859,17 @@ export const multihogReady = (async function init() {
             void persistVisualSettingsFields(['debugMode']);
         });
 
-        $('#rpg_tracker_daynight_cycle').prop('checked', !!settings.dayNightCycleEnabled).on('change', function () {
-            settings.dayNightCycleEnabled = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['dayNightCycleEnabled']);
-            const ta = document.getElementById('rpg-tracker-memo');
-            refreshDayNightCycleFromMemo(ta ? ta.value : settings.currentMemo || '');
-            applyPanelBackgroundToDom();
-            refreshRenderedView();
+        $('#rpg_tracker_daynight_cycle').prop('checked', !!readPanelAppearance().value.dayNightCycleEnabled).on('change', async function () {
+            const view = readPanelAppearance();
+            this.disabled = true;
+            try {
+                await commitGlobalValues({ dayNightCycleEnabled: !!this.checked }, { expectedRevision: view.revision });
+                refreshDayNightCycleFromCurrentMemo();
+                refreshRenderedView();
+            } catch (error) {
+                this.checked = !!readPanelAppearance().value.dayNightCycleEnabled;
+                toastr.error(error.message, 'Day/night setting was not saved');
+            } finally { this.disabled = false; }
         });
 
         $('#rpg_tracker_xp_bar_bottom').prop('checked', !!settings.xpBarAtBottom).on('change', function () {
@@ -8988,6 +8946,7 @@ RULES:
             updateCyoaStyle();
         }
         runtimeState.syncSettingsUi = syncSettingsUi;
+        syncCommittedSettingsUi = syncSettingsUi;
 
     } catch (e) {
         console.error("[RPG Tracker] Failed to build settings UI", e);
@@ -9089,7 +9048,7 @@ RULES:
         return result;
     };
 
-    startCommittedLifecycleFeed();
+    startCommittedLifecycleFeed(syncCommittedSettingsUi);
 })();
 
 /**

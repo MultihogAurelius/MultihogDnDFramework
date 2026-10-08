@@ -1,5 +1,42 @@
-import { getSettings } from '../../../state-manager.js';
-import { getRuntimeActions } from '../../app/runtime-bridge.js';
+import { getActiveDatabaseCampaignId, readStateComponent } from '../../state/sqlite-state-store.js';
+import { extractCurrentTimeStr } from '../../../memo-processor.js';
+import { getTimeOfDayInfo, renderDayNightBadge } from '../../features/day-night.js';
+
+const APPEARANCE_FIELDS = ['enabled', 'trackerTheme', 'dayNightCycleEnabled',
+    'panelBgImage', 'panelBgImageNight', 'panelBgOverlayStrength',
+    'agentPanelBgImage', 'agentPanelBgImageNight', 'agentPanelBgOverlayStrength'];
+
+export function readPanelAppearance() {
+    return readStateComponent('global-config', { fields: APPEARANCE_FIELDS });
+}
+
+const DAYNIGHT_PHASE_CLASSES = ['rt-phase-lateNight', 'rt-phase-dawn', 'rt-phase-morning',
+    'rt-phase-midday', 'rt-phase-afternoon', 'rt-phase-sunset', 'rt-phase-night'];
+
+/** Render the explicitly supplied memo (including a local raw-editor preview). Never writes state. */
+export function refreshDayNightCycleFromMemo(memoText = '') {
+    const settings = readPanelAppearance().value;
+    const timeMatch = memoText.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
+    const currentTimeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
+    const phase = currentTimeStr ? getTimeOfDayInfo(currentTimeStr).phase : '';
+    const cycleActive = !!(settings.dayNightCycleEnabled && phase);
+    const bgNightPhase = phase === 'night' || phase === 'lateNight';
+    for (const panel of document.querySelectorAll('.rpg-tracker-panel')) {
+        panel.classList.toggle('rt-daynight-active', cycleActive);
+        panel.classList.toggle('rt-bg-night-phase', bgNightPhase);
+        for (const cls of DAYNIGHT_PHASE_CLASSES) panel.classList.remove(cls);
+        if (cycleActive) panel.classList.add(`rt-phase-${phase}`);
+    }
+    const slot = document.getElementById('rt-daynight-badge-slot');
+    if (slot) slot.innerHTML = cycleActive ? renderDayNightBadge(currentTimeStr) : '';
+}
+
+export function refreshDayNightCycleFromCurrentMemo() {
+    const editor = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rpg-tracker-memo'));
+    const memo = editor ? editor.value : getActiveDatabaseCampaignId()
+        ? readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo || '' : '';
+    refreshDayNightCycleFromMemo(memo);
+}
 
 export function scalePanelBackgroundImage(dataUrl, maxDim = 1280) {
     return new Promise((resolve, reject) => {
@@ -80,8 +117,7 @@ export const PANEL_BG_AGENT_KEYS = { dayKey: 'agentPanelBgImage', nightKey: 'age
 /**
  * Applies optional user panel backdrops: State Tracker and detached Lorebook Agent use separate images.
  */
-export function applyPanelBackgroundToDom() {
-    const settings = getSettings();
+export function applyPanelBackgroundToDom(settings = readPanelAppearance().value) {
     const main = document.getElementById('rpg-tracker-panel');
     if (main instanceof HTMLElement) {
         applyPanelBackgroundToElement(main, getPanelBgConfig(settings, PANEL_BG_TRACKER_KEYS));
@@ -103,7 +139,7 @@ export function applyPanelBackgroundToDom() {
  * @param {string} [newTheme]
  */
 export function applyTrackerThemeToDom(newTheme) {
-    const settings = getSettings();
+    const settings = readPanelAppearance().value;
     const theme = newTheme || settings.trackerTheme || 'rt-theme-native';
 
     const swapThemeOn = (/** @type {HTMLElement} */ el) => {
@@ -124,6 +160,6 @@ export function applyTrackerThemeToDom(newTheme) {
         }
     });
 
-    applyPanelBackgroundToDom();
-    getRuntimeActions().refreshDayNightCycleFromCurrentMemo();
+    applyPanelBackgroundToDom(settings);
+    refreshDayNightCycleFromCurrentMemo();
 }

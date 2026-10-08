@@ -1,4 +1,4 @@
-import { getSettings, getEffectiveRouterCampaignPrefix, persistWorldProgressionTimer, persistMapEvolutionState } from './state-manager.js';
+import { getSettings, getEffectiveRouterCampaignPrefix, persistWorldProgressionTimer } from './state-manager.js';
 import { sendStateRequest } from './llm-client.js';
 import { getRequestHeaders } from '../../../script.js';
 import { cleanMessageContent, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent } from './memo-processor.js';
@@ -1433,79 +1433,6 @@ function deduplicateContent(existing, delta) {
 
 // -- World Progression ---------------------------------------------------------------
 
-/**
- * Removes all entries from a lorebook while preserving book-level metadata.
- * @param {string} bookName
- * @returns {Promise<{ existed: boolean, cleared: number }>}
- */
-async function clearWorldInfoBookEntries(bookName) {
-    const book = await loadWorldInfoFresh(bookName);
-
-    const cleared = book?.entries ? Object.keys(book.entries).length : 0;
-    if (!book && cleared === 0) {
-        return { existed: false, cleared: 0 };
-    }
-
-    const emptyBook = {
-        entries: {},
-        name: bookName,
-        scan_depth: book?.scan_depth ?? 4,
-        token_budget: book?.token_budget ?? 400,
-        recursive: book?.recursive ?? false,
-        extensions: book?.extensions ?? {},
-    };
-
-    const response = await fetch('/api/worldinfo/edit', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: bookName, data: emptyBook, scopeId: ensureLorebookScopeId() }),
-    });
-    if (!response.ok) throw new Error(`Could not clear ${bookName}: HTTP ${response.status}.`);
-
-    return { existed: true, cleared };
-}
-
-/**
- * Wipes World Progression lore + timer state for the active chat's campaign prefix.
- * Clears all reports ({prefix}_World) and skeleton seed data ({prefix}_Skeleton), resets
- * the per-chat timer, and drops active world report keys so prior chats cannot leak in.
- * @param {{ includeSkeleton?: boolean }} [opts]
- * @returns {Promise<{ prefix: string, worldBookName: string, skeletonBookName: string, worldCleared: number, skeletonCleared: number }>}
- */
-export async function purgeWorldHistoryForChat(opts = {}) {
-    const includeSkeleton = opts.includeSkeleton !== false;
-    const settings = getSettings();
-    const prefix = getLivePrefix();
-    const worldBookName = prefix ? `${prefix}_World` : 'World';
-    const skeletonBookName = prefix ? `${prefix}_Skeleton` : 'World_Skeleton';
-
-    const worldResult = await clearWorldInfoBookEntries(worldBookName);
-    let skeletonResult = { cleared: 0, existed: false };
-    if (includeSkeleton) {
-        skeletonResult = await clearWorldInfoBookEntries(skeletonBookName);
-    }
-
-    settings.activeWorldKeys = [];
-    settings.worldProgressionLastFiredAtMinutes = -1;
-    settings.worldProgressionLastFiredPeriodLabel = '';
-    settings.worldProgressionSkeletonAtmosphereSummary = '';
-    settings.worldProgressionLocationLastAdvanced = {};
-    settings.mapEvolutionWorldReportApplications = {};
-
-    persistWorldProgressionTimer();
-    persistMapEvolutionState();
-    await persistLorebookScopeState();
-
-    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-
-    return {
-        prefix: prefix || '(none)',
-        worldBookName,
-        skeletonBookName,
-        worldCleared: worldResult.cleared,
-        skeletonCleared: skeletonResult.cleared,
-    };
-}
 
 /**
  * Parses an in-world time string (e.g. "11:52 AM, Day 3") into total minutes

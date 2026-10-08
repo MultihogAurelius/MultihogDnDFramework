@@ -13,6 +13,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { EVOLUTION_SANDBOX_COMPONENTS, prepareEvolutionSandbox } from './evolution-sandbox.js';
+import { inspectWorldHistory, prepareWorldHistoryPurge, worldHistoryToken } from './world-history.js';
 import { captureEvolutionLeaves, recordEvolutionHistory, listEvolutionHistory, prepareEvolutionHistory } from './evolution-history.js';
 import { commitGenerationMutation } from './generation-transaction.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
@@ -486,6 +487,43 @@ export class MultihogRepository {
             } });
         if (result.affectedIds.length) lore.reconcileProjections();
         return result;
+    }
+
+    inspectWorldHistory(input, lore) {
+        return inspectWorldHistory(this, lore, input);
+    }
+
+    purgeWorldHistory({ chatId, inspection, mutationId, confirmation }, lore) {
+        if (!mutationId || !inspection?.token || inspection.chatId !== chatId || confirmation !== 'PURGE_WORLD_HISTORY') {
+            throw new MultihogStateError('An inspected revision contract and explicit purge confirmation are required.',
+                'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const { token, ...snapshot } = inspection;
+        if (worldHistoryToken(snapshot) !== token) throw new MultihogStateError(
+            'The World History inspection was changed. Inspect again before purging.', 'INVALID_WORLD_HISTORY_REQUEST', 400);
+        const result = commitGenerationMutation(this, { mutationId,
+            request: { action: 'world-history-purge', chatId, inspection, confirmation }, apply: () => {
+                this.#assertCampaignIdle(chatId);
+                const current = inspectWorldHistory(this, lore, { chatId, includeSkeleton: inspection.includeSkeleton });
+                if (current.token !== token) throw new MultihogStateError(
+                    'World History changed after inspection. Review the current entries before purging.', 'REVISION_CONFLICT', 409);
+                const prepared = prepareWorldHistoryPurge(this, lore, current);
+                const loreResult = lore.withTransaction(this.database, view => view.commitEntries({
+                    ...prepared.loreWrite, mutationId: `world-purge:${mutationId}`, chatId,
+                }));
+                const componentRevisions = {};
+                for (const write of prepared.componentWrites) {
+                    const changed = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
+                        ...write, mutationId: `world-purge:${mutationId}:${write.component}` }, Date.now());
+                    componentRevisions[write.component] = changed.revision;
+                }
+                return { ok: true, chatId, scopeId: current.scopeId, worldCleared: current.worldCleared,
+                    skeletonCleared: current.skeletonCleared, affectedIds: loreResult.affectedIds,
+                    componentRevisions, scopeRevision: loreResult.scopeState.revision };
+            } });
+        lore.reconcileProjections();
+        const { healthy, dirtyBooks, tombstones } = lore.getStatus();
+        return { ...result, projection: { healthy, dirtyBooks, tombstones } };
     }
 
     clearTracker({ chatId, expectedRevision, mutationId }) {

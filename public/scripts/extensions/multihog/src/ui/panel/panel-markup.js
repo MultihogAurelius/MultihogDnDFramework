@@ -391,7 +391,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                         <button id="rt-agent-world-reset-timeline" title="Clears the last-fired timestamp so World Progression starts fresh from now" style="width:100%; background:rgba(234,67,53,0.1); border:1px solid rgba(234,67,53,0.25); color:rgba(234,67,53,0.75); border-radius:4px; padding:4px; font-size:0.692em; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; margin-top:5px;">
                             <i class="fa-solid fa-clock-rotate-left"></i> Reset Timeline
                         </button>
-                        <button id="rt-agent-world-purge-history" title="Deletes all World Progression reports and skeleton data for this campaign prefix and resets timer state for this chat" style="width:100%; background:rgba(234,67,53,0.14); border:1px solid rgba(234,67,53,0.35); color:rgba(234,67,53,0.9); border-radius:4px; padding:4px; font-size:0.692em; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; margin-top:5px;">
+                        <button id="rt-agent-world-purge-history" title="Remove inspected metadata-tagged World/Skeleton history and reset its campaign timers atomically" style="width:100%; background:rgba(234,67,53,0.14); border:1px solid rgba(234,67,53,0.35); color:rgba(234,67,53,0.9); border-radius:4px; padding:4px; font-size:0.692em; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; margin-top:5px;">
                             <i class="fa-solid fa-trash-can"></i> Purge World History for this Chat
                         </button>
                     </div>

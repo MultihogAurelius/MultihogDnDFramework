@@ -250,12 +250,12 @@ async function externalizePanelBackgroundImages(settings) {
     }
 }
 
-async function postOperations(url, operations, expectedRevision, extra = {}) {
+async function postOperations(url, operations, expectedRevision, extra = {}, mutationId = crypto.randomUUID()) {
     if (revisionConflict) throw revisionConflict;
     appStateClient.beginWrite();
     try {
         const response = await appStateClient.post(url, {
-            ...extra, operations, expectedRevision, mutationId: crypto.randomUUID(),
+            ...extra, operations, expectedRevision, mutationId,
         });
         const result = await response.json().catch(() => ({}));
         if (response.status === 409) {
@@ -846,6 +846,36 @@ export async function resetLoadedStateToFactory() {
 export function getCampaignComponentRevision(chatId, component) {
     if (!chatId || chatId !== activeCampaignId) throw new Error('The requested campaign is not loaded.');
     return Number(campaignRevisions.get(component) || 0);
+}
+
+/** Inspect before confirmation; the returned token binds every affected authority. */
+export async function inspectCampaignWorldHistory({ chatId = activeCampaignId, includeSkeleton = true } = {}) {
+    const epoch = campaignLoadEpoch;
+    await flushStateSaves();
+    if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The campaign changed before inspection.');
+    const response = await appStateClient.post('/api/multihog/world/history/inspect', { chatId, includeSkeleton });
+    const result = await response.json();
+    if (!response.ok) throw Object.assign(new Error(result.error || 'World History could not be inspected.'), { code: result.code });
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The campaign changed during inspection.');
+    return clone(result);
+}
+
+/** Delete the inspected metadata-tagged rows and reset their state in one server transaction. */
+export async function purgeCampaignWorldHistory(inspection, { mutationId = crypto.randomUUID() } = {}) {
+    const captured = clone(inspection), chatId = captured?.chatId, epoch = campaignLoadEpoch;
+    await flushStateSaves();
+    if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The inspected campaign is no longer loaded.');
+    const result = await postOperations('/api/multihog/world/history/purge', [], 0,
+        { chatId, inspection: captured, confirmation: 'PURGE_WORLD_HISTORY' }, mutationId);
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
+    try {
+        await refreshDatabaseCampaign(chatId);
+    } catch (error) {
+        revisionConflict = Object.assign(new Error('World History was committed, but its view could not refresh. Reload before editing.'),
+            { code: 'STATE_REFRESH_REQUIRED', cause: error });
+        return { ...result, refreshRequired: true };
+    }
+    return result;
 }
 
 /** Testing Ground submits deterministic intent; SQLite owns the complete edit. */

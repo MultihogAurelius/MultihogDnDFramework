@@ -100,6 +100,26 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('World History HTTP purge requires inspected revisions and explicit confirmation', async () => {
+        const postWorld = async (action, body) => {
+            const response = await fetch(`${url.replace('/api/generation', '/api/multihog/world/history')}/${action}`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        lore.replaceBook('Renamed reports', { entries: { 0: { uid: 0, comment: 'Day 2', content: 'Report',
+            extensions: { rpgCategory: 'WORLD', rpgWorldProgression: { periodLabel: 'Day 2' } } } } }, { scopeId: chat.chatId });
+        const read = await postWorld('inspect', { chatId: chat.chatId });
+        expect(read).toMatchObject({ status: 200, body: { worldCleared: 1, skeletonCleared: 0 } });
+        expect(read.body.expectedRevisions).toEqual({ 'campaign-config': 0, scheduler: 0, map: 0 });
+        const body = { chatId: chat.chatId, inspection: read.body, mutationId: 'world-purge-http' };
+        expect((await postWorld('purge', body)).status).toBe(428);
+        const committed = await postWorld('purge', { ...body, confirmation: 'PURGE_WORLD_HISTORY' });
+        expect(committed).toMatchObject({ status: 200, body: { ok: true, worldCleared: 1, projection: { healthy: true } } });
+        expect(await postWorld('purge', { ...body, confirmation: 'PURGE_WORLD_HISTORY' })).toEqual(committed);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_generation_jobs').get().n).toBe(0);
+    });
+
     test('manual Lorebook HTTP runs require revisions and expose durable status without private prompts', async () => {
         const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             profileId: 'http-profile', expectedProfileRevision: 1, mutationId: 'manual-lore-http',

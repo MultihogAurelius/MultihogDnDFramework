@@ -18,7 +18,7 @@ import { unregisterLogQuestTool } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
-import { rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass, purgeWorldHistoryForChat, setLorebookEntryPinned, rememberCampaignBook, persistLorebookScopeState } from './router.js';
+import { rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass, setLorebookEntryPinned, rememberCampaignBook, persistLorebookScopeState } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
@@ -26,6 +26,7 @@ import { getRequestHeaders } from '../../../script.js';
 import { appStateClient } from '../../app-state-client.js';
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
+import { captureWorldHistoryPurge } from '../../multihog/world-history-actions.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
@@ -636,37 +637,49 @@ function bindConnectionApplyAllControls() {
 }
 
 
-/** Confirms then wipes World/Skeleton lorebooks + per-chat WP timer state for the active prefix. */
+/** Confirm the inspected immutable campaign targets, then await one atomic commit. */
 async function confirmAndPurgeWorldHistory() {
-    const ctx = SillyTavern.getContext();
-    const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId || '');
-    const worldBook = prefix ? `${prefix}_World` : 'World';
-    const skeletonBook = prefix ? `${prefix}_Skeleton` : 'World_Skeleton';
-    const { Popup } = SillyTavern.getContext();
-    const body = `
-        <div style="text-align:left; font-size:13px; line-height:1.5;">
-            <p>This permanently deletes World Progression data tied to the <b>current campaign prefix</b> (<code>${escapeHtml(prefix || 'none')}</code>):</p>
-            <ul style="margin:8px 0; padding-left:20px;">
-                <li>All reports in <code>${escapeHtml(worldBook)}</code></li>
-                <li>All skeleton entities in <code>${escapeHtml(skeletonBook)}</code> (removes stale DESIGNATED ENTITIES from prior stories)</li>
-                <li>Per-chat timer state and active world report keys for this chat</li>
-                <li>Saved Skeleton Source for this chat</li>
-            </ul>
-            <p style="opacity:0.85;"><b>Note:</b> Lorebooks are stored per campaign prefix, not per chat file. If another chat shares this prefix, it will also lose this World/Skeleton data.</p>
-        </div>`;
-    const choice = await Popup.show.confirm('Purge World History for this Chat?', body, { okButton: 'Purge', cancelButton: 'Cancel' });
-    if (choice !== 1) return;
+    const task = captureWorldHistoryPurge();
+    let acknowledged = false;
     try {
-        const result = await purgeWorldHistoryForChat({ includeSkeleton: true });
+        const inspection = await task.inspect();
+        if (inspection.detached) return;
+        const { Popup } = SillyTavern.getContext();
+        const body = `
+            <div style="text-align:left; font-size:13px; line-height:1.5;">
+                <p>Remove the inspected World Progression history from this campaign?</p>
+                <ul style="margin:8px 0; padding-left:20px;">
+                    <li>${inspection.worldCleared} metadata-tagged World Progression report(s)</li>
+                    <li>${inspection.skeletonCleared} metadata-tagged Skeleton seed entries</li>
+                    <li>The campaign's World timer, location advancement clocks, Skeleton summary and report-application references</li>
+                </ul>
+                <p>Ordinary lore, maps, chat messages and other campaigns are not removed. Book names do not select these targets.</p>
+                <p>If any inspected entry or state changes while this dialog is open, the purge is rejected.</p>
+            </div>`;
+        const choice = await Popup.show.confirm('Purge World History for this Campaign?', body,
+            { okButton: 'Purge', cancelButton: 'Cancel' });
+        if (choice !== 1 || !task.isCurrent()) return;
+        const result = await task.purge();
+        if (result.detached || !task.isCurrent()) return;
+        acknowledged = result.ok === true;
+        if (result.refreshRequired) {
+            toastr.warning('World History was removed, but the view could not refresh. Reload before editing.', 'World Progression');
+            return;
+        }
         if (typeof runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {
             runtimeState.updateWorldProgressionLastFiredDisplayRef();
         }
         if (typeof runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();
-        await runtimeState.updateSkeletonStatus().catch(() => {});
+        await runtimeState.updateSkeletonStatus();
+        if (!task.isCurrent()) return;
         scheduleAgentManifestRefresh(true);
-        toastr['success'](`Purged ${result.worldCleared} report(s) and ${result.skeletonCleared} skeleton entries.`, 'World Progression');
-    } catch (e) {
-        toastr['error'](`Purge failed: ${e.message}`, 'World Progression');
+        const message = `Purged ${result.worldCleared} report(s) and ${result.skeletonCleared} skeleton entries.`;
+        if (result.projection?.healthy === false) toastr.warning(`${message} Compatibility projections still require repair.`, 'World Progression');
+        else toastr.success(message, 'World Progression');
+    } catch (error) {
+        if (task.isCurrent()) toastr.error(acknowledged
+            ? `World History was removed, but its display could not refresh: ${error.message}`
+            : `Purge failed: ${error.message}`, 'World Progression');
     }
 }
 

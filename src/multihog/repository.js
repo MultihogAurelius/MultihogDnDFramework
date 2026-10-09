@@ -1053,7 +1053,7 @@ export class MultihogRepository {
                         inputRevisions.nativeSettings = sources.nativeSettingsRevision;
                         main = sources.managedMain ?? sources.promptManager.main;
                     }
-                    if (intentSpec.tracker) {
+                    if (intentSpec.tracker && (intentSpec.tracker !== 'campaign' || scope === CAMPAIGN_SCOPE)) {
                         const tracker = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.TRACKER);
                         if (tracker.revision !== expectedTrackerRevision) throw new MultihogRevisionConflictError(expectedTrackerRevision, tracker.revision);
                         components.tracker = tracker;

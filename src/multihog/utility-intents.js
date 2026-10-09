@@ -6,8 +6,11 @@ import { buildBiographyPayload, validateBiographyIntent } from './biography-gene
 import { buildNpcEditPayload, validateNpcEditIntent } from './npc-edit-generation.js';
 import { buildNpcGenerationPayload, validateNpcGenerationIntent } from './npc-generation.js';
 import { buildPortraitPayload, validatePortraitIntent } from './portrait-generation.js';
+import { buildGameSystemPayload, validateGameSystemIntent } from './game-system-generation.js';
 
 const definitions = {
+    'game-system-preview': { purpose: 'Game Systems Wizard', scopes: ['global', 'campaign'], kind: 'game-system', tracker: 'campaign',
+        error: 'INVALID_GAME_SYSTEM_INTENT', validate: validateGameSystemIntent, build: buildGameSystemPayload },
     'portrait-subject': { purpose: 'Visual Prompt', scopes: ['campaign'], kind: 'visual-prompt', tracker: true, visual: true,
         error: 'INVALID_PORTRAIT_INTENT', validate: validatePortraitIntent, build: buildPortraitPayload },
     ...Object.fromEntries(['minimal-review', 'adapt', 'freeform', 'archetype'].map(mode => [`panel-npc-${mode}`, {
@@ -26,6 +29,7 @@ const definitions = {
 };
 
 export function validateUtilityIntentRequest(request) {
+    if (request.callerId === 'game-systems-wizard') throw new MultihogStateError('Browser-built Wizard prompts are no longer supported. Reload the first-party client.', 'INVALID_GAME_SYSTEM_INTENT', 400);
     if (['portrait-character', 'portrait-npc', 'portrait-location'].includes(request.callerId)) {
         throw new MultihogStateError('Browser-built portrait prompts are no longer supported. Reload the first-party client.', 'INVALID_PORTRAIT_INTENT', 400);
     }
@@ -37,7 +41,7 @@ export function validateUtilityIntentRequest(request) {
         || !spec.scopes.includes(request.scope) || request.intent.kind !== spec.kind
         || !Number.isSafeInteger(request.expectedGlobalRevision) || request.expectedGlobalRevision < 0
         || (request.scope === 'campaign' && (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0))
-        || (spec?.tracker && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
+        || (spec?.tracker && (spec.tracker !== 'campaign' || request.scope === 'campaign') && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
         || (spec?.visual && (!Number.isSafeInteger(request.expectedVisualRevision) || request.expectedVisualRevision < 0))
         || request.messages !== undefined || !Array.isArray(request.tools) || request.tools.length
         || !request.policy || typeof request.policy !== 'object' || Array.isArray(request.policy) || Object.keys(request.policy).length) fail();

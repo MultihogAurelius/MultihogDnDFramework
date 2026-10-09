@@ -1,0 +1,108 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { beforeEach, afterEach, describe, expect, test } from '@jest/globals';
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
+import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { parseGeneratedGameSystem } from '../src/multihog/game-system-generation.js';
+
+const gm = '<gm_section tag="fuel">You narrate fuel use for {{user}}.</gm_section>';
+const tracker = '<tracker_module tag="FUEL" label="Fuel" icon="⛽">You track fuel.\n[FUEL]20/100[/FUEL]</tracker_module>';
+const meta = '<meta name="Fuel" needs_tracker="true" driver_time="true" effect_owner="tracker"/>';
+
+describe('server-owned Game Systems Wizard', () => {
+    let directories, app, chats, lore, repository, chat, profile, active;
+    beforeEach(() => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'game-system-generation-'));
+        directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+        Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
+        app = new AppStateRepository(root); lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false }); repository = new MultihogRepository(root);
+        chat = chats.createChat({ kind: 'character', ownerKey: 'narrator', name: 'Wizard', mutationId: 'chat', messages: [
+            { is_user: false, mes: 'First committed scene.' }, { is_user: true, mes: 'Latest committed request.' },
+        ] });
+        profile = repository.saveGenerationProfile({ name: 'Wizard', provider: 'openrouter', config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'profile' });
+        const result = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'entries', operations: [
+            { op: 'create', book: 'World', category: 'WORLD', label: 'Active', content: 'Active world rules.' },
+            { op: 'create', book: 'World', category: 'WORLD', label: 'Inactive', content: 'Inactive private body.' },
+        ] }); active = result.created[0].id;
+        lore.saveScopeState({ scopeId: chat.chatId, expectedRevision: lore.getScopeState(chat.chatId).revision, mutationId: 'activate', state: { activeRouterKeys: [active] } });
+        repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CHARACTER]Fuel: 20[/CHARACTER]' }] });
+        configure({ chatSetupLinkEnabled: false, gameSystemWizardInjectLore: true, gameSystemWizardInjectMemo: true, gameSystemWizardLookback: 1,
+            customSyspromptLibrary: [{ id: 'section-id', origin: 'unlocked_base', baseTag: 'fuel', tag: 'fuel', content: '<fuel>Committed section.</fuel>', enabled: true }],
+            gameSystemWizardSystemPrompt: 'Custom architect instructions.' });
+    });
+    afterEach(() => { repository?.close(); chats?.close(); lore?.close(); app?.close(); fs.rmSync(directories.root, { recursive: true, force: true }); });
+    function configure(values) {
+        const revision = repository.getComponent('global', 'current', 'global-config').revision;
+        repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: revision, mutationId: `config-${revision}`,
+            operations: Object.entries(values).map(([path, value]) => ({ type: 'set', path, value })) });
+    }
+    function request(intent = { kind: 'game-system', mode: 'draft', description: 'Fuel mechanic.' }) {
+        return { callerId: 'game-system-preview', purpose: 'Game Systems Wizard', scope: 'campaign', chatId: chat.chatId, expectedChatRevision: chat.revision,
+            profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: 0, expectedTrackerRevision: 1, intent, mutationId: `preview-${intent.mode}` };
+    }
+    test.each(['draft', 'gm', 'tracker', 'both', 'iterate'])('%s freezes committed context, preserves instructions and never includes inactive bodies', mode => {
+        const intent = { kind: 'game-system', mode, description: 'Fuel mechanic.', gmTag: 'fuel', trackerTag: 'FUEL', effectOwner: 'gm', drivers: { time: true },
+            ...(mode === 'iterate' ? { gmContent: 'Unsaved review draft.', trackerContent: 'Unsaved tracker draft.', iterationFeedback: 'Make recovery slower.' } : {}) };
+        const queued = repository.queueUtilityRun(request(intent)); const run = repository.getUtilityRun(queued.runId);
+        expect(run.messages[0].content).toContain('Custom architect instructions.');
+        expect(run.messages[0].content).toContain('Sustenance');
+        expect(run.messages[1].content).toContain('Latest committed request.');
+        expect(run.messages[1].content).not.toContain('First committed scene.');
+        expect(run.messages[1].content).toContain('Active world rules.');
+        expect(run.messages[1].content).not.toContain('Inactive private body.');
+        expect(run.messages[1].content).toContain('Fuel: 20');
+        expect(run.inputRevisions.wizardLoreEntries).toEqual([{ id: active, revision: 1 }]);
+        expect(run.policy).toMatchObject({ resultContract: 'game-system-v1', macroExpansion: 'literal' });
+        if (mode === 'iterate') expect(run.messages[1].content).toContain('Unsaved review draft.');
+    });
+    test('section edit reads committed target by ID; forged prompt bodies and missing targets fail before queue', () => {
+        const input = request({ kind: 'game-system', mode: 'section-edit', description: 'Slower recovery.', targetId: 'section-id', gmTag: 'fuel' });
+        expect(repository.getUtilityRun(repository.queueUtilityRun(input).runId).messages[1].content).toContain('Committed section.');
+        for (const overrides of [{ intent: { ...input.intent, targetId: 'missing' } }, { intent: { ...input.intent, gmContent: 'Forged current section' } },
+            { messages: [{ role: 'user', content: 'Forged prompt' }] }, { expectedGlobalRevision: 99 }, { expectedTrackerRevision: 99 }]) {
+            expect(() => repository.queueUtilityRun({ ...input, ...overrides, mutationId: 'invalid' })).toThrow();
+        }
+        expect(repository.database.prepare('SELECT count(*) n FROM multihog_utility_runs').get().n).toBe(1);
+    });
+    test('section creation can run globally without a loaded campaign; no campaign bodies are injected', () => {
+        const input = { ...request({ kind: 'game-system', mode: 'section-create', description: 'Add fuel.' }), scope: 'global', chatId: undefined, expectedChatRevision: undefined, expectedTrackerRevision: undefined };
+        const run = repository.getUtilityRun(repository.queueUtilityRun(input).runId);
+        expect(run.messages[1].content).not.toContain('Latest committed request.');
+        expect(run.messages[1].content).not.toContain('Active world rules.');
+    });
+    test('retired raw Wizard caller cannot use a legacy fallback', () => {
+        expect(() => repository.queueUtilityRun({ ...request(), callerId: 'game-systems-wizard', intent: undefined, messages: [{ role: 'user', content: 'Browser prompt' }] }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_GAME_SYSTEM_INTENT' }));
+    });
+    test.each([
+        ['draft', meta + gm + tracker, { name: 'Fuel', trackerTag: 'FUEL' }],
+        ['gm', gm, { gmContent: '<fuel>\nYou narrate fuel use for {{user}}.\n</fuel>' }],
+        ['tracker', tracker, { attrs: { tag: 'FUEL' } }],
+        ['both', gm + tracker, { trackerContent: expect.stringContaining('[FUEL]') }],
+        ['iterate', gm + tracker, { trackerLabel: 'Fuel' }],
+        ['section-create', '<fuel>You narrate fuel.</fuel>', { section: '<fuel>You narrate fuel.</fuel>' }],
+        ['section-edit', '<fuel>You narrate fuel.</fuel>', { section: '<fuel>\nYou narrate fuel.\n</fuel>' }],
+    ])('%s validates a complete preview', (mode, content, expected) => {
+        expect(parseGeneratedGameSystem(content, { mode, gmTag: 'fuel', trackerTag: 'FUEL', includeTracker: true })).toMatchObject(expected);
+    });
+    test.each(['', gm.slice(0, -5), 'Explanation\n' + gm, gm + gm, '```xml\n' + gm + '\n```', gm.replace('fuel', 'other'), '<gm_section tag="fuel"></gm_section>', gm + '<script>bad</script>'])('rejects incomplete, duplicate or mismatched AI blocks', content => {
+        expect(() => parseGeneratedGameSystem(content, { mode: 'gm', gmTag: 'fuel' })).toThrow(expect.objectContaining({ code: 'INVALID_GAME_SYSTEM_OUTPUT' }));
+    });
+    test('durable execution returns a validated preview without applying configuration', async () => {
+        const input = request({ kind: 'game-system', mode: 'both', description: 'Fuel mechanic.', gmTag: 'fuel', trackerTag: 'FUEL' });
+        const queued = repository.queueUtilityRun(input); const revision = input.expectedGlobalRevision;
+        repository.close(); repository = new MultihogRepository(directories.root);
+        const provider = { async *dispatch() { yield { type: 'delta', text: gm }; yield { type: 'delta', text: tracker }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(repository, { chats, directories, provider, readSecret: () => 'secret', pollIntervalMs: 1000000 });
+        coordinator.runOnce(); await coordinator.waitForIdle(); coordinator.stop();
+        expect(repository.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { gameSystem: { trackerLabel: 'Fuel' } } });
+        expect(repository.getComponent('global', 'current', 'global-config').revision).toBe(revision);
+        expect(repository.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(1);
+    });
+});

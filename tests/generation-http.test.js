@@ -31,6 +31,11 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             readSecret: () => 'fixture-secret',
             provider: { async *dispatch(request) {
                 captures.push({ purpose: request.purpose, profile: request.profile, messages: request.messages });
+                if (request.purpose === 'Game Systems Wizard') {
+                    yield { type: 'delta', text: '<fuel>You narrate fuel use.</fuel>' };
+                    yield { type: 'done' };
+                    return;
+                }
                 if (request.purpose === 'lorebook-agent') {
                     yield { type: 'tool_call', name: 'commit', arguments: '{}' };
                     yield { type: 'done' };
@@ -160,6 +165,28 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(await post('/visual/subject', input)).toEqual(result);
         expect(captures).toEqual([]);
         expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
+    });
+
+    test('Wizard HTTP rejects raw/stale requests and acknowledges a validated preview without config writes', async () => {
+        const input = { callerId: 'game-system-preview', purpose: 'Game Systems Wizard', scope: 'campaign', chatId: chat.chatId,
+            expectedChatRevision: chat.revision, profileId: 'http-profile', expectedProfileRevision: 1, expectedGlobalRevision: 0,
+            expectedCampaignRevision: 0, expectedTrackerRevision: 0, mutationId: 'http-wizard',
+            intent: { kind: 'game-system', mode: 'section-create', description: 'Add fuel.' } };
+        const send = async body => {
+            const response = await fetch(url.replace('/api/generation', '/api/multihog/utility/start'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        expect((await send({ ...input, callerId: 'game-systems-wizard', intent: undefined, messages: [] })).status).toBe(400);
+        expect((await send({ ...input, expectedGlobalRevision: 99 })).status).toBe(409);
+        expect((await send({ ...input, expectedTrackerRevision: undefined })).status).toBe(400);
+        const result = await send(input);
+        expect(result.status).toBe(202);
+        for (let attempt = 0; attempt < 100 && multihog.getUtilityRun(result.body.runId).status !== 'succeeded'; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        expect(multihog.getUtilityRun(result.body.runId)).toMatchObject({ status: 'succeeded', output: { gameSystem: { section: '<fuel>You narrate fuel use.</fuel>' } } });
+        expect(multihog.getComponent('global', 'current', 'global-config').revision).toBe(0);
+        expect(multihog.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
     });
 
     test('portrait utility HTTP requires typed revisions and freezes server-owned subject prose', async () => {

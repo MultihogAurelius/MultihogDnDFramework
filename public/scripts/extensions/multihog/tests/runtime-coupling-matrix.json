@@ -193,18 +193,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:game-systems-js:module:RENDERING_TAGS_LIBRARY:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "(module)",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "import",
-      "feature": "Game Systems: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:game-systems-js:persistsyspromptchanges:autoApplySysprompt:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
@@ -214,54 +202,6 @@
       "feature": "Game Systems: Apply the managed system prompt",
       "owningController": "sysprompt",
       "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:buildwizardsystemprompt:RENDERING_TAGS_LIBRARY:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "buildWizardSystemPrompt",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Game Systems: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY.join('\\n - ');",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:regeneratetrackermodule:RENDERING_TAGS_LIBRARY:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "regenerateTrackerModule",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Game Systems: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY.join('\\n - ');",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:regeneratebothhalves:RENDERING_TAGS_LIBRARY:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "regenerateBothHalves",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Game Systems: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY.join('\\n - ');",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:iterategamesystemdraft:RENDERING_TAGS_LIBRARY:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "iterateGameSystemDraft",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Game Systems: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY.join('\\n - ');",
       "occurrenceIndex": 0
     },
     {

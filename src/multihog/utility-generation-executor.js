@@ -8,6 +8,7 @@ import { parseGeneratedStockPrompt } from './module-generation.js';
 import { parseGeneratedBiography } from './biography-generation.js';
 import { parseGeneratedNpc } from './npc-generation.js';
 import { parseGeneratedPortraitPrompt } from './portrait-generation.js';
+import { parseGeneratedGameSystem } from './game-system-generation.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -94,6 +95,10 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'visual-prompt-v1') {
             output.prompt = parseGeneratedPortraitPrompt(output.content);
             output.content = output.prompt;
+        }
+        if (policy.resultContract === 'game-system-v1') {
+            output.gameSystem = parseGeneratedGameSystem(output.content, policy);
+            output.content = JSON.stringify(output.gameSystem);
         }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {

@@ -158,22 +158,15 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).toContain("persistGameSystemFieldsDebounced(WIZARD_CONTEXT_FIELDS, 'Wizard context')");
         expect(source).toContain("saveSettingsFieldsDebounced(['gameSystemWizardSystemPrompt'], delay)");
         expect(source).toContain("await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt')");
-        expect(source).toContain('connectionProfileId: s.gameSystemWizardConnectionProfileId || \'\'');
-        expect(source).toContain("callerId: 'game-systems-wizard'");
+        const client = readFileSync(new URL('../../../multihog/game-system-generation-client.js', import.meta.url), 'utf8');
+        expect(client).toContain("connectionProfileId: settings.gameSystemWizardConnectionProfileId || ''");
+        expect(client).toContain("callerId: 'game-system-preview'");
         expect(source).not.toContain("'gameSystemWizardOpenaiKey'");
         expect(source).not.toContain("'gameSystemWizardConnectionSource'");
-        const connection = source.slice(
-            source.indexOf('function getGameSystemWizardConnectionSettings'),
-            source.indexOf('function getPlayerMacroReplacementNames'),
-        );
-        expect(connection).not.toContain('openaiKey');
-        expect(connection).toContain('connectionProfileId: s.gameSystemWizardConnectionProfileId');
-        const request = source.slice(
-            source.indexOf('async function sendWizardStateRequest'),
-            source.indexOf('async function buildWizardMechanicUserPrompt'),
-        );
-        expect(request).toContain('sendStateRequest(');
-        expect(request).not.toContain('saveSettingsFields');
+        expect(client).not.toContain('openaiKey');
+        expect(source).not.toContain('sendStateRequest');
+        expect(client).toContain('runUtilityGeneration(');
+        expect(client).not.toContain('saveSettingsFields');
     });
 
     it('saves panel and editor edits by owning field and debounces high-frequency inputs', () => {

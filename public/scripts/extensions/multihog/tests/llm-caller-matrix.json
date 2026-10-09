@@ -13,20 +13,6 @@
       "cancellation": "AbortSignal from companion loop",
       "connectionSettings": "adventure-companion-overlay",
       "scope": "campaign"
-    },
-    {
-      "id": "game-systems-wizard",
-      "feature": "Game Systems wizard",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "sendWizardStateRequest",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest( getGameSystemWizardConnectionSettings(settings), systemPrompt, userPrompt, signal, { outputCleanup: 'template-persona', templatePersonaNames: names, callerId: 'game-systems-wizard', scope: 'global' }, )",
-      "promptType": "mechanic-definition",
-      "streaming": "off",
-      "structuredOutput": "prompt-json",
-      "cancellation": "optional-signal-from-wizard-caller",
-      "connectionSettings": "game-system-wizard-overlay",
-      "scope": "global"
     }
   ]
 }

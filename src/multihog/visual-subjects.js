@@ -3,6 +3,7 @@ import { MultihogStateError } from './errors.js';
 
 const invalid = (message, code = 'INVALID_VISUAL_SUBJECT', status = 400) => { throw new MultihogStateError(message, code, status); };
 const normalized = text => String(text || '').normalize('NFKC').replace(/\s*::\s*/g, ' :: ').trim().toLocaleLowerCase();
+const actorLabel = text => normalized(String(text || '').replace(/\s*\(.*?\)/g, ''));
 const portraitKey = text => String(text || '').trim().toLowerCase();
 const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -83,7 +84,8 @@ export function registerVisualSubject(database, chatId, selector) {
     let sourceKind, sourceKey;
     const entries = selector.entryId ? [scopedEntry(database, campaign.scopeId, selector.entryId)].filter(Boolean)
         : database.prepare(`SELECT e.public_id, e.label, e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
-            WHERE s.scope_id = ? AND e.category IN ('NPC', 'LOC')`).all(campaign.scopeId).filter(entry => normalized(entry.label) === normalized(selector.label));
+            WHERE s.scope_id = ? AND e.category IN ('NPC', 'LOC')`).all(campaign.scopeId).filter(entry => normalized(entry.label) === normalized(selector.label)
+                || (selector.kind === 'character' && entry.category === 'NPC' && actorLabel(entry.label) === actorLabel(selector.label)));
     const wantedCategory = selector.kind === 'location' ? 'LOC' : 'NPC';
     let candidates = entries.filter(entry => entry.category === wantedCategory);
     if (!selector.entryId && !candidates.length && selector.label) {
@@ -96,13 +98,15 @@ export function registerVisualSubject(database, chatId, selector) {
     const actors = memoActors(campaign.tracker.value);
     const playerNames = [campaign.tracker.value.playerCharacter?.name, ...actors.filter(actor => actor.tag === 'CHARACTER').map(actor => actor.label)].filter(Boolean);
     const isPlayer = selector.kind === 'player' || (selector.kind === 'character' && !selector.entryId
-        && playerNames.some(name => normalized(name) === normalized(selector.label)));
+        && playerNames.some(name => actorLabel(name) === actorLabel(selector.label)));
     if (isPlayer && candidates.length && selector.kind !== 'player') invalid('The player and an NPC share this name. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
     if (candidates.length > 1) invalid('Several scoped lore entries share this label. Select a compact ID.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
     if (isPlayer) { sourceKind = 'player'; sourceKey = 'player'; }
     else if (candidates.length) { sourceKind = 'lore'; sourceKey = candidates[0].public_id; }
-    else if (selector.kind === 'character' && actors.some(actor => normalized(actor.label) === normalized(selector.label))) {
-        sourceKind = 'memo'; sourceKey = normalized(selector.label);
+    else if (selector.kind === 'character' && actors.some(actor => actorLabel(actor.label) === actorLabel(selector.label))) {
+        const matches = actors.filter(actor => actorLabel(actor.label) === actorLabel(selector.label));
+        if (new Set(matches.map(actor => normalized(actor.label))).size > 1) invalid('Several roster actors share this display label. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
+        sourceKind = 'memo'; sourceKey = normalized(matches[0].label);
     } else invalid('No committed visual subject matches this selector.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
     const source = inspectSource(database, chatId, sourceKind, sourceKey);
     let row = database.prepare('SELECT id FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = ? AND source_key = ?').get(chatId, sourceKind, sourceKey);

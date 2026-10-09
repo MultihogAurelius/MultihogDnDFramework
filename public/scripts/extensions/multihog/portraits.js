@@ -5,10 +5,10 @@ import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
 import { createVisualReferenceEditor } from '../../multihog/visual-reference-editor.js';
 import { runtimeState } from './src/app/runtime-state.js';
-import { sendStateRequest } from './llm-client.js';
+import { generateVisualPrompt } from '../../multihog/portrait-generation-client.js';
 import { parseMemoBlocks } from './renderer.js';
-import { escapeHtml, memoForGmContext } from './memo-processor.js';
-import { getLorebookManifest, scanRecentOutputForPresentNpcs } from './router.js';
+import { escapeHtml } from './memo-processor.js';
+import { getLorebookManifest } from './router.js';
 import {
     deletePortraitFile,
     isManagedPortraitPath,
@@ -18,7 +18,6 @@ import {
     normalizeEntityName,
     lookupCustomPortraitSrc,
 } from './portrait-storage.js';
-import { buildPortraitStoryContext, portraitStoryLookbackCount } from './src/state/portrait-story-lookback.js';
 import { SECRET_KEYS, secret_state, writeSecret } from '../../secrets.js';
 
 /**
@@ -356,197 +355,24 @@ export const POLLINATIONS_IMAGE_MODELS = [
     { id: 'grok-imagine-pro',      label: 'Grok Imagine Pro',           tier: 'Premium' },
 ];
 
-/** Connection overlay for portrait / location image prompt LLM calls. */
-export function getPortraitConnectionSettings(baseSettings) {
-    const s = baseSettings || getSettings();
-    return {
-        connectionSource: s.portraitConnectionSource ?? 'default',
-        connectionProfileId: s.portraitConnectionProfileId || '',
-        completionPresetId: s.portraitCompletionPresetId || '',
-
-        maxTokens: s.maxTokens,
-        debugMode: s.debugMode,
-    };
-}
 
 /**
- * Gathers context and calls the LLM to generate an image prompt for a character.
+ * Requests a validated character image prompt from committed server-owned sources.
  * @param {string} entityName
  * @returns {Promise<string>} The generated image prompt text
  */
-export async function generatePortraitPrompt(entityName) {
-    const s = getSettings();
-    const ctx = SillyTavern.getContext();
-    const useStoryLookback = !!s.portraitUseStoryLookback;
-
-    // 1. Entity name
-    let contextParts = [`Character Name: ${entityName}`];
-
-    // 2. Current memo — find the entity in CHARACTER, PARTY, COMBAT blocks
-    if (s.currentMemo) {
-        const blocks = parseMemoBlocks(s.currentMemo);
-        const relevantTags = ['CHARACTER', 'PARTY', 'COMBAT'];
-        for (const tag of relevantTags) {
-            const block = blocks[tag];
-            if (!block) continue;
-            if (block.toUpperCase().includes(entityName.toUpperCase())) {
-                contextParts.push(`[${tag}] block (from State Memo):\n${block.trim()}`);
-            }
-        }
-    }
-
-    // 3. Character card description
-    try {
-        const charId = ctx.characterId;
-        const charData = ctx.characters?.[charId];
-        if (charData?.description) {
-            contextParts.push(`Character Card Description:\n${charData.description.substring(0, 2000)}`);
-        }
-    } catch { /* ignore */ }
-
-    if (useStoryLookback) {
-        // Persona — always included when using story context, LLM decides if relevant
-        try {
-            const persona = ctx.substituteParams?.('{{persona}}') || '';
-            if (persona.trim()) {
-                contextParts.push(`User Persona:\n${persona.trim()}`);
-            }
-        } catch { /* substituteParams may not exist */ }
-
-        // Active lorebook entries — scan for keyword matches with entityName
-        try {
-            const worldInfo = ctx.chat_metadata?.world_info;
-            if (worldInfo) {
-                const entries = typeof ctx.getWorldInfoEntries === 'function'
-                    ? await ctx.getWorldInfoEntries()
-                    : null;
-                if (entries && Array.isArray(entries)) {
-                    const matchingEntries = entries.filter(entry => {
-                        const keys = entry.key || [];
-                        const keysArr = Array.isArray(keys) ? keys : [keys];
-                        return keysArr.some(k => k && (
-                            entityName.toLowerCase().includes(k.toLowerCase()) ||
-                            k.toLowerCase().includes(entityName.toLowerCase())
-                        ));
-                    });
-                    if (matchingEntries.length > 0) {
-                        const loreText = matchingEntries.map(e =>
-                            `[Lorebook: ${e.comment || e.key?.[0] || 'Entry'}]\n${(e.content || '').substring(0, 800)}`
-                        ).join('\n\n');
-                        contextParts.push(`Matching Lorebook Entries:\n${loreText}`);
-                    }
-                }
-            }
-        } catch { /* lorebook access may vary */ }
-
-        try {
-            if (s.activeRouterKeys?.length > 0) {
-                const manifest = typeof getLorebookManifest === 'function' ? await getLorebookManifest(true) : null;
-                if (manifest) {
-                    const matchingActive = manifest.filter(entry => {
-                        const keys = entry.keys || [];
-                        return keys.some(k => k && (
-                            entityName.toLowerCase().includes(k.toLowerCase()) ||
-                            k.toLowerCase().includes(entityName.toLowerCase())
-                        ));
-                    });
-                    if (matchingActive.length > 0) {
-                        const activeText = matchingActive.map(e =>
-                            `[Active Lore: ${e.label || e.category || 'Entry'}]\n${(e.content || '').substring(0, 800)}`
-                        ).join('\n\n');
-                        contextParts.push(`Active Lorebook Context:\n${activeText}`);
-                    }
-                }
-            }
-        } catch { /* lorebook manifest may not be available */ }
-
-        try {
-            if (s.activeRouterKeys?.length > 0) {
-                const activeSet = new Set(s.activeRouterKeys);
-                const manifest = typeof getLorebookManifest === 'function' ? await getLorebookManifest(true) : [];
-                const agentEntries = [];
-                for (const entry of manifest.filter(row => activeSet.has(row.id))) {
-                    if (entry.content) {
-                        const keywords = (entry.keys || []).filter(Boolean).join(', ');
-                        agentEntries.push(`[Agent Entry: "${entry.label || entry.id}" | Keywords: ${keywords || 'none'}]\n${entry.content.substring(0, 600)}`);
-                    }
-                }
-                if (agentEntries.length > 0) {
-                    contextParts.push(`Current Lorebook Agent (All Active Entries):\n${agentEntries.join('\n\n')}`);
-                }
-            }
-        } catch { /* lorebook agent entries may not be loadable */ }
-
-        try {
-            if (s.currentMemo) {
-                contextParts.push(`Current Game State:\n${memoForGmContext(s.currentMemo).substring(0, 2000)}`);
-            }
-        } catch { /* ignore */ }
-
-        const storyContext = buildPortraitStoryContext(ctx, portraitStoryLookbackCount(s));
-        if (storyContext) contextParts.push(storyContext);
-    }
-
-    const systemPrompt = (s.portraitCharacterSystemPrompt || '')
-        .replace(/\{\{name\}\}/g, entityName)
-        .replace(/\{\{wordtarget\}\}/g, String(s.portraitPromptWordTarget || 200));
-
-    const userPrompt = contextParts.join('\n\n---\n\n');
-
-    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-character', scope: 'campaign' });
-    return (result || '').trim();
+export async function generatePortraitPrompt(entityName, context) {
+    return generateVisualPrompt('character', entityName, context);
 }
 
 /**
  * Generates a portrait prompt specifically for an NPC lorebook entry.
- * Unlike generatePortraitPrompt() which scans CHARACTER/PARTY/COMBAT blocks,
- * this receives the NPC's lorebook entry content directly.
+ * The server reads the scoped NPC body by immutable subject identity.
  * @param {string} entityName - The NPC's display name
- * @param {string} npcContent - The full lorebook entry content for this NPC
  * @returns {Promise<string>} The generated image prompt text
  */
-export async function generateNpcPortraitPrompt(entityName, npcContent) {
-    const s = getSettings();
-    const ctx = SillyTavern.getContext();
-    const useStoryLookback = !!s.portraitUseStoryLookback;
-
-    let contextParts = [`NPC Name: ${entityName}`];
-
-    if (npcContent && npcContent.trim()) {
-        contextParts.push(`NPC Lorebook Entry:\n${npcContent.trim()}`);
-    }
-
-    if (useStoryLookback) {
-        try {
-            const persona = ctx.substituteParams?.('{{persona}}') || '';
-            if (persona.trim()) {
-                contextParts.push(`User Persona (for art style context):\n${persona.trim()}`);
-            }
-        } catch { /* substituteParams may not exist */ }
-
-        try {
-            const charId = ctx.characterId;
-            const charData = ctx.characters?.[charId];
-            if (charData?.description) {
-                contextParts.push(`Narrator Card Description (for world context):\n${charData.description.substring(0, 1500)}`);
-            }
-        } catch { /* ignore */ }
-
-        const storyContext = buildPortraitStoryContext(ctx, portraitStoryLookbackCount(s), {
-            maxChars: 4000,
-            label: 'Recent Scene Context',
-        });
-        if (storyContext) contextParts.push(storyContext);
-    }
-
-    const systemPrompt = (s.portraitNpcSystemPrompt || '')
-        .replace(/\{\{name\}\}/g, entityName)
-        .replace(/\{\{wordtarget\}\}/g, String(s.portraitPromptWordTarget || 200));
-
-    const userPrompt = contextParts.join('\n\n---\n\n');
-
-    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-npc', scope: 'campaign' });
-    return (result || '').trim();
+export async function generateNpcPortraitPrompt(entityName, context) {
+    return generateVisualPrompt('npc', entityName, context);
 }
 
 
@@ -996,7 +822,7 @@ export async function autoGeneratePartyPortraits(refresh) {
         imageGenToast('info', `Generating for ${name}...`, 'RPG Tracker');
         try {
             const context = await resolveImageSubjectContext({ kind: 'character', label: name });
-            const prompt = await generatePortraitPrompt(name);
+            const prompt = await generatePortraitPrompt(name, context);
             await generatePortraitDirect(prompt, name, { context });
             successCount++;
             if (typeof refresh === 'function') refresh();
@@ -1038,7 +864,7 @@ export async function autoGenerateEnemyPortraits(refresh) {
         imageGenToast('info', `Generating for enemy ${name}...`, 'RPG Tracker');
         try {
             const context = await resolveImageSubjectContext({ kind: 'character', label: name });
-            const prompt = await generatePortraitPrompt(name);
+            const prompt = await generatePortraitPrompt(name, context);
             await generatePortraitDirect(prompt, name, { context });
             successCount++;
             if (typeof refresh === 'function') refresh();
@@ -1138,8 +964,8 @@ export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = 
             const context = await resolveImageSubjectContext({ kind: npcContent ? 'npc' : 'character', label: name });
             console.log(`[RPG Tracker] Generating prompt for "${name}" (NPC content provided: ${!!npcContent})`);
             const prompt = npcContent
-                ? await generateNpcPortraitPrompt(name, npcContent)
-                : await generatePortraitPrompt(name);
+                ? await generateNpcPortraitPrompt(name, context)
+                : await generatePortraitPrompt(name, context);
             console.log(`[RPG Tracker] Generated prompt for "${name}":`, prompt);
             if (!prompt) {
                 console.warn(`[RPG Tracker] Could not generate prompt for ${name} - no context found.`);
@@ -1493,29 +1319,6 @@ async function loadLocationLorebookMap() {
     return map;
 }
 
-/**
- * Last N narrator/assistant chat outputs (excludes user messages).
- * @param {object} ctx
- * @param {number} [count]
- * @returns {string}
- */
-function formatRecentNarratorOutputs(ctx, count = 2) {
-    if (!ctx?.chat?.length || count <= 0) return '';
-    const outputs = [];
-    for (let i = ctx.chat.length - 1; i >= 0 && outputs.length < count; i--) {
-        const m = ctx.chat[i];
-        if (m.is_system || m.is_user) continue;
-        const text = (m.mes || m.content || '').trim();
-        if (!text) continue;
-        outputs.unshift(m);
-    }
-    if (!outputs.length) return '';
-    return outputs.map(m => {
-        const name = m.name || 'Narrator';
-        const text = (m.mes || m.content || '').trim();
-        return `${name}:\n${text}`;
-    }).join('\n\n');
-}
 
 /**
  * Linked Player Character for the active chat (Campaign Records PC card).
@@ -1538,51 +1341,7 @@ function normalizeCharacterLabel(label) {
     return String(label || '').replace(/\s*\(.*?\)/g, '').trim().toLowerCase();
 }
 
-/**
- * NPCs whose names appear in the most recent narrator output (Present-Now name scanner).
- * First/last name match only — not lorebook key[] keywords. Independent of activeRouterKeys.
- * @param {object} [settings]
- * @returns {Promise<Array<{ label: string, content: string }>>}
- */
-async function loadPresentNpcsFromRecentOutput(settings) {
-    const matched = await scanRecentOutputForPresentNpcs();
-    return matched.map(m => ({ label: m.label, content: m.content || '' }));
-}
 
-/**
- * Player Character (always) plus NPCs present in the latest narrator output for location scene prompts.
- * @param {object} [settings]
- * @param {object} [ctx]
- * @returns {Promise<Array<{ label: string, content: string, isPlayerCharacter?: boolean }>>}
- */
-async function loadPresentCharactersForLocationPrompt(settings, ctx) {
-    const s = settings || getSettings();
-    const c = ctx || SillyTavern.getContext();
-    /** @type {Array<{ label: string, content: string, isPlayerCharacter?: boolean }>} */
-    const present = [];
-
-    const pc = getLinkedPlayerCharacter(s, c);
-    if (pc) {
-        present.push({
-            label: `Player Character: ${pc.name}`,
-            content: pc.bio || '(No PC bio — infer appearance from recent narrator output and scene context.)',
-            isPlayerCharacter: true,
-        });
-    }
-
-    if (s.portraitLocationIncludePresentNpcs) {
-        // Fresh Present-Now name scan of the latest output — must run here so image
-        // generation never uses stale Lorebook Agent active keys or broad key[] matches.
-        const npcs = await loadPresentNpcsFromRecentOutput(s);
-        const pcNorm = pc ? normalizeCharacterLabel(pc.name) : '';
-        for (const npc of npcs) {
-            if (pcNorm && normalizeCharacterLabel(npc.label) === pcNorm) continue;
-            present.push(npc);
-        }
-    }
-
-    return present;
-}
 
 /**
  * Generates an image prompt for a location lorebook entry.
@@ -1590,92 +1349,10 @@ async function loadPresentCharactersForLocationPrompt(settings, ctx) {
  * Always includes recent narrator/story context — location scene art cannot be
  * generated from a location card alone, so this path is not gated by portraitUseStoryLookback.
  * @param {string} locationPath
- * @param {string} locContent
  * @returns {Promise<string>}
  */
-export async function generateLocationImagePrompt(locationPath, locContent) {
-    const s = getSettings();
-    const ctx = SillyTavern.getContext();
-    const normPath = normalizeLocationPath(locationPath);
-
-    let contextParts = [`Location Path: ${normPath}`];
-    if (locContent && locContent.trim()) {
-        contextParts.push(`Location Lorebook Entry (PRIMARY — depict this specific place):\n${locContent.trim()}`);
-    }
-
-    const loreMap = await loadLocationLorebookMap();
-    const ancestors = getAncestorLocationPaths(normPath);
-    if (ancestors.length > 0) {
-        const parentBlocks = [];
-        for (let i = 0; i < ancestors.length; i++) {
-            const ancestorPath = ancestors[i];
-            const lore = loreMap.get(ancestorPath);
-            const hasArt = hasLocationImage(ancestorPath);
-            if (!lore?.content && !hasArt) continue;
-            const role = i === 0 ? 'Immediate parent' : 'Ancestor';
-            let block = `${role}: "${ancestorPath}"`;
-            if (lore?.content) {
-                block += `\n${lore.content.trim().substring(0, 900)}`;
-            }
-            if (hasArt) {
-                block += `\n(Reference scene art exists for this parent — match its palette, architecture, era, materials, and atmosphere.)`;
-            }
-            parentBlocks.push(block);
-        }
-        if (parentBlocks.length > 0) {
-            contextParts.push(
-                `Parent Location Chain (style/theme guides only — generate a DISTINCT image for "${normPath}", not a duplicate of a parent):\n${parentBlocks.join('\n\n')}`,
-            );
-        }
-    }
-
-    try {
-        const narratorBlock = formatRecentNarratorOutputs(ctx, 2);
-        if (narratorBlock) {
-            contextParts.push(`Recent Narrator Output (last 2 replies — use for mood, staging, and moment):\n${narratorBlock.substring(0, 6000)}`);
-        }
-    } catch { /* ignore */ }
-
-    try {
-        // Present-Now name scan of the latest narrator output — runs here so Characters Present Now
-        // is fresh immediately before the image-generation prompt is sent (not after).
-        // Matches NPC names only (first/last), not lorebook key[] keywords.
-        const presentCharacters = await loadPresentCharactersForLocationPrompt(s, ctx);
-        if (presentCharacters.length > 0) {
-            const charBlocks = presentCharacters.map(ch =>
-                `### ${ch.label}\n${ch.content || '(No lore content — infer appearance from name and scene context.)'}`,
-            );
-            contextParts.push(
-                `Characters Present Now (include in the scene):\n${charBlocks.join('\n\n')}`,
-            );
-        }
-    } catch { /* ignore */ }
-
-    try {
-        const persona = ctx.substituteParams?.('{{persona}}') || '';
-        if (persona.trim()) {
-            contextParts.push(`User Persona (for art style context):\n${persona.trim()}`);
-        }
-    } catch { /* ignore */ }
-
-    try {
-        const charId = ctx.characterId;
-        const charData = ctx.characters?.[charId];
-        if (charData?.description) {
-            contextParts.push(`Narrator Card Description (for world context):\n${charData.description.substring(0, 1500)}`);
-        }
-    } catch { /* ignore */ }
-
-    const leafName = normPath.split(' :: ').pop() || normPath;
-    const systemPrompt = (s.portraitLocationSystemPrompt || '')
-        .replace(/\{\{name\}\}/g, leafName)
-        .replace(/\{\{path\}\}/g, normPath)
-        .replace(/\{\{wordtarget\}\}/g, String(s.portraitPromptWordTarget || 200));
-
-    const userPrompt = contextParts.join('\n\n---\n\n');
-
-    const result = await sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-location', scope: 'campaign' });
-    return (result || '').trim();
+export async function generateLocationImagePrompt(locationPath, context) {
+    return generateVisualPrompt('location', locationPath, context);
 }
 
 const activeLocationGenerations = new Set();
@@ -1757,9 +1434,9 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
             if (isRealtimeArrival && (!getSettings().portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) {
                 return;
             }
-            // generateLocationImagePrompt runs the Present-Now keyword scanner (latest
-            // output only) before building the image prompt — must stay ahead of generatePortraitDirect.
-            const prompt = await generateLocationImagePrompt(normPath, locContent);
+            // The server builds Present Now from the committed latest narrator output,
+            // matching scoped NPC names only, never keyword activation state.
+            const prompt = await generateLocationImagePrompt(normPath, context);
             if (!prompt) {
                 if (isRealtimeArrival) {
                     await disableRealtimeLocationGenerationAfterFailure(new Error('No image prompt was returned'));

@@ -61,6 +61,7 @@ describe('immutable campaign visual subjects', () => {
         expect(readVisualSubject(multihog.database, chat.chatId, actor.subject.id).content).toContain('Sera: 10/12 HP');
         expect(resolve({ kind: 'character', label: 'Sera' }, 'again').subject.id).toBe(actor.subject.id);
         expect(resolve({ kind: 'character', label: 'Cormac' }, 'memo-pc').subject.kind).toBe('player');
+        expect(resolve({ kind: 'character', label: 'Cormac (Fighter)' }, 'display-pc').subject.kind).toBe('player');
         expect(() => resolve({ kind: 'character', label: 'Unknown' }, 'unknown')).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_UNAVAILABLE' }));
         expect(() => resolve({ kind: 'character', label: 'Sera', content: 'Forged' }, 'forged')).toThrow(expect.objectContaining({ code: 'INVALID_VISUAL_SUBJECT' }));
     });

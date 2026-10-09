@@ -43,3 +43,33 @@ export function stripCyoaChoiceBlocks(text) {
     raw = raw.replace(ESCAPED_BUTTON_BLOCK_RE, '');
     return raw.replace(/\n{3,}/g, '\n\n').trim();
 }
+
+/** Shared Unicode name-only matcher; recently recorded NPCs can require their full name. */
+export function narrativeMentionsNpcName(narrativeText, npcLabel, opts = {}) {
+    const text = String(narrativeText || '');
+    const cleaned = String(npcLabel || '')
+        .replace(/\s*\(.*?\)/g, '')
+        .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!cleaned || text.length === 0) return false;
+
+    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const wordBoundaryRe = (phrase) => new RegExp(
+        `(?:^|[^\\p{L}\\p{N}])${phrase}(?:[^\\p{L}\\p{N}]|$)`,
+        'u',
+    );
+
+    if (cleaned.length >= 2) {
+        const fullPattern = escapeRe(cleaned).replace(/\s+/g, '\\s+');
+        if (wordBoundaryRe(fullPattern).test(text)) return true;
+    }
+
+    if (opts.requireFullName) return false;
+
+    const tokens = cleaned.split(/\s+/).filter(t => t.length >= 2);
+    for (const token of tokens) {
+        if (wordBoundaryRe(escapeRe(token)).test(text)) return true;
+    }
+    return false;
+}

@@ -39,9 +39,10 @@ describe('portrait story lookback', () => {
         expect(start).toBeGreaterThanOrEqual(0);
         const nextExport = source.indexOf('\nexport ', start + 1);
         const fn = source.slice(start, nextExport === -1 ? undefined : nextExport);
-        expect(fn).toContain('formatRecentNarratorOutputs');
+        expect(fn).toContain("generateVisualPrompt('location'");
         expect(fn).not.toContain('portraitUseStoryLookback');
-        expect(source.slice(source.indexOf('export async function generatePortraitPrompt'), source.indexOf('export async function generateNpcPortraitPrompt')))
-            .toContain('portraitUseStoryLookback');
+        const server = readFileSync(new URL('../../../../../src/multihog/portrait-generation.js', import.meta.url), 'utf8');
+        expect(server).toContain('narrator.slice(-2)');
+        expect(server).toContain('settings.portraitUseStoryLookback');
     });
 });

@@ -2684,8 +2684,8 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
             if (s.portraitSkipPromptDialog) {
                 imageGenToast('info', `Generating portrait for ${entityName} in background…`, 'RPG Tracker');
                 const aiPrompt = npcContent !== null
-                    ? await generateNpcPortraitPrompt(entityName, npcContent)
-                    : await generatePortraitPrompt(entityName);
+                    ? await generateNpcPortraitPrompt(entityName, imageContext)
+                    : await generatePortraitPrompt(entityName, imageContext);
                 if (!aiPrompt) {
                     toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
                     return;
@@ -2698,8 +2698,8 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
             } else {
                 imageGenToast('info', 'Generating portrait prompt…', 'RPG Tracker');
                 const aiPrompt = npcContent !== null
-                    ? await generateNpcPortraitPrompt(entityName, npcContent)
-                    : await generatePortraitPrompt(entityName);
+                    ? await generateNpcPortraitPrompt(entityName, imageContext)
+                    : await generatePortraitPrompt(entityName, imageContext);
                 if (aiPrompt) {
                     await showPortraitPromptPopup(aiPrompt, entityName, localApply, refresh, imageContext);
                 } else {
@@ -2867,7 +2867,7 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
         try {
             if (s.portraitSkipPromptDialog) {
                 imageGenToast('info', `Generating location image for ${normPath} in background…`, 'RPG Tracker');
-                const aiPrompt = await generateLocationImagePrompt(normPath, locContent || '');
+                const aiPrompt = await generateLocationImagePrompt(normPath, imageContext);
                 if (!aiPrompt) {
                     toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
                     return;
@@ -2878,7 +2878,7 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
                 imageGenToast('success', `Location image generated for ${normPath}!`, 'RPG Tracker');
             } else {
                 imageGenToast('info', 'Generating location image prompt…', 'RPG Tracker');
-                const aiPrompt = await generateLocationImagePrompt(normPath, locContent || '');
+                const aiPrompt = await generateLocationImagePrompt(normPath, imageContext);
                 if (aiPrompt) {
                     await showPortraitPromptPopup(aiPrompt, normPath, localApply, refresh, imageContext);
                 } else {

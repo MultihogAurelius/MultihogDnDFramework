@@ -5,8 +5,11 @@ import { buildModuleEditPayload, validateModuleEditIntent } from './module-gener
 import { buildBiographyPayload, validateBiographyIntent } from './biography-generation.js';
 import { buildNpcEditPayload, validateNpcEditIntent } from './npc-edit-generation.js';
 import { buildNpcGenerationPayload, validateNpcGenerationIntent } from './npc-generation.js';
+import { buildPortraitPayload, validatePortraitIntent } from './portrait-generation.js';
 
 const definitions = {
+    'portrait-subject': { purpose: 'Visual Prompt', scopes: ['campaign'], kind: 'visual-prompt', tracker: true, visual: true,
+        error: 'INVALID_PORTRAIT_INTENT', validate: validatePortraitIntent, build: buildPortraitPayload },
     ...Object.fromEntries(['minimal-review', 'adapt', 'freeform', 'archetype'].map(mode => [`panel-npc-${mode}`, {
         purpose: 'NPC Creator', scopes: ['campaign'], kind: `npc-${mode}`, tracker: true,
         error: 'INVALID_NPC_GENERATION_INTENT', validate: validateNpcGenerationIntent, build: buildNpcGenerationPayload,
@@ -23,6 +26,9 @@ const definitions = {
 };
 
 export function validateUtilityIntentRequest(request) {
+    if (['portrait-character', 'portrait-npc', 'portrait-location'].includes(request.callerId)) {
+        throw new MultihogStateError('Browser-built portrait prompts are no longer supported. Reload the first-party client.', 'INVALID_PORTRAIT_INTENT', 400);
+    }
     const registered = Object.hasOwn(definitions, request.callerId) ? definitions[request.callerId] : null;
     const spec = registered || Object.values(definitions).find(item => item.kind === request.intent?.kind);
     if (!spec && request.intent === undefined) return null;
@@ -32,6 +38,7 @@ export function validateUtilityIntentRequest(request) {
         || !Number.isSafeInteger(request.expectedGlobalRevision) || request.expectedGlobalRevision < 0
         || (request.scope === 'campaign' && (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0))
         || (spec?.tracker && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
+        || (spec?.visual && (!Number.isSafeInteger(request.expectedVisualRevision) || request.expectedVisualRevision < 0))
         || request.messages !== undefined || !Array.isArray(request.tools) || request.tools.length
         || !request.policy || typeof request.policy !== 'object' || Array.isArray(request.policy) || Object.keys(request.policy).length) fail();
     spec.validate(request.intent);

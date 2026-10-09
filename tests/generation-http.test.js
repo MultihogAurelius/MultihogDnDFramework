@@ -162,6 +162,30 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
     });
 
+    test('portrait utility HTTP requires typed revisions and freezes server-owned subject prose', async () => {
+        const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-portrait-seed', operations: [{ op: 'create', book: 'Portrait NPCs',
+            category: 'NPC', label: 'Sera', content: 'Authoritative silver-haired captain.', keys: ['Sera'] }] });
+        const inspected = await post('/visual/subject', { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            selector: { kind: 'npc', entryId: seeded.created[0].id }, mutationId: 'http-portrait-subject' });
+        const input = { callerId: 'portrait-subject', purpose: 'Visual Prompt', scope: 'campaign', chatId: chat.chatId, expectedChatRevision: chat.revision,
+            profileId: 'http-profile', expectedProfileRevision: 1, expectedGlobalRevision: 0, expectedCampaignRevision: 0, expectedTrackerRevision: 0,
+            expectedVisualRevision: 0, mutationId: 'http-portrait-prompt',
+            intent: { kind: 'visual-prompt', mode: 'npc', subjectId: inspected.body.subject.id, subjectChecksum: inspected.body.subject.checksum } };
+        const send = async body => {
+            const response = await fetch(url.replace('/api/generation', '/api/multihog/utility/start'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        expect((await send({ ...input, expectedVisualRevision: undefined })).status).toBe(400);
+        expect((await send({ ...input, intent: { ...input.intent, content: 'Forged browser body' } })).status).toBe(400);
+        const result = await send(input);
+        expect(result.status).toBe(202);
+        const run = multihog.getUtilityRun(result.body.runId);
+        expect(run.messages[1].content).toContain('Authoritative silver-haired captain.');
+        expect(run.messages[1].content).not.toContain('Forged browser body');
+        expect(run.policy.resultContract).toBe('visual-prompt-v1');
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(0);
+    });
+
     test('NPC creation HTTP requires a load token, acknowledges one atomic entry and repairs its projection', async () => {
         const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, bookName: 'HTTP NPCs' };
         expect((await post('/npc/create/read', { ...contract, loadToken: null })).status).toBe(428);

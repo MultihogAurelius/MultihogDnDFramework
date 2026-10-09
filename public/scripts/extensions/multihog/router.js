@@ -15,7 +15,7 @@ import { isLorebookAgentRuntimeActive } from './src/state/section-enabled.js';
 import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocuments, resolveScopedActiveMap } from './src/state/scoped-map-context.js';
 import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { getEntryReference, isCompactLorebookId, resolveLorebookEntry } from './src/state/lorebook-identifiers.js';
-import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks } from './src/state/present-now.js';
+import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks, narrativeMentionsNpcName } from './src/state/present-now.js';
 import { applyDungeonMapTransaction, dungeonLabelsMatch, dungeonSiteRootsMatch, normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument, DUNGEON_MAP_OPERATION_IDS_KEY } from './dungeon-reality.js';
 import { isLorebookTaskRunning, stopLorebookTask } from '../../chat-submission-service.js';
 export { archiveCurrentScene as saveSceneToLorebook } from '../../multihog/scene-archive-client.js';
@@ -1031,48 +1031,6 @@ export async function scanRecentOutputForPresentNpcs(narrativeText) {
     return matched;
 }
 
-/**
- * True if narrative text mentions the NPC's full name, or any first/last name token.
- * Case-sensitive word-boundary match; ignores parenthetical suffixes and very short tokens.
- * @param {string} narrativeText
- * @param {string} npcLabel
- * @param {{ requireFullName?: boolean }} [opts] When true, only a full-name match counts (no first/last token).
- * @returns {boolean}
- */
-function narrativeMentionsNpcName(narrativeText, npcLabel, opts = {}) {
-    const text = String(narrativeText || '');
-    const cleaned = String(npcLabel || '')
-        .replace(/\s*\(.*?\)/g, '')
-        .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    if (!cleaned || text.length === 0) return false;
-
-    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const wordBoundaryRe = (phrase) => new RegExp(
-        `(?:^|[^\\p{L}\\p{N}])${phrase}(?:[^\\p{L}\\p{N}]|$)`,
-        'u',
-    );
-
-    if (cleaned.length >= 2) {
-        const fullPattern = escapeRe(cleaned).replace(/\s+/g, '\\s+');
-        if (wordBoundaryRe(fullPattern).test(text)) return true;
-    }
-
-    if (opts.requireFullName) return false;
-
-    const tokens = cleaned.split(/\s+/).filter(t => t.length >= 2);
-    for (const token of tokens) {
-        if (wordBoundaryRe(escapeRe(token)).test(text)) return true;
-    }
-    return false;
-}
-
-/**
- * Sets disable: true on every entry in all scoped lorebooks so ST's native
- * keyword scanner never injects managed entries on user-message send.
- * Idempotent — safe to call on every init / chat-change.
- */
 /**
  * Removes duplicates and empty strings from an array of keywords.
  */

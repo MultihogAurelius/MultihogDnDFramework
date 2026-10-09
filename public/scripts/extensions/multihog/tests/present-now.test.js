@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks } from '../src/state/present-now.js';
+import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks, narrativeMentionsNpcName } from '../src/state/present-now.js';
+
+describe('shared name-only scene presence', () => {
+    it('matches full or first/last names with Unicode word boundaries', () => {
+        expect(narrativeMentionsNpcName('Sera waves.', 'Sera Venn')).toBe(true);
+        expect(narrativeMentionsNpcName('Venn waves.', 'Sera Venn')).toBe(true);
+        expect(narrativeMentionsNpcName('Seraphine waves.', 'Sera Venn')).toBe(false);
+        expect(narrativeMentionsNpcName('Élodie waits.', 'Élodie Martin')).toBe(true);
+    });
+    it('requires full names for recently recorded NPCs and ignores display roles', () => {
+        expect(narrativeMentionsNpcName('Sera waves.', 'Sera Venn', { requireFullName: true })).toBe(false);
+        expect(narrativeMentionsNpcName('Sera Venn waves.', 'Sera Venn (Captain)', { requireFullName: true })).toBe(true);
+    });
+    it('hypothetical choices and broad activation keywords do not establish presence', () => {
+        expect(narrativeMentionsNpcName(stripCyoaChoiceBlocks('The captain waits. <choices>Ask Sera Venn.</choices>'), 'Sera Venn')).toBe(false);
+    });
+});
 
 describe('findMostRecentNarratorMessage', () => {
     it('skips a trailing user message and keeps the previous narrator output', () => {
@@ -76,7 +92,7 @@ describe('stripCyoaChoiceBlocks', () => {
 describe('Present Now scanner wiring', () => {
     it('reads narrator text via findMostRecentNarratorMessage and does not stop at user turns', () => {
         const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-        expect(router).toContain("import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks } from './src/state/present-now.js'");
+        expect(router).toContain("import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks, narrativeMentionsNpcName } from './src/state/present-now.js'");
         expect(router).toContain('findMostRecentNarratorMessage(chat, { includeHidden })');
         expect(router).toContain('stripCyoaChoiceBlocks');
         expect(router).not.toContain('if (msg.is_user) break');

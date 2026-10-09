@@ -27,48 +27,6 @@
       "cancellation": "optional-signal-from-wizard-caller",
       "connectionSettings": "game-system-wizard-overlay",
       "scope": "global"
-    },
-    {
-      "id": "portrait-character",
-      "feature": "Portrait prompt (character)",
-      "sourceFile": "public/scripts/extensions/multihog/portraits.js",
-      "enclosingName": "generatePortraitPrompt",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-character', scope: 'campaign' })",
-      "promptType": "portrait-prompt",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "portrait-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "portrait-npc",
-      "feature": "Portrait prompt (NPC)",
-      "sourceFile": "public/scripts/extensions/multihog/portraits.js",
-      "enclosingName": "generateNpcPortraitPrompt",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-npc', scope: 'campaign' })",
-      "promptType": "portrait-prompt",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "portrait-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "portrait-location",
-      "feature": "Location image prompt",
-      "sourceFile": "public/scripts/extensions/multihog/portraits.js",
-      "enclosingName": "generateLocationImagePrompt",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(getPortraitConnectionSettings(s), systemPrompt, userPrompt, null, { callerId: 'portrait-location', scope: 'campaign' })",
-      "promptType": "portrait-prompt",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "portrait-overlay",
-      "scope": "campaign"
     }
   ]
 }

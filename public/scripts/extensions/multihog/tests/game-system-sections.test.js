@@ -145,7 +145,8 @@ describe('effective system-prompt section state', () => {
         expect(sectionsSource).toContain('MAP_ARCHITECT_TEXT_OPENER_RULES');
         expect(sectionsSource).toContain('isMapArchitectTextOpener(settings)');
         expect(gameSystemsSource).toContain('el.disabled = false');
-        expect(gameSystemsSource).toContain('setLocationMappingEnabled(checked, settings)');
+        const controlRoom = readFileSync(new URL('../../../multihog/control-room-contract.js', import.meta.url), 'utf8');
+        expect(controlRoom).toContain('setLocationMappingEnabled(operation.enabled, settings)');
     });
 });
 

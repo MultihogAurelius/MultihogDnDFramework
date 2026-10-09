@@ -22,6 +22,11 @@ describe('atomic acknowledged Game System approval client', () => {
                 campaign = { revision: 3, value: { setup: { gameSystemStates: { 'existing-system': false } } } };
                 return json({ ok: true, chatId: body.chatId, systemId: body.operation.systemId, revisions: { 'global-config': 4, 'campaign-config': 3 } });
             }
+            if (url === '/api/multihog/control-room/commit') {
+                posted.push(structuredClone(body));
+                campaign = { revision: 3, value: { syspromptModules: { loot: false } } };
+                return json({ ok: true, chatId: body.chatId, revisions: { 'global-config': 4, 'campaign-config': 3 } });
+            }
             throw new Error(`Unexpected request: ${url}`);
         });
         store = await import('../src/state/sqlite-state-store.js');
@@ -81,5 +86,18 @@ describe('atomic acknowledged Game System approval client', () => {
         expect(posted[0]).not.toHaveProperty('draft');
         expect(posted[0]).not.toHaveProperty('gameSystems');
         expect(store.getRuntimeSettings().setup.gameSystemStates['existing-system']).toBe(false);
+    });
+    it('Control Room queues typed actions without publishing a draft before acknowledgement', async () => {
+        const original = service.post.getMockImplementation(); let release;
+        service.post.mockImplementation((url, body) => url === '/api/multihog/control-room/commit'
+            ? new Promise(resolve => { release = () => resolve(original(url, body)); }) : original(url, body));
+        const operations = [{ type: 'section-enabled', key: 'base:loot', enabled: false }];
+        const pending = store.commitControlRoomValues(operations, { context: context(), mutationId: 'control-room' });
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+        operations[0].enabled = true;
+        expect(store.getRuntimeSettings().syspromptModules.loot).toBe(true);
+        release(); await pending;
+        expect(posted[0].operations).toEqual([{ type: 'section-enabled', key: 'base:loot', enabled: false }]);
+        expect(store.getRuntimeSettings().syspromptModules.loot).toBe(false);
     });
 });

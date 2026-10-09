@@ -17,21 +17,22 @@ export { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, parseWi
 //                              intact.
 // ─────────────────────────────────────────────────────────────────────────
 
-import { getSettings, removeChatSetupCatalogEntries, getChatSetupItemScope, setChatSetupItemScope, setChatSetupItemEnabled } from './state-manager.js';
+import { getSettings, getChatSetupItemScope } from './state-manager.js';
 import { escapeHtml } from './memo-processor.js';
 import { renderMemoAsCards } from './renderer.js';
 import { refreshOrderList } from './ui-editors.js';
 import { getSortableDelay } from '../../utils.js';
 import { POPUP_RESULT } from '../../popup.js';
 import { openManageGameCartridges } from './game-cartridges.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced, flushStateSaves, approveGameSystemValues, manageGameSystemValues, readStateComponent } from './src/state/sqlite-state-store.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced, flushStateSaves, approveGameSystemValues, manageGameSystemValues, commitControlRoomValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { resolvePromptSettings } from '../../multihog/managed-main.js';
+import { loadBasePromptTemplate } from '../../multihog/prompt-template-service.js';
+import { applyControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../multihog/control-room-contract.js';
 import {
     refreshRenderedView,
     autoApplySysprompt,
-    fetchBaseSyspromptRaw,
 } from './src/app/runtime-bridge.js';
-import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled, setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
+import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
 import { syncMapArchitectOpenerNestedVisibility } from './map-architect-opener.js';
 import { normalizeGmContent, unwrapManagedSectionContent } from './src/state/sysprompt-content.js';
 import { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent } from '../../multihog/prompt-sections.js';
@@ -57,13 +58,6 @@ const gameSystemReviewContexts = new WeakMap();
 function assertWizardView(signal) {
     if (signal.aborted) throw Object.assign(new Error('This Wizard belongs to a previous chat view. Reopen it.'), { code: 'REVISION_CONFLICT' });
 }
-const GAME_SYSTEM_BUNDLE_FIELDS = [
-    'customSyspromptLibrary', 'customFields', 'gameSystems', 'blockOrder', 'syspromptSectionOrder',
-    'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'setup',
-];
-const CONTROL_ROOM_FIELDS = [
-    ...GAME_SYSTEM_BUNDLE_FIELDS, 'syspromptModules', 'npcRelationshipBars', 'customSysprompt',
-];
 
 function reportGameSystemSaveError(label, error) {
     console.error(`[Multihog] Could not save ${label}:`, error);
@@ -87,45 +81,41 @@ function persistGameSystemFieldsDebounced(fields, label, delay = 600) {
     void Promise.resolve(write).catch(error => reportGameSystemSaveError(label, error));
 }
 
-/** @typedef {{ deferPersistence?: boolean }} SyspromptPersistOptions */
 
-async function persistSyspromptChanges(deferPersistence) {
-    if (deferPersistence) return true;
-    const saved = await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt');
-    if (!saved) return false;
-    await autoApplySysprompt(true);
-    return true;
+function readControlRoomDraft() {
+    const context = captureUtilityEditorContext({ globalFields: [] });
+    const settings = resolvePromptSettings({
+        ...readStateComponent('global-config', { fields: [...CONTROL_ROOM_GLOBAL_FIELDS, 'chatSetupLinkEnabled'] }).value,
+        ...(context.chat ? readStateComponent('campaign-config', { fields: [...CONTROL_ROOM_CAMPAIGN_FIELDS, 'diceFunctionTool'] }).value : {}),
+    });
+    return { context, settings };
+}
+async function prepareSectionEditor(options = {}) {
+    const signal = options.signal || getChatViewSignal();
+    await flushStateSaves(); assertWizardView(signal);
+    const review = options.context ? { context: options.context, settings: options.draftSettings } : readControlRoomDraft();
+    assertUtilityEditorContext(review.context);
+    return { ...options, ...review, signal };
+}
+async function applySectionOperation(operation, review) {
+    assertWizardView(review.signal); assertUtilityEditorContext(review.context);
+    if (review.applyOperation) { review.applyOperation(operation); return true; }
+    try {
+        const result = await commitControlRoomValues([operation], { context: review.context });
+        if (review.signal.aborted || result.detached) return false;
+        refreshOrderList(); refreshRenderedView(); await autoApplySysprompt(true);
+        return true;
+    } catch (error) { reportGameSystemSaveError('System prompt', error); return false; }
+}
+function newSectionOperation(result, review, icon, description = '') {
+    return { type: 'create', id: crypto.randomUUID(), tag: result.tag, content: result.content,
+        description: result.description || description, enabled: result.saveMode === 'apply',
+        scope: review.context.chat ? 'chat' : 'global', icon };
 }
 
-function snapshotControlRoomSettings(settings) {
-    return {
-        syspromptSectionOrder: JSON.parse(JSON.stringify(settings.syspromptSectionOrder || [])),
-        syspromptModules: JSON.parse(JSON.stringify(settings.syspromptModules || {})),
-        npcRelationshipBars: settings.npcRelationshipBars,
-        customSyspromptLibrary: JSON.parse(JSON.stringify(settings.customSyspromptLibrary || [])),
-        gameSystems: JSON.parse(JSON.stringify(settings.gameSystems || [])),
-        customFields: JSON.parse(JSON.stringify(settings.customFields || [])),
-        blockOrder: JSON.parse(JSON.stringify(settings.blockOrder || [])),
-        customSysprompt: settings.customSysprompt,
-        trackerModuleDatabase: JSON.parse(JSON.stringify(settings.trackerModuleDatabase || [])),
-        syspromptSnippetDatabase: JSON.parse(JSON.stringify(settings.syspromptSnippetDatabase || [])),
-        gameSystemDatabase: JSON.parse(JSON.stringify(settings.gameSystemDatabase || [])),
-    };
-}
 
-function restoreControlRoomSettings(settings, snapshot) {
-    settings.syspromptSectionOrder = snapshot.syspromptSectionOrder;
-    settings.syspromptModules = snapshot.syspromptModules;
-    settings.npcRelationshipBars = snapshot.npcRelationshipBars;
-    settings.customSyspromptLibrary = snapshot.customSyspromptLibrary;
-    settings.gameSystems = snapshot.gameSystems;
-    settings.customFields = snapshot.customFields;
-    settings.blockOrder = snapshot.blockOrder;
-    settings.customSysprompt = snapshot.customSysprompt;
-    settings.trackerModuleDatabase = snapshot.trackerModuleDatabase;
-    settings.syspromptSnippetDatabase = snapshot.syspromptSnippetDatabase;
-    settings.gameSystemDatabase = snapshot.gameSystemDatabase;
-}
+
+
 
 /** Popup sizing for content-heavy Game Systems dialogs (90% screen, scrollable). */
 const GS_POPUP_LARGE = { wide: true, large: true, allowVerticalScrolling: true };
@@ -245,15 +235,7 @@ async function getPlayerMacroReplacementNames() {
 
 
 /** Narrator Configuration tags whose enabled-state doubles as a base sysprompt toggle. */
-const KNOWN_TOGGLE_DEFAULTS = {
-    loot: true,
-    random_events: true,
-    resting: true,
-    party_bench: true,
-    quests: true,
-    CYOA_mode: false,
-    dungeon_reality_and_hidden_mapping: true,
-};
+
 
 /** Checkbox ids from the Narrator Configuration panel, keyed by base sysprompt tag. */
 const NARRATOR_TOGGLE_IDS = {
@@ -565,25 +547,14 @@ export async function showSectionEditor({ mode = 'manual', tag = '', description
  * section order so it re-seeds from scratch on next build.
  */
 export async function resetSyspromptLibrary(options = {}) {
-    const { deferPersistence = false } = options;
-    if (!confirm('This will remove all AI-generated / manually-added custom sections (Game Systems and Unlocked Sections are left untouched) and restore the default section order. Proceed?')) return;
-    const settings = getSettings();
-    const removedIds = (settings.customSyspromptLibrary || [])
-        .filter(p => p.origin !== 'unlocked_base' && p.origin !== 'wizard')
-        .map(p => p.id);
-    settings.customSyspromptLibrary = (settings.customSyspromptLibrary || []).filter(p => p.origin === 'unlocked_base' || p.origin === 'wizard');
-    removeChatSetupCatalogEntries(settings, { syspromptIds: removedIds });
-    settings.syspromptSectionOrder = [];
-    const saved = await persistSyspromptChanges(deferPersistence);
-    if (saved && !deferPersistence) {
-        toastr['success']('Custom sections cleared & section order reset to defaults! 🔄', 'System Prompt Control Room');
-    }
+    const review = await prepareSectionEditor(options);
+    if (!confirm('Remove standalone custom sections and reset order? Game Systems and unlocked sections remain.')) return;
+    return applySectionOperation({ type: 'reset' }, review);
 }
 
 export async function runAiSectionBuilder(options = {}) {
     const wizardViewSignal = getChatViewSignal();
-    const { deferPersistence = false } = options;
-    const settings = getSettings();
+    const review = await prepareSectionEditor(options);
 
     const generateSection = async (description) => {
         assertWizardView(wizardViewSignal);
@@ -639,28 +610,7 @@ export async function runAiSectionBuilder(options = {}) {
             return;
         }
 
-        const newItem = {
-            id: Date.now().toString(),
-            tag: result.tag,
-            content: result.content,
-            enabled: result.saveMode === 'apply',
-            scope: 'chat',
-            icon: 'fa-wand-magic-sparkles',
-            description: result.description || description,
-        };
-
-        assertWizardView(wizardViewSignal);
-        settings.customSyspromptLibrary = settings.customSyspromptLibrary || [];
-        settings.customSyspromptLibrary.push(newItem);
-        const saved = await persistSyspromptChanges(deferPersistence);
-
-        if (saved && !deferPersistence) {
-            if (result.saveMode === 'apply') {
-                toastr['success']('Saved to Library & Applied to Sysprompt! \u2705', 'AI Section Builder');
-            } else {
-                toastr['success']('Saved to Library! \u2705', 'AI Section Builder');
-            }
-        }
+        await applySectionOperation(newSectionOperation(result, review, 'fa-wand-magic-sparkles', description), review);
     } catch (err) {
         console.error('[RPG Tracker] AI Section Builder error:', err);
         toastr['error'](`Failed to generate section: ${err.message}`, 'AI Section Builder');
@@ -668,32 +618,10 @@ export async function runAiSectionBuilder(options = {}) {
 }
 
 export async function runManualSectionBuilder(options = {}) {
-    const { deferPersistence = false } = options;
-    const settings = getSettings();
+    const review = await prepareSectionEditor(options);
     const result = await showSectionEditor({ mode: 'manual' });
     if (!result) return;
-
-    const newItem = {
-        id: Date.now().toString(),
-        tag: result.tag,
-        content: result.content,
-        enabled: result.saveMode === 'apply',
-        scope: 'chat',
-        icon: 'fa-pen-to-square',
-        description: result.description || 'Custom Section',
-    };
-
-    settings.customSyspromptLibrary = settings.customSyspromptLibrary || [];
-    settings.customSyspromptLibrary.push(newItem);
-    const saved = await persistSyspromptChanges(deferPersistence);
-
-    if (saved && !deferPersistence) {
-        if (result.saveMode === 'apply') {
-            toastr['success']('Saved to Library & Applied to Sysprompt! \u2705', 'Section Builder');
-        } else {
-            toastr['success']('Saved to Library! \u2705', 'Section Builder');
-        }
-    }
+    return applySectionOperation(newSectionOperation(result, review, 'fa-pen-to-square', 'Custom Section'), review);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1652,9 +1580,6 @@ export async function importGameSystem() {
  * wizard-badged rows so both stay perfectly in sync.
  */
 export async function setGameSystemEnabled(gs, enabled, options = {}) {
-    const { deferPersistence = false } = options;
-    // Control Room's unsaved draft is retired in its separate editor cutover.
-    if (deferPersistence) return setChatSetupItemEnabled(getSettings(), 'gameSystem', gs, enabled);
     const saved = await commitGameSystemAction({ type: 'enabled', systemId: gs.id, enabled }, options);
     if (!saved) return false;
     refreshOrderList();
@@ -1685,33 +1610,12 @@ async function commitGameSystemAction(operation, { context, signal = getChatView
  * Room's wizard-badged rows. Returns true if the deletion went through.
  */
 export async function deleteGameSystemWithConfirm(gs, options = {}) {
-    const { deferPersistence = false } = options;
     const signal = options.signal || getChatViewSignal();
     if (!confirm(`Delete the Game System "${gs.name}"? This removes both its GM section and tracker module. This cannot be undone.`)) return false;
-    if (!deferPersistence) {
-        const saved = await commitGameSystemAction({ type: 'delete', systemId: gs.id }, { ...options, signal });
-        if (!saved) return false;
-        refreshOrderList(); refreshRenderedView(); await autoApplySysprompt(true);
-        toastr['info'](`Game System "${gs.name}" deleted.`, 'Game Systems');
-        return true;
-    }
-    const settings = getSettings();
-    removeChatSetupCatalogEntries(settings, {
-        customFieldTags: gs.customFieldTag ? [gs.customFieldTag] : [],
-        syspromptIds: gs.syspromptLibraryId ? [gs.syspromptLibraryId] : [],
-        gameSystemIds: [gs.id],
-    });
-    if (gs.syspromptLibraryId) {
-        settings.customSyspromptLibrary = (settings.customSyspromptLibrary || []).filter(p => p.id !== gs.syspromptLibraryId);
-        if (settings.syspromptSectionOrder) {
-            settings.syspromptSectionOrder = settings.syspromptSectionOrder.filter(k => k !== `lib:${gs.syspromptLibraryId}`);
-        }
-    }
-    if (gs.customFieldTag) {
-        settings.customFields = (settings.customFields || []).filter(f => f.tag.toUpperCase() !== gs.customFieldTag);
-        if (settings.blockOrder) settings.blockOrder = settings.blockOrder.filter(t => t.toUpperCase() !== gs.customFieldTag);
-    }
-    settings.gameSystems = (settings.gameSystems || []).filter(g => g.id !== gs.id);
+    const saved = await commitGameSystemAction({ type: 'delete', systemId: gs.id }, { ...options, signal });
+    if (!saved) return false;
+    refreshOrderList(); refreshRenderedView(); await autoApplySysprompt(true);
+    toastr['info'](`Game System "${gs.name}" deleted.`, 'Game Systems');
     return true;
 }
 
@@ -1831,100 +1735,28 @@ export async function openManageGameSystems() {
 // ─────────────────────────────────────────────────────────────────────────
 
 export async function unlockBaseSection(tag, options = {}) {
-    const { deferPersistence = false } = options;
-    const settings = getSettings();
-    if (isSectionUnlocked(settings, tag)) {
-        toastr['info'](`<${tag}> is already unlocked.`, 'Game Systems');
-        return;
-    }
-
-    let raw;
-    try {
-        raw = await fetchBaseSyspromptRaw(settings);
-    } catch (err) {
-        toastr['error']('Could not fetch sysprompt.txt.', 'Game Systems');
-        return;
-    }
-    const sections = extractTopLevelSections(raw);
-    const found = sections.find(s => s.tag === tag);
-    const seedContent = `<${tag}>\n${(found ? found.content : '').trim()}\n</${tag}>`;
-
-    if (!settings.customSyspromptLibrary) settings.customSyspromptLibrary = [];
-    settings.customSyspromptLibrary.push({
-        id: Date.now().toString(),
-        tag,
-        content: seedContent,
-        enabled: true,
-        scope: 'chat',
-        icon: 'fa-lock-open',
-        description: `Unlocked override of <${tag}>`,
-        origin: 'unlocked_base',
-        baseTag: tag,
-    });
-
-    if (!settings.syspromptModules) settings.syspromptModules = {};
-    settings.syspromptModules[tag] = false;
-
-    const saved = await persistSyspromptChanges(deferPersistence);
-    if (!deferPersistence) syncNarratorToggleUi(tag, settings);
-    if (saved && !deferPersistence) {
-        toastr['success'](`<${tag}> unlocked for customization.`, 'Game Systems');
-    }
+    const review = await prepareSectionEditor(options);
+    return applySectionOperation({ type: 'unlock', tag, id: crypto.randomUUID() }, review);
 }
 
 export async function relockBaseSection(tag, options = {}) {
-    const { deferPersistence = false } = options;
-    const settings = getSettings();
-    const activeOverride = findActiveUnlockedBaseOverride(settings.customSyspromptLibrary, tag);
-    const removedIds = activeOverride ? [activeOverride.id] : [];
-    settings.customSyspromptLibrary = (settings.customSyspromptLibrary || [])
-        .filter(p => p !== activeOverride);
-    removeChatSetupCatalogEntries(settings, { syspromptIds: removedIds });
-
-    if (!settings.syspromptModules) settings.syspromptModules = {};
-    if (tag in KNOWN_TOGGLE_DEFAULTS) {
-        settings.syspromptModules[tag] = KNOWN_TOGGLE_DEFAULTS[tag];
-    } else {
-        delete settings.syspromptModules[tag];
-    }
-
-    const saved = await persistSyspromptChanges(deferPersistence);
-    if (!deferPersistence) syncNarratorToggleUi(tag, settings);
-    if (saved && !deferPersistence) {
-        toastr['success'](`<${tag}> re-locked and restored to default.`, 'Game Systems');
-    }
+    const review = await prepareSectionEditor(options);
+    return applySectionOperation({ type: 'relock', tag }, review);
 }
 
 export async function editUnlockedSection(tag, options = {}) {
-    const wizardViewSignal = getChatViewSignal();
-    const { deferPersistence = false } = options;
-    const settings = getSettings();
-    const item = findActiveUnlockedBaseOverride(settings.customSyspromptLibrary, tag);
+    const review = await prepareSectionEditor(options);
+    const item = findActiveUnlockedBaseOverride(review.settings.customSyspromptLibrary, tag);
     if (!item) return;
-
-    const generateSection = async (description) => {
-        assertWizardView(wizardViewSignal);
+    const generateSection = async description => {
+        assertWizardView(review.signal); assertUtilityEditorContext(review.context);
         const result = await generateGameSystemPreview({ kind: 'game-system', mode: 'section-edit', description, targetId: item.id, gmTag: tag });
-        assertWizardView(wizardViewSignal);
-        return result.section;
+        assertWizardView(review.signal); return result.section;
     };
-
-    const result = await showSectionEditor({
-        mode: 'edit',
-        tag,
-        description: item.description,
-        content: item.content,
-        onRegenerate: generateSection,
-    });
+    const result = await showSectionEditor({ mode: 'edit', tag, description: item.description,
+        content: item.content, onRegenerate: generateSection });
     if (!result) return;
-
-    assertWizardView(wizardViewSignal);
-    item.content = normalizeGmContent(tag, result.content);
-    item.description = result.description || item.description;
-    const saved = await persistSyspromptChanges(deferPersistence);
-    if (saved && !deferPersistence) {
-        toastr['success'](`<${tag}> updated.`, 'Game Systems');
-    }
+    return applySectionOperation({ type: 'edit', id: item.id, tag, content: result.content, description: result.description || item.description || '' }, review);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -2025,20 +1857,28 @@ function renderControlRoomRow(row) {
 
 export async function openSystemPromptControlRoom() {
     const { Popup } = SillyTavern.getContext();
-    const settings = getSettings();
-    let initialSnapshot = snapshotControlRoomSettings(settings);
-    const deferOpts = { deferPersistence: true };
-    const isDirty = () => JSON.stringify(snapshotControlRoomSettings(settings)) !== JSON.stringify(initialSnapshot);
+    const signal = getChatViewSignal();
+    await flushStateSaves(); assertWizardView(signal);
+    let { context, settings } = readControlRoomDraft();
+    const operations = [];
+    let mutationId = crypto.randomUUID(), committed = false;
+    const isDirty = () => operations.length > 0;
+    const applyDraft = operation => {
+        assertWizardView(signal); assertUtilityEditorContext(context);
+        applyControlRoomOperations(settings, [operation], { raw, chatId: context.chat?.chatId || '' });
+        operations.push(structuredClone(operation)); mutationId = crypto.randomUUID();
+    };
+    const draftOptions = () => ({ context, signal, draftSettings: settings, applyOperation: applyDraft });
 
     let raw;
     try {
-        raw = await fetchBaseSyspromptRaw(settings);
+        raw = await loadBasePromptTemplate(settings);
     } catch (err) {
         toastr['error']('Could not fetch sysprompt.txt.', 'System Prompt Control Room');
         return;
     }
-    const baseSections = extractTopLevelSections(raw);
-    const baseSectionMap = new Map(baseSections.map(s => [s.tag, s.content]));
+    let baseSections = extractTopLevelSections(raw);
+    let baseSectionMap = new Map(baseSections.map(s => [s.tag, s.content]));
 
     const getRows = () => {
         const order = normalizeSectionOrder(settings, baseSections);
@@ -2066,7 +1906,7 @@ export async function openSystemPromptControlRoom() {
         <div id="rt-cr-container" class="rt-cr-popup-container">
             <div style="font-size:11px; opacity:0.8; line-height:1.4;">
                 Drag any row to reorder sections, toggle <b>Enabled</b>, and choose whether standalone snippets are <b>Global</b> or <b>Chat-bound</b>. 🧙 rows inherit both activation and scope from their Game System so the linked tracker module stays in sync.
-                <div style="margin-top:4px; opacity:0.75;">Changes are kept in memory until you click <b>Save</b>.</div>
+                <div style="margin-top:4px; opacity:0.75;">Changes stay in this private draft until the database acknowledges <b>Save</b>. Cancel discards only this draft.</div>
             </div>
             <details id="rt-cr-custom-sysprompt-details" style="border-bottom: 1px dashed rgba(255,255,255,0.1); padding-bottom: 8px;">
                 <summary style="font-size: 0.78em; opacity: 0.6; cursor: pointer; outline: none; user-select: none;">Advanced: manage your own system prompt</summary>
@@ -2076,7 +1916,7 @@ export async function openSystemPromptControlRoom() {
                         <span>Custom Sysprompt Mode</span>
                     </label>
                     <small style="display: block; margin-top: 6px; opacity: 0.6; font-size: 10px; line-height: 1.35;">
-                        When enabled, the framework will not write to your system prompt. Section order and toggles are still saved, but nothing is applied to Quick Prompt Main until you turn this off.
+                        When enabled, your manual system prompt replaces the managed Main contribution. Section order and toggles remain saved for when you turn this off.
                     </small>
                 </div>
             </details>
@@ -2100,230 +1940,114 @@ export async function openSystemPromptControlRoom() {
         </div>
     `;
 
-    setTimeout(() => {
-        const container = document.getElementById('rt-cr-container');
-        if (!container) return;
+    const popupContent = document.createElement('div');
+    popupContent.innerHTML = '<h3>🎛️ System Prompt Control Room</h3>' + html;
+    const container = popupContent.querySelector('#rt-cr-container');
+    const refresh = () => {
+        const wrap = container.querySelector('#rt-cr-list-wrap');
+        wrap.innerHTML = generateListHtml(); bindEvents();
+    };
+    const externalEditor = async action => {
+        if (isDirty()) { toastr['warning']('Save or Cancel this draft before opening another configuration editor.', 'System Prompt Control Room'); return; }
+        assertWizardView(signal); assertUtilityEditorContext(context);
+        await action(); assertWizardView(signal);
+        ({ context, settings } = readControlRoomDraft());
+        customMode.checked = !!settings.customSysprompt;
+        raw = await loadBasePromptTemplate(settings); assertWizardView(signal);
+        baseSections = extractTopLevelSections(raw); baseSectionMap = new Map(baseSections.map(section => [section.tag, section.content]));
+        refresh();
+    };
+    const customMode = container.querySelector('#rpg_tracker_custom_sysprompt');
+    customMode.checked = !!settings.customSysprompt;
+    if (settings.customSysprompt) container.querySelector('#rt-cr-custom-sysprompt-details').open = true;
+    const bindEvents = () => {
+        const wrap = container.querySelector('#rt-cr-list-wrap'), list = container.querySelector('#rt-cr-list');
+        const on = (selector, event, handler) => wrap.querySelectorAll(selector).forEach(element => element.addEventListener(event, async e => {
+            const target = e.currentTarget; target.disabled = true;
+            try { assertWizardView(signal); assertUtilityEditorContext(context); await handler(target); if (!signal.aborted) refresh(); }
+            catch (error) { reportGameSystemSaveError('System prompt', error); }
+            finally { target.disabled = false; }
+        }));
+        const rowFor = target => getSectionRowDescriptor(target.dataset.key, settings, baseSectionMap);
+        const $list = $(list);
+        if ($list.sortable('instance') !== undefined) $list.sortable('destroy');
+        $list.sortable({ items: '.rt-cr-row', handle: '.rt-cr-row-grip', cancel: 'input, textarea, button, select, option, label, a',
+            delay: getSortableDelay(), stop: () => {
+                try { applyDraft({ type: 'order', keys: Array.from(list.querySelectorAll('.rt-cr-row')).map(element => element.dataset.key) }); }
+                catch (error) { reportGameSystemSaveError('System prompt order', error); refresh(); }
+            } });
+        on('.rt-cr-enable', 'change', target => {
+            const row = rowFor(target); if (!row) return;
+            applyDraft({ type: 'section-enabled', key: row.kind === 'base' ? row.key : 'lib:' + row.libId, enabled: target.checked });
+        });
+        on('.rt-cr-scope', 'change', target => {
+            const row = rowFor(target); if (!row || row.scopeInherited) return;
+            applyDraft({ type: 'section-scope', id: row.libId, scope: target.value });
+        });
+        on('.rt-cr-unlock', 'click', target => unlockBaseSection(target.dataset.tag, draftOptions()));
+        on('.rt-cr-edit-unlocked', 'click', target => editUnlockedSection(target.dataset.tag, draftOptions()));
+        on('.rt-cr-relock', 'click', target => {
+            if (confirm('Re-lock this built-in section and discard its override?')) applyDraft({ type: 'relock', tag: target.dataset.tag });
+        });
+        on('.rt-cr-edit-wizard', 'click', target => {
+            const system = settings.gameSystems.find(item => item.syspromptLibraryId === target.dataset.libid);
+            if (system) return externalEditor(() => openGameSystemWizard(system));
+        });
+        on('.rt-cr-delete-wizard', 'click', target => {
+            const system = settings.gameSystems.find(item => item.syspromptLibraryId === target.dataset.libid);
+            if (system && confirm('Delete this Game System and both linked halves when you save?')) applyDraft({ type: 'bundle-delete', id: system.id });
+        });
+        on('.rt-cr-edit-custom', 'click', async target => {
+            const item = settings.customSyspromptLibrary.find(entry => entry.id === target.dataset.libid); if (!item) return;
+            const result = await showSectionEditor({ mode: 'edit', tag: item.tag, description: item.description || '', content: item.content });
+            if (result) applyDraft({ type: 'edit', id: item.id, tag: result.tag, description: result.description || '', content: result.content });
+        });
+        on('.rt-cr-delete-custom', 'click', target => {
+            if (confirm('Delete this custom section when you save?')) applyDraft({ type: 'delete', id: target.dataset.libid });
+        });
+    };
+    bindEvents();
+    customMode.addEventListener('change', () => {
+        try { applyDraft({ type: 'main-mode', enabled: customMode.checked }); }
+        catch (error) { customMode.checked = !!settings.customSysprompt; reportGameSystemSaveError('System prompt mode', error); }
+    });
+    const button = (selector, action) => container.querySelector(selector).addEventListener('click', async e => {
+        const target = e.currentTarget; target.disabled = true;
+        try { assertWizardView(signal); assertUtilityEditorContext(context); await action(); if (!signal.aborted) refresh(); }
+        catch (error) { reportGameSystemSaveError('System prompt', error); }
+        finally { target.disabled = false; }
+    });
+    button('#rt_cr_btn_ai_add', () => runAiSectionBuilder(draftOptions()));
+    button('#rt_cr_btn_manual_add', () => runManualSectionBuilder(draftOptions()));
+    button('#rt_cr_btn_reset', () => resetSyspromptLibrary(draftOptions()));
+    button('#rt_cr_btn_cartridges', () => externalEditor(openManageGameCartridges));
 
-        // Do not rely only on CSS :has() to identify this popup. Older Android
-        // WebViews can lack :has() support, leaving the list without a bounded
-        // flex parent and making the entire dialog painfully scroll instead.
-        container.closest('.popup')?.classList.add('rt-cr-dialogue-popup');
-
-        const customSyspromptCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_custom_sysprompt'));
-        const customSyspromptDetails = document.getElementById('rt-cr-custom-sysprompt-details');
-        if (customSyspromptCb) {
-            customSyspromptCb.checked = !!settings.customSysprompt;
-            if (settings.customSysprompt && customSyspromptDetails) customSyspromptDetails.open = true;
-            customSyspromptCb.addEventListener('change', function () {
-                settings.customSysprompt = !!this.checked;
-            });
-        }
-
-        const refresh = () => {
-            const wrap = document.getElementById('rt-cr-list-wrap');
-            if (wrap) wrap.innerHTML = generateListHtml();
-            bindEvents();
-        };
-
-        const bindEvents = () => {
-            const wrap = document.getElementById('rt-cr-list-wrap');
-            const list = document.getElementById('rt-cr-list');
-            if (!wrap || !list) return;
-
-            // ── Drag-and-drop reorder ──
-            const $list = $(list);
-            if ($list.sortable('instance') !== undefined) {
-                $list.sortable('destroy');
-            }
-            $list.sortable({
-                items: '.rt-cr-row',
-                // Dragging is deliberately restricted to the visible grip. On
-                // touch devices, a swipe anywhere else in a row is therefore
-                // always a normal list scroll; a deliberate long-press on the
-                // grip is required before reordering can begin.
-                handle: '.rt-cr-row-grip',
-                cancel: 'input, textarea, button, select, option, label, a',
-                delay: getSortableDelay(),
-                start: () => {
-                    list.querySelectorAll('.rt-cr-row').forEach(el => { el.style.cursor = 'grabbing'; });
-                },
-                stop: () => {
-                    list.querySelectorAll('.rt-cr-row').forEach(el => { el.style.cursor = 'grab'; });
-                    settings.syspromptSectionOrder = Array.from(list.querySelectorAll('.rt-cr-row')).map(el => el.dataset.key);
-                },
-            });
-
-            // ── Enable/disable toggle ──
-            wrap.querySelectorAll('.rt-cr-enable').forEach(el => {
-                el.addEventListener('change', async (e) => {
-                    const key = e.currentTarget.dataset.key;
-                    const row = getSectionRowDescriptor(key, settings, baseSectionMap);
-                    if (!row) return;
-                    const checked = e.currentTarget.checked;
-
-                    if (row.tag === LOCATION_MAPPING_SECTION_TAG) {
-                        setLocationMappingEnabled(checked, settings);
-                        refresh();
-                        return;
-                    }
-
-                    if (row.kind === 'wizard' && row.gameSystemId) {
-                        const gs = (settings.gameSystems || []).find(g => g.id === row.gameSystemId);
-                        if (gs) {
-                            await setGameSystemEnabled(gs, checked, deferOpts);
-                            refresh();
-                            return;
-                        }
-                    }
-
-                    if (row.kind === 'base') {
-                        if (row.tag === 'relationship_tracking') {
-                            settings.npcRelationshipBars = checked;
-                        } else {
-                            if (!settings.syspromptModules) settings.syspromptModules = {};
-                            settings.syspromptModules[row.tag] = checked;
-                        }
-                    } else {
-                        const item = (settings.customSyspromptLibrary || []).find(p => p.id === row.libId);
-                        if (item) setChatSetupItemEnabled(settings, 'syspromptSnippet', item, checked);
-                    }
-                    refresh();
-                });
-            });
-
-            // ── Global / Chat-bound scope ──
-            wrap.querySelectorAll('.rt-cr-scope').forEach(el => {
-                el.addEventListener('change', (e) => {
-                    const key = e.currentTarget.dataset.key;
-                    const row = getSectionRowDescriptor(key, settings, baseSectionMap);
-                    if (!row || !row.libId || row.scopeInherited) return;
-                    const item = (settings.customSyspromptLibrary || []).find(p => p.id === row.libId);
-                    if (!item) return;
-                    setChatSetupItemScope(settings, 'syspromptSnippet', item, e.currentTarget.value);
-                    refresh();
-                });
-            });
-
-            // ── Base row: Unlock ──
-            wrap.querySelectorAll('.rt-cr-unlock').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    await unlockBaseSection(e.currentTarget.dataset.tag, deferOpts);
-                    refresh();
-                });
-            });
-
-            // ── Unlocked row: Edit / Re-lock ──
-            wrap.querySelectorAll('.rt-cr-edit-unlocked').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    await editUnlockedSection(e.currentTarget.dataset.tag, deferOpts);
-                    refresh();
-                });
-            });
-            wrap.querySelectorAll('.rt-cr-relock').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const tag = e.currentTarget.dataset.tag;
-                    if (!confirm(`Re-lock <${tag}>? Your custom override will be deleted and the section restored to default.`)) return;
-                    await relockBaseSection(tag, deferOpts);
-                    refresh();
-                });
-            });
-
-            // ── Wizard row: Edit / Delete (redirect to Game System Wizard logic) ──
-            wrap.querySelectorAll('.rt-cr-edit-wizard').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const libId = e.currentTarget.dataset.libid;
-                    const gs = (settings.gameSystems || []).find(g => g.syspromptLibraryId === libId);
-                    if (!gs) { toastr['warning']('Could not find the linked Game System. Try Manage Game Systems instead.', 'System Prompt Control Room'); return; }
-                    await openGameSystemWizard(gs);
-                    refresh();
-                });
-            });
-            wrap.querySelectorAll('.rt-cr-delete-wizard').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const libId = e.currentTarget.dataset.libid;
-                    const gs = (settings.gameSystems || []).find(g => g.syspromptLibraryId === libId);
-                    if (!gs) { toastr['warning']('Could not find the linked Game System. Try Manage Game Systems instead.', 'System Prompt Control Room'); return; }
-                    const deleted = await deleteGameSystemWithConfirm(gs, deferOpts);
-                    if (!deleted) return;
-                    refresh();
-                });
-            });
-
-            // ── Custom row: Edit / Delete ──
-            wrap.querySelectorAll('.rt-cr-edit-custom').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const libId = e.currentTarget.dataset.libid;
-                    const item = (settings.customSyspromptLibrary || []).find(p => p.id === libId);
-                    if (!item) return;
-                    const result = await showSectionEditor({
-                        mode: 'edit',
-                        tag: item.tag,
-                        description: item.description || '',
-                        content: item.content,
-                    });
-                    if (!result) return;
-                    item.tag = result.tag;
-                    item.description = result.description;
-                    item.content = result.content;
-                    refresh();
-                });
-            });
-            wrap.querySelectorAll('.rt-cr-delete-custom').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    if (!confirm('Delete this custom section permanently?')) return;
-                    const libId = e.currentTarget.dataset.libid;
-                    settings.customSyspromptLibrary = (settings.customSyspromptLibrary || []).filter(p => p.id !== libId);
-                    removeChatSetupCatalogEntries(settings, { syspromptIds: [libId] });
-                    if (settings.syspromptSectionOrder) {
-                        settings.syspromptSectionOrder = settings.syspromptSectionOrder.filter(k => k !== `lib:${libId}`);
-                    }
-                    refresh();
-                });
-            });
-        };
-        bindEvents();
-
-        const aiBtn = document.getElementById('rt_cr_btn_ai_add');
-        if (aiBtn) aiBtn.addEventListener('click', async () => { await runAiSectionBuilder(deferOpts); refresh(); });
-
-        const manualBtn = document.getElementById('rt_cr_btn_manual_add');
-        if (manualBtn) manualBtn.addEventListener('click', async () => { await runManualSectionBuilder(deferOpts); refresh(); });
-
-        const resetBtn = document.getElementById('rt_cr_btn_reset');
-        if (resetBtn) resetBtn.addEventListener('click', async () => { await resetSyspromptLibrary(deferOpts); refresh(); });
-
-        const cartridgesBtn = document.getElementById('rt_cr_btn_cartridges');
-        if (cartridgesBtn) {
-            cartridgesBtn.addEventListener('click', async () => {
-                if (isDirty()) {
-                    toastr['warning']('Save or Cancel your current changes before opening Game Cartridges.', 'System Prompt Control Room');
-                    return;
-                }
-                await openManageGameCartridges();
-                // A cartridge Load fully replaces settings outside this popup's normal
-                // Save/Cancel deferral — re-baseline so Cancel doesn't revert it.
-                initialSnapshot = snapshotControlRoomSettings(settings);
-                refresh();
-            });
-        }
-    }, 100);
-
-    const result = await Popup.show.confirm('🎛️ System Prompt Control Room', html, {
+    const result = await Popup.show.confirm(null, popupContent, {
         okButton: 'Save',
         cancelButton: 'Cancel',
         onClosing: async (popup) => {
-            if (popup.result === POPUP_RESULT.AFFIRMATIVE) return true;
+            if (signal.aborted) return true;
+            if (popup.result === POPUP_RESULT.AFFIRMATIVE) {
+                if (!isDirty()) return true;
+                try {
+                    assertUtilityEditorContext(context);
+                    const result = await commitControlRoomValues(operations, { context, mutationId });
+                    committed = !result.detached && !signal.aborted;
+                    return true;
+                } catch (error) { reportGameSystemSaveError('System prompt', error); return false; }
+            }
             if (!isDirty()) return true;
-            return confirm('Discard unsaved changes to the system prompt sections?');
+            return await Popup.show.confirm('Discard draft?', 'Discard unsaved changes to the system prompt sections?', {
+                okButton: 'Discard', cancelButton: 'Keep editing',
+            }) === POPUP_RESULT.AFFIRMATIVE;
         },
+        onOpen: () => popupContent.closest('.popup')?.classList.add('rt-cr-dialogue-popup'),
         wide: true,
         large: true,
         allowVerticalScrolling: false,
     });
 
-    if (result === POPUP_RESULT.AFFIRMATIVE) {
-        const saved = await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt');
-        if (!saved) return;
+    if (result === POPUP_RESULT.AFFIRMATIVE && committed) {
         syncAllNarratorTogglesForUnlockState();
         refreshOrderList();
         refreshRenderedView();
@@ -2338,8 +2062,4 @@ export async function openSystemPromptControlRoom() {
         return;
     }
 
-    restoreControlRoomSettings(settings, initialSnapshot);
-    syncAllNarratorTogglesForUnlockState();
-    const narratorBlockEl = document.getElementById('rpg_narrator_config_block');
-    if (narratorBlockEl) narratorBlockEl.style.display = settings.customSysprompt ? 'none' : '';
 }

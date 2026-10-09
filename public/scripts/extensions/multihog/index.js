@@ -124,17 +124,7 @@ import {
     resolveMapThemePreset,
 } from './src/state/map-themes.js';
 import { MULTIHOG_RELEASE } from '../../multihog/release.js';
-let managedPromptTemplates;
-async function loadManagedPromptTemplates() {
-    if (!managedPromptTemplates) {
-        managedPromptTemplates = Promise.all(['sysprompt.txt', 'sysprompt_legacy.txt'].map(async name => {
-            const response = await fetch(`/scripts/extensions/${FOLDER_NAME}/${name}`);
-            if (!response.ok) throw new Error(`Could not load managed Main template ${name} (HTTP ${response.status}).`);
-            return [name, await response.text()];
-        })).then(Object.fromEntries).catch(error => { managedPromptTemplates = null; throw error; });
-    }
-    return managedPromptTemplates;
-}
+import { loadManagedPromptTemplates } from '../../multihog/prompt-template-service.js';
 
 export async function autoApplySysprompt(force = false) {
     syncLocationMappingRuntime();

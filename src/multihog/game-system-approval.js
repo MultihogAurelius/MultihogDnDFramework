@@ -26,7 +26,7 @@ export function validateGameSystemAction(operation) {
 export function removeGameSystemReferences(configuration, system) {
     const setup = configuration.setup;
     if (setup) {
-        delete setup.gameSystemStates?.[system.id];
+        if (system.id) delete setup.gameSystemStates?.[system.id];
         if (system.syspromptLibraryId) delete setup.syspromptSnippetStates?.[system.syspromptLibraryId];
         if (system.customFieldTag) delete setup.customFieldStates?.[system.customFieldTag];
     }

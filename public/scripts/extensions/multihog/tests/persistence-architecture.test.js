@@ -153,11 +153,13 @@ describe('SQLite-only persistence architecture', () => {
         const source = readFileSync(new URL('../game-systems.js', import.meta.url), 'utf8');
         expect(source.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
         expect(source).toContain('const WIZARD_CONTEXT_FIELDS = [');
-        expect(source).toContain('const GAME_SYSTEM_BUNDLE_FIELDS = [');
-        expect(source).toContain('const CONTROL_ROOM_FIELDS = [');
+        expect(source).toContain('CONTROL_ROOM_GLOBAL_FIELDS');
+        expect(source).toContain('CONTROL_ROOM_CAMPAIGN_FIELDS');
         expect(source).toContain("persistGameSystemFieldsDebounced(WIZARD_CONTEXT_FIELDS, 'Wizard context')");
         expect(source).toContain("saveSettingsFieldsDebounced(['gameSystemWizardSystemPrompt'], delay)");
-        expect(source).toContain("await persistGameSystemFields(CONTROL_ROOM_FIELDS, 'System prompt')");
+        expect(source).toContain('await commitControlRoomValues(operations, { context, mutationId })');
+        expect(source).not.toContain('deferPersistence');
+        expect(source).not.toContain('restoreControlRoomSettings');
         const client = readFileSync(new URL('../../../multihog/game-system-generation-client.js', import.meta.url), 'utf8');
         expect(client).toContain("connectionProfileId: settings.gameSystemWizardConnectionProfileId || ''");
         expect(client).toContain("callerId: 'game-system-preview'");

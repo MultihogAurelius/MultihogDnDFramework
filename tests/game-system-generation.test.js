@@ -278,4 +278,84 @@ describe('server-owned Game Systems Wizard', () => {
         expect(value.trackerModuleDatabase.find(item => item.tag === 'REPUTATION').globalEnabled).toBe(true);
         expect(value.syspromptSnippetDatabase.find(item => item.tag === 'reputation').globalEnabled).toBe(true);
     });
+
+    const sectionId = 'c37a2d21-4a65-4e14-b317-36e6c4913ab0';
+    const createSection = () => ({ type: 'create', id: sectionId, tag: 'weather_custom', content: 'Narrate the weather.',
+        description: 'Weather', enabled: true, scope: 'chat', icon: 'fa-pen-to-square' });
+    function control(operations, overrides = {}) {
+        const { draft, ...contract } = approval();
+        return { ...contract, operations, mutationId: 'control-room', ...overrides };
+    }
+    test('Control Room commits typed catalog creation and campaign activation once across restart', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const input = control([createSection(), { type: 'order', keys: ['lib:' + sectionId, 'base:loot'] }]);
+        const result = repository.commitControlRoom(input);
+        expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === sectionId))
+            .toMatchObject({ content: '<weather_custom>\nNarrate the weather.\n</weather_custom>', scope: 'chat' });
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value).toMatchObject({
+            setup: { syspromptSnippetStates: { [sectionId]: true } }, syspromptSectionOrder: ['lib:' + sectionId, 'base:loot'],
+        });
+        repository.close(); repository = new MultihogRepository(directories.root);
+        expect(repository.commitControlRoom(input)).toEqual(result);
+        expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.filter(item => item.id === sectionId)).toHaveLength(1);
+    });
+    test('Control Room base toggles change campaign configuration only; manual mode changes global only', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const global = repository.getComponent('global', 'current', 'global-config').revision;
+        repository.commitControlRoom(control([{ type: 'section-enabled', key: 'base:loot', enabled: false }]));
+        expect(repository.getComponent('global', 'current', 'global-config').revision).toBe(global);
+        const campaign = repository.getComponent('campaign', chat.chatId, 'campaign-config');
+        expect(campaign.value.syspromptModules.loot).toBe(false);
+        repository.commitControlRoom(control([{ type: 'main-mode', enabled: true }], { mutationId: 'manual-mode' }));
+        expect(repository.getComponent('global', 'current', 'global-config').value.customSysprompt).toBe(true);
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(campaign);
+    });
+    test('Control Room unlock seeds shipped text server-side; re-lock removes the override and restores its default', () => {
+        configure({ chatSetupLinkEnabled: true });
+        repository.commitControlRoom(control([{ type: 'unlock', tag: 'loot', id: sectionId }]));
+        const snippet = repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === sectionId);
+        expect(snippet).toMatchObject({ origin: 'unlocked_base', baseTag: 'loot' });
+        expect(snippet.content.length).toBeGreaterThan(100);
+        repository.commitControlRoom(control([{ type: 'edit', id: sectionId, tag: 'loot', content: 'Custom loot.', description: 'Custom' }], { mutationId: 'edit-loot' }));
+        expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === sectionId).content).toContain('Custom loot.');
+        repository.commitControlRoom(control([{ type: 'relock', tag: 'loot' }], { mutationId: 'relock' }));
+        expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.some(item => item.id === sectionId)).toBe(false);
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules.loot).toBe(true);
+    });
+    test('Control Room invalid later operations and a crash roll back the entire catalog and campaign write', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const before = repository.getComponent('global', 'current', 'global-config');
+        expect(() => repository.commitControlRoom(control([createSection(), { type: 'delete', id: 'missing' }]))).toThrow();
+        expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
+        const input = control([createSection(), { type: 'section-enabled', key: 'base:loot', enabled: false }]);
+        repository.testHooks = { beforeCommit() { throw new Error('Control Room crash'); } };
+        expect(() => repository.commitControlRoom(input)).toThrow('Control Room crash'); repository.testHooks = {};
+        expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
+        expect(repository.commitControlRoom(input).ok).toBe(true);
+    });
+    test('Control Room rejects stale, oversized, forged and identity-changing operations without writing', () => {
+        const before = repository.getComponent('global', 'current', 'global-config');
+        for (const operations of [[], Array(501).fill({ type: 'reset' }), [{ type: 'unlock', tag: 'loot', id: sectionId, content: 'Forged seed' }],
+            [{ ...createSection(), id: 'timestamp' }], [{ type: 'order', keys: ['base:loot', 'base:loot'] }],
+            [{ type: 'edit', id: 'section-id', tag: 'other', content: 'Rename built-in', description: '' }],
+            [{ type: 'create', ...createSection(), tag: 'loot' }], [{ type: 'main-mode', enabled: 'false' }]]) {
+            expect(() => repository.commitControlRoom(control(operations))).toThrow();
+        }
+        expect(() => repository.commitControlRoom(control([{ type: 'reset' }], { expectedGlobalRevision: 999 })))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
+    });
+    test('Control Room deletion clears only matching section references in other campaigns', () => {
+        configure({ chatSetupLinkEnabled: true }); repository.commitControlRoom(control([createSection()]));
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other' });
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'other-control', operations: [{ type: 'set', path: 'setup', value: { version: 4, syspromptSnippetStates: { [sectionId]: true, other: true } } },
+                { type: 'set', path: 'syspromptSectionOrder', value: ['lib:' + sectionId, 'base:loot'] }] });
+        repository.commitControlRoom(control([{ type: 'delete', id: sectionId }], { mutationId: 'delete-section' }));
+        expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value).toMatchObject({
+            setup: { syspromptSnippetStates: { other: true } }, syspromptSectionOrder: ['base:loot'],
+        });
+        expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value.setup.syspromptSnippetStates).not.toHaveProperty(sectionId);
+    });
 });

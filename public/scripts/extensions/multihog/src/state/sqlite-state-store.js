@@ -757,6 +757,10 @@ export async function manageGameSystemValues(operation, { context, mutationId = 
     return writeGameSystemIntent('/api/multihog/game-systems/commit', { operation: clone(operation) }, context, mutationId);
 }
 
+export async function commitControlRoomValues(operations, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/control-room/commit', { operations: clone(operations) }, context, mutationId);
+}
+
 async function writeGameSystemIntent(route, intent, context, mutationId) {
     const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
     const assertCurrent = () => {
@@ -770,7 +774,7 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.then(() => {
         assertCurrent();
-        return postOperations(route, [], 0, { ...intent, chatId,
+        return postOperations(route, intent.operations || [], 0, { ...intent, chatId,
             expectedChatRevision: context.chat?.revision, expectedGlobalRevision: context.globalView.revision,
             expectedCampaignRevision: context.campaignView?.revision }, mutationId);
     });

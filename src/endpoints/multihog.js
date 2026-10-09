@@ -105,6 +105,11 @@ router.post('/game-systems/commit', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/control-room/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitControlRoom(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/global/commit', (request, response) => {
     try {
         response.json(repositoryFor(request).commitComponent({

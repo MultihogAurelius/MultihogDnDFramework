@@ -1,0 +1,56 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { expect, test } from '@jest/globals';
+import { setConfigFilePath } from '../src/util.js';
+setConfigFilePath(path.resolve('../default/config.yaml'));
+const { initializeAppStateRoot, closeAppStateRepository } = await import('../src/app-state/registry.js');
+const { initializeChatStateRoot, closeChatStateRepository } = await import('../src/chat-state/registry.js');
+const { initializeMultihogRoot, closeMultihogRepository } = await import('../src/multihog/registry.js');
+const { closeLorebookRepository } = await import('../src/lorebooks/registry.js');
+const { router } = await import('../src/endpoints/multihog.js');
+
+test('Control Room HTTP actions acknowledge once and reject a stale review without changing state', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'control-room-http-'));
+    const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+    Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
+    let server;
+    try {
+        initializeAppStateRoot(root);
+        const chats = initializeChatStateRoot(directories);
+        const repo = initializeMultihogRoot(root, { directories, chats });
+        const chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Control Room', mutationId: 'create' });
+        const app = express(); app.use(express.json());
+        app.use((request, _response, next) => { request.user = { directories }; next(); });
+        app.use('/api/multihog', router);
+        server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+        const post = async body => {
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/control-room/commit`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json() };
+        };
+        const input = { chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: 0, mutationId: 'toggle-loot',
+            operations: [{ type: 'section-enabled', key: 'base:loot', enabled: false }] };
+        const result = await post(input);
+        expect(result.status).toBe(200);
+        expect(result.body.ok).toBe(true);
+        expect(await post(input)).toEqual(result);
+        const committed = repo.getComponent('campaign', chat.chatId, 'campaign-config');
+        expect(committed.value.syspromptModules.loot).toBe(false);
+        const stale = await post({ ...input, mutationId: 'stale', operations: [{ type: 'section-enabled', key: 'base:loot', enabled: true }] });
+        expect(stale.status).toBe(409);
+        expect(stale.body.code).toBe('REVISION_CONFLICT');
+        expect((await post({ operations: [] })).status).toBe(400);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(committed);
+        expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    } finally {
+        closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);
+        if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

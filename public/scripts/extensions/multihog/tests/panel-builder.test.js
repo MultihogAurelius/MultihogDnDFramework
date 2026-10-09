@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEditor: vi.fn() }));
+vi.mock('../../../multihog/npc-entry-editor.js', () => ({ createNpcEntryEditor: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
@@ -12,6 +13,17 @@ import { runtimeState } from '../src/app/runtime-state.js';
 import { buildPanelMarkup } from '../src/ui/panel/panel-markup.js';
 
 describe('panel builder', () => {
+    it('NPC dialog writes and AI previews use an inspected compact entry, not whole-book browser snapshots', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const start = source.indexOf('openNpcDetailPopup = async');
+        const flow = source.slice(start, source.indexOf('runtimeState.openNpcDetail =', start));
+        expect(flow).toContain('await createNpcEntryEditor(item.id)');
+        expect(flow).toContain('npcEditor.saveContent(content)');
+        expect(flow).toContain('npcEditor.generate(instructions)');
+        expect(flow).not.toContain('sendStateRequest');
+        expect(flow).not.toContain('updateLorebookEntry');
+        expect(flow).toContain('npcPaneEpoch !== epoch');
+    });
     it('routes Player Card editing through the revisioned store and server-owned intent controller', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         const pcFlow = source.slice(source.indexOf('// ── Player Character Rendering'), source.indexOf('const forceFullRefresh'));

@@ -31,6 +31,7 @@ import { composeManualUpdaterPlan, validateManualUpdaterOptions } from '../multi
 import { composeManualWorldPlan, validateManualWorldOptions } from '../multihog/manual-world-plan.js';
 import { composeManualArchitectPlan, validateManualArchitectOptions } from '../multihog/manual-architect-plan.js';
 import { listArchitectCharacterCards, inspectBiographyCharacter } from '../multihog/map-architect-character-references.js';
+import { readScopedNpcEntry } from '../multihog/npc-edit-generation.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1312,6 +1313,35 @@ export class ChatStateRepository {
                 const owner = owners[0] || this.#getOrCreateOwner('character', key);
                 return { id: owner.id, name: card.name, checksum: card.checksum };
             } });
+    }
+
+    readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId }) {
+        this.#verifyLoadToken(loadToken, chatId, expectedRevision);
+        const chat = this.#chatRow(chatId);
+        if (chat.revision !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, chat.revision);
+        return { chatId, chatRevision: chat.revision, ...readScopedNpcEntry(this.database, chatId, entryId) };
+    }
+
+    commitNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId, expectedEntryRevision,
+        expectedBookRevision, expectedScopeRevision, content, mutationId }, lore) {
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1
+            || ![expectedEntryRevision, expectedBookRevision].every(value => Number.isSafeInteger(value) && value > 0)
+            || !Number.isSafeInteger(expectedScopeRevision) || expectedScopeRevision < 0
+            || typeof content !== 'string' || content.length > 64_000) throw new ChatStateError('A loaded revisioned NPC edit is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        const payload = { action: 'npc.entry.edit', chatId, expectedRevision, entryId, expectedEntryRevision, expectedBookRevision, expectedScopeRevision, content };
+        return this.#mutation({ mutationId, chatId, payload, apply: () => {
+            const current = this.readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId });
+            const entry = current.entry;
+            if (entry.revision !== expectedEntryRevision || entry.bookRevision !== expectedBookRevision
+                || current.scopeRevision !== expectedScopeRevision) throw new ChatStateError('NPC lore changed. Reopen the editor.', 'REVISION_CONFLICT', 409);
+            if (this.database.prepare('SELECT count(*) AS n FROM scope_books WHERE lorebook_id = ?').get(entry.bookId).n !== 1) {
+                throw new ChatStateError('Shared books cannot be edited as private campaign NPCs.', 'NPC_BOOK_SHARED', 409);
+            }
+            const result = lore.withTransaction(this.database, view => view.commitEntries({ scopeId: current.scopeId, chatId,
+                mutationId: `npc-editor:${mutationId}`, expectedScopeRevision, expectedBookRevisions: { [entry.book]: expectedBookRevision },
+                operations: [{ op: 'replace', id: entry.id, content }] }));
+            return { ...this.readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId }), affectedIds: result.affectedIds, projection: 'dirty' };
+        } });
     }
 
     architectReferenceCatalog({ chatId, expectedRevision, mutationId, loadToken }) {

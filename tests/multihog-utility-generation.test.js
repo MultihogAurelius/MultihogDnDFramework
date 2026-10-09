@@ -81,6 +81,81 @@ describe('server-owned utility generation', () => {
             intent: { kind: 'persona-biography', name: 'Sera', wordCount: 150 }, ...overrides };
     }
 
+    function npcEditorFixture() {
+        const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'npc-editor-seed', operations: [{ op: 'create', book: 'Campaign NPCs', category: 'NPC',
+            entry: { uid: 0, comment: 'Sera', key: ['Sera', 'Captain'], keysecondary: ['ship'], content: '[CORE]Brave captain.[/CORE]',
+                extensions: { rpgCategory: 'NPC', unrelated: { keep: true } }, unknown: 'preserve' } }] });
+        const read = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, entryId: seeded.created[0].id };
+        const snapshot = chats.readNpcEditorEntry(read);
+        return { read, snapshot, commit: { ...read, expectedEntryRevision: snapshot.entry.revision, expectedBookRevision: snapshot.entry.bookRevision,
+            expectedScopeRevision: snapshot.scopeRevision, content: '[CORE]Patient captain.[/CORE]', mutationId: 'npc-editor-save' } };
+    }
+
+    test('NPC edits freeze compact scoped entry context and return validated previews without lore writes', async () => {
+        const { snapshot } = npcEditorFixture();
+        const entry = snapshot.entry;
+        const input = moduleRequest({ callerId: 'panel-npc-ai-edit', purpose: 'NPC Entry Editor', intent: { kind: 'npc-entry-edit',
+            entryId: entry.id, entryRevision: entry.revision, bookRevision: entry.bookRevision, scopeRevision: snapshot.scopeRevision, instructions: 'Make her patient.' } });
+        const queued = multihog.queueUtilityRun(input);
+        const frozen = multihog.getUtilityRun(queued.runId);
+        expect(frozen.messages[1].content).toContain('Brave captain.');
+        expect(frozen.inputRevisions.npcEntry).toMatchObject({ id: entry.id, revision: entry.revision });
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'forged-npc', intent: { ...input.intent, content: 'Forged browser body' } })).toThrow(expect.objectContaining({ code: 'INVALID_NPC_EDIT_INTENT' }));
+        const provider = { async *dispatch() { yield { type: 'delta', text: '[CORE]Patient captain.[/CORE]' }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { bio: '[CORE]Patient captain.[/CORE]' } });
+        expect(lore.readEntries([entry.id])[0].entry.content).toBe('[CORE]Brave captain.[/CORE]');
+    });
+
+    test('NPC approval replaces one content row, preserves unknown fields and is idempotent', () => {
+        const { read, commit } = npcEditorFixture();
+        const before = lore.readEntries([read.entryId])[0].entry;
+        const result = chats.commitNpcEditorEntry(commit, lore);
+        expect(result.entry.content).toBe(commit.content);
+        expect(result.entry.revision).toBe(commit.expectedEntryRevision + 1);
+        expect(chats.commitNpcEditorEntry(commit, lore)).toEqual(result);
+        const after = lore.readEntries([read.entryId])[0].entry;
+        expect(after.extensions).toEqual(before.extensions);
+        expect(after.unknown).toBe('preserve');
+        expect(after.key).toEqual(before.key); expect(after.keysecondary).toEqual(before.keysecondary);
+        expect(() => chats.commitNpcEditorEntry({ ...commit, mutationId: 'stale-npc-edit' }, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        lore.undoHistory(chat.chatId);
+        expect(lore.readEntries([read.entryId])[0].entry.content).toBe(before.content);
+    });
+
+    test('NPC editor rejects wrong scope, missing token and shared books', () => {
+        const { read, commit, snapshot } = npcEditorFixture();
+        expect(() => chats.readNpcEditorEntry({ ...read, loadToken: undefined })).toThrow();
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'npc-other-chat' });
+        expect(() => chats.readNpcEditorEntry({ ...read, chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken })).toThrow(expect.objectContaining({ code: 'NPC_ENTRY_UNAVAILABLE' }));
+        lore.attachBookToScope(other.chatId, snapshot.entry.book);
+        expect(() => chats.commitNpcEditorEntry(commit, lore)).toThrow(expect.objectContaining({ code: 'NPC_BOOK_SHARED' }));
+    });
+
+    test('injected failure rolls back NPC content, revisions, history and receipts together', () => {
+        const { read, commit, snapshot } = npcEditorFixture();
+        const history = lore.listHistory(chat.chatId);
+        chats.testHooks.beforeCommit = () => { throw new Error('Injected NPC write failure'); };
+        expect(() => chats.commitNpcEditorEntry(commit, lore)).toThrow('Injected NPC');
+        chats.testHooks.beforeCommit = undefined;
+        expect(chats.readNpcEditorEntry(read)).toEqual(snapshot);
+        expect(lore.listHistory(chat.chatId)).toEqual(history);
+        expect(chats.commitNpcEditorEntry(commit, lore).entry.content).toBe(commit.content);
+    });
+
+    test('NPC committed edits and idempotency receipts survive repository restart', () => {
+        const { read, commit } = npcEditorFixture();
+        const result = chats.commitNpcEditorEntry(commit, lore);
+        multihog.close(); chats.close(); lore.close(); app.close();
+        app = new AppStateRepository(directories.root);
+        lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        multihog = new MultihogRepository(directories.root);
+        expect(chats.readNpcEditorEntry(read).entry.content).toBe(commit.content);
+        expect(chats.commitNpcEditorEntry(commit, lore)).toEqual(result);
+    });
+
     test('Player Card edit freezes the committed card, not browser prose, and returns a preview only', async () => {
         const card = { name: 'Sera', bio: 'Original card prose.', customExtension: { keep: true } };
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,

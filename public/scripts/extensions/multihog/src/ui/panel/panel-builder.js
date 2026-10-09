@@ -1,6 +1,7 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
+import { createNpcEntryEditor } from '../../../../../multihog/npc-entry-editor.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
@@ -2477,6 +2478,10 @@ export function createPanel(dependencies) {
                                 openNpcDetailPopup = async (item, rel) => {
                                     const ctx = SillyTavern.getContext();
                                     if (!ctx.callGenericPopup) return;
+                                    let npcEditor;
+                                    try { npcEditor = await createNpcEntryEditor(item.id); }
+                                    catch (error) { toastr.error(error.message, 'NPC entry unavailable'); return; }
+                                    item = { ...item, content: npcEditor.entry.content, label: npcEditor.entry.label, keys: npcEditor.entry.keys };
 
                                     // Friendship/Affection bars for popup (large version, with editable sliders)
                                     const makeBigBar = (val, label, colorPos, colorNeg, icon, type) => {
@@ -2657,7 +2662,19 @@ export function createPanel(dependencies) {
                                         });
                                     }
 
+                                    const saveNpcContent = async content => {
+                                        try {
+                                            const saved = await npcEditor.saveContent(content);
+                                            item = { ...item, content: saved.content };
+                                            return true;
+                                        } catch (error) {
+                                            toastr.error(error.message, 'NPC entry not saved');
+                                            return false;
+                                        }
+                                    };
+                                    let npcPaneEpoch = 0;
                                     const npcShowPane = (pane) => {
+                                        npcPaneEpoch++;
                                         viewPane.style.display = 'none';
                                         editPane.style.display = 'none';
                                         aiEditPane.style.display = 'none';
@@ -2691,20 +2708,11 @@ export function createPanel(dependencies) {
                                         if (!instructions) { toastr['warning']('Please describe what you want changed.', 'Edit with AI'); return; }
                                         aiGenerateBtn.disabled = true; aiRegenBtn.disabled = true;
                                         aiGenerateBtn.textContent = '⏳ Generating…';
-                                        const curSettings = getSettings();
-                                        const aiSettings = {
-                                            connectionSource: curSettings.routerConnectionSource ?? 'default',
-                                            connectionProfileId: curSettings.routerConnectionProfileId || '',
-                                            completionPresetId: curSettings.routerCompletionPresetId || '',
-
-                                            maxTokens: curSettings.routerMaxTokens || 0,
-                                            debugMode: curSettings.debugMode,
-                                        };
-                                        const sysPrompt = `You are a character editor for a roleplay lorebook system. The user wants to make specific changes to an existing NPC entry. Output the ENTIRE revised entry with the requested changes applied — keep the same format and everything else identical. Do not add preambles or commentary. Output only the revised entry text.`;
-                                        const userMsg = `CURRENT NPC ENTRY:\n${item.content || ''}\n\nREQUESTED CHANGES:\n${instructions}\n\nOutput the full revised entry now.`;
+                                        const epoch = npcPaneEpoch;
+                                        const previousPreview = aiPreviewText.value;
                                         try {
-                                            const result = await sendStateRequest(aiSettings, sysPrompt, userMsg, null, { callerId: 'panel-npc-ai-edit', scope: 'campaign' });
-                                            const trimmed = (result || '').trim();
+                                            const trimmed = await npcEditor.generate(instructions);
+                                            if (!popupDom.isConnected || npcPaneEpoch !== epoch || aiInstructionsEl.value.trim() !== instructions || aiPreviewText.value !== previousPreview) return;
                                             if (trimmed) {
                                                 aiPreviewText.value = trimmed;
                                                 aiPreviewPane.style.display = 'flex';
@@ -2713,9 +2721,10 @@ export function createPanel(dependencies) {
                                             }
                                         } catch (err) {
                                             toastr['error'](`AI edit failed: ${String(err.message || err).substring(0, 120)}`, 'Edit with AI');
+                                        } finally {
+                                            aiGenerateBtn.disabled = false; aiRegenBtn.disabled = false;
+                                            aiGenerateBtn.textContent = '✨ Generate';
                                         }
-                                        aiGenerateBtn.disabled = false; aiRegenBtn.disabled = false;
-                                        aiGenerateBtn.textContent = '✨ Generate';
                                     };
 
                                     aiGenerateBtn.addEventListener('click', runNpcAiEdit);
@@ -2729,13 +2738,8 @@ export function createPanel(dependencies) {
                                         }
                                         aiApplyBtn.disabled = true;
                                         aiApplyBtn.textContent = '…';
-                                        const ok = await updateLorebookEntry(item.id, {
-                                            content: aiPreviewText.value,
-                                            key: item.keys,
-                                            comment: item.label,
-                                        });
+                                        const ok = await saveNpcContent(aiPreviewText.value);
                                         if (ok) {
-                                            item.content = aiPreviewText.value;
                                             _dirtyEntries.delete(item.id);
                                             document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
                                             await refreshManifest();
@@ -2888,13 +2892,8 @@ export function createPanel(dependencies) {
                                         }
                                         saveBtn.disabled = true;
                                         saveBtn.textContent = '…';
-                                        const ok = await updateLorebookEntry(item.id, {
-                                            content: textarea.value,
-                                            key: item.keys,
-                                            comment: item.label,
-                                        });
+                                        const ok = await saveNpcContent(textarea.value);
                                         if (ok) {
-                                            item.content = textarea.value;
                                             _dirtyEntries.delete(item.id);
                                             document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
                                             await refreshManifest();
@@ -2919,13 +2918,8 @@ export function createPanel(dependencies) {
                                     // Close while Edit Text is open should persist (Cancel discards; Close keeps).
                                     if (editPane.style.display !== 'none' && textarea.value !== (item.content || '')) {
                                         if (!isRouterRunning()) {
-                                            const ok = await updateLorebookEntry(item.id, {
-                                                content: textarea.value,
-                                                key: item.keys,
-                                                comment: item.label,
-                                            });
+                                            const ok = await saveNpcContent(textarea.value);
                                             if (ok) {
-                                                item.content = textarea.value;
                                                 _dirtyEntries.delete(item.id);
                                                 document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
                                                 await refreshManifest();

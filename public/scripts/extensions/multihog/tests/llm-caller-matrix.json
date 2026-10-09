@@ -71,20 +71,6 @@
       "scope": "campaign"
     },
     {
-      "id": "panel-npc-ai-edit",
-      "feature": "NPC Manager AI edit",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "runNpcAiEdit",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(aiSettings, sysPrompt, userMsg, null, { callerId: 'panel-npc-ai-edit', scope: 'campaign' })",
-      "promptType": "npc-lore-prose",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "lorebook-agent-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "panel-npc-minimal-review",
       "feature": "NPC import minimal review",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

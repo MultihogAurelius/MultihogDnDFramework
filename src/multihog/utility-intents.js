@@ -3,8 +3,10 @@ import { buildThemeGenerationPayload, validateThemeIntent } from './theme-genera
 import { buildCustomFieldGenerationPayload, validateCustomFieldIntent } from './custom-field-generation.js';
 import { buildModuleEditPayload, validateModuleEditIntent } from './module-generation.js';
 import { buildBiographyPayload, validateBiographyIntent } from './biography-generation.js';
+import { buildNpcEditPayload, validateNpcEditIntent } from './npc-edit-generation.js';
 
 const definitions = {
+    'panel-npc-ai-edit': { purpose: 'NPC Entry Editor', scopes: ['campaign'], kind: 'npc-entry-edit', error: 'INVALID_NPC_EDIT_INTENT', validate: validateNpcEditIntent, build: buildNpcEditPayload },
     'panel-pc-ai-edit': { purpose: 'Player Card Editor', scopes: ['campaign'], kind: 'player-card-edit', error: 'INVALID_BIOGRAPHY_INTENT', tracker: true, validate: validateBiographyIntent, build: buildBiographyPayload },
     'theme-wizard': { purpose: 'Theme Wizard', scopes: ['global'], kind: 'tracker-theme', error: 'INVALID_THEME_INTENT', validate: validateThemeIntent, build: buildThemeGenerationPayload },
     'custom-field-ai': { purpose: 'Custom Field Creator', scopes: ['global', 'campaign'], kind: 'custom-field', error: 'INVALID_CUSTOM_FIELD_INTENT', validate: validateCustomFieldIntent, build: buildCustomFieldGenerationPayload },

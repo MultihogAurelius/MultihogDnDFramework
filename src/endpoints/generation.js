@@ -1,6 +1,7 @@
 import express from 'express';
 
 import { getChatStateRepository } from '../chat-state/registry.js';
+import { getLorebookRepository } from '../lorebooks/registry.js';
 import { publicGenerationRun, streamGenerationEvents } from '../multihog/generation-event-stream.js';
 import { MultihogStateError } from '../multihog/errors.js';
 import { abortNarratorGeneration, getMultihogRepository } from '../multihog/registry.js';
@@ -73,6 +74,20 @@ router.post('/updater/start', (request, response) => {
 router.post('/character/reference', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).resolveBiographyCharacter(request.body || {})); }
     catch (error) { sendError(response, error); }
+});
+
+router.post('/npc/entry/read', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).readNpcEditorEntry(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/npc/entry/commit', (request, response) => {
+    try {
+        const lore = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const result = getChatStateRepository(request.user.directories).commitNpcEditorEntry(request.body || {}, lore);
+        try { lore.reconcileProjections(); } catch { /* The committed rows remain authoritative and projections stay dirty. */ }
+        response.json({ ...result, projection: lore.getStatus() });
+    } catch (error) { sendError(response, error); }
 });
 
 router.post('/architect/references', (request, response) => {

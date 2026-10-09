@@ -105,6 +105,28 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('NPC editor HTTP writes preserve entry metadata and publish projections without provider dispatch', async () => {
+        const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-npc-seed', operations: [
+            { op: 'create', book: 'HTTP NPCs', category: 'NPC', entry: { uid: 0, comment: 'Sera', key: ['Sera'],
+                content: '[CORE]Original.[/CORE]', extensions: { rpgCategory: 'NPC', unknown: 'keep' } } },
+        ] });
+        const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, entryId: seeded.created[0].id };
+        const read = await post('/npc/entry/read', contract);
+        expect(read.status).toBe(200);
+        expect(read.body.entry.content).toBe('[CORE]Original.[/CORE]');
+        const input = { ...contract, expectedEntryRevision: read.body.entry.revision, expectedBookRevision: read.body.entry.bookRevision,
+            expectedScopeRevision: read.body.scopeRevision, content: '[CORE]Patient.[/CORE]', mutationId: 'http-npc-edit' };
+        const saved = await post('/npc/entry/commit', input);
+        expect(saved.status).toBe(200);
+        expect(saved.body.entry.content).toBe(input.content);
+        expect(saved.body.projection.dirtyBooks).toBe(0);
+        expect(lore.readEntries([contract.entryId])[0].entry.extensions.unknown).toBe('keep');
+        expect((await post('/npc/entry/commit', input)).body.entry).toEqual(saved.body.entry);
+        expect((await post('/npc/entry/commit', { ...input, mutationId: 'http-stale-npc' })).status).toBe(409);
+        expect((await post('/npc/entry/read', { ...contract, loadToken: undefined })).status).toBeGreaterThanOrEqual(400);
+        expect(captures).toHaveLength(0);
+    });
+
     test('World History HTTP purge requires inspected revisions and explicit confirmation', async () => {
         const postWorld = async (action, body) => {
             const response = await fetch(`${url.replace('/api/generation', '/api/multihog/world/history')}/${action}`,

@@ -165,6 +165,22 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
     });
 
+    test('NPC literal library HTTP reads return committed identity, not browser bodies or campaign chronology', async () => {
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
+            mutationId: 'http-npc-library', operations: [{ type: 'set', path: 'npcLibrary', value: [
+                { id: 'record', name: 'Sera', content: '[CORE]Committed captain[/CORE]\nOld campaign history', keys: ['Sera'] },
+            ] }] });
+        const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            bookName: 'Literal NPCs', expectedGlobalRevision: 1, source: { type: 'library', id: 'record' } };
+        const result = await post('/npc/create/source', contract);
+        expect(result).toEqual({ status: 200, body: { name: 'Sera', content: '[CORE]Committed captain[/CORE]', keywords: ['Sera'] } });
+        expect((await post('/npc/create/source', { ...contract, expectedGlobalRevision: 0 })).status).toBe(409);
+        expect((await post('/npc/create/source', { ...contract, source: { ...contract.source, content: 'Forged body' } })).status).toBe(400);
+        expect((await post('/npc/create/source', { ...contract, loadToken: null })).status).toBe(428);
+        expect(lore.listScopeBooks(chat.chatId)).toEqual([]);
+        expect(captures).toEqual([]);
+    });
+
     test('manual Lorebook HTTP runs require revisions and expose durable status without private prompts', async () => {
         const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             profileId: 'http-profile', expectedProfileRevision: 1, mutationId: 'manual-lore-http',

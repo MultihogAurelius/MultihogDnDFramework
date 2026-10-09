@@ -5,6 +5,7 @@ import { getLorebookRepository } from '../lorebooks/registry.js';
 import { publicGenerationRun, streamGenerationEvents } from '../multihog/generation-event-stream.js';
 import { MultihogStateError } from '../multihog/errors.js';
 import { abortNarratorGeneration, getMultihogRepository } from '../multihog/registry.js';
+import { readNpcSource } from '../multihog/npc-generation.js';
 
 export const router = express.Router();
 
@@ -79,6 +80,19 @@ router.post('/character/reference', (request, response) => {
 router.post('/npc/create/read', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).readNpcCreationTarget(request.body || {})); }
     catch (error) { sendError(response, error); }
+});
+
+router.post('/npc/create/source', (request, response) => {
+    try {
+        const body = request.body || {};
+        const destination = getChatStateRepository(request.user.directories).readNpcCreationTarget(body);
+        if (!Number.isSafeInteger(body.expectedGlobalRevision) || body.expectedGlobalRevision !== destination.globalRevision) {
+            response.status(409).json({ error: 'The NPC library/configuration changed. Reopen the creator.', code: 'REVISION_CONFLICT' });
+            return;
+        }
+        const repository = getMultihogRepository(request.user.directories.root);
+        response.set('Cache-Control', 'no-store').json(readNpcSource(repository.database, request.user.directories.root, body.source));
+    } catch (error) { sendError(response, error); }
 });
 
 router.post('/npc/create/commit', (request, response) => {

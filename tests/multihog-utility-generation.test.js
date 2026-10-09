@@ -13,6 +13,7 @@ import { normalizeTemplateOutput, normalizeTemplatePersona } from '../public/scr
 import { parseGeneratedTheme, THEME_KEYS } from '../src/multihog/theme-generation.js';
 import { createProviderDispatcher } from '../src/multihog/provider-dispatch.js';
 import { write as writeCharacterCard } from '../src/character-card-parser.js';
+import { parseGeneratedNpc, readNpcSource } from '../src/multihog/npc-generation.js';
 
 describe('server-owned utility generation', () => {
     let directories;
@@ -113,6 +114,126 @@ describe('server-owned utility generation', () => {
         return { chatId: chat.chatId, expectedChatRevision: chat.revision, destination, mutationId: 'npc-create',
             draft: { name: 'Captain Sera', content: '[CORE]Brave captain.[/CORE]', keywords: ['Sera', 'Captain Sera'] } };
     }
+
+    function npcGenerationRequest(mode = 'freeform', overrides = {}) {
+        return { ...moduleRequest(), callerId: `panel-npc-${mode}`, purpose: 'NPC Creator', expectedTrackerRevision: 0,
+            intent: { kind: `npc-${mode}`, name: 'Tarin', concept: 'An honest merchant.', ...(mode === 'archetype' ? { archetype: 'Rival' } : {}) }, ...overrides };
+    }
+
+    function npcOutput(run, name = 'Tarin') {
+        return { name, content: `[CORE]\n${run.policy.sectionHeaders.map(header => `${header}:\nGrounded lasting identity.`).join('\n\n')}\n[/CORE]`, keywords: [name] };
+    }
+
+    test.each(['freeform', 'archetype'])('NPC %s freezes committed context and returns a structured preview without state or lore writes', async mode => {
+        const seeded = npcEditorFixture();
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'npc-inactive', operations: [{ op: 'create', book: 'Campaign NPCs', category: 'NPC',
+            label: 'Inactive Captain', keys: ['Captain'], content: 'SECRET_INACTIVE_BODY' }] });
+        lore.saveScopeState({ scopeId: chat.chatId, state: { activeRouterKeys: [seeded.read.entryId] }, expectedRevision: lore.getScopeState(chat.chatId).revision, mutationId: 'npc-active' });
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'npc-context', operations: [{ type: 'set', path: 'currentMemo', value: 'COMMITTED_NPC_MEMO' },
+                { type: 'set', path: 'playerCharacter', value: { name: 'Cormac', bio: 'Player identity.' } }] });
+        const input = npcGenerationRequest(mode, { expectedTrackerRevision: 1 });
+        const queued = multihog.queueUtilityRun(input);
+        const frozen = multihog.getUtilityRun(queued.runId);
+        expect(frozen.messages[1].content).toContain('COMMITTED_NPC_MEMO');
+        expect(frozen.messages[1].content).toContain('Inactive Captain');
+        expect(frozen.messages[1].content).toContain('Brave captain');
+        expect(frozen.messages[1].content).not.toContain('SECRET_INACTIVE_BODY');
+        expect(frozen.policy.forbiddenNames).toEqual(expect.arrayContaining(['Sera', 'Inactive Captain', 'Cormac']));
+        expect(frozen.policy.sectionHeaders).not.toContain('Combat Profile');
+        expect(frozen.inputRevisions.npcScope.id).toBe(chat.chatId);
+        const npc = npcOutput(frozen);
+        const provider = { async *dispatch() { yield { type: 'delta', text: JSON.stringify(npc) }; yield { type: 'done', finishReason: 'stop' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { npc } });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(2);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(1);
+    });
+
+    test('NPC library adaptation resolves one authoritative record and cannot accept forged browser source content', () => {
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
+            mutationId: 'npc-library-fixture', operations: [{ type: 'set', path: 'npcLibrary', value: [
+                { id: 'library-source', name: 'Tarin', content: '[CORE]AUTHORITATIVE_LIBRARY_BODY[/CORE]\nOld campaign chronology', keys: ['Tarin'] },
+            ] }] });
+        const source = { type: 'library', id: 'library-source' };
+        const input = npcGenerationRequest('adapt', { expectedGlobalRevision: 1, intent: { kind: 'npc-adapt', source } });
+        const queued = multihog.queueUtilityRun(input);
+        const frozen = multihog.getUtilityRun(queued.runId);
+        expect(frozen.messages[1].content).toContain('AUTHORITATIVE_LIBRARY_BODY');
+        expect(frozen.messages[1].content).not.toContain('Old campaign chronology');
+        expect(readNpcSource(multihog.database, directories.root, source)).toEqual({ name: 'Tarin', content: '[CORE]AUTHORITATIVE_LIBRARY_BODY[/CORE]', keywords: ['Tarin'] });
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'forged-npc-source', intent: { ...input.intent, source: { ...source, content: 'Browser body' } } })).toThrow(expect.objectContaining({ code: 'INVALID_NPC_GENERATION_INTENT' }));
+        expect(() => readNpcSource(multihog.database, directories.root, { type: 'library', id: 'missing' })).toThrow();
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'stale-npc-library', expectedGlobalRevision: 0 })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    });
+
+    test('NPC native minimal review freezes inspected card text and rejects changed or forged native bodies', () => {
+        const directory = path.join(directories.root, 'characters'); fs.mkdirSync(directory);
+        const image = fs.readFileSync(new URL('../public/img/user-default.png', import.meta.url));
+        const write = description => fs.writeFileSync(path.join(directory, 'tarin.png'), writeCharacterCard(image,
+            JSON.stringify({ data: { name: 'Tarin', description, personality: 'Honest' } })));
+        write('ORIGINAL_NATIVE_NPC');
+        const reference = chats.resolveBiographyCharacter({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'npc-native-reference', externalKey: 'tarin.png' });
+        const input = npcGenerationRequest('minimal-review', { intent: { kind: 'npc-minimal-review', source: { type: 'native', ownerId: reference.id, checksum: reference.checksum } } });
+        const queued = multihog.queueUtilityRun(input);
+        expect(multihog.getUtilityRun(queued.runId).messages[1].content).toContain('ORIGINAL_NATIVE_NPC');
+        write('CHANGED_NATIVE_NPC');
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'changed-npc-native' })).toThrow(expect.objectContaining({ code: 'CHARACTER_CARD_REVISION_CONFLICT' }));
+        expect(multihog.getUtilityRun(queued.runId).messages[1].content).not.toContain('CHANGED_NATIVE_NPC');
+    });
+
+    test('NPC output validation rejects tag fallback, missing identity sections, duplicates, macros and partial CORE blocks', () => {
+        const queued = multihog.queueUtilityRun(npcGenerationRequest());
+        const frozen = multihog.getUtilityRun(queued.runId);
+        const valid = npcOutput(frozen);
+        expect(parseGeneratedNpc(JSON.stringify(valid), frozen.policy)).toEqual(valid);
+        for (const invalid of ['[[NPC: Tarin | Merchant | Tarin]]', JSON.stringify({ ...valid, content: '[CORE]Merchant[/CORE]' }),
+            JSON.stringify({ ...valid, content: valid.content.replace('[/CORE]', '') }), JSON.stringify({ ...valid, name: 'Different' }),
+            JSON.stringify({ ...valid, content: valid.content.replace('Grounded', '{{user}}') }), JSON.stringify({ ...valid, keywords: ['Other'] })]) {
+            expect(() => parseGeneratedNpc(invalid, frozen.policy)).toThrow(expect.objectContaining({ code: 'INVALID_NPC_OUTPUT' }));
+        }
+        expect(() => parseGeneratedNpc(JSON.stringify(valid), { ...frozen.policy, forbiddenNames: ['TARIN'] })).toThrow(expect.objectContaining({ code: 'INVALID_NPC_OUTPUT' }));
+    });
+
+    test.each(['minimal-review', 'adapt'])('NPC %s executes after restart with strict output and a structured-output fallback', async mode => {
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
+            mutationId: 'npc-fallback-library', operations: [{ type: 'set', path: 'npcLibrary', value: [
+                { id: 'record', name: 'Tarin', content: '[CORE]Honest merchant, custom source prose.[/CORE]', keys: ['Tarin'] },
+            ] }] });
+        const queued = multihog.queueUtilityRun(npcGenerationRequest(mode, { expectedGlobalRevision: 1,
+            intent: { kind: `npc-${mode}`, source: { type: 'library', id: 'record' } } }));
+        const frozen = multihog.getUtilityRun(queued.runId);
+        const npc = mode === 'minimal-review' ? { name: 'Tarin', content: '[CORE]Honest merchant, custom source prose.[/CORE]', keywords: ['Tarin'] } : npcOutput(frozen);
+        multihog.close(); multihog = new MultihogRepository(directories.root);
+        let attempts = 0;
+        const provider = { async *dispatch(request) {
+            attempts++;
+            if (request.responseFormat) throw new Error('Structured schema unsupported');
+            yield { type: 'delta', text: JSON.stringify(npc) }; yield { type: 'done', finishReason: 'stop' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(attempts).toBe(2);
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { npc, structuredFallback: true } });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(0);
+        expect(lore.listScopeBooks(chat.chatId)).toEqual([]);
+    });
+
+    test('truncated NPC output cannot produce a successful preview or trigger a text fallback', async () => {
+        const queued = multihog.queueUtilityRun(npcGenerationRequest());
+        let attempts = 0;
+        const provider = { async *dispatch() {
+            attempts++; yield { type: 'delta', text: '{"name":"Tarin","content":"[CORE]Partial' }; yield { type: 'done', finishReason: 'length' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId).status).not.toBe('succeeded');
+        expect(multihog.getUtilityRun(queued.runId).output?.npc).toBeUndefined();
+        expect(attempts).toBe(1);
+        expect(lore.listScopeBooks(chat.chatId)).toEqual([]);
+    });
 
     test('NPC creation atomically creates, activates and initializes relationships with idempotent retries', () => {
         const input = npcCreationRequest();

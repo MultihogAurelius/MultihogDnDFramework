@@ -6,6 +6,7 @@ import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedCustomField } from './custom-field-generation.js';
 import { parseGeneratedStockPrompt } from './module-generation.js';
 import { parseGeneratedBiography } from './biography-generation.js';
+import { parseGeneratedNpc } from './npc-generation.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -84,6 +85,10 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'biography-v1') {
             output.bio = parseGeneratedBiography(output.content, policy);
             output.content = output.bio;
+        }
+        if (policy.resultContract === 'npc-v1') {
+            output.npc = parseGeneratedNpc(output.content, policy);
+            output.content = JSON.stringify(output.npc);
         }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {

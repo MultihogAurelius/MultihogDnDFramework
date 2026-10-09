@@ -69,62 +69,6 @@
       "cancellation": "none",
       "connectionSettings": "portrait-overlay",
       "scope": "campaign"
-    },
-    {
-      "id": "panel-npc-minimal-review",
-      "feature": "NPC import minimal review",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "minimalReviewNpcWithAI",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(aiSettings, systemPrompt, userPrompt, null, { callerId: 'panel-npc-minimal-review', scope: 'campaign' })",
-      "promptType": "npc-import-tag",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "lorebook-agent-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "panel-npc-adapt",
-      "feature": "NPC import adaptation",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "adaptNpcWithAI",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(aiSettings, systemPrompt, userPrompt, null, { callerId: 'panel-npc-adapt', scope: 'campaign' })",
-      "promptType": "npc-import-tag",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "lorebook-agent-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "panel-npc-freeform",
-      "feature": "NPC Creator freeform",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "generateNpcFromFreeform",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(aiSettings, systemPrompt, contextParts.join('\\n\\n---\\n\\n'), null, { callerId: 'panel-npc-freeform', scope: 'campaign' })",
-      "promptType": "npc-import-tag",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "lorebook-agent-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "panel-npc-archetype",
-      "feature": "NPC Creator archetype",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "generateNpcFromArchetype",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(aiSettings, systemPrompt, contextParts.join('\\n\\n---\\n\\n'), null, { callerId: 'panel-npc-archetype', scope: 'campaign' })",
-      "promptType": "npc-import-tag",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "lorebook-agent-overlay",
-      "scope": "campaign"
     }
   ]
 }

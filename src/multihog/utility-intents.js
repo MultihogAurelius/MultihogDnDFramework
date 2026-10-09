@@ -4,8 +4,13 @@ import { buildCustomFieldGenerationPayload, validateCustomFieldIntent } from './
 import { buildModuleEditPayload, validateModuleEditIntent } from './module-generation.js';
 import { buildBiographyPayload, validateBiographyIntent } from './biography-generation.js';
 import { buildNpcEditPayload, validateNpcEditIntent } from './npc-edit-generation.js';
+import { buildNpcGenerationPayload, validateNpcGenerationIntent } from './npc-generation.js';
 
 const definitions = {
+    ...Object.fromEntries(['minimal-review', 'adapt', 'freeform', 'archetype'].map(mode => [`panel-npc-${mode}`, {
+        purpose: 'NPC Creator', scopes: ['campaign'], kind: `npc-${mode}`, tracker: true,
+        error: 'INVALID_NPC_GENERATION_INTENT', validate: validateNpcGenerationIntent, build: buildNpcGenerationPayload,
+    }])),
     'panel-npc-ai-edit': { purpose: 'NPC Entry Editor', scopes: ['campaign'], kind: 'npc-entry-edit', error: 'INVALID_NPC_EDIT_INTENT', validate: validateNpcEditIntent, build: buildNpcEditPayload },
     'panel-pc-ai-edit': { purpose: 'Player Card Editor', scopes: ['campaign'], kind: 'player-card-edit', error: 'INVALID_BIOGRAPHY_INTENT', tracker: true, validate: validateBiographyIntent, build: buildBiographyPayload },
     'theme-wizard': { purpose: 'Theme Wizard', scopes: ['global'], kind: 'tracker-theme', error: 'INVALID_THEME_INTENT', validate: validateThemeIntent, build: buildThemeGenerationPayload },

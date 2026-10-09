@@ -27,7 +27,6 @@ import { createSceneViewController } from './panel-scene-view.js';
 import { createCoalescedRefresh } from './refresh-coalescer.js';
 import { getCardAppearanceSynopsis as buildCardAppearanceSynopsis, getCardLibraryBlurb } from './card-synopsis.js';
 import { bindAdventureCompanion, closeAdventureCompanion, refreshAdventureCompanionLayout } from '../../../adventure-companion.js';
-import { NEW_NPC_NAMING_RULE } from '../../state/defaults.js';
 import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
@@ -583,7 +582,6 @@ export function createPanel(dependencies) {
         makeResizableBR,
         makeResizableTR,
         maybeAutoGenerateImmersionSceneArt,
-        memoForGmContext,
         navigateSnapshot,
         normalizeLocationPath,
         openNpcSectionEditor,
@@ -615,7 +613,6 @@ export function createPanel(dependencies) {
         scaleImageTo512Square,
         scaleImageToLandscape,
         sendDirectPrompt,
-        sendStateRequest,
         setLorebookEntryPinned,
         setNpcRelationshipMaxForCurrentChat,
         setupDeltaResize,
@@ -3800,97 +3797,10 @@ export function createPanel(dependencies) {
         //  NPC Creator Dialog — Card Import, Freeform, Archetype Generator
         // ════════════════════════════════════════════════════════════════════
 
-        /**
-         * Robust helper to parse the [[NPC: Name | Description | Keywords]] format anywhere in the text.
-         * @param {string|null} text
-         * @returns {{name: string, description: string, keywords: string[]}|null}
-         */
-        const parseNpcTag = (text) => {
-            if (!text) return null;
-            const match = text.match(/\[\[NPC:\s*([^|]*?)\s*\|\s*([\s\S]*?)\s*\|\s*([^|]*?)\]\]/i);
-            if (!match) return null;
-            return {
-                name: match[1].trim(),
-                description: match[2].trim(),
-                keywords: match[3].split(',').map(k => k.trim()).filter(Boolean)
-            };
-        };
-
-        /**
-         * Creates an NPC lorebook entry from a character card.
-         * @param {object} charCard - The SillyTavern character card object
-         * @param {string} bookName - Target lorebook book name
-         * @param {string|null} adaptedContent - If provided, use this instead of raw card data
-         */
-        const createNpcFromCharCard = async (charCard, creator, adaptedContent = null) => {
+        const createNpcFromCharCard = async (charCard, creator, draft) => {
             creator.assertCurrent();
             const s = getSettings();
-            let name = charCard.name || 'Unnamed NPC';
-            let keys = [name];
-
-            const firstName = name.split(/\s+/)[0];
-            if (firstName && firstName !== name) keys.push(firstName);
-
-            // Build NPC entry content
-            let content;
-            if (adaptedContent) {
-                const parsed = parseNpcTag(adaptedContent);
-                if (parsed) {
-                    name = parsed.name;
-                    content = parsed.description;
-                    // Clean up any stray | separators the AI might have used instead of newlines
-                    content = content.replace(/\s*\|\s*(?=(?:Appearance\/Species|Appearance):|Personality:|Brief Background:|Habits\/Behaviors:|Relationship with)/gi, '\n');
-                    if (parsed.keywords.length > 0) {
-                        keys = parsed.keywords;
-                    }
-                } else {
-                    content = adaptedContent;
-                }
-            } else {
-                // Literal add: take the card's description field verbatim — the card
-                // already has its content figured out. Wrap it in [CORE][/CORE] as-is.
-                const parts = ['[CORE]'];
-                if (charCard.description) parts.push(charCard.description.substring(0, 3000));
-                // Append personality only if it exists as a separate field AND doesn't
-                // look like it's already included in the description.
-                if (charCard.personality && !charCard.description?.includes(charCard.personality.substring(0, 40))) {
-                    parts.push(charCard.personality.substring(0, 1000));
-                }
-                parts.push('[/CORE]');
-                content = parts.join('\n');
-            }
-
-            // Ensure relationship fields are present even in adapted content (only if bars enabled)
-            if (s.npcRelationshipBars && adaptedContent && !/Friendship\/Rapport:/i.test(content)) {
-                // Legacy: adapted content from old prompt may still include bars text — strip it
-                content = content.replace(/\s*Friendship\/Rapport:[^\n]*/gi, '')
-                    .replace(/\s*Affection\/Interest:[^\n]*/gi, '');
-            }
-
-            // Ensure the content has a [CORE] wrap around the persistent sections
-            if (!/\[CORE\]/i.test(content)) {
-                const lines = content.split('\n');
-                const coreLines = [];
-                const relLines = [];
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (/^Friendship\/Rapport:/i.test(trimmed) || /^Affection\/Interest:/i.test(trimmed)) {
-                        // Drop legacy text-based bar lines — values are now code-owned
-                        continue;
-                    } else if (trimmed || coreLines.length > 0) {
-                        coreLines.push(line);
-                    }
-                }
-                while (coreLines.length > 0 && !coreLines[coreLines.length - 1].trim()) {
-                    coreLines.pop();
-                }
-                content = `[CORE]\n${coreLines.join('\n')}\n[/CORE]`;
-            }
-
-            if (Array.isArray(charCard.keys) && charCard.keys.length) {
-                const overrideKeys = charCard.keys.map(k => String(k || '').trim()).filter(Boolean);
-                if (overrideKeys.length) keys = overrideKeys;
-            }
+            const { name, content, keywords: keys } = draft;
 
             // Entry, scope activation and relationship initialization share one acknowledged write.
             try {
@@ -3933,340 +3843,6 @@ export function createPanel(dependencies) {
             return true;
         };
 
-        /**
-         * Sends character card data + campaign context to the AI for adaptation.
-         * Returns the adapted NPC content string.
-         * @param {object} charCard
-         * @returns {Promise<string|null>}
-         */
-        /**
-         * Applies a minimal AI review to a character card — fixes only logical world/era
-         * impossibilities. Preserves original writing as completely as possible.
-         * Returns an [[NPC: ...]] string on success, or null on failure.
-         * @param {object} charCard
-         */
-        const minimalReviewNpcWithAI = async (charCard) => {
-            const s = getSettings();
-            const ctx = SillyTavern.getContext();
-            const name = charCard.name || 'Unnamed';
-
-            const contextParts = [];
-            contextParts.push(`CHARACTER CARD:\nName: ${name}\nDescription: ${(charCard.description || '').substring(0, 3000)}\nPersonality: ${(charCard.personality || '').substring(0, 1000)}`);
-            if (s.currentMemo) contextParts.push(`CURRENT GAME STATE:\n${memoForGmContext(s.currentMemo).substring(0, 2000)}`);
-            if (ctx.chat && Array.isArray(ctx.chat)) {
-                const msgs = ctx.chat.filter(m => !m.is_system && m.mes?.trim()).slice(-8);
-                if (msgs.length > 0) {
-                    contextParts.push(`RECENT CHAT (for setting context):\n${msgs.map(m => `${m.name || (m.is_user ? 'User' : 'Character')}: ${m.mes}`).join('\n\n').substring(0, 4000)}`);
-                }
-            }
-            try {
-                const charData = ctx.characters?.[ctx.characterId];
-                if (charData?.description) contextParts.push(`NARRATOR/WORLD CARD:\n${charData.description.substring(0, 1500)}`);
-            } catch (_) { }
-
-            const systemPrompt = `${s.routerSystemPromptTemplate || ''}
-
----
-
-You are an NPC Minimal Review Agent. Your ONLY job is to fix logical impossibilities caused by world or era mismatches (e.g. a character has a smartphone in a medieval fantasy setting, or uses modern slang in a historical world).
-
-RULES:
-- Preserve the original character card writing as faithfully as possible.
-- Do NOT restructure, rewrite, or expand the content.
-- Do NOT change the character's personality, motivations, backstory, or relationships unless they are logically impossible in this setting.
-- ONLY change specific terminology, equipment names, or references that are a hard logical impossibility.
-- If the card fits fine or has only minor style mismatches, output it almost entirely unchanged.
-- Wrap the full content in a [CORE] and [/CORE] block.
-- Your output MUST be strictly formatted as:
-  [[NPC: Name | Description | keywords]]
-- Output ONLY this single [[NPC: ...]] tag. No preamble or explanation.
-- Do NOT use the "|\'" character inside the Description; use newlines to separate internal sections.`;
-
-            const userPrompt = contextParts.join('\n\n---\n\n');
-            const aiSettings = {
-                connectionSource: s.routerConnectionSource ?? 'default',
-                connectionProfileId: s.routerConnectionProfileId || '',
-                completionPresetId: s.routerCompletionPresetId || '',
-
-                maxTokens: s.routerMaxTokens || 0,
-                debugMode: s.debugMode,
-            };
-            try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, userPrompt, null, { callerId: 'panel-npc-minimal-review', scope: 'campaign' });
-                return (result || '').trim() || null;
-            } catch (err) {
-                toastr['error'](`AI review failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Import');
-                return null;
-            }
-        };
-
-        const adaptNpcWithAI = async (charCard) => {
-            const s = getSettings();
-            const ctx = SillyTavern.getContext();
-            const name = charCard.name || 'Unnamed';
-
-            // Gather context
-            const contextParts = [];
-
-            // Character card data
-            contextParts.push(`CHARACTER CARD:\nName: ${name}\nDescription: ${(charCard.description || '')}\nPersonality: ${(charCard.personality || '')}`);
-
-            // Current game state
-            if (s.currentMemo) {
-                contextParts.push(`CURRENT GAME STATE:\n${memoForGmContext(s.currentMemo)}`);
-            }
-
-            // Recent chat
-            if (ctx.chat && Array.isArray(ctx.chat)) {
-                const msgs = ctx.chat.filter(m => !m.is_system && m.mes?.trim()).slice(-10);
-                if (msgs.length > 0) {
-                    const msgText = msgs.map(m => `${m.name || (m.is_user ? 'User' : 'Character')}: ${m.mes}`).join('\n\n');
-                    contextParts.push(`RECENT CHAT (for setting context):\n${msgText.substring(0, 6000)}`);
-                }
-            }
-
-            // Narrator card
-            try {
-                const charData = ctx.characters?.[ctx.characterId];
-                if (charData?.description) {
-                    contextParts.push(`NARRATOR/WORLD CARD:\n${charData.description}`);
-                }
-            } catch (_) { }
-
-            // Existing lorebook summaries for setting context
-            try {
-                if (s.activeRouterKeys?.length > 0) {
-                    const summaries = [];
-                    const manifest = await getLorebookManifest(true);
-                    const byId = new Map(manifest.map(item => [item.id, item]));
-                    for (const k of s.activeRouterKeys.slice(0, 15)) {
-                        const entry = byId.get(k);
-                        if (entry) summaries.push(`[${entry.label || 'Entry'}]: ${(entry.content || '')}`);
-                    }
-                    if (summaries.length > 0) {
-                        contextParts.push(`ACTIVE LOREBOOK ENTRIES (world context):\n${summaries.join('\n')}`);
-                    }
-                }
-            } catch (_) { }
-
-            const npcInstruction = buildNpcInstruction(s.npcMajorWords || 225, s.npcMinorWords || 135, !!s.ignoreNpcImportLimits, s);
-
-            const coreSections = s.npcCoreSections && Array.isArray(s.npcCoreSections) && s.npcCoreSections.length > 0 ? s.npcCoreSections : DEFAULT_NPC_SECTIONS;
-            const sectionNamesList = coreSections.map(sec => sec.name).join(', ');
-
-            const systemPrompt = `${s.routerSystemPromptTemplate || ''}
-
----
-
-You are an NPC Adaptation Agent. Given a character card from a different source and the current RPG campaign context, adapt the character to fit naturally into the ongoing story.
-
-<npc_instructions>
-${npcInstruction}
-</npc_instructions>
-
-Rules:
-- If the character is from a different era/genre (e.g., modern character in a medieval fantasy), translate their skills, equipment, backstory, and background to fit the current world setting.
-- Preserve the character's core personality, motivations, and distinguishing traits.${s.ignoreNpcImportLimits ? `\n- MATCH LENGTH: Aim to make your output approximately the same length/word count as the original character card.` : ''}
-- Write a concise NPC lorebook entry following the exact <npc_instructions> provided above.
-- Your output MUST be strictly formatted as a lorebook entry tag. It MUST look EXACTLY like this:
-  [[NPC: Name | Description | keywords]]
-- Replace "Name" with the character's name.
-- Replace "Description" with the full formatted description section. Wrap all the immutable identity sections (${sectionNamesList}) inside a single [CORE] and [/CORE] tag block within the Description. DO NOT include a Relationship field. DO NOT use the "|" character inside the Description; separate the internal sections using newlines.
-- CRITICAL: Do NOT blindly copy the formatting or sections of other characters found in ACTIVE MEMORY. You MUST strictly use ONLY the sections instructed below (${sectionNamesList}) and ignore any other sections.
-- Replace "keywords" with a comma-separated list of keywords including their name.
-- Output ONLY this single [[NPC: ...]] string. No preamble, no explanation, no other tags.`;
-
-            const userPrompt = contextParts.join('\n\n---\n\n');
-
-            // Use router connection settings for the AI call
-            const aiSettings = {
-                connectionSource: s.routerConnectionSource ?? 'default',
-                connectionProfileId: s.routerConnectionProfileId || '',
-                completionPresetId: s.routerCompletionPresetId || '',
-
-                maxTokens: s.routerMaxTokens || 0,
-                debugMode: s.debugMode,
-            };
-
-            try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, userPrompt, null, { callerId: 'panel-npc-adapt', scope: 'campaign' });
-                return (result || '').trim() || null;
-            } catch (err) {
-                toastr['error'](`AI adaptation failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Import');
-                return null;
-            }
-        };
-
-        /**
-         * Gathers campaign context parts for NPC generation prompts.
-         * @returns {string[]}
-         */
-        const gatherNpcCampaignContext = async () => {
-            const s = getSettings();
-            const ctx = SillyTavern.getContext();
-            const parts = [];
-            if (s.currentMemo) {
-                parts.push(`CURRENT GAME STATE:\n${memoForGmContext(s.currentMemo)}`);
-            }
-            if (ctx.chat && Array.isArray(ctx.chat)) {
-                const msgs = ctx.chat.filter(m => !m.is_system && m.mes?.trim()).slice(-8);
-                if (msgs.length > 0) {
-                    const msgText = msgs.map(m => `${m.name || (m.is_user ? 'User' : 'Character')}: ${m.mes}`).join('\n\n');
-                    parts.push(`RECENT CHAT (for setting/tone context):\n${msgText.substring(0, 4000)}`);
-                }
-            }
-            try {
-                const charData = ctx.characters?.[ctx.characterId];
-                if (charData?.description) {
-                    parts.push(`NARRATOR/WORLD CARD:\n${charData.description}`);
-                }
-            } catch (_) { }
-            try {
-                if (s.activeRouterKeys?.length > 0) {
-                    const summaries = [];
-                    const manifest = await getLorebookManifest(true);
-                    const byId = new Map(manifest.map(item => [item.id, item]));
-                    for (const k of s.activeRouterKeys.slice(0, 12)) {
-                        const entry = byId.get(k);
-                        if (entry) summaries.push(`[${entry.label || 'Entry'}]: ${(entry.content || '')}`);
-                    }
-                    if (summaries.length > 0) {
-                        parts.push(`ACTIVE LOREBOOK ENTRIES (world context):\n${summaries.join('\n')}`);
-                    }
-                }
-            } catch (_) { }
-            return parts;
-        };
-
-        /**
-         * Generates NPC from a freeform name + description using AI.
-         * @param {string} name - NPC name (may be empty)
-         * @param {string} rawDesc - User's free-text description
-         * @param {string[]} existingNpcNames - List of existing NPC names to forbid
-         * @returns {Promise<string|null>} Lorebook [[NPC: ...]] tag string
-         */
-        const generateNpcFromFreeform = async (name, rawDesc, existingNpcNames = []) => {
-            const s = getSettings();
-            const contextParts = await gatherNpcCampaignContext();
-            const label = name ? `Name: ${name}\n` : '';
-            contextParts.unshift(`USER'S NPC CONCEPT:\n${label}Description: ${rawDesc}`);
-
-            const forbiddenBlock = existingNpcNames.length > 0
-                ? `\nForbidden Names (Do NOT use these existing NPC/character names under any circumstances):\n${existingNpcNames.map(n => `- ${n}`).join('\n')}\n`
-                : '';
-
-            const coreSections = s.npcCoreSections && Array.isArray(s.npcCoreSections) && s.npcCoreSections.length > 0 ? s.npcCoreSections : DEFAULT_NPC_SECTIONS;
-            const sectionNamesList = coreSections.map(sec => sec.name).join(', ');
-
-            const namingRule = substituteDisplayMacros(NEW_NPC_NAMING_RULE);
-            const systemPrompt = `${s.routerSystemPromptTemplate || ''}
-
----
-
-You are an NPC Creation Agent. The user has provided a brief concept or description for a new NPC they want to add to the current ongoing campaign.
-${forbiddenBlock}
-<npc_instructions>
-${s.routerModules?.npc?.instruction || ''}
-</npc_instructions>
-
-Rules:
-- Use the USER'S NPC CONCEPT as your primary source. Expand it into a full, vivid character.
-- If no name is provided, create a fitting one for the world setting using the New NPC Naming Rule below.
-- You MUST NOT use any of the names listed in the Forbidden Names section. If the concept implies a name from this list, modify or create a new unique name using the New NPC Naming Rule below.
-- If the user already provided a name, keep it (do not rename) unless it is forbidden.
-- Adapt appearance, background and habits to fit naturally into the current campaign setting/tone inferred from context.
-- Your output MUST be strictly formatted as a lorebook entry tag:
-  [[NPC: Name | Description | keywords]]
-- Replace "Name" with the character's name.
-- Replace "Description" with the full formatted entry. Wrap all immutable identity sections (${sectionNamesList}) inside a single [CORE] and [/CORE] block. DO NOT use "|" inside Description. Use newlines.
-- CRITICAL: Do NOT blindly copy the formatting or sections of other characters found in ACTIVE MEMORY. You MUST strictly use ONLY the sections instructed below (${sectionNamesList}) and ignore any other sections.
-- Replace "keywords" with a comma-separated list including their name.
-- Output ONLY this single [[NPC: ...]] tag. No preamble, no explanation.
-
-${namingRule}`;
-
-            const aiSettings = {
-                connectionSource: s.routerConnectionSource ?? 'default',
-                connectionProfileId: s.routerConnectionProfileId || '',
-                completionPresetId: s.routerCompletionPresetId || '',
-
-                maxTokens: s.routerMaxTokens || 0,
-                debugMode: s.debugMode,
-            };
-            try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, contextParts.join('\n\n---\n\n'), null, { callerId: 'panel-npc-freeform', scope: 'campaign' });
-                return (result || '').trim() || null;
-            } catch (err) {
-                toastr['error'](`NPC generation failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Creator');
-                return null;
-            }
-        };
-
-        /**
-         * Generates NPC from a chosen archetype + optional concept using AI.
-         * @param {string} archetype - e.g. "Arch Nemesis"
-         * @param {string} name - optional name hint
-         * @param {string} concept - optional extra descriptive prompt
-         * @param {string[]} existingNpcNames - List of existing NPC names to forbid
-         * @returns {Promise<string|null>} Lorebook [[NPC: ...]] tag string
-         */
-        const generateNpcFromArchetype = async (archetype, name, concept, existingNpcNames = []) => {
-            const s = getSettings();
-            const contextParts = await gatherNpcCampaignContext();
-            const nameLine = name ? `Desired Name: ${name}\n` : '';
-            const conceptLine = concept ? `Additional concept: ${concept}\n` : '';
-            contextParts.unshift(`ARCHETYPE REQUEST:\nArchetype: ${archetype}\n${nameLine}${conceptLine}`);
-
-            const forbiddenBlock = existingNpcNames.length > 0
-                ? `\nForbidden Names (Do NOT use these existing NPC/character names under any circumstances):\n${existingNpcNames.map(n => `- ${n}`).join('\n')}\n`
-                : '';
-
-            const coreSections = s.npcCoreSections && Array.isArray(s.npcCoreSections) && s.npcCoreSections.length > 0 ? s.npcCoreSections : DEFAULT_NPC_SECTIONS;
-            const sectionNamesList = coreSections.map(sec => sec.name).join(', ');
-
-            const namingRule = substituteDisplayMacros(NEW_NPC_NAMING_RULE);
-            const systemPrompt = `${s.routerSystemPromptTemplate || ''}
-
----
-
-You are an NPC Creation Agent. Create a new NPC for the current ongoing campaign fitting the requested archetype.
-${forbiddenBlock}
-<npc_instructions>
-${s.routerModules?.npc?.instruction || ''}
-</npc_instructions>
-
-Rules:
-- The NPC MUST embody the requested archetype (e.g. a "Lover" should have romantic motivation toward the player; an "Arch Nemesis" should be a credible threat with personal stakes).
-- Invent a name suitable for the world if not provided, using the New NPC Naming Rule below.
-- You MUST NOT use any of the names listed in the Forbidden Names section. If you must invent a replacement name, use the New NPC Naming Rule below.
-- If a Desired Name is provided, keep it (do not rename) unless it is forbidden.
-- Ground the NPC's appearance, backstory, and habits in the current campaign setting inferred from context.
-- Your output MUST be strictly formatted as a lorebook entry tag:
-  [[NPC: Name | Description | keywords]]
-- Replace "Name" with the character's name.
-- Replace "Description" with the full formatted entry. Wrap all immutable identity sections (${sectionNamesList}) inside a single [CORE] and [/CORE] block. DO NOT use "|" inside Description. Use newlines.
-- CRITICAL: Do NOT blindly copy the formatting or sections of other characters found in ACTIVE MEMORY. You MUST strictly use ONLY the sections instructed below (${sectionNamesList}) and ignore any other sections.
-- Replace "keywords" with a comma-separated list including their name.
-- Output ONLY this single [[NPC: ...]] tag. No preamble, no explanation.
-
-${namingRule}`;
-
-            const aiSettings = {
-                connectionSource: s.routerConnectionSource ?? 'default',
-                connectionProfileId: s.routerConnectionProfileId || '',
-                completionPresetId: s.routerCompletionPresetId || '',
-
-                maxTokens: s.routerMaxTokens || 0,
-                debugMode: s.debugMode,
-            };
-            try {
-                const result = await sendStateRequest(aiSettings, systemPrompt, contextParts.join('\n\n---\n\n'), null, { callerId: 'panel-npc-archetype', scope: 'campaign' });
-                return (result || '').trim() || null;
-            } catch (err) {
-                toastr['error'](`NPC generation failed: ${String(err.message || err).substring(0, 120)}`, 'NPC Creator');
-                return null;
-            }
-        };
         const NPC_CREATOR_OVERLAY_ID = 'rt-npc-creator-overlay';
 
         const closeNpcCreatorOverlay = () => {
@@ -4288,17 +3864,6 @@ ${namingRule}`;
             const npcCreator = await createNpcCreator(bookName);
             const ctx = SillyTavern.getContext();
 
-            // Load target book once to check for existing entries
-            let existingNpcNames = [];
-            let targetBookData = null;
-            try {
-                targetBookData = await loadLorebookSnapshot(bookName, ctx);
-                if (targetBookData && targetBookData.entries) {
-                    existingNpcNames = Object.values(targetBookData.entries)
-                        .map(e => (e.comment || '').replace(/^\[.*?\]\s*/i, '').trim())
-                        .filter(Boolean);
-                }
-            } catch (_) { }
 
             // Fetch character list with timeout to prevent UI hang
             let allChars = [];
@@ -4404,70 +3969,40 @@ ${namingRule}`;
             overlay.addEventListener('click', (e) => { if (e.target === overlay) dismissOverlay(); });
 
             // ── Helper: AI preview + add flow ──────────────────────────────
-            const showNpcPreviewAndAdd = async (generatedTag, defaultName, toastLabel, originalAvatar = null, portraitSrc = null) => {
-                if (!ctx.callGenericPopup) return;
-                const parsed = parseNpcTag(generatedTag);
-                const nameToAdd = parsed ? parsed.name : defaultName;
-
-                // Check for duplicate
-                let isDuplicate = false;
-                let bookData = null;
-                try { bookData = await loadLorebookSnapshot(bookName, ctx); } catch (_) { }
-                if (bookData && bookData.entries) {
-                    const cleanLabel = nameToAdd.toLowerCase().trim();
-                    for (const [, entry] of Object.entries(bookData.entries)) {
-                        const entryLabel = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-                        if (entryLabel === cleanLabel) {
-                            isDuplicate = true;
-                            break;
-                        }
-                    }
-                }
-
-                const taId = `rt-npc-gen-preview-${Date.now()}`;
-                const warningHtml = isDuplicate
-                    ? `<div style="font-size:0.8em;color:#ff5555;margin-bottom:8px;font-weight:bold;background:rgba(255,0,0,0.1);padding:6px;border-radius:4px;border:1px solid rgba(255,0,0,0.2);">⚠️ An NPC named "${escapeHtml(nameToAdd)}" already exists! Please edit the name inside [[NPC: Name | ...]] before adding.</div>`
-                    : `<div style="font-size:0.8em;opacity:0.6;margin-bottom:8px;">Review the AI-generated entry. Edit if needed, then confirm.</div>`;
-
-                const previewHtml = `<div style="padding:10px;min-width:320px;max-width:520px;">
-                    <b style="display:block;margin-bottom:8px;">✨ Generated NPC — ${escapeHtml(nameToAdd)}</b>
-                    ${warningHtml}
-                    <textarea id="${taId}" style="width:100%;min-height:160px;resize:vertical;font-size:0.9em;padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.3);color:inherit;box-sizing:border-box;">${escapeHtml(generatedTag)}</textarea>
-                </div>`;
-
-                let finalContent = generatedTag;
-                setTimeout(() => {
-                    const ta = document.getElementById(taId);
-                    if (ta) { ta.addEventListener('input', () => { finalContent = ta.value; }); ta.focus(); }
-                }, 0);
-                const result = await ctx.callGenericPopup(previewHtml, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', {
-                    okButton: '✅ Add NPC', cancelButton: 'Cancel', wide: false,
+            const showNpcPreviewAndAdd = async (npc, toastLabel, originalAvatar = null, portraitSrc = null) => {
+                if (!ctx.callGenericPopup || !overlay.isConnected) return;
+                npcCreator.assertCurrent();
+                const preview = document.createElement('div');
+                preview.style.cssText = 'padding:10px;min-width:320px;max-width:520px;';
+                const heading = document.createElement('b');
+                heading.textContent = 'Generated NPC — review before adding';
+                preview.appendChild(heading);
+                const field = (label, value, multiline = false) => {
+                    const container = document.createElement('label');
+                    container.style.cssText = 'display:block;margin-top:10px;';
+                    container.textContent = label;
+                    const input = document.createElement(multiline ? 'textarea' : 'input');
+                    input.value = value;
+                    input.style.cssText = 'display:block;width:100%;box-sizing:border-box;';
+                    if (multiline) input.style.minHeight = '200px';
+                    container.appendChild(input);
+                    preview.appendChild(container);
+                    return input;
+                };
+                const nameInput = field('Name', npc.name);
+                const contentInput = field('NPC identity', npc.content, true);
+                const keywordsInput = field('Keywords (comma-separated)', npc.keywords.join(', '));
+                const result = await ctx.callGenericPopup(preview, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', {
+                    okButton: 'Add NPC', cancelButton: 'Cancel', wide: false,
                 });
-                if (result) {
-                    const finalParsed = parseNpcTag(finalContent);
-                    const finalName = finalParsed ? finalParsed.name : nameToAdd;
-
-                    // Final duplicate verification
-                    let finalBookData = null;
-                    try { finalBookData = await loadLorebookSnapshot(bookName, ctx); } catch (_) { }
-                    if (finalBookData && finalBookData.entries) {
-                        const cleanLabel = finalName.toLowerCase().trim();
-                        for (const [, entry] of Object.entries(finalBookData.entries)) {
-                            const entryLabel = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-                            if (entryLabel === cleanLabel) {
-                                toastr['warning'](`NPC "${finalName}" already exists. Cannot add duplicate.`, toastLabel);
-                                return; // Blocks adding!
-                            }
-                        }
-                    }
-
-                    const fakeCard = { name: finalName, avatar: originalAvatar, portraitSrc };
-                    const ok = await createNpcFromCharCard(fakeCard, npcCreator, finalContent);
-                    if (ok) {
-                        toastr['success'](`Added "${finalName}" as NPC.`, toastLabel);
-                        dismissOverlay();
-                        await refreshManifest();
-                    }
+                if (!result || !overlay.isConnected) return;
+                npcCreator.assertCurrent();
+                const draft = { name: nameInput.value.trim(), content: contentInput.value, keywords: keywordsInput.value.split(',').map(value => value.trim()).filter(Boolean) };
+                const ok = await createNpcFromCharCard({ avatar: originalAvatar, portraitSrc }, npcCreator, draft);
+                if (ok) {
+                    toastr['success']('Added "' + draft.name + '" as NPC.', toastLabel);
+                    dismissOverlay();
+                    await refreshManifest();
                 }
             };
 
@@ -4548,12 +4083,13 @@ ${namingRule}`;
                             try {
                                 if (mode === 'ai_review') {
                                     // Minimal AI review pass — fix only world/era impossibilities
-                                    const reviewed = await minimalReviewNpcWithAI(char);
+                                    const reviewed = await npcCreator.generate('minimal-review', { externalKey: char.avatar });
                                     if (!reviewed) { directBtn.disabled = false; directBtn.textContent = '+ Add as is'; return; }
-                                    await showNpcPreviewAndAdd(reviewed, char.name, 'NPC Creator', char.avatar);
+                                    await showNpcPreviewAndAdd(reviewed, 'NPC Creator', char.avatar);
                                 } else {
                                     // Literal — wrap verbatim, no AI
-                                    const ok = await createNpcFromCharCard(char, npcCreator);
+                                    const draft = await npcCreator.literal({ externalKey: char.avatar });
+                                    const ok = await createNpcFromCharCard(char, npcCreator, draft);
                                     if (ok) {
                                         toastr['success'](`Added "${char.name}" as NPC.`, 'NPC Creator');
                                         dismissOverlay();
@@ -4575,9 +4111,9 @@ ${namingRule}`;
                             aiBtn.disabled = true;
                             aiBtn.textContent = '⏳ Adapting...';
                             try {
-                                const adapted = await adaptNpcWithAI(char);
+                                const adapted = await npcCreator.generate('adapt', { externalKey: char.avatar });
                                 if (!adapted) { aiBtn.disabled = false; aiBtn.textContent = '🤖 Fit into Story'; return; }
-                                await showNpcPreviewAndAdd(adapted, char.name, 'NPC Creator', char.avatar);
+                                await showNpcPreviewAndAdd(adapted, 'NPC Creator', char.avatar);
                             } catch (err) {
                                 toastr['error'](`Adaptation failed: ${String(err.message || err).substring(0, 100)}`, 'NPC Creator');
                             } finally {
@@ -4645,10 +4181,11 @@ ${namingRule}`;
                     genBtn.disabled = true;
                     genBtn.textContent = '⏳ Generating...';
                     try {
-                        const generated = await generateNpcFromFreeform(nameInput.value.trim(), rawDesc, existingNpcNames);
+                        const generated = await npcCreator.generate('freeform', { name: nameInput.value.trim(), concept: rawDesc });
                         if (!generated) return;
-                        const nameFallback = nameInput.value.trim() || 'New NPC';
-                        await showNpcPreviewAndAdd(generated, nameFallback, 'NPC Creator');
+                        await showNpcPreviewAndAdd(generated, 'NPC Creator');
+                    } catch (error) {
+                        toastr['error'](error.message || 'NPC generation failed.', 'NPC Creator');
                     } finally {
                         genBtn.disabled = false;
                         genBtn.textContent = '🤖 Generate NPC';
@@ -4762,12 +4299,11 @@ ${namingRule}`;
                     genBtn.disabled = true;
                     genBtn.textContent = '⏳ Generating...';
                     try {
-                        const generated = await generateNpcFromArchetype(
-                            role, nameInput.value.trim(), conceptInput.value.trim(), existingNpcNames
-                        );
+                        const generated = await npcCreator.generate('archetype', { archetype: role, name: nameInput.value.trim(), concept: conceptInput.value.trim() });
                         if (!generated) return;
-                        const nameFallback = nameInput.value.trim() || role;
-                        await showNpcPreviewAndAdd(generated, nameFallback, 'NPC Creator');
+                        await showNpcPreviewAndAdd(generated, 'NPC Creator');
+                    } catch (error) {
+                        toastr['error'](error.message || 'NPC generation failed.', 'NPC Creator');
                     } finally {
                         genBtn.disabled = false;
                         genBtn.textContent = '🤖 Generate NPC';
@@ -4946,7 +4482,8 @@ ${namingRule}`;
                                     keys: rec.keys,
                                     portraitSrc: rec.portraitPath || '',
                                 };
-                                const ok = await createNpcFromCharCard(fakeCard, npcCreator, rec.content);
+                                const draft = await npcCreator.literal({ libraryId: rec.id });
+                                const ok = await createNpcFromCharCard(fakeCard, npcCreator, draft);
                                 if (ok) {
                                     toastr['success'](`Added "${rec.name}" as NPC.`, 'Library');
                                     dismissOverlay();
@@ -4968,13 +4505,9 @@ ${namingRule}`;
                             aiBtn.disabled = true;
                             aiBtn.textContent = '⏳ Adapting...';
                             try {
-                                const adapted = await adaptNpcWithAI({
-                                    name: rec.name,
-                                    description: rec.content,
-                                    personality: '',
-                                });
+                                const adapted = await npcCreator.generate('adapt', { libraryId: rec.id });
                                 if (!adapted) { aiBtn.disabled = false; aiBtn.textContent = '🤖 Fit into Story'; return; }
-                                await showNpcPreviewAndAdd(adapted, rec.name, 'NPC Library', null, rec.portraitPath || '');
+                                await showNpcPreviewAndAdd(adapted, 'NPC Library', null, rec.portraitPath || '');
                             } catch (err) {
                                 toastr['error'](`Adaptation failed: ${String(err.message || err).substring(0, 100)}`, 'NPC Library');
                             } finally {

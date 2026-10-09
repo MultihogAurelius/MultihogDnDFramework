@@ -71,20 +71,6 @@
       "scope": "global"
     },
     {
-      "id": "custom-field-ai",
-      "feature": "AI custom field creator",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_tracker_add_custom_field_ai",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(settings, 'You are a JSON configuration generator. Return ONLY valid JSON.', aiPrompt, null, { callerId: 'custom-field-ai', scope: 'global' })",
-      "promptType": "custom-field-json",
-      "streaming": "off",
-      "structuredOutput": "prompt-json",
-      "cancellation": "none",
-      "connectionSettings": "tracker-settings",
-      "scope": "global"
-    },
-    {
       "id": "portrait-character",
       "feature": "Portrait prompt (character)",
       "sourceFile": "public/scripts/extensions/multihog/portraits.js",

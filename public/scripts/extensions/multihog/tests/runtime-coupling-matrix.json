@@ -602,18 +602,6 @@
       "line": 3944
     },
     {
-      "id": "bridge-call:index-js:rpg-tracker-add-custom-field-ai:RENDERING_TAGS_LIBRARY:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rpg_tracker_add_custom_field_ai",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Application entry: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY.map(t => '- ' + t).join('\\n')}",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:index-js:rt-btn-tag-library:RENDERING_TAGS_LIBRARY:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/index.js",

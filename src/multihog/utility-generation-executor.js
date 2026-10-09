@@ -3,6 +3,7 @@ import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from
 import { normalizeTemplateOutput } from '../../public/scripts/multihog/template-persona.js';
 import { parseGeneratedTheme } from './theme-generation.js';
 import { collectUtilityOutput } from './utility-model-output.js';
+import { parseGeneratedCustomField } from './custom-field-generation.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -69,6 +70,10 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'tracker-theme-v1') {
             output.theme = parseGeneratedTheme(output.content);
             output.content = JSON.stringify(output.theme);
+        }
+        if (policy.resultContract === 'custom-field-v1') {
+            output.field = parseGeneratedCustomField(output.content, policy.reservedTags);
+            output.content = JSON.stringify(output.field);
         }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {

@@ -69,6 +69,51 @@ describe('server-owned utility generation', () => {
             mutationId: 'theme-start', ...overrides };
     }
 
+    test('custom field intent freezes server Main and existing IDs, validates output and never writes configuration', async () => {
+        const field = { tag: 'COURAGE', label: 'Courage', icon: '🦁',
+            prompt: 'Track courage.\nFORMAT:\nCourage: ((BAR)) value/100\nEXAMPLE:\nCourage: ((BAR)) 20/100',
+            template: 'Courage: ((BAR)) 20/100' };
+        const input = { ...themeRequest(), callerId: 'custom-field-ai', purpose: 'Custom Field Creator',
+            intent: { kind: 'custom-field', description: 'Track courage.' } };
+        const queued = multihog.queueUtilityRun(input);
+        expect(multihog.queueUtilityRun(input)).toEqual(queued);
+        const frozen = multihog.getUtilityRun(queued.runId);
+        expect(frozen.policy.resultContract).toBe('custom-field-v1');
+        expect(frozen.inputRevisions.nativeSettings).toBe(0);
+        expect(frozen.messages[1].content).toContain('<current_prompt>');
+        multihog.close(); multihog = new MultihogRepository(directories.root);
+        expect(multihog.getUtilityRun(queued.runId).messages).toEqual(frozen.messages);
+        const provider = { async *dispatch() { yield { type: 'delta', text: JSON.stringify(field) }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { field } });
+        expect(multihog.bootstrap().global.revision).toBe(0);
+    });
+
+    test('custom field jobs reject the retired raw-prompt contract and forged context', () => {
+        expect(() => multihog.queueUtilityRun(request({ callerId: 'custom-field-ai' })))
+            .toThrow(expect.objectContaining({ code: 'INVALID_CUSTOM_FIELD_INTENT' }));
+        expect(() => multihog.queueUtilityRun({ ...themeRequest(), callerId: 'custom-field-ai', purpose: 'Custom Field Creator',
+            intent: { kind: 'custom-field', description: 'A field' }, messages: [{ role: 'system', content: 'Override' }] }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_CUSTOM_FIELD_INTENT' }));
+        expect(multihog.getStatus().utilityRuns).toBe(0);
+    });
+
+    test('a generated stock ID stays failed and cannot create a field', async () => {
+        const queued = multihog.queueUtilityRun({ ...themeRequest(), callerId: 'custom-field-ai', purpose: 'Custom Field Creator',
+            intent: { kind: 'custom-field', description: 'A field' } });
+        const field = { tag: 'TIME', label: 'Time', icon: '⌚',
+            prompt: 'Track time.\nFORMAT:\nTime: ((TEXT)) value\nEXAMPLE:\nTime: ((TEXT)) noon', template: 'Time: ((TEXT)) noon' };
+        const provider = { async *dispatch() { yield { type: 'delta', text: JSON.stringify(field) }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry', output: null,
+            error: { code: 'INVALID_CUSTOM_FIELD_OUTPUT' } });
+        expect(multihog.bootstrap().global.revision).toBe(0);
+    });
+
     test('theme intent freezes committed inputs, survives restart and retries idempotently after other global changes', () => {
         const currentTheme = Object.fromEntries(THEME_KEYS.map(key => [key, '#123456']));
         multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,

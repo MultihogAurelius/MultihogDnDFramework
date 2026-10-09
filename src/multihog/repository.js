@@ -26,6 +26,7 @@ import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { buildThemeGenerationPayload, validateThemeIntent } from './theme-generation.js';
+import { buildCustomFieldGenerationPayload, validateCustomFieldIntent } from './custom-field-generation.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
@@ -954,16 +955,21 @@ export class MultihogRepository {
                 'INVALID_UTILITY_REQUEST', 400);
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        const fieldIntent = cleanCallerId === 'custom-field-ai';
         if (intent !== undefined) {
-            validateThemeIntent(intent);
-            if (scope !== GLOBAL_SCOPE || cleanCallerId !== 'theme-wizard' || cleanPurpose !== 'Theme Wizard'
+            if (fieldIntent) validateCustomFieldIntent(intent);
+            else validateThemeIntent(intent);
+            if (scope !== GLOBAL_SCOPE || (!fieldIntent && cleanCallerId !== 'theme-wizard')
+                || cleanPurpose !== (fieldIntent ? 'Custom Field Creator' : 'Theme Wizard')
                 || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
                 || messages !== undefined || !Array.isArray(tools) || tools.length
                 || !policy || typeof policy !== 'object' || Array.isArray(policy) || Object.keys(policy).length) {
-                throw new MultihogStateError('Theme jobs require an inspected global revision and server-owned prompt policy.', 'INVALID_THEME_INTENT', 400);
+                throw new MultihogStateError('Intent jobs require an inspected global revision and server-owned prompt policy.',
+                    fieldIntent ? 'INVALID_CUSTOM_FIELD_INTENT' : 'INVALID_THEME_INTENT', 400);
             }
         } else {
             if (cleanCallerId === 'theme-wizard') throw new MultihogStateError('Theme Wizard requires a server-owned intent.', 'INVALID_THEME_INTENT', 400);
+            if (fieldIntent) throw new MultihogStateError('Custom Field Creator requires a server-owned intent.', 'INVALID_CUSTOM_FIELD_INTENT', 400);
             validateUtilityPayload(messages, tools, policy);
         }
         const now = Date.now();
@@ -1004,7 +1010,13 @@ export class MultihogRepository {
                     inputRevisions.globalConfig = globalRevision;
                     if (intent !== undefined) {
                         if (globalRevision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, globalRevision);
-                        payload = buildThemeGenerationPayload(intent, this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value);
+                        const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+                        if (fieldIntent) {
+                            const sources = loadPromptSources({ userRoot: this.userRoot, database: this.database,
+                                components: { [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: global } });
+                            inputRevisions.nativeSettings = sources.nativeSettingsRevision;
+                            payload = buildCustomFieldGenerationPayload(intent, global.value, sources.managedMain ?? sources.promptManager.main);
+                        } else payload = buildThemeGenerationPayload(intent, global.value);
                         validateUtilityPayload(payload.messages, payload.tools, payload.policy);
                     }
                 }

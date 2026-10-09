@@ -67,6 +67,7 @@ import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerTheme
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
     commitGlobalValues,
+    readStateComponent,
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
@@ -86,6 +87,8 @@ import { createServerRunSync } from './src/features/generation/server-run-sync.j
 import { broadcastStateTrackerStep } from './src/ui/panel/agent-terminal.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
+import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
+import { renderCustomFieldPreview } from './renderer.js';
 import {
     getDungeonMapHistoryEntry,
 } from './src/state/dungeon-map-history.js';
@@ -5353,9 +5356,10 @@ export const multihogReady = (async function init() {
 
         // ── AI Custom Field Creator ──
         $('#rpg_tracker_add_custom_field_ai').on('click', async function () {
-            const { Popup, POPUP_TYPE } = SillyTavern.getContext();
-            const settings = getSettings();
-            if (!settings.customFields) settings.customFields = [];
+            const { Popup } = SillyTavern.getContext();
+            const view = readStateComponent('global-config', { fields: [
+                'customFields', 'connectionSource', 'connectionProfileId', 'completionPresetId', 'maxTokens',
+            ] });
 
             const inputContent = `
                     <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box;">
@@ -5370,14 +5374,13 @@ export const multihogReady = (async function init() {
                 `;
 
             let description = '';
-            setTimeout(() => {
-                const textarea = document.getElementById('rt_ai_field_desc');
-                if (textarea) {
-                    textarea.addEventListener('input', () => { description = textarea.value.trim(); });
-                }
-            }, 100);
-
-            const inputResult = await Popup.show.confirm('Describe Your Custom Field', inputContent, { okButton: 'Generate', cancelButton: 'Cancel' });
+            const inputResult = await Popup.show.confirm('Describe Your Custom Field', inputContent, {
+                okButton: 'Generate', cancelButton: 'Cancel',
+                onClosing: popup => {
+                    description = popup.content.querySelector('#rt_ai_field_desc')?.value?.trim() || '';
+                    return true;
+                },
+            });
             if (!inputResult) return;
 
             if (!description) {
@@ -5385,90 +5388,9 @@ export const multihogReady = (async function init() {
                 return;
             }
 
-            const existingTags = BLOCK_ORDER.concat((settings.customFields || []).map(f => f.tag.toUpperCase()));
-
-            let existingFieldsContext = "";
-            BLOCK_ORDER.forEach(tag => {
-                if (tag === 'QUESTS' && settings.syspromptModules?.quests === false) return;
-                if (!settings.modules || settings.modules[tag] !== false) {
-                    const modLower = tag === 'TIME' ? resolveTimePromptKey(settings) : tag.toLowerCase();
-                    const promptContent = (settings.stockPrompts && settings.stockPrompts[modLower])
-                        ? settings.stockPrompts[modLower]
-                        : DEFAULT_STOCK_PROMPTS[modLower] || '';
-                    existingFieldsContext += `[${tag}] (Stock Module)\nPrompt: ${promptContent}\n\n`;
-                }
-            });
-            if (settings.customFields) {
-                settings.customFields.forEach(f => {
-                    if (f.enabled) {
-                        existingFieldsContext += `[${f.tag}] (Custom Field: ${f.label})\nPrompt: ${f.prompt}\nTemplate: ${f.template}\n\n`;
-                    }
-                });
-            }
-
-            const aiPrompt = `You are a configuration generator for a game state tracker extension.
-
-The user's current system prompt is provided below for reference. If the user's requested tracking field relates to an existing mechanic in this system prompt, base your instructions off that system. If it doesn't, proceed as usual:
-<current_prompt>
-${getMainPromptText() || settings.systemPromptTemplate || ''}
-</current_prompt>
-
-Here are ALL the user's currently enabled tracking fields (both stock and custom), including their exact instructions and formatting. Use these for inspiration on depth and style. Ensure your new field complements them without duplicating functionality. DO NOT use any of these existing Field IDs for your new field:
-<existing_fields>
-${existingFieldsContext.trim()}
-</existing_fields>
-
-The user wants to create a new custom tracking field. Their description:
-"${description}"
-
-Available rendering tags (MUST use at least one in the template). Tags can be placed inline (e.g., 'Health: ((BAR)) 50/100'). Pill tags optionally support parenthesis text for descriptions (e.g. 'Status: ((PILLS)) Sleeping (Unconscious)'). Any tag can use a named-color suffix (e.g. 'Status: ((PILLPINK)) Smitten' or 'Health: ((BARRED)) 50/100') or an inline override (e.g. 'Status: ((PILLS - #E5FFCC)) Sleeping'). Use custom colors only when the field benefits from them:
-${RENDERING_TAGS_LIBRARY.map(t => '- ' + t).join('\n')}
-
-Return ONLY a valid JSON object with these fields:
-{
-  "tag": "UPPERCASE_FIELD_ID",
-  "label": "Human Readable Label",
-  "icon": "single emoji",
-  "prompt": "Instruction text telling the AI model what to track and exactly how to format it. MUST include a newline, then a literal 'FORMAT:' section, then a newline, then an 'EXAMPLE:' section.",
-  "template": "Example output showing rendering markers. MUST use at least one ((MARKER)) tag. Show realistic example data."
-}
-
-RULES:
-- 'tag' (the field ID) must be UPPERCASE, no spaces, use underscores
-- 'tag' (the field ID) must NOT conflict with any of the field tags listed in <existing_fields>
-- NEVER use asterisks (*) anywhere. Do not use them in the tag, prompt, template, or anywhere else. The * symbol is completely BANNED as it breaks rendering. Use ((HIGHLIGHT)) instead if you need emphasis.
-- For comma-separated lists of pills (like ((PILLS)) or ((PILLRED))), place the tag ONLY at the very beginning of the list/line (e.g., 'Status: ((PILLS)) Sleeping, Poisoned'). NEVER repeat the tag on every item in the list (e.g., NEVER write '((PILLS)) Sleeping, ((PILLS)) Poisoned').
-- You are ENCOURAGED to use any of the available rendering tags, even if they are used by other fields
-- icon must be a single emoji
-- prompt should start with 1-3 sentences of clear and specific instructions
-- prompt MUST include a newline, then 'FORMAT:', then the required layout with rendering markers
-- prompt MUST include a newline, then 'EXAMPLE:', then a realistic made up example of how it should look
-- The AI during gameplay only sees 'prompt', it does NOT see 'template'
-- template MUST use rendering tags — this is just the UI preview for the user. It should match the EXAMPLE you provided in the prompt.
-- Return ONLY the JSON. No explanation, no markdown fences.`;
-
             toastr['info']('Generating custom field with AI...', 'AI Field Creator', { timeOut: 3000 });
             try {
-                const result = await sendStateRequest(settings, 'You are a JSON configuration generator. Return ONLY valid JSON.', aiPrompt, null, { callerId: 'custom-field-ai', scope: 'global' });
-                if (!result) throw new Error('No response from AI');
-
-                // Extract JSON from the response (handle markdown fences)
-                let jsonStr = result.trim();
-                const fenceMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)```/);
-                if (fenceMatch) jsonStr = fenceMatch[1].trim();
-
-                const parsed = JSON.parse(jsonStr);
-                if (!parsed.tag || !parsed.label || !parsed.icon || !parsed.prompt || !parsed.template) {
-                    throw new Error('AI returned incomplete field config');
-                }
-
-                // Validate tag doesn't conflict
-                const normalTag = parsed.tag.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
-                if (existingTags.includes(normalTag)) {
-                    parsed.tag = normalTag + '_' + Date.now().toString(36).slice(-3).toUpperCase();
-                } else {
-                    parsed.tag = normalTag;
-                }
+                const parsed = await generateCustomField({ description, view });
 
                 // Show preview for approval
                 const previewContent = `
@@ -5487,47 +5409,19 @@ RULES:
                         </div>
                     `;
 
-                setTimeout(() => {
-                    const renderView = document.getElementById('rt_ai_cfe_preview_view');
-                    if (!renderView) return;
-
-                    const previewTag = parsed.tag;
-                    const fakeMemo = `[${previewTag}]\n${parsed.template}\n[/${previewTag}]`;
-                    const ghostField = {
-                        tag: previewTag,
-                        label: parsed.label,
-                        icon: parsed.icon,
-                        template: parsed.template,
-                        prompt: '',
-                        enabled: true
-                    };
-                    const savedCustomFields = settings.customFields;
-                    settings.customFields = [...savedCustomFields, ghostField];
-                    try {
-                        // We use an empty object for pagination state since this is just a quick preview
-                        renderView.innerHTML = renderMemoAsCards(fakeMemo, previewTag, {});
-                        bindRenderedCardEvents(renderView, fakeMemo, true, null);
-                    } finally {
-                        settings.customFields = savedCustomFields;
-                    }
-                }, 150);
-
-                const approved = await Popup.show.confirm('Accept Custom Field?', previewContent);
+                const approved = await Popup.show.confirm('Accept Custom Field?', previewContent, {
+                    onOpen: popup => {
+                        const renderView = popup.content.querySelector('#rt_ai_cfe_preview_view');
+                        if (renderView) renderView.innerHTML = renderCustomFieldPreview(parsed);
+                    },
+                });
                 if (!approved) {
                     toastr['info']('Custom field creation cancelled.', 'AI Field Creator');
                     return;
                 }
 
-                settings.customFields.push({
-                    tag: parsed.tag,
-                    label: parsed.label,
-                    icon: parsed.icon,
-                    prompt: parsed.prompt,
-                    template: parsed.template,
-                    enabled: true,
-                    scope: 'chat'
-                });
-                await commitUiFields(['customFields']);
+                await commitGlobalValues({ customFields: [...(view.value.customFields || []),
+                    { ...parsed, enabled: true, scope: 'chat' }] }, { expectedRevision: view.revision });
                 refreshOrderList();
                 toastr['success'](`Custom field "${parsed.label}" created!`, 'AI Field Creator');
             } catch (err) {

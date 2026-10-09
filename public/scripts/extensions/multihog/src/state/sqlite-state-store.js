@@ -750,7 +750,15 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
 
 /** One acknowledged server transaction owns the reviewed catalog bundle and its campaign activation. */
 export async function approveGameSystemValues(draft, { context, existingSystemId = null, mutationId = crypto.randomUUID() } = {}) {
-    const captured = clone(draft), chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
+    return writeGameSystemIntent('/api/multihog/game-systems/approve', { draft: clone(draft), existingSystemId }, context, mutationId);
+}
+
+export async function manageGameSystemValues(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/game-systems/commit', { operation: clone(operation) }, context, mutationId);
+}
+
+async function writeGameSystemIntent(route, intent, context, mutationId) {
+    const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
     const assertCurrent = () => {
         if (!context || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
             || globalRevision !== context.globalView.revision
@@ -762,9 +770,9 @@ export async function approveGameSystemValues(draft, { context, existingSystemId
     const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.then(() => {
         assertCurrent();
-        return postOperations('/api/multihog/game-systems/approve', [], 0, { draft: captured, chatId,
+        return postOperations(route, [], 0, { ...intent, chatId,
             expectedChatRevision: context.chat?.revision, expectedGlobalRevision: context.globalView.revision,
-            expectedCampaignRevision: context.campaignView?.revision, existingSystemId }, mutationId);
+            expectedCampaignRevision: context.campaignView?.revision }, mutationId);
     });
     globalQueue = queued;
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);

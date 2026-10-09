@@ -22,10 +22,10 @@ import { escapeHtml } from './memo-processor.js';
 import { renderMemoAsCards } from './renderer.js';
 import { refreshOrderList } from './ui-editors.js';
 import { getSortableDelay } from '../../utils.js';
-import { getMainPromptText } from '../../multihog/main-prompt-slot.js';
 import { POPUP_RESULT } from '../../popup.js';
 import { openManageGameCartridges } from './game-cartridges.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced, flushStateSaves, approveGameSystemValues } from './src/state/sqlite-state-store.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced, flushStateSaves, approveGameSystemValues, manageGameSystemValues, readStateComponent } from './src/state/sqlite-state-store.js';
+import { resolvePromptSettings } from '../../multihog/managed-main.js';
 import {
     refreshRenderedView,
     autoApplySysprompt,
@@ -1653,14 +1653,30 @@ export async function importGameSystem() {
  */
 export async function setGameSystemEnabled(gs, enabled, options = {}) {
     const { deferPersistence = false } = options;
-    const settings = getSettings();
-    setChatSetupItemEnabled(settings, 'gameSystem', gs, enabled);
-    if (deferPersistence) return;
-    const saved = await persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system');
-    if (!saved) return;
+    // Control Room's unsaved draft is retired in its separate editor cutover.
+    if (deferPersistence) return setChatSetupItemEnabled(getSettings(), 'gameSystem', gs, enabled);
+    const saved = await commitGameSystemAction({ type: 'enabled', systemId: gs.id, enabled }, options);
+    if (!saved) return false;
     refreshOrderList();
     refreshRenderedView();
     await autoApplySysprompt(true);
+    return true;
+}
+
+async function commitGameSystemAction(operation, { context, signal = getChatViewSignal() } = {}) {
+    try {
+        assertWizardView(signal);
+        if (!context) {
+            await flushStateSaves(); assertWizardView(signal);
+            context = captureUtilityEditorContext({ globalFields: [] });
+        }
+        assertUtilityEditorContext(context);
+        const result = await manageGameSystemValues(operation, { context });
+        return !signal.aborted && !result.detached;
+    } catch (error) {
+        reportGameSystemSaveError('Game system', error);
+        return false;
+    }
 }
 
 /**
@@ -1670,7 +1686,15 @@ export async function setGameSystemEnabled(gs, enabled, options = {}) {
  */
 export async function deleteGameSystemWithConfirm(gs, options = {}) {
     const { deferPersistence = false } = options;
+    const signal = options.signal || getChatViewSignal();
     if (!confirm(`Delete the Game System "${gs.name}"? This removes both its GM section and tracker module. This cannot be undone.`)) return false;
+    if (!deferPersistence) {
+        const saved = await commitGameSystemAction({ type: 'delete', systemId: gs.id }, { ...options, signal });
+        if (!saved) return false;
+        refreshOrderList(); refreshRenderedView(); await autoApplySysprompt(true);
+        toastr['info'](`Game System "${gs.name}" deleted.`, 'Game Systems');
+        return true;
+    }
     const settings = getSettings();
     removeChatSetupCatalogEntries(settings, {
         customFieldTags: gs.customFieldTag ? [gs.customFieldTag] : [],
@@ -1688,43 +1712,47 @@ export async function deleteGameSystemWithConfirm(gs, options = {}) {
         if (settings.blockOrder) settings.blockOrder = settings.blockOrder.filter(t => t.toUpperCase() !== gs.customFieldTag);
     }
     settings.gameSystems = (settings.gameSystems || []).filter(g => g.id !== gs.id);
-    if (deferPersistence) return true;
-    const saved = await persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system');
-    if (!saved) return false;
-    refreshOrderList();
-    refreshRenderedView();
-    await autoApplySysprompt(true);
-    toastr['info'](`Game System "${gs.name}" deleted.`, 'Game Systems');
     return true;
 }
 
 export async function openManageGameSystems() {
     const { Popup } = SillyTavern.getContext();
-    const settings = getSettings();
-    if (!settings.gameSystems) settings.gameSystems = [];
+    const signal = getChatViewSignal();
+    await flushStateSaves(); assertWizardView(signal);
+    let reviewContext, settings;
+    const readReview = () => {
+        assertWizardView(signal);
+        reviewContext = captureUtilityEditorContext({ globalFields: [] });
+        settings = resolvePromptSettings({
+            ...readStateComponent('global-config', { fields: ['customSyspromptLibrary', 'customFields', 'gameSystems',
+                'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'chatSetupLinkEnabled'] }).value,
+            ...(reviewContext.chat ? readStateComponent('campaign-config', { fields: ['setup', 'blockOrder', 'syspromptSectionOrder'] }).value : {}),
+        });
+    };
+    readReview();
 
     const generateListHtml = () => {
         if (settings.gameSystems.length === 0) {
             return `<div style="text-align:center; padding:30px; opacity:0.5; font-style:italic;">No Game Systems yet. Use the Wizard to create one.</div>`;
         }
-        return '<div style="display:flex; flex-direction:column; gap:8px;">' + settings.gameSystems.map((gs, index) => `
-            <div class="rt-gs-item" data-index="${index}" style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; border:1px solid rgba(255,255,255,0.1); border-radius:6px; background:rgba(0,0,0,0.2); padding:10px;">
+        return '<div style="display:flex; flex-direction:column; gap:8px;">' + settings.gameSystems.map(gs => `
+            <div class="rt-gs-item" data-system-id="${escapeHtml(gs.id)}" style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; border:1px solid rgba(255,255,255,0.1); border-radius:6px; background:rgba(0,0,0,0.2); padding:10px;">
                 <div style="font-size:18px; width:26px; text-align:center;">${escapeHtml(gs.icon || '✨')}</div>
                 <div style="flex:1; min-width:0;">
                     <div style="font-weight:bold; font-size:13px;">${escapeHtml(gs.name)}</div>
                     <div style="font-size:10px; opacity:0.6; text-transform:uppercase; letter-spacing:0.5px;">${badgeForSystem(gs)}</div>
                 </div>
-                <select class="rt-gs-scope text_pole" data-index="${index}" title="Global shares this bundle's enabled state across every chat. Chat-bound remembers activation separately for each chat." style="width:auto; max-width:105px; height:26px; font-size:9px; padding:1px 4px;">
+                <select class="rt-gs-scope text_pole" data-system-id="${escapeHtml(gs.id)}" title="Global shares this bundle's enabled state across every chat. Chat-bound remembers activation separately for each chat." style="width:auto; max-width:105px; height:26px; font-size:9px; padding:1px 4px;">
                     <option value="chat" ${getChatSetupItemScope(settings, 'gameSystem', gs) === 'chat' ? 'selected' : ''}>CHAT-BOUND</option>
                     <option value="global" ${getChatSetupItemScope(settings, 'gameSystem', gs) === 'global' ? 'selected' : ''}>GLOBAL</option>
                 </select>
                 <label class="checkbox_label" style="margin:0; font-size:11px;">
-                    <input type="checkbox" class="rt-gs-toggle" data-index="${index}" ${gs.enabled ? 'checked' : ''}>
+                    <input type="checkbox" class="rt-gs-toggle" data-system-id="${escapeHtml(gs.id)}" ${gs.enabled ? 'checked' : ''}>
                     <span>Enable</span>
                 </label>
-                <button class="rt-gs-edit" data-index="${index}" style="background:none; border:none; color:#88bbff; cursor:pointer; padding:4px;" title="Edit"><i class="fa-solid fa-pen-to-square"></i></button>
-                <button class="rt-gs-export" data-index="${index}" style="background:none; border:none; color:#aaddff; cursor:pointer; padding:4px;" title="Export"><i class="fa-solid fa-file-export"></i></button>
-                <button class="rt-gs-delete" data-index="${index}" style="background:none; border:none; color:#ff5555; cursor:pointer; padding:4px;" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
+                <button class="rt-gs-edit" data-system-id="${escapeHtml(gs.id)}" style="background:none; border:none; color:#88bbff; cursor:pointer; padding:4px;" title="Edit"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button class="rt-gs-export" data-system-id="${escapeHtml(gs.id)}" style="background:none; border:none; color:#aaddff; cursor:pointer; padding:4px;" title="Export"><i class="fa-solid fa-file-export"></i></button>
+                <button class="rt-gs-delete" data-system-id="${escapeHtml(gs.id)}" style="background:none; border:none; color:#ff5555; cursor:pointer; padding:4px;" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
             </div>
         `).join('') + '</div>';
     };
@@ -1743,77 +1771,59 @@ export async function openManageGameSystems() {
         </div>
     `;
 
-    setTimeout(() => {
-        const container = document.getElementById('rt-gs-manage-container');
-        if (!container) return;
+    const popupContent = document.createElement('div');
+    popupContent.innerHTML = `<h3>🧩 Manage Game Systems</h3>${html}`;
+    const container = popupContent.querySelector('#rt-gs-manage-container');
+    {
 
         const bindEvents = () => {
-            const wrap = document.getElementById('rt-gs-manage-list-wrap');
+            const wrap = container.querySelector('#rt-gs-manage-list-wrap');
             if (!wrap) return;
 
-            wrap.querySelectorAll('.rt-gs-toggle').forEach(el => {
-                el.addEventListener('change', async (e) => {
-                    const idx = parseInt(e.target.dataset.index);
-                    const gs = settings.gameSystems[idx];
-                    await setGameSystemEnabled(gs, e.target.checked);
+            const reviewedSystem = element => {
+                assertWizardView(signal); assertUtilityEditorContext(reviewContext);
+                const system = settings.gameSystems.find(item => item.id === element.dataset.systemId);
+                if (!system) throw new Error('This Game System no longer exists. Reopen the manager.');
+                return system;
+            };
+            const refresh = () => {
+                if (signal.aborted) return;
+                readReview();
+                wrap.innerHTML = generateListHtml(); bindEvents();
+            };
+            const handle = (selector, event, action) => wrap.querySelectorAll(selector).forEach(element => {
+                element.addEventListener(event, async e => {
+                    const target = e.currentTarget;
+                    target.disabled = true;
+                    try {
+                        const system = reviewedSystem(target);
+                        await action(system, target);
+                        refresh();
+                    } catch (error) { reportGameSystemSaveError('Game system', error); }
+                    finally { target.disabled = false; }
                 });
             });
-
-            wrap.querySelectorAll('.rt-gs-scope').forEach(el => {
-                el.addEventListener('change', async (e) => {
-                    const idx = parseInt(e.target.dataset.index);
-                    const gs = settings.gameSystems[idx];
-                    setChatSetupItemScope(settings, 'gameSystem', gs, e.target.value);
-                    const saved = await persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system scope');
-                    if (!saved) return;
-                    refreshOrderList();
-                    const w = document.getElementById('rt-gs-manage-list-wrap');
-                    if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-                });
-            });
-
-            wrap.querySelectorAll('.rt-gs-edit').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const idx = parseInt(e.currentTarget.dataset.index);
-                    const gs = settings.gameSystems[idx];
-                    await openGameSystemWizard(gs);
-                    const w = document.getElementById('rt-gs-manage-list-wrap');
-                    if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-                });
-            });
-
-            wrap.querySelectorAll('.rt-gs-export').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const idx = parseInt(e.currentTarget.dataset.index);
-                    const gs = settings.gameSystems[idx];
-                    await showExportPopup(exportGameSystemToText(gs));
-                });
-            });
-
-            wrap.querySelectorAll('.rt-gs-delete').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const idx = parseInt(e.currentTarget.dataset.index);
-                    const gs = settings.gameSystems[idx];
-                    const deleted = await deleteGameSystemWithConfirm(gs);
-                    if (!deleted) return;
-                    const w = document.getElementById('rt-gs-manage-list-wrap');
-                    if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-                });
-            });
+            handle('.rt-gs-toggle', 'change', (system, target) =>
+                setGameSystemEnabled(system, target.checked, { context: reviewContext, signal }));
+            handle('.rt-gs-scope', 'change', (system, target) =>
+                commitGameSystemAction({ type: 'scope', systemId: system.id, scope: target.value }, { context: reviewContext, signal }));
+            handle('.rt-gs-edit', 'click', system => openGameSystemWizard(system));
+            handle('.rt-gs-export', 'click', system => showExportPopup(exportGameSystemToText(system)));
+            handle('.rt-gs-delete', 'click', system => deleteGameSystemWithConfirm(system, { context: reviewContext, signal }));
         };
         bindEvents();
-
-        const importBtn = document.getElementById('rt_gs_btn_import');
-        if (importBtn) {
-            importBtn.addEventListener('click', async () => {
+        container.querySelector('#rt_gs_btn_import')?.addEventListener('click', async () => {
+            try {
+                assertWizardView(signal); assertUtilityEditorContext(reviewContext);
                 await importGameSystem();
-                const w = document.getElementById('rt-gs-manage-list-wrap');
-                if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-            });
-        }
-    }, 100);
-
-    await Popup.show.confirm('🧩 Manage Game Systems', html, { okButton: 'Close', cancelButton: false, ...GS_POPUP_LARGE });
+                if (signal.aborted) return;
+                readReview();
+                const wrap = container.querySelector('#rt-gs-manage-list-wrap');
+                if (wrap) { wrap.innerHTML = generateListHtml(); bindEvents(); }
+            } catch (error) { reportGameSystemSaveError('Game system', error); }
+        });
+    }
+    await Popup.show.confirm(null, popupContent, { okButton: 'Close', cancelButton: false, ...GS_POPUP_LARGE });
 }
 
 // ─────────────────────────────────────────────────────────────────────────

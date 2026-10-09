@@ -188,4 +188,94 @@ describe('server-owned Game Systems Wizard', () => {
         expect(setup.gameSystemStates[created.systemId]).toBe(true);
         expect(setup.syspromptStates?.[snippetId]).toBeUndefined();
     });
+
+    function manage(systemId, operation, overrides = {}) {
+        const { draft, ...contract } = approval();
+        return { ...contract, operation: { systemId, ...operation }, mutationId: `manage-${operation.type}`, ...overrides };
+    }
+    test('bundle activation and scope atomically update both linked halves without changing identity', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const { systemId } = repository.approveGameSystem(approval());
+        const input = manage(systemId, { type: 'enabled', enabled: false });
+        const result = repository.manageGameSystem(input);
+        expect(repository.manageGameSystem(input)).toEqual(result);
+        let global = repository.getComponent('global', 'current', 'global-config').value;
+        expect(global.gameSystems.find(item => item.id === systemId).enabled).toBe(false);
+        expect(global.customFields.find(item => item.tag === 'REPUTATION').enabled).toBe(false);
+        expect(global.customSyspromptLibrary.find(item => item.tag === 'reputation').enabled).toBe(false);
+        repository.manageGameSystem(manage(systemId, { type: 'scope', scope: 'global' }));
+        global = repository.getComponent('global', 'current', 'global-config').value;
+        expect(global.gameSystemDatabase.find(item => item.id === systemId)).toMatchObject({ scope: 'global', globalEnabled: false });
+        expect(global.trackerModuleDatabase.find(item => item.tag === 'REPUTATION')).toMatchObject({ scope: 'global', globalEnabled: false });
+        repository.manageGameSystem(manage(systemId, { type: 'enabled', enabled: true }, { chatId: '', mutationId: 'enable-global' }));
+        expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase[0].globalEnabled).toBe(true);
+        expect(() => repository.manageGameSystem(manage(systemId, { type: 'scope', scope: 'chat' }, { chatId: '', mutationId: 'scope-without-chat' })))
+            .toThrow(expect.objectContaining({ code: 'GAME_SYSTEM_CAMPAIGN_REQUIRED' }));
+    });
+    test('deleting removes only linked definitions and references in every campaign, with atomic rollback and retry', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const { systemId } = repository.approveGameSystem(approval());
+        const global = repository.getComponent('global', 'current', 'global-config').value;
+        const system = global.gameSystemDatabase.find(item => item.id === systemId);
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other' });
+        const setup = { version: 4, gameSystemStates: { [systemId]: true, unrelated: true },
+            customFieldStates: { REPUTATION: true, OTHER: false }, syspromptSnippetStates: { [system.syspromptLibraryId]: true, another: false } };
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'other-config', operations: [{ type: 'set', path: 'setup', value: setup },
+                { type: 'set', path: 'blockOrder', value: ['CHARACTER', 'REPUTATION', 'OTHER'] },
+                { type: 'set', path: 'syspromptSectionOrder', value: [`lib:${system.syspromptLibraryId}`, 'base:world'] }] });
+        const input = manage(systemId, { type: 'delete' });
+        repository.testHooks = { beforeCommit() { throw new Error('Deletion crash'); } };
+        expect(() => repository.manageGameSystem(input)).toThrow('Deletion crash'); repository.testHooks = {};
+        expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value.setup).toEqual(setup);
+        const deleted = repository.manageGameSystem(input);
+        expect(deleted.affectedCampaigns).toEqual([{ chatId: other.chatId, revision: 2 }]);
+        expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toEqual([]);
+        const value = repository.getComponent('campaign', other.chatId, 'campaign-config').value;
+        expect(value.setup).toEqual({ version: 4, gameSystemStates: { unrelated: true }, customFieldStates: { OTHER: false }, syspromptSnippetStates: { another: false } });
+        expect(value.blockOrder).toEqual(['CHARACTER', 'OTHER']);
+        expect(value.syspromptSectionOrder).toEqual(['base:world']);
+        expect(repository.manageGameSystem(input)).toEqual(deleted);
+    });
+    test('malformed actions, stale management reviews and missing IDs cannot write', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const { systemId } = repository.approveGameSystem(approval());
+        for (const operation of [{ type: 'enabled', enabled: 'false' }, { type: 'scope', scope: 'anything' },
+            { type: 'delete', enabled: true }, { type: 'replace', value: {} }]) {
+            expect(() => repository.manageGameSystem(manage(systemId, operation))).toThrow(expect.objectContaining({ code: 'INVALID_GAME_SYSTEM_ACTION' }));
+        }
+        expect(() => repository.manageGameSystem(manage(systemId, { type: 'delete' }, { expectedCampaignRevision: 99 })))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => repository.manageGameSystem(manage('missing', { type: 'delete' })))
+            .toThrow(expect.objectContaining({ code: 'GAME_SYSTEM_TARGET_NOT_FOUND' }));
+        expect(() => repository.approveGameSystem({ ...approval(), operation: { type: 'delete', systemId } }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_GAME_SYSTEM_DRAFT' }));
+        expect(() => repository.manageGameSystem({ ...manage(systemId, { type: 'delete' }), draft: approvedDraft() }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_GAME_SYSTEM_ACTION' }));
+        expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toHaveLength(1);
+    });
+    test('another affected campaign with queued jobs blocks the entire deletion', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const { systemId } = repository.approveGameSystem(approval());
+        const other = chats.createChat({ kind: 'character', ownerKey: 'busy', name: 'Busy', mutationId: 'busy' });
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'busy-setup', operations: [{ type: 'set', path: 'setup', value: { version: 4, gameSystemStates: { [systemId]: true } } }] });
+        chats.queueGeneration({ chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken,
+            mutationId: 'busy-turn', profileId: profile.id, userMessage: { is_user: true, mes: 'Waiting turn.' } });
+        const before = repository.getComponent('global', 'current', 'global-config');
+        expect(() => repository.manageGameSystem(manage(systemId, { type: 'delete' })))
+            .toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
+        expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
+        expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value.setup.gameSystemStates[systemId]).toBe(true);
+    });
+    test('editing a global disabled bundle updates shared activation when explicitly applied', () => {
+        const created = repository.approveGameSystem(approval(approvedDraft({ saveMode: 'disabled' }), { chatId: '', mutationId: 'global-create' }));
+        repository.approveGameSystem(approval(approvedDraft({ saveMode: 'apply' }), {
+            chatId: '', existingSystemId: created.systemId, mutationId: 'global-edit',
+        }));
+        const value = repository.getComponent('global', 'current', 'global-config').value;
+        expect(value.gameSystemDatabase.find(item => item.id === created.systemId).globalEnabled).toBe(true);
+        expect(value.trackerModuleDatabase.find(item => item.tag === 'REPUTATION').globalEnabled).toBe(true);
+        expect(value.syspromptSnippetDatabase.find(item => item.tag === 'reputation').globalEnabled).toBe(true);
+    });
 });

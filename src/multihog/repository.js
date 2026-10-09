@@ -26,7 +26,7 @@ import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { validateUtilityIntentRequest } from './utility-intents.js';
-import { applyGameSystemDraft, validateGameSystemDraft } from './game-system-approval.js';
+import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { pruneVariantEffectData } from './effect-retention.js';
@@ -607,8 +607,22 @@ export class MultihogRepository {
             UNION SELECT memo_checksum FROM campaign_redo UNION SELECT map_checksum FROM campaign_redo WHERE map_checksum IS NOT NULL)`);
     }
 
-    approveGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, mutationId }) {
+    approveGameSystem(input) {
+        if (Object.hasOwn(input, 'operation')) throw new MultihogStateError('Approval accepts a reviewed draft, not a management operation.', 'INVALID_GAME_SYSTEM_DRAFT', 400);
+        const { draft } = input;
         validateGameSystemDraft(draft);
+        return this.#mutateGameSystem(input);
+    }
+
+    manageGameSystem(input) {
+        if (Object.hasOwn(input, 'draft') || Object.hasOwn(input, 'existingSystemId')) {
+            throw new MultihogStateError('Management accepts only a bounded target operation.', 'INVALID_GAME_SYSTEM_ACTION', 400);
+        }
+        validateGameSystemAction(input.operation);
+        return this.#mutateGameSystem(input);
+    }
+
+    #mutateGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, operation, mutationId }) {
         if (!mutationId || typeof chatId !== 'string' || (chatId && !/^[0-9a-f-]{36}$/i.test(chatId))
             || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
             || (chatId && (!Number.isSafeInteger(expectedCampaignRevision) || expectedCampaignRevision < 0
@@ -616,8 +630,8 @@ export class MultihogRepository {
             || (existingSystemId !== null && (typeof existingSystemId !== 'string' || !existingSystemId || existingSystemId.length > 160))) {
             throw new MultihogStateError('Reviewed revisions, immutable targets and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        return commitGenerationMutation(this, { mutationId, request: { action: 'game-system-approve', chatId, expectedChatRevision,
-            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft }, apply: () => {
+        return commitGenerationMutation(this, { mutationId, request: { action: operation ? 'game-system-manage' : 'game-system-approve', chatId, expectedChatRevision,
+            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft, operation }, apply: () => {
             const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
             if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
             const campaign = chatId ? this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) : null;
@@ -630,7 +644,8 @@ export class MultihogRepository {
             }
             const settings = resolvePromptSettings({ ...global.value, ...campaign?.value });
             const before = structuredClone(settings);
-            applyGameSystemDraft(settings, draft, existingSystemId, { scope: chatId ? 'chat' : 'global' });
+            const removed = operation ? applyGameSystemAction(settings, operation, { chatId }) : null;
+            if (!operation) applyGameSystemDraft(settings, draft, existingSystemId, { scope: chatId ? 'chat' : 'global' });
             const globalFields = ['customSyspromptLibrary', 'customFields', 'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase'];
             const campaignFields = ['setup', 'blockOrder', 'syspromptSectionOrder'];
             const writes = [{ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID, component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, current: global, fields: globalFields },
@@ -642,7 +657,24 @@ export class MultihogRepository {
                 revisions[write.component] = operations.length ? this.#applyComponentWrite({ ...write, expectedRevision: write.current.revision,
                     mutationId, operations }, now).revision : write.current.revision;
             }
-            return { ok: true, chatId, revisions, systemId: existingSystemId || settings.gameSystems.find(item => !before.gameSystems.some(prior => prior.id === item.id))?.id };
+            const affectedCampaigns = [];
+            if (removed) {
+                const rows = this.database.prepare("SELECT scope_id FROM multihog_components WHERE scope_type = 'campaign' AND component_name = 'campaign-config' AND scope_id <> ?").all(chatId);
+                for (const row of rows) {
+                    const current = this.getComponent(CAMPAIGN_SCOPE, row.scope_id, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+                    const value = structuredClone(current.value);
+                    removeGameSystemReferences(value, removed);
+                    const operations = campaignFields.filter(field => JSON.stringify(current.value[field]) !== JSON.stringify(value[field]))
+                        .map(path => ({ type: 'set', path, value: value[path] }));
+                    if (!operations.length) continue;
+                    this.#assertCampaignIdle(row.scope_id);
+                    const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: row.scope_id,
+                        component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, expectedRevision: current.revision, mutationId, operations }, now);
+                    affectedCampaigns.push({ chatId: row.scope_id, revision: result.revision });
+                }
+            }
+            return { ok: true, chatId, revisions, affectedCampaigns, systemId: operation?.systemId || existingSystemId
+                || settings.gameSystems.find(item => !before.gameSystems.some(prior => prior.id === item.id))?.id };
         } });
     }
 

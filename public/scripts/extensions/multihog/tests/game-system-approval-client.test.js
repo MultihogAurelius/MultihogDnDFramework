@@ -17,6 +17,11 @@ describe('atomic acknowledged Game System approval client', () => {
                 campaign = { revision: 3, value: { setup: { gameSystemStates: { 'acknowledged-system': true } } } };
                 return json({ ok: true, chatId: body.chatId, systemId: 'acknowledged-system', revisions: { 'global-config': 5, 'campaign-config': 3 } });
             }
+            if (url === '/api/multihog/game-systems/commit') {
+                posted.push(structuredClone(body));
+                campaign = { revision: 3, value: { setup: { gameSystemStates: { 'existing-system': false } } } };
+                return json({ ok: true, chatId: body.chatId, systemId: body.operation.systemId, revisions: { 'global-config': 4, 'campaign-config': 3 } });
+            }
             throw new Error(`Unexpected request: ${url}`);
         });
         store = await import('../src/state/sqlite-state-store.js');
@@ -64,5 +69,17 @@ describe('atomic acknowledged Game System approval client', () => {
         expect(await pending).toMatchObject({ detached: true, chatId: 'original' });
         expect(store.getRuntimeSettings().setup?.gameSystemStates || {}).toEqual({});
         expect(store.readStateComponent('campaign-config', { fields: [] }).scopeId).toBe('other');
+    });
+    it('management writes only the immutable target and action, never browser catalog snapshots', async () => {
+        const operation = { type: 'enabled', systemId: 'existing-system', enabled: false };
+        const pending = store.manageGameSystemValues(operation, { context: context(), mutationId: 'disable' });
+        operation.enabled = true;
+        await pending;
+        expect(posted).toHaveLength(1);
+        expect(posted[0]).toMatchObject({ operation: { type: 'enabled', systemId: 'existing-system', enabled: false },
+            expectedGlobalRevision: 4, expectedCampaignRevision: 2, expectedChatRevision: 8, mutationId: 'disable' });
+        expect(posted[0]).not.toHaveProperty('draft');
+        expect(posted[0]).not.toHaveProperty('gameSystems');
+        expect(store.getRuntimeSettings().setup.gameSystemStates['existing-system']).toBe(false);
     });
 });

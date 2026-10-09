@@ -100,6 +100,11 @@ router.post('/game-systems/approve', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/game-systems/commit', (request, response) => {
+    try { response.json(repositoryFor(request).manageGameSystem(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/global/commit', (request, response) => {
     try {
         response.json(repositoryFor(request).commitComponent({

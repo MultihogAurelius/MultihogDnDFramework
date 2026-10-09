@@ -210,6 +210,20 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(approved.body.systemId).toMatch(/^[0-9a-f-]{36}$/);
         expect((await send(input)).body).toEqual(approved.body);
         expect(multihog.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toHaveLength(1);
+        const manage = async body => {
+            const response = await fetch(url.replace('/api/generation', '/api/multihog/game-systems/commit'), {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json() };
+        };
+        const management = { chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedGlobalRevision: approved.body.revisions['global-config'], expectedCampaignRevision: approved.body.revisions['campaign-config'],
+            mutationId: 'http-disable', operation: { type: 'enabled', systemId: approved.body.systemId, enabled: false } };
+        expect((await manage({ ...management, expectedGlobalRevision: undefined })).status).toBe(428);
+        expect((await manage({ ...management, operation: { ...management.operation, enabled: 'false' } })).status).toBe(400);
+        const disabled = await manage(management);
+        expect(disabled.status).toBe(200);
+        expect((await manage(management)).body).toEqual(disabled.body);
         expect(captures).toEqual([]);
         expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
     });

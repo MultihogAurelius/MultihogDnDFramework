@@ -1,13 +1,67 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
 import { BLOCK_ORDER } from '../../public/scripts/extensions/multihog/constants.js';
-import { getChatSetupItemScope, removeChatSetupCatalogEntries, syncChatSetupCatalogs, captureChatSetupRecord } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
+import { getChatSetupItemScope, removeChatSetupCatalogEntries, syncChatSetupCatalogs, captureChatSetupRecord, setChatSetupItemEnabled, setChatSetupItemScope } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { normalizeGmContent } from '../../public/scripts/extensions/multihog/src/state/sysprompt-content.js';
 import { extractGameSystemWizardTemplate } from '../../public/scripts/extensions/multihog/src/features/game-system-wizard-preview.js';
 
 function uniqueTag(base, isTaken) {
     if (isTaken(base)) throw new MultihogStateError('That section/module tag already exists. Choose an unused tag before approving.', 'GAME_SYSTEM_TAG_CONFLICT', 400);
     return base;
+}
+
+export function validateGameSystemAction(operation) {
+    const keys = operation?.type === 'enabled' ? ['type', 'systemId', 'enabled']
+        : operation?.type === 'scope' ? ['type', 'systemId', 'scope'] : ['type', 'systemId'];
+    if (!operation || typeof operation !== 'object' || Array.isArray(operation)
+        || !['enabled', 'scope', 'delete'].includes(operation.type) || Object.keys(operation).some(key => !keys.includes(key))
+        || typeof operation.systemId !== 'string' || !operation.systemId || operation.systemId.length > 160
+        || (operation.type === 'enabled' && typeof operation.enabled !== 'boolean')
+        || (operation.type === 'scope' && !['chat', 'global'].includes(operation.scope))) {
+        throw new MultihogStateError('An immutable Game System ID and a bounded enabled, scope or delete operation are required.', 'INVALID_GAME_SYSTEM_ACTION', 400);
+    }
+}
+
+/** Remove references only; never rewrite another campaign's unrelated configuration. */
+export function removeGameSystemReferences(configuration, system) {
+    const setup = configuration.setup;
+    if (setup) {
+        delete setup.gameSystemStates?.[system.id];
+        if (system.syspromptLibraryId) delete setup.syspromptSnippetStates?.[system.syspromptLibraryId];
+        if (system.customFieldTag) delete setup.customFieldStates?.[system.customFieldTag];
+    }
+    if (Array.isArray(configuration.syspromptSectionOrder) && system.syspromptLibraryId) {
+        configuration.syspromptSectionOrder = configuration.syspromptSectionOrder.filter(key => key !== `lib:${system.syspromptLibraryId}`);
+    }
+    if (Array.isArray(configuration.blockOrder) && system.customFieldTag) {
+        configuration.blockOrder = configuration.blockOrder.filter(tag => String(tag).toUpperCase() !== system.customFieldTag);
+    }
+}
+
+export function applyGameSystemAction(settings, operation, { chatId = '' } = {}) {
+    validateGameSystemAction(operation);
+    const system = settings.gameSystems.find(item => item.id === operation.systemId);
+    if (!system) throw new MultihogStateError('The reviewed Game System no longer exists.', 'GAME_SYSTEM_TARGET_NOT_FOUND', 404);
+    if (!chatId && (getChatSetupItemScope(settings, 'gameSystem', system) !== 'global'
+        || (operation.type === 'scope' && operation.scope === 'chat'))) {
+        throw new MultihogStateError('A loaded campaign is required for a chat-bound Game System.', 'GAME_SYSTEM_CAMPAIGN_REQUIRED', 400);
+    }
+    if (operation.type === 'delete') {
+        removeChatSetupCatalogEntries(settings, { gameSystemIds: [system.id],
+            syspromptIds: system.syspromptLibraryId ? [system.syspromptLibraryId] : [],
+            customFieldTags: system.customFieldTag ? [system.customFieldTag] : [] });
+        settings.gameSystems = settings.gameSystems.filter(item => item.id !== system.id);
+        settings.customSyspromptLibrary = settings.customSyspromptLibrary.filter(item => item.id !== system.syspromptLibraryId);
+        settings.customFields = settings.customFields.filter(item => item.tag.toUpperCase() !== system.customFieldTag);
+        removeGameSystemReferences(settings, system);
+    } else if (operation.type === 'enabled') {
+        setChatSetupItemEnabled(settings, 'gameSystem', system, operation.enabled);
+    } else {
+        setChatSetupItemScope(settings, 'gameSystem', system, operation.scope);
+    }
+    syncChatSetupCatalogs(settings);
+    captureChatSetupRecord(settings);
+    return operation.type === 'delete' ? structuredClone(system) : null;
 }
 
 export function validateGameSystemDraft(draft) {
@@ -146,6 +200,8 @@ export function applyGameSystemDraft(settings, result, existingSystemId = null, 
         });
     }
 
+    const bundle = existing || settings.gameSystems.at(-1);
+    setChatSetupItemEnabled(settings, 'gameSystem', bundle, enabled);
     syncChatSetupCatalogs(settings);
     captureChatSetupRecord(settings);
     return settings;

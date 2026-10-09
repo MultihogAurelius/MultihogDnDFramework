@@ -72,4 +72,16 @@ Status: ((PILLS)) Adequate
         expect(full).toContain('rt-fullview-btn active');
         expect(full).not.toContain('rt-pagination');
     });
+
+    it('bundle manager reads acknowledged components and targets immutable IDs instead of array slots', () => {
+        const source = readFileSync(new URL('../game-systems.js', import.meta.url), 'utf8');
+        const manager = source.slice(source.indexOf('export async function openManageGameSystems()'), source.indexOf('export async function unlockBaseSection('));
+        expect(manager).toContain('readStateComponent(');
+        expect(manager).toContain('assertUtilityEditorContext(reviewContext)');
+        expect(manager).toContain('element.dataset.systemId');
+        expect(manager).not.toContain('dataset.index');
+        expect(manager).not.toContain('setChatSetupItemScope(');
+        expect(manager).not.toContain('persistGameSystemFields(');
+        expect(manager).not.toContain('setTimeout(');
+    });
 });

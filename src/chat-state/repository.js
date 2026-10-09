@@ -32,6 +32,7 @@ import { composeManualWorldPlan, validateManualWorldOptions } from '../multihog/
 import { composeManualArchitectPlan, validateManualArchitectOptions } from '../multihog/manual-architect-plan.js';
 import { listArchitectCharacterCards, inspectBiographyCharacter } from '../multihog/map-architect-character-references.js';
 import { readScopedNpcEntry } from '../multihog/npc-edit-generation.js';
+import { inspectNpcDestination } from '../multihog/npc-creation.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1313,6 +1314,15 @@ export class ChatStateRepository {
                 const owner = owners[0] || this.#getOrCreateOwner('character', key);
                 return { id: owner.id, name: card.name, checksum: card.checksum };
             } });
+    }
+
+    readNpcCreationTarget({ chatId, expectedRevision, loadToken, bookName }) {
+        this.#verifyLoadToken(loadToken, chatId, expectedRevision);
+        const chat = this.#chatRow(chatId);
+        if (chat.revision !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, chat.revision);
+        const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(String(bookName || ''));
+        return { chatId, chatRevision: chat.revision, ...inspectNpcDestination(this.database, chatId,
+            book ? { bookId: Number(book.id) } : { newBookName: bookName }) };
     }
 
     readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId }) {

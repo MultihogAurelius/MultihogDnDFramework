@@ -108,6 +108,71 @@ describe('server-owned utility generation', () => {
         expect(lore.readEntries([entry.id])[0].entry.content).toBe('[CORE]Brave captain.[/CORE]');
     });
 
+    function npcCreationRequest(bookName = 'New NPCs') {
+        const destination = chats.readNpcCreationTarget({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, bookName });
+        return { chatId: chat.chatId, expectedChatRevision: chat.revision, destination, mutationId: 'npc-create',
+            draft: { name: 'Captain Sera', content: '[CORE]Brave captain.[/CORE]', keywords: ['Sera', 'Captain Sera'] } };
+    }
+
+    test('NPC creation atomically creates, activates and initializes relationships with idempotent retries', () => {
+        const input = npcCreationRequest();
+        const result = multihog.createNpcEntry(input, lore);
+        expect(multihog.createNpcEntry(input, lore)).toEqual(result);
+        expect(result.entryId).toMatch(/^NPC:\d+$/);
+        expect(lore.readEntries([result.entryId])[0].entry.content).toBe(input.draft.content);
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toEqual([result.entryId]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.npcRelationshipValues[result.entryId]).toEqual({ friendship: 0, affection: 0 });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(() => multihog.createNpcEntry({ ...input, mutationId: 'changed-retry', draft: { ...input.draft, name: 'Other' } }, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    });
+
+    test('NPC creation rejects shared and foreign books, stale tracker/global state and campaign-wide duplicates', () => {
+        const { snapshot } = npcEditorFixture();
+        const input = npcCreationRequest(snapshot.entry.book);
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'creation-tracker-change', operations: [{ type: 'set', path: 'currentMemo', value: 'Changed' }] });
+        expect(() => multihog.createNpcEntry(input, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        const duplicate = npcCreationRequest(snapshot.entry.book);
+        duplicate.draft.name = ' SERA ';
+        expect(() => multihog.createNpcEntry(duplicate, lore)).toThrow(expect.objectContaining({ code: 'NPC_ALREADY_EXISTS' }));
+        lore.attachBookToScope('other-campaign', snapshot.entry.book);
+        expect(() => chats.readNpcCreationTarget({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            bookName: snapshot.entry.book })).toThrow(expect.objectContaining({ code: 'NPC_BOOK_SHARED' }));
+        lore.commitEntries({ scopeId: 'foreign', mutationId: 'foreign-book', operations: [{ op: 'create', book: 'Foreign', label: 'Stranger', category: 'NPC' }] });
+        expect(() => chats.readNpcCreationTarget({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            bookName: 'Foreign' })).toThrow(expect.objectContaining({ code: 'NPC_BOOK_UNAVAILABLE' }));
+    });
+
+    test('invalid NPC creation and a failed component write leave no partial book, activation, history or receipt', () => {
+        const input = npcCreationRequest();
+        expect(() => multihog.createNpcEntry({ ...input, draft: { ...input.draft, content: '' } }, lore)).toThrow(expect.objectContaining({ code: 'INVALID_NPC_DRAFT' }));
+        multihog.database.exec(`CREATE TRIGGER fail_npc_tracker BEFORE INSERT ON multihog_components
+            WHEN NEW.component_name = 'tracker' BEGIN SELECT RAISE(ABORT, 'Injected NPC tracker failure'); END;`);
+        expect(() => multihog.createNpcEntry(input, lore)).toThrow('Injected NPC tracker failure');
+        expect(lore.listScopeBooks(chat.chatId)).toEqual([]);
+        expect(lore.getScopeState(chat.chatId)).toEqual({ value: {}, revision: 0 });
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        multihog.database.exec('DROP TRIGGER fail_npc_tracker');
+        expect(multihog.createNpcEntry(input, lore).ok).toBe(true);
+    });
+
+    test('NPC creation acknowledgement survives restart and configuration changes invalidate unopened approvals', () => {
+        const input = npcCreationRequest();
+        const result = multihog.createNpcEntry(input, lore);
+        multihog.close(); chats.close(); lore.close(); app.close();
+        app = new AppStateRepository(directories.root);
+        lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        multihog = new MultihogRepository(directories.root);
+        expect(multihog.createNpcEntry(input, lore)).toEqual(result);
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(result.entryId);
+        const another = npcCreationRequest('Another NPC book');
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
+            mutationId: 'creation-global-change', operations: [{ type: 'set', path: 'debugMode', value: true }] });
+        expect(() => multihog.createNpcEntry({ ...another, mutationId: 'npc-other-create' }, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(lore.listScopeBooks(chat.chatId)).toEqual(['New NPCs']);
+    });
+
     test('NPC approval replaces one content row, preserves unknown fields and is idempotent', () => {
         const { read, commit } = npcEditorFixture();
         const before = lore.readEntries([read.entryId])[0].entry;

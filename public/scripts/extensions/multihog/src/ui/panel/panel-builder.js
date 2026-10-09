@@ -2,6 +2,7 @@ import { runtimeState } from '../../app/runtime-state.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
 import { createNpcEntryEditor } from '../../../../../multihog/npc-entry-editor.js';
+import { createNpcCreator } from '../../../../../multihog/npc-creation-client.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
@@ -3821,8 +3822,8 @@ export function createPanel(dependencies) {
          * @param {string} bookName - Target lorebook book name
          * @param {string|null} adaptedContent - If provided, use this instead of raw card data
          */
-        const createNpcFromCharCard = async (charCard, bookName, adaptedContent = null) => {
-            const ctx = SillyTavern.getContext();
+        const createNpcFromCharCard = async (charCard, creator, adaptedContent = null) => {
+            creator.assertCurrent();
             const s = getSettings();
             let name = charCard.name || 'Unnamed NPC';
             let keys = [name];
@@ -3891,78 +3892,14 @@ export function createPanel(dependencies) {
                 if (overrideKeys.length) keys = overrideKeys;
             }
 
-            // Load or create the authoritative SQLite book.
-            let bookData = null;
+            // Entry, scope activation and relationship initialization share one acknowledged write.
             try {
-                const res = await fetch('/api/worldinfo/get', {
-                    method: 'POST', headers: getRequestHeaders(),
-                    body: JSON.stringify({ name: bookName })
-                });
-                if (res.ok) { const d = await res.json(); if (d?.entries) bookData = d; }
-            } catch (_) { }
-            if (!bookData) {
-                bookData = { entries: {}, name: bookName, scan_depth: 4, token_budget: 400, recursive: false, extensions: {} };
-            }
-
-            // Check for duplicate
-            const cleanLabel = name.toLowerCase().trim();
-            for (const [, entry] of Object.entries(bookData.entries)) {
-                const entryLabel = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').toLowerCase().trim();
-                if (entryLabel === cleanLabel) {
-                    toastr['warning'](`NPC "${name}" already exists in this lorebook.`, 'NPC Import');
-                    return false;
-                }
-            }
-
-            // Create new entry
-            const uids = Object.keys(bookData.entries).map(Number).filter(n => !isNaN(n));
-            const nextUid = uids.length > 0 ? Math.max(...uids) + 1 : 0;
-            bookData.entries[nextUid] = {
-                uid: nextUid,
-                key: keys,
-                keysecondary: [],
-                comment: name,
-                content: content,
-                constant: false,
-                selective: false, selectiveLogic: 0, addMemo: true,
-                order: s.routerDefaultOrder ?? 100,
-                position: s.routerDefaultPosition ?? 0,
-                disable: !s.routerNativeKeywordActivation,
-                probability: 100, useProbability: false,
-                depth: s.routerDefaultDepth ?? 4,
-                role: (s.routerDefaultPosition === 4) ? (s.routerDefaultRole ?? 0) : null,
-                group: '', groupOverride: false, groupWeight: 100,
-            };
-
-            // Save via HTTP API
-            const saveRes = await fetch('/api/worldinfo/edit', {
-                method: 'POST', headers: getRequestHeaders(),
-                body: JSON.stringify({ name: bookName, data: bookData, scopeId: s.lorebookScopeId })
-            });
-            if (!saveRes.ok) {
-                toastr['error']('Failed to save NPC entry.', 'NPC Import');
+                await creator.add({ name, content, keywords: keys });
+            } catch (error) {
+                toastr['error'](error.message || 'Failed to save NPC entry.', 'NPC Import');
                 return false;
             }
-            const saveResult = await saveRes.json();
-            bookData = saveResult?.data || bookData;
-
-            rememberCampaignBook(bookName, s);
-
-            // Activate the new entry key
-            const fullId = getEntryReference(bookName, nextUid, bookData.entries[nextUid]);
-            if (!Array.isArray(s.activeRouterKeys)) s.activeRouterKeys = [];
-            if (!s.activeRouterKeys.includes(fullId)) {
-                s.activeRouterKeys.push(fullId);
-            }
-            await persistLorebookScopeState();
-
-            // Initialise code-owned relationship values for this NPC
-            if (!s.npcRelationshipValues) s.npcRelationshipValues = {};
-            if (!s.npcRelationshipValues[fullId]) {
-                s.npcRelationshipValues[fullId] = { friendship: 0, affection: 0 };
-            }
-
-            await persistOwnedFieldsNow(['npcRelationshipValues'], 'NPC relationship');
+            creator.assertCurrent();
 
             // Embed portrait: library/package data URL or path, else ST character avatar
             let appliedPortrait = false;
@@ -4348,6 +4285,7 @@ ${namingRule}`;
             let onNpcLibraryUpdated = null;
 
             try {
+            const npcCreator = await createNpcCreator(bookName);
             const ctx = SillyTavern.getContext();
 
             // Load target book once to check for existing entries
@@ -4524,7 +4462,7 @@ ${namingRule}`;
                     }
 
                     const fakeCard = { name: finalName, avatar: originalAvatar, portraitSrc };
-                    const ok = await createNpcFromCharCard(fakeCard, bookName, finalContent);
+                    const ok = await createNpcFromCharCard(fakeCard, npcCreator, finalContent);
                     if (ok) {
                         toastr['success'](`Added "${finalName}" as NPC.`, toastLabel);
                         dismissOverlay();
@@ -4615,7 +4553,7 @@ ${namingRule}`;
                                     await showNpcPreviewAndAdd(reviewed, char.name, 'NPC Creator', char.avatar);
                                 } else {
                                     // Literal — wrap verbatim, no AI
-                                    const ok = await createNpcFromCharCard(char, bookName);
+                                    const ok = await createNpcFromCharCard(char, npcCreator);
                                     if (ok) {
                                         toastr['success'](`Added "${char.name}" as NPC.`, 'NPC Creator');
                                         dismissOverlay();
@@ -5008,7 +4946,7 @@ ${namingRule}`;
                                     keys: rec.keys,
                                     portraitSrc: rec.portraitPath || '',
                                 };
-                                const ok = await createNpcFromCharCard(fakeCard, bookName, rec.content);
+                                const ok = await createNpcFromCharCard(fakeCard, npcCreator, rec.content);
                                 if (ok) {
                                     toastr['success'](`Added "${rec.name}" as NPC.`, 'Library');
                                     dismissOverlay();

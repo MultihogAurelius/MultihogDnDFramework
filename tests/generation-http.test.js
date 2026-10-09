@@ -147,6 +147,24 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(multihog.database.prepare('SELECT count(*) n FROM multihog_generation_jobs').get().n).toBe(0);
     });
 
+    test('NPC creation HTTP requires a load token, acknowledges one atomic entry and repairs its projection', async () => {
+        const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, bookName: 'HTTP NPCs' };
+        expect((await post('/npc/create/read', { ...contract, loadToken: null })).status).toBe(428);
+        const read = await post('/npc/create/read', contract);
+        expect(read.status).toBe(200);
+        const input = { chatId: chat.chatId, expectedChatRevision: chat.revision, loadToken: chat.loadToken, destination: read.body,
+            draft: { name: 'Sera', content: '[CORE]Captain[/CORE]', keywords: ['Sera'] }, mutationId: 'http-npc-create' };
+        expect((await post('/npc/create/commit', { ...input, loadToken: null })).status).toBe(428);
+        const result = await post('/npc/create/commit', input);
+        expect(result).toMatchObject({ status: 200, body: { ok: true, projection: { healthy: true, dirtyBooks: 0 } } });
+        expect((await post('/npc/create/commit', input)).body.entryId).toBe(result.body.entryId);
+        expect((await post('/npc/create/commit', { ...input, mutationId: 'http-stale-creation' })).status).toBe(409);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.npcRelationshipValues[result.body.entryId]).toEqual({ friendship: 0, affection: 0 });
+        expect(captures).toEqual([]);
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
+    });
+
     test('manual Lorebook HTTP runs require revisions and expose durable status without private prompts', async () => {
         const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             profileId: 'http-profile', expectedProfileRevision: 1, mutationId: 'manual-lore-http',

@@ -26,6 +26,7 @@ import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { validateUtilityIntentRequest } from './utility-intents.js';
+import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
@@ -487,6 +488,42 @@ export class MultihogRepository {
             } });
         if (result.affectedIds.length) lore.reconcileProjections();
         return result;
+    }
+
+    createNpcEntry({ chatId, expectedChatRevision, destination, draft, mutationId }, lore) {
+        if (!mutationId || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1 || !destination
+            || !['scopeRevision', 'campaignRevision', 'trackerRevision', 'globalRevision'].every(key =>
+                Number.isSafeInteger(destination[key]) && destination[key] >= 0)
+            || !destination.book || !Number.isSafeInteger(destination.book.revision) || destination.book.revision < 0) {
+            throw new MultihogStateError('An inspected revisioned NPC destination is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const npc = validateNpcDraft(draft);
+        return commitGenerationMutation(this, { mutationId, request: { action: 'npc-create', chatId, expectedChatRevision, destination, draft: npc }, apply: () => {
+            this.#assertCampaignIdle(chatId);
+            const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
+            if (!chat || Number(chat.revision) !== expectedChatRevision) throw new MultihogStateError('The loaded chat changed.', 'REVISION_CONFLICT', 409);
+            const current = inspectNpcDestination(this.database, chatId, destination.book.id === null
+                ? { newBookName: destination.book.name } : { bookId: destination.book.id });
+            if (['scopeId', 'scopeRevision', 'campaignRevision', 'trackerRevision', 'globalRevision'].some(key => current[key] !== destination[key])
+                || current.book.revision !== destination.book.revision) throw new MultihogStateError('NPC creation context changed. Reopen the creator.', 'REVISION_CONFLICT', 409);
+            const duplicate = this.database.prepare(`SELECT e.public_id FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+                WHERE s.scope_id = ? AND e.category = 'NPC' AND e.normalized_label = ?`).get(current.scopeId, npc.name.normalize('NFKC').toLocaleLowerCase());
+            if (duplicate) throw new MultihogStateError('An NPC with this name already exists in the campaign.', 'NPC_ALREADY_EXISTS', 409);
+            const scope = lore.getScopeState(current.scopeId);
+            const result = lore.withTransaction(this.database, view => view.commitEntries({ scopeId: current.scopeId, chatId,
+                mutationId: `npc-create:${mutationId}`, expectedScopeRevision: current.scopeRevision,
+                expectedBookRevisions: current.book.id === null ? {} : { [current.book.name]: current.book.revision },
+                operations: [{ op: 'create', book: current.book.name, category: 'NPC', label: npc.name, content: npc.content, keys: npc.keywords }],
+                scopeState: { ...scope.value, activeRouterKeys: [...(scope.value.activeRouterKeys || []), '$created:0'] } }));
+            const id = result.created[0].id;
+            const tracker = this.getComponent(CAMPAIGN_SCOPE, chatId, 'tracker');
+            const changed = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: 'tracker',
+                expectedRevision: current.trackerRevision, mutationId: `npc-create:${mutationId}:tracker`,
+                operations: [{ type: 'set', path: 'npcRelationshipValues', value: { ...(tracker.value.npcRelationshipValues || {}),
+                    [id]: { friendship: 0, affection: 0 } } }] }, Date.now());
+            return { ok: true, chatId, entryId: id, affectedIds: result.affectedIds, componentRevisions: { tracker: changed.revision },
+                scopeRevision: result.scopeState.revision, undoAvailable: result.undoAvailable, projection: 'dirty' };
+        } });
     }
 
     inspectWorldHistory(input, lore) {

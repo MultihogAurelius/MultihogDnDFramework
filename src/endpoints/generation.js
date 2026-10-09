@@ -76,6 +76,24 @@ router.post('/character/reference', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/npc/create/read', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).readNpcCreationTarget(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/npc/create/commit', (request, response) => {
+    try {
+        const body = request.body || {};
+        const chats = getChatStateRepository(request.user.directories);
+        // Authenticate the load contract; the writer independently rechecks every target revision.
+        chats.readNpcCreationTarget({ ...body, expectedRevision: body.expectedChatRevision, bookName: body.destination?.book?.name });
+        const lore = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const result = getMultihogRepository(request.user.directories.root).createNpcEntry(body, lore);
+        try { lore.reconcileProjections(); } catch { /* A projection failure cannot erase an acknowledged entry. */ }
+        response.json({ ...result, projection: lore.getStatus() });
+    } catch (error) { sendError(response, error); }
+});
+
 router.post('/npc/entry/read', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).readNpcEditorEntry(request.body || {})); }
     catch (error) { sendError(response, error); }

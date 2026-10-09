@@ -18,16 +18,15 @@ describe('NPC card / lore activation after a newly created entry', () => {
         expect(hooks).not.toContain('const agentOwned = (settings.activeRouterKeys || [])');
     });
 
-    it('records the NPCs book on campaignBooks and persists settings after Add NPC', () => {
+    it('delegates Add NPC activation and relationships to one captured server transaction', () => {
         const creatorStart = panel.indexOf('const createNpcFromCharCard = async');
         const creatorEnd = panel.indexOf('const minimalReviewNpcWithAI = async', creatorStart);
         const creator = panel.slice(creatorStart, creatorEnd);
-        expect(creator).toContain('rememberCampaignBook(bookName, s)');
-        expect(creator).toContain("await persistOwnedFieldsNow(['npcRelationshipValues'], 'NPC relationship')");
-        expect(creator).toContain('scopeId: s.lorebookScopeId');
-        expect(creator.indexOf('await persistLorebookScopeState()')).toBeLessThan(
-            creator.indexOf("await persistOwnedFieldsNow(['npcRelationshipValues'], 'NPC relationship')"),
-        );
+        expect(creator).toContain('await creator.add({ name, content, keywords: keys })');
+        expect(creator).not.toContain('rememberCampaignBook');
+        expect(creator).not.toContain('persistLorebookScopeState');
+        expect(creator).not.toContain('npcRelationshipValues');
+        expect(creator).not.toContain('/api/worldinfo/edit');
         expect(creator).not.toContain('/world state=on');
         expect(creator).not.toContain('updateWorldInfoList');
     });

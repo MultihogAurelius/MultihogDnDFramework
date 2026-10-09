@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEditor: vi.fn() }));
 vi.mock('../../../multihog/npc-entry-editor.js', () => ({ createNpcEntryEditor: vi.fn() }));
+vi.mock('../../../multihog/npc-creation-client.js', () => ({ createNpcCreator: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
@@ -13,6 +14,16 @@ import { runtimeState } from '../src/app/runtime-state.js';
 import { buildPanelMarkup } from '../src/ui/panel/panel-markup.js';
 
 describe('panel builder', () => {
+    it('NPC approval uses a captured atomic creator rather than full-book writes and split activation saves', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const start = source.indexOf('const createNpcFromCharCard');
+        const flow = source.slice(start, source.indexOf('const minimalReviewNpcWithAI', start));
+        expect(flow).toContain('await creator.add({ name, content, keywords: keys })');
+        expect(flow).not.toContain('/api/worldinfo/edit');
+        expect(flow).not.toContain('persistLorebookScopeState');
+        expect(flow).not.toContain('npcRelationshipValues');
+        expect(source).toContain('const npcCreator = await createNpcCreator(bookName)');
+    });
     it('NPC dialog writes and AI previews use an inspected compact entry, not whole-book browser snapshots', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         const start = source.indexOf('openNpcDetailPopup = async');

@@ -13,12 +13,11 @@ import {
     undoLorebookHistory,
 } from './src/state/lorebook-api.js';
 import { isLorebookAgentRuntimeActive } from './src/state/section-enabled.js';
-import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocuments, resolveScopedActiveMap, selectScopedMapBook } from './src/state/scoped-map-context.js';
+import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocuments, resolveScopedActiveMap } from './src/state/scoped-map-context.js';
 import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { getEntryReference, isCompactLorebookId, resolveLorebookEntry } from './src/state/lorebook-identifiers.js';
 import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks } from './src/state/present-now.js';
-import { applyDungeonMapTransaction, attachDungeonMapToLocationEntry, applyMappedSiteLocationCore, dungeonLabelsMatch, dungeonSiteRootsMatch, normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, mappedSiteBoilerplateCore, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument, DUNGEON_MAP_OPERATION_IDS_KEY } from './dungeon-reality.js';
-import { buildHostedPeerSitePath, ensureHostCoreMirror, MAX_HOSTED_MAP_DEPTH, promoteHostedPeerAsset, reparentHostedLocationEntries, stampHostedPeerDocument } from './map-hosting.js';
+import { applyDungeonMapTransaction, dungeonLabelsMatch, dungeonSiteRootsMatch, normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument, DUNGEON_MAP_OPERATION_IDS_KEY } from './dungeon-reality.js';
 import { isLorebookTaskRunning, stopLorebookTask } from '../../chat-submission-service.js';
 
 const lorebookSnapshotTargets = new WeakMap();
@@ -274,236 +273,6 @@ export async function loadScopedDungeonMaps() {
     return { books, sites: collectScopedMappedSites(books) };
 }
 
-function rootEntryByExactSite(entries, site) {
-    return Object.values(entries || {}).find(entry => {
-        const label = String(entry?.comment || '').trim();
-        return label && !label.includes('::') && label === site;
-    }) || null;
-}
-
-function findArchitectMapEntry(entries, canonicalSite, requestedSite, hostContext) {
-    const rows = Object.values(entries || {});
-    const mapped = rows.filter(entry => getDungeonMapAttachment(entry));
-    const canonical = mapped.find(entry => {
-        const attachment = getDungeonMapAttachment(entry);
-        return dungeonSiteRootsMatch(attachment.siteRoot, canonicalSite);
-    });
-    if (canonical) return canonical;
-    if (hostContext) {
-        const compatibleLegacy = mapped.find(entry => {
-            const attachment = getDungeonMapAttachment(entry);
-            if (!dungeonSiteRootsMatch(attachment.siteRoot, requestedSite)) return false;
-            const document = parseDungeonMapDocument(attachment.content, attachment.siteRoot).document;
-            return !document.hostSite || document.hostSite === hostContext.hostSite;
-        });
-        if (compatibleLegacy) return compatibleLegacy;
-        return rows.find(entry => String(entry?.comment || '').trim() === canonicalSite) || null;
-    }
-    return rows.find(entry => {
-        const label = String(entry?.comment || '').trim();
-        return label && !label.includes('::') && dungeonSiteRootsMatch(label, canonicalSite);
-    }) || null;
-}
-
-/**
- * Atomically attach a validated Map Architect document to its root Location.
- * Existing maps always win: concurrent/repeated tool calls never overwrite canon.
- */
-export async function persistArchitectDungeonMap(siteRoot, mapDocument, {
-    requireNew = false,
-    locationKeys = null,
-    locationCore = '',
-    includeManifest = [],
-    hostContext = null,
-} = {}) {
-    const ctx = SillyTavern.getContext();
-    const settings = getSettings();
-    const requestedSite = String(siteRoot || '').trim();
-    const site = String(hostContext?.peerSite || requestedSite).trim();
-    if (!requestedSite || !site) throw new Error('Map Architect requires an exact site root.');
-    if (hostContext && Number(hostContext.peerDepth) > MAX_HOSTED_MAP_DEPTH) {
-        throw new Error(`Nested maps are limited to ${MAX_HOSTED_MAP_DEPTH} mapped levels.`);
-    }
-
-    const books = await loadScopedLorebookSnapshots();
-    const bookName = selectScopedMapBook(books, site, [hostContext?.hostEntryId,
-        ...includeManifest.map(item => item.entryId)]) || `Locations — ${crypto.randomUUID().slice(0, 8)}`;
-    let bookData = books[bookName] || null;
-    // Work on a detached snapshot so validation or a failed backend save cannot
-    // leak partial host/promotion edits through an old cache-backed loader.
-    if (bookData) bookData = cloneRouterValue(bookData, null);
-    if (!bookData) {
-        bookData = {
-            entries: {},
-            name: bookName,
-            scan_depth: 4,
-            token_budget: 400,
-            recursive: false,
-            extensions: { rpgCategory: 'LOC' },
-        };
-        lorebookSnapshotTargets.set(bookData, { name: bookName, scopeId: ensureLorebookScopeId(),
-            chatId: getRouterChatId(), revision: 0 });
-    }
-
-    let rootEntry = findArchitectMapEntry(bookData.entries, site, requestedSite, hostContext);
-    const existingAttachment = rootEntry ? getDungeonMapAttachment(rootEntry) : null;
-    if (existingAttachment) {
-        if (requireNew) {
-            throw new Error(`A mapped location named "${site}" already exists.`);
-        }
-        if (Array.isArray(includeManifest) && includeManifest.length) {
-            throw new Error('include[] cannot modify a settlement that already has a stored map.');
-        }
-        if (!hostContext) {
-            return {
-                bookName,
-                entryId: getEntryReference(bookName, rootEntry.uid, rootEntry),
-                created: false,
-                existing: true,
-                document: parseDungeonMapDocument(existingAttachment.content, existingAttachment.siteRoot).document,
-            };
-        }
-    }
-
-    if (requireNew && rootEntry) {
-        throw new Error(`A location named "${site}" already exists. Use + MAP on that root instead.`);
-    }
-
-    if (rootEntry && String(locationCore || '').trim()) {
-        rootEntry.content = applyMappedSiteLocationCore(rootEntry.content, requestedSite, locationCore);
-    }
-
-    if (!rootEntry) {
-        const uids = Object.keys(bookData.entries || {}).map(Number).filter(Number.isFinite);
-        const nextUid = uids.length ? Math.max(...uids) + 1 : 0;
-        const coreBody = String(locationCore || '').trim();
-        const coreContent = /\[CORE\]/i.test(coreBody)
-            ? coreBody
-            : `[CORE]\n${coreBody || mappedSiteBoilerplateCore(requestedSite)}\n[/CORE]`;
-        rootEntry = {
-            uid: nextUid,
-            key: locationKeysForNewRoot(requestedSite, [
-                site,
-                ...(Array.isArray(locationKeys) ? locationKeys : String(locationKeys || '').split(/[,;\n]/)),
-            ]),
-            keysecondary: [],
-            comment: site,
-            content: coreContent,
-            constant: false,
-            selective: false,
-            selectiveLogic: 0,
-            addMemo: true,
-            order: settings.routerDefaultOrder ?? 100,
-            position: settings.routerDefaultPosition ?? 0,
-            disable: true,
-            probability: 100,
-            useProbability: false,
-            depth: settings.routerDefaultDepth ?? 4,
-            group: '',
-            groupOverride: false,
-            groupWeight: 100,
-            extensions: { rpgCategory: 'LOC' },
-        };
-        bookData.entries[nextUid] = rootEntry;
-    }
-
-    let persistedDocument = existingAttachment
-        ? parseDungeonMapDocument(existingAttachment.content, existingAttachment.siteRoot).document
-        : JSON.parse(JSON.stringify(mapDocument));
-
-    if (hostContext) {
-        const hostUid = resolveLorebookEntry(hostContext.hostEntryId, { [bookName]: bookData }, { allowLabel: false })?.uid;
-        const hostEntry = bookData.entries?.[hostUid];
-        const hostAttachment = getDungeonMapAttachment(hostEntry);
-        if (!hostEntry || !hostAttachment || String(hostEntry.comment || '').trim() !== hostContext.hostSite) {
-            throw new Error(`Host map "${hostContext.hostSite}" changed before the peer could be saved.`);
-        }
-        const hostDocument = parseDungeonMapDocument(hostAttachment.content, hostContext.hostSite).document;
-        const hostAsset = promoteHostedPeerAsset(
-            hostDocument,
-            requestedSite,
-            hostContext.expectedAssetKind,
-            hostContext.hostAreaId,
-            hostContext.briefDescription,
-            { hidden: !!hostContext.explicit },
-        );
-        const livePeerSite = buildHostedPeerSitePath(hostDocument, hostAsset);
-        if (livePeerSite !== site) {
-            throw new Error(`Host path for "${requestedSite}" changed before the peer could be saved.`);
-        }
-        const peerKind = normalizeMapSiteKind(persistedDocument.kind);
-        const expectedPeerKind = hostContext.expectedAssetKind === 'SUBINTERIOR' ? 'INTERIOR' : 'DUNGEON';
-        if (peerKind !== expectedPeerKind) {
-            throw new Error(`${hostContext.expectedAssetKind} requires a ${expectedPeerKind} peer map, received ${peerKind}.`);
-        }
-        persistedDocument.site = site;
-        persistedDocument = stampHostedPeerDocument(persistedDocument, hostDocument, hostAsset);
-        reparentHostedLocationEntries(bookData.entries, rootEntry, site, requestedSite);
-        hostEntry.content = replaceDungeonMapSection(hostEntry.content, serializeDungeonMapDocument(hostDocument));
-        hostEntry.disable = true;
-    }
-
-    if (existingAttachment) {
-        rootEntry.content = ensureHostCoreMirror(rootEntry.content, persistedDocument.hostSite, persistedDocument.hostBrief);
-        rootEntry.content = replaceDungeonMapSection(rootEntry.content, serializeDungeonMapDocument(persistedDocument));
-    } else {
-        if (persistedDocument.hostSite && persistedDocument.hostBrief) {
-            rootEntry.content = ensureHostCoreMirror(rootEntry.content, persistedDocument.hostSite, persistedDocument.hostBrief);
-        }
-        if (!attachDungeonMapToLocationEntry(rootEntry, {
-            siteRoot: site,
-            content: serializeDungeonMapDocument(persistedDocument),
-        })) {
-            throw new Error(`Could not attach the generated map to "${site}".`);
-        }
-    }
-
-    const includes = Array.isArray(includeManifest) ? includeManifest : [];
-    if (includes.length && normalizeMapSiteKind(persistedDocument.kind) !== 'SETTLEMENT') {
-        throw new Error('include[] is valid only for a new SETTLEMENT map.');
-    }
-    for (const included of includes) {
-        const peerEntry = rootEntryByExactSite(bookData.entries, String(included.site || '').trim());
-        const lockedUid = resolveLorebookEntry(included.entryId, { [bookName]: bookData }, { allowLabel: false })?.uid;
-        if (!peerEntry || String(peerEntry.uid) !== String(lockedUid)) {
-            throw new Error(`Included peer "${included.site}" changed identity before the settlement could be saved.`);
-        }
-        const peerAttachment = getDungeonMapAttachment(peerEntry);
-        if (!peerAttachment) throw new Error(`Included peer "${included.site}" no longer exists.`);
-        const peerDocument = parseDungeonMapDocument(peerAttachment.content, included.site).document;
-        if (peerDocument.kind !== included.kind || !['DUNGEON', 'INTERIOR'].includes(peerDocument.kind)) {
-            throw new Error(`Included peer "${included.site}" changed kind before the settlement could be saved.`);
-        }
-        const matchingAssets = (persistedDocument.assets || []).filter(asset => asset.name === included.site && asset.kind === included.assetKind);
-        if (matchingAssets.length !== 1) {
-            throw new Error(`Settlement must contain exactly one ${included.assetKind} asset named "${included.site}".`);
-        }
-        const hostedSite = buildHostedPeerSitePath(persistedDocument, matchingAssets[0]);
-        const stamped = stampHostedPeerDocument(peerDocument, persistedDocument, matchingAssets[0]);
-        stamped.site = hostedSite;
-        reparentHostedLocationEntries(bookData.entries, peerEntry, hostedSite, included.site);
-        peerEntry.content = ensureHostCoreMirror(peerEntry.content, stamped.hostSite, stamped.hostBrief);
-        peerEntry.content = replaceDungeonMapSection(peerEntry.content, serializeDungeonMapDocument(stamped));
-        peerEntry.disable = true;
-    }
-    rootEntry.disable = true;
-    const savedBook = await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Map Architect persistence');
-    rootEntry = savedBook.entries[rootEntry.uid];
-
-    const chatId = getRouterChatId(ctx);
-    if (chatId) {
-        rememberCampaignBook(bookName, settings);
-    }
-    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-
-    return {
-        bookName,
-        entryId: getEntryReference(bookName, rootEntry.uid, rootEntry),
-        created: !existingAttachment,
-        existing: !!existingAttachment,
-        document: persistedDocument,
-    };
-}
 
 /**
  * Replace the root Location's [MAP] from manual JSON editing in the map inspector.
@@ -559,16 +328,6 @@ export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
     };
 }
 
-/** True when a Location root with this site name already exists. */
-export async function locationRootExists(siteRoot) {
-    const site = String(siteRoot || '').trim();
-    if (!site) return false;
-    const books = await loadScopedLorebookSnapshots();
-    return Object.values(books).some(book => Object.values(book.entries).some(entry => {
-        const label = String(entry?.comment || '').trim();
-        return label && !label.includes('::') && dungeonSiteRootsMatch(label, site);
-    }));
-}
 
 /**
  * Remove the private [MAP] from a Locations entry without deleting the lore record.
@@ -1386,11 +1145,6 @@ function cleanKeys(keys) {
     return unique.slice(0, 6); // Hard cap: max 6 keywords per entry to prevent keyword bloat
 }
 
-/** Site name first, then user keywords, still capped at 6. */
-function locationKeysForNewRoot(site, keys) {
-    const extra = Array.isArray(keys) ? keys : String(keys || '').split(/[,;\n]/);
-    return cleanKeys([site, ...extra]);
-}
 
 /**
  * Given existing lorebook content and a delta the model wants to append,

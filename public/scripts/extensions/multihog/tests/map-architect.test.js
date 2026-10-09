@@ -164,6 +164,9 @@ describe('Map Architect component', () => {
         expect(existsSync(new URL('../map-architect-context.js', import.meta.url))).toBe(false);
         expect(hooks).not.toContain('registerMapArchitectTool');
         expect(entry).not.toContain('runMapArchitect');
+        const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
+        expect(router).not.toContain('persistArchitectDungeonMap');
+        expect(router).not.toContain('locationRootExists');
         expect(actions).toContain('submitArchitectTask');
         expect(actions).toContain('createdRootOperationIndex');
         expect(executor).toContain('executeManualArchitectJob');

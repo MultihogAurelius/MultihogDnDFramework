@@ -1,6 +1,5 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitCampaignValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
-import { persistPortraitSrc } from '../extensions/multihog/portrait-storage.js';
 
 const conflict = () => Object.assign(new Error('The image editor context changed. Reopen it before applying.'), { code: 'REVISION_CONFLICT' });
 
@@ -8,7 +7,7 @@ const conflict = () => Object.assign(new Error('The image editor context changed
 export function createVisualReferenceEditor({ field, key }) {
     if (!['customPortraits', 'customLocationImages'].includes(field) || typeof key !== 'string' || !key.trim()
         || key.length > 500 || ['__proto__', 'prototype', 'constructor'].includes(key)) throw new TypeError('A valid visual reference target is required.');
-    const identity = getChatIdentity();
+    const identity = { ...getChatIdentity() };
     const signal = getChatViewSignal();
     if (identity.state !== 'loaded' || !identity.chatId) throw conflict();
     let view = readStateComponent('visual', { fields: [field] });
@@ -27,12 +26,11 @@ export function createVisualReferenceEditor({ field, key }) {
             assertCurrent();
             applying = true;
             try {
-                const stored = src ? await persistPortraitSrc(src, identity.chatId, field === 'customLocationImages' ? `loc__${key}` : key) : null;
-                assertCurrent();
                 const references = { ...(view.value[field] || {}) };
-                if (stored) references[key] = stored;
+                if (src) references[key] = src;
                 else delete references[key];
                 view = await commitCampaignValues({ [field]: references }, { component: 'visual', chatId: identity.chatId, expectedRevision: view.revision });
+                // SQLite externalizes inline bytes in this same reference transaction.
                 // Removing/replacing a reference must not delete bytes before acknowledgement,
                 // nor destroy a file still used by a branch or another campaign. Media cleanup
                 // belongs to the server's retention/reference audit, not this UI callback.

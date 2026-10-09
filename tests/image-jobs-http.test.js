@@ -39,6 +39,15 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
             return { status: response.status, body: await response.json() };
         }
         expect((await post('/images/pollinations', { prompt: 'old request' })).status).toBe(410);
+        const importedRequest = { dataUrl: 'data:image/png;base64,BAUG', mutationId: 'manual-image-import' };
+        expect((await post('/media/store', { dataUrl: importedRequest.dataUrl })).status).toBe(428);
+        const imported = await post('/media/store', importedRequest);
+        expect(imported.status).toBe(200);
+        expect((await post('/media/store', importedRequest)).body).toEqual(imported.body);
+        expect(imported.body.reference).toMatch(/^\/api\/multihog\/images\/media\/[a-f0-9]{64}$/);
+        const importedMedia = await fetch(`http://127.0.0.1:${server.address().port}${imported.body.reference}`);
+        expect([...new Uint8Array(await importedMedia.arrayBuffer())]).toEqual([4, 5, 6]);
+        expect(fs.readdirSync(root)).not.toContain('files');
         const request = { chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
             target: { field: 'customPortraits', key: 'Sera' }, prompt: 'Private prompt', mutationId: 'image' };
         expect((await post('/images/start', { ...request, mutationId: null })).status).toBe(428);

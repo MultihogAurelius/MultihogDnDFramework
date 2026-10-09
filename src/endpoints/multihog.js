@@ -1,7 +1,3 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-
 import express from 'express';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
@@ -221,18 +217,7 @@ router.post('/utility/:runId/retry', (request, response) => {
 
 router.post('/media/store', (request, response) => {
     try {
-        const match = String(request.body?.dataUrl || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
-        if (!match) return response.status(400).json({ error: 'A base64 PNG, JPEG, WebP, or GIF image is required.' });
-        const content = Buffer.from(match[2], 'base64');
-        if (!content.length || content.length > 8 * 1024 * 1024) {
-            return response.status(413).json({ error: 'Managed map backgrounds are limited to 8 MB.' });
-        }
-        const hash = crypto.createHash('sha256').update(content).digest('hex');
-        const extension = match[1] === 'jpeg' ? 'jpg' : match[1];
-        const filename = `multihog-map-${hash}.${extension}`;
-        const destination = path.join(request.user.directories.files, filename);
-        if (!fs.existsSync(destination)) fs.writeFileSync(destination, content, { flag: 'wx' });
-        return response.json({ checksum: hash, reference: `/user/files/${filename}`, bytes: content.length });
+        return response.json(repositoryFor(request).images.importMedia(request.body || {}));
     } catch (error) { return sendError(response, error); }
 });
 

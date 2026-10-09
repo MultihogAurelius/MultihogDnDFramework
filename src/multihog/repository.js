@@ -26,6 +26,7 @@ import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
+import { externalizeVisualImports } from './managed-media.js';
 import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
@@ -53,6 +54,7 @@ const MAX_UTILITY_RUNS = 1_000;
 const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
 const RECOVERY_TABLES = Object.freeze([
+    'multihog_image_media',
     'multihog_evolution_history',
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
     'multihog_variant_effect_blobs', 'multihog_variant_effect_sets',
@@ -776,6 +778,7 @@ export class MultihogRepository {
                     'FIELD_AUTHORITY_MISMATCH', 400, { component, field: key });
             }
         }
+        if (component === MULTIHOG_COMPONENTS.VISUAL) externalizeVisualImports(this.database, value);
         const payload = serialize(value);
         const bytes = Buffer.byteLength(payload);
         if (bytes > MAX_COMPONENT_BYTES) {

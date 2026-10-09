@@ -210,7 +210,7 @@ export function applyCampaignState(runtime, campaign, globalVisuals = null) {
 async function storeManagedImage(dataUrl) {
     if (!String(dataUrl || '').startsWith('data:image/')) return dataUrl;
     if (managedMedia.has(dataUrl)) return managedMedia.get(dataUrl);
-    const response = await appStateClient.post('/api/multihog/media/store', { dataUrl });
+    const response = await appStateClient.post('/api/multihog/media/store', { dataUrl, mutationId: crypto.randomUUID() });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Could not store the map background image.');
     managedMedia.set(dataUrl, result.reference);

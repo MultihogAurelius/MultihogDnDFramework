@@ -6,6 +6,7 @@ import { POLLINATIONS_IMAGE_MAX_BYTES } from './image-service.js';
 import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { readVisualSubject } from './visual-subjects.js';
+import { decodeImageImport, storeManagedMedia } from './managed-media.js';
 
 const ACTIVE_LIMIT = 32;
 const HISTORY_LIMIT = 128;
@@ -60,6 +61,12 @@ export class ImageJobRepository {
     }
 
     get(id) { this.#acknowledgedRead(); return publicRow(this.#row(id)); }
+
+    importMedia({ dataUrl, mutationId }) {
+        const image = decodeImageImport(dataUrl);
+        return this.#mutate(mutationId, { action: 'media.import', checksum: hash(image.content), contentType: image.contentType },
+            () => storeManagedMedia(this.database, image, { limit: this.mediaLimitBytes }));
+    }
 
     list({ chatId = null, limit = 128 } = {}) {
         this.#acknowledgedRead();
@@ -167,18 +174,14 @@ export class ImageJobRepository {
                 if (error) { this.#failure(row, error, now); return { jobId }; }
                 if (!image?.content?.length || image.content.length > POLLINATIONS_IMAGE_MAX_BYTES
                     || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.contentType)) invalid('Invalid generated image.');
-                const checksum = hash(image.content);
-                const exists = this.database.prepare('SELECT 1 FROM multihog_image_media WHERE checksum = ?').get(checksum);
-                if (!exists) {
-                    const bytes = this.database.prepare('SELECT coalesce(sum(length(content)), 0) AS bytes FROM multihog_image_media').get().bytes;
-                    if (bytes + image.content.length > this.mediaLimitBytes) {
-                        this.#failure(row, { code: 'IMAGE_MEDIA_LIMIT', message: 'Managed image storage has reached its user quota.' }, now, false);
-                        return { jobId };
-                    }
-                    this.database.prepare(`INSERT INTO multihog_image_media VALUES (?, ?, ?, ?)`).run(checksum, image.contentType, image.content, now);
+                let media;
+                try { media = storeManagedMedia(this.database, image, { limit: this.mediaLimitBytes, now }); }
+                catch (error) {
+                    if (!['IMAGE_MEDIA_LIMIT', 'IMAGE_TYPE_CONFLICT'].includes(error.code)) throw error;
+                    this.#failure(row, { code: error.code, message: error.message }, now, false);
+                    return { jobId };
                 }
-                const output = { reference: `/api/multihog/images/media/${checksum}`, checksum,
-                    bytes: image.content.length, model: image.model, applied: false };
+                const output = { ...media, model: image.model, applied: false };
                 const request = JSON.parse(row.request_json);
                 let componentRevisions = {};
                 if (row.chat_id) {

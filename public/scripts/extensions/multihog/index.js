@@ -32,9 +32,9 @@ import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
-import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, reconcileMemoPortraitRenames, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
+import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, renamePortraitEntity, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
-import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath, PORTRAIT_STORAGE_FOLDER } from './portrait-storage.js';
+import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
 import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo, activateSillyTavernPersona } from './character-creator.js';
@@ -2999,9 +2999,6 @@ function getDisplayQuests(memoText) {
 
 export function refreshRenderedView() {
     if (!runtimeState.renderedViewActive) return;
-    // Before rendering cards: if Raw View renamed an entity, move the portrait key first
-    // so the container is not empty and auto-gen does not treat it as a new character.
-    reconcileMemoPortraitRenames();
     const s = getSettings();
     const memo = runtimeState.historyViewIndex === -1
         ? s.currentMemo
@@ -4920,21 +4917,21 @@ export const multihogReady = (async function init() {
                 return toastr['info']('No portraits to purge.', 'RPG Tracker');
             }
             const msg = [
-                'Purge ALL Multihog portraits?',
+                'Clear ALL campaign portrait and location image references?',
                 '',
                 `• ${totalMaps} portrait reference(s) in this campaign`,
                 embedded > 0 ? `• ${embedded} still embedded in settings (will be removed)` : null,
-                fileRefs > 0 ? `• ${fileRefs} file(s) under user/images/${PORTRAIT_STORAGE_FOLDER}/` : null,
+                fileRefs > 0 ? `• ${fileRefs} legacy file reference(s)` : null,
                 '',
                 'Memos, lorebooks, and chat history are not affected.',
+                'Image bytes are retained because other campaigns or library records may use them.',
                 'This cannot be undone.',
             ].filter(Boolean).join('\n');
             if (!confirm(msg)) return;
             try {
-                await purgeAllPortraitData(s);
-                await commitUiFields(['customPortraits', 'customLocationImages']);
+                await purgeAllPortraitData();
                 refreshRenderedView();
-                toastr['success']('All portraits purged. Restart SillyTavern if the UI still feels sluggish.', 'RPG Tracker');
+                toastr['success']('Campaign image references cleared. Shared image bytes are retained.', 'RPG Tracker');
             } catch (err) {
                 console.error('[RPG Tracker] Portrait purge failed:', err);
                 toastr['error']('Portrait purge failed — see console.', 'RPG Tracker');

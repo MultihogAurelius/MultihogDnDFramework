@@ -1,17 +1,12 @@
 import { getRequestHeaders } from '../../../script.js';
 import { decodeHtml } from './memo-processor.js';
+import { readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 
 /** Subfolder under `user/images/` for all Multihog portrait files. */
 export const PORTRAIT_STORAGE_FOLDER = 'multihogframework_portraits';
 
 /** @deprecated Pre-5.1.10 folder name — still recognized for purge/delete. */
 const LEGACY_PORTRAIT_STORAGE_FOLDERS = ['rpg_tracker_portraits'];
-
-/** Strip a leading slash so stored paths match ST's relative path convention. */
-function normalizeStoredPortraitPath(path) {
-    if (!path) return '';
-    return String(path).replace(/^\//, '');
-}
 
 function normalizeEntityName(name) {
     if (!name) return '';
@@ -62,26 +57,6 @@ export function sanitizeStorageSegment(value, fallback = 'unknown') {
     return cleaned || fallback;
 }
 
-/** @returns {{ format: string, base64: string }} */
-function dataUrlToUploadPayload(dataUrl) {
-    const match = dataUrl.match(/^data:image\/([\w+.-]+);base64,(.+)$/s);
-    if (!match) throw new Error('Invalid image data URL');
-    let format = match[1].toLowerCase();
-    if (format === 'jpeg') format = 'jpg';
-    return { format, base64: match[2] };
-}
-
-/** Cheap content fingerprint so identical portraits migrate to one file. */
-function fingerprintDataUrl(dataUrl) {
-    const base64 = dataUrl.split(',')[1] || '';
-    let hash = 5381;
-    const step = Math.max(1, Math.floor(base64.length / 64));
-    for (let i = 0; i < base64.length; i += step) {
-        hash = ((hash << 5) + hash) ^ base64.charCodeAt(i);
-    }
-    return `${hash >>> 0}_${base64.length}`;
-}
-
 /**
  * @param {string} dataUrl
  * @param {string|null|undefined} chatId
@@ -91,27 +66,13 @@ function fingerprintDataUrl(dataUrl) {
  * @returns {Promise<string>}
  */
 export async function uploadPortraitDataUrl(dataUrl, chatId, entityName, dedupeCache, unique = false) {
-    const fingerprint = fingerprintDataUrl(dataUrl);
-    if (!unique && dedupeCache?.has(fingerprint)) {
-        return dedupeCache.get(fingerprint);
+    if (!unique && dedupeCache?.has(dataUrl)) {
+        return dedupeCache.get(dataUrl);
     }
-
-    const { format, base64 } = dataUrlToUploadPayload(dataUrl);
-    const chatSegment = sanitizeStorageSegment(chatId || '_global', '_global');
-    const entitySegment = sanitizeStorageSegment(normalizeEntityName(entityName) || 'portrait', 'portrait');
-    const fileName = unique
-        ? `${chatSegment}__${entitySegment}__${Date.now()}`
-        : `${chatSegment}__${entitySegment}`;
-
-    const response = await fetch('/api/images/upload', {
+    const response = await fetch('/api/multihog/media/store', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({
-            image: base64,
-            format,
-            ch_name: PORTRAIT_STORAGE_FOLDER,
-            filename: fileName,
-        }),
+        body: JSON.stringify({ dataUrl, mutationId: crypto.randomUUID() }),
     });
 
     if (!response.ok) {
@@ -119,14 +80,14 @@ export async function uploadPortraitDataUrl(dataUrl, chatId, entityName, dedupeC
         throw new Error(errorData.error || 'Failed to upload portrait');
     }
 
-    const { path } = await response.json();
-    const storedPath = normalizeStoredPortraitPath(path);
-    if (!unique) dedupeCache?.set(fingerprint, storedPath);
-    return storedPath;
+    const { reference } = await response.json();
+    if (!reference) throw new Error('Image import was not acknowledged.');
+    if (!unique) dedupeCache?.set(dataUrl, reference);
+    return reference;
 }
 
 /**
- * Persist a portrait source: inline data URLs become files; URLs/paths are kept as-is.
+ * Persist a library source: inline images become checksummed database media.
  * @param {string} src
  * @param {string|null|undefined} chatId
  * @param {string} entityName
@@ -203,14 +164,10 @@ export function countEmbeddedPortraitDataUrls(settings) {
 }
 
 /**
- * Delete managed portrait files and clear the active campaign portrait maps.
- * @param {object} settings
+ * Clear acknowledged campaign references, retaining bytes shared by other owners.
  */
-export async function purgeAllPortraitData(settings) {
-    const refs = collectAllPortraitRefs(settings);
-    const managed = [...refs].filter(isManagedPortraitPath);
-    await Promise.all(managed.map(deletePortraitFile));
-
-    settings.customPortraits = {};
-    settings.customLocationImages = {};
+export async function purgeAllPortraitData() {
+    const view = readStateComponent('visual', { fields: [] });
+    return commitCampaignValues({ customPortraits: {}, customLocationImages: {} },
+        { component: 'visual', chatId: view.scopeId, expectedRevision: view.revision });
 }

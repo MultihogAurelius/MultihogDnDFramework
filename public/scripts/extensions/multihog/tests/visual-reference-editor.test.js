@@ -3,7 +3,6 @@ import fs from 'node:fs';
 const services = vi.hoisted(() => ({ identity: {}, signal: {}, view: {}, commit: vi.fn(), persist: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => services.identity, getChatViewSignal: () => services.signal }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => services.view, commitCampaignValues: services.commit }));
-vi.mock('../portrait-storage.js', () => ({ persistPortraitSrc: services.persist }));
 import { createVisualReferenceEditor } from '../../../multihog/visual-reference-editor.js';
 
 describe('owned manual visual reference writes', () => {
@@ -20,28 +19,28 @@ describe('owned manual visual reference writes', () => {
         });
     });
     afterEach(() => vi.restoreAllMocks());
-    it('uploads with the captured campaign and commits only the detached owning field', async () => {
+    it('submits inline bytes and the detached reference field in one campaign write', async () => {
         const original = services.view;
         const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
         await editor.apply('data:image/png;base64,AQID');
-        expect(services.persist).toHaveBeenCalledWith('data:image/png;base64,AQID', 'original', 'Sera');
-        expect(services.commit).toHaveBeenCalledWith({ customPortraits: { Sera: 'managed-reference', Other: 'retained' } },
+        expect(services.persist).not.toHaveBeenCalled();
+        expect(services.commit).toHaveBeenCalledWith({ customPortraits: { Sera: 'data:image/png;base64,AQID', Other: 'retained' } },
             { component: 'visual', chatId: 'original', expectedRevision: 5 });
         expect(original.value.customPortraits.Sera).toBe('old');
     });
     it('location attachments and intentional clears preserve unrelated entries', async () => {
         const editor = createVisualReferenceEditor({ field: 'customLocationImages', key: 'Ward' });
         await editor.apply('https://example.invalid/map.png');
-        expect(services.persist).toHaveBeenCalledWith('https://example.invalid/map.png', 'original', 'loc__Ward');
+        expect(services.persist).not.toHaveBeenCalled();
         await editor.apply(null);
         expect(services.commit.mock.calls[1]).toEqual([{ customLocationImages: {} }, { component: 'visual', chatId: 'original', expectedRevision: 6 }]);
         expect(services.view.value.customPortraits).toEqual({ Sera: 'old', Other: 'retained' });
     });
-    it('navigation during upload cannot mutate another campaign or the original mirror', async () => {
+    it('navigation during acknowledgement never redirects the captured campaign write', async () => {
         const original = services.view;
-        services.persist.mockImplementationOnce(async () => { services.identity = { ...services.identity, chatId: 'other' }; return 'managed-reference'; });
+        services.commit.mockImplementationOnce(async () => { services.identity = { ...services.identity, chatId: 'other' }; return services.view; });
         await expect(createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' }).apply('image')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
-        expect(services.commit).not.toHaveBeenCalled();
+        expect(services.commit.mock.calls[0][1].chatId).toBe('original');
         expect(original.value.customPortraits.Sera).toBe('old');
     });
     it('navigation away and back invalidates the open editor', async () => {
@@ -50,9 +49,10 @@ describe('owned manual visual reference writes', () => {
         await expect(editor.apply('image')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(services.persist).not.toHaveBeenCalled();
     });
-    it('an intervening visual write during upload fails closed', async () => {
-        services.persist.mockImplementationOnce(async () => { services.view = { ...services.view, revision: 6 }; return 'managed-reference'; });
-        await expect(createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' }).apply('image')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+    it('an intervening visual write before approval fails closed', async () => {
+        const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
+        services.view = { ...services.view, revision: 6 };
+        await expect(editor.apply('image')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(services.commit).not.toHaveBeenCalled();
     });
     it('failed commits leave the acknowledged view untouched and release the save lock', async () => {
@@ -66,11 +66,11 @@ describe('owned manual visual reference writes', () => {
     });
     it('overlapping approvals cannot race within one editor', async () => {
         let release;
-        services.persist.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        services.commit.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
         const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
         const pending = editor.apply('image');
         await expect(editor.apply(null)).rejects.toThrow('already being saved');
-        release('managed-reference');
+        release(services.view);
         await pending;
         expect(services.commit).toHaveBeenCalledTimes(1);
     });

@@ -1,5 +1,5 @@
-import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, persistVisualState } from './state-manager.js';
-import { getCampaignComponentRevision, refreshDatabaseCampaign, saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix } from './state-manager.js';
+import { getCampaignComponentRevision, refreshDatabaseCampaign, saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
@@ -8,12 +8,8 @@ import { runtimeState } from './src/app/runtime-state.js';
 import { generateVisualPrompt } from '../../multihog/portrait-generation-client.js';
 import { parseMemoBlocks } from './renderer.js';
 import { escapeHtml } from './memo-processor.js';
-import { getLorebookManifest } from './router.js';
 import {
-    deletePortraitFile,
-    isManagedPortraitPath,
     purgeAllPortraitData,
-    countPortraitPathRefs,
     resolvePortraitDisplaySrc,
     normalizeEntityName,
     lookupCustomPortraitSrc,
@@ -67,263 +63,24 @@ export async function applyPortraitData(entityName, src) {
     return capturePortraitReferenceEditor(entityName).apply(src);
 }
 
-/**
- * Move a portrait map entry when an NPC/character is renamed (portraits are keyed by name).
- * Sync map update only — caller may batch saves.
- * @param {string} oldName
- * @param {string} newName
- * @returns {{ moved: boolean, displaced: string|null, src: string|null }}
- */
-function migratePortraitMapKey(oldName, newName) {
-    const oldKey = normalizeEntityName(oldName);
-    const newKey = normalizeEntityName(newName);
-    if (!oldKey || !newKey || oldKey === newKey) {
-        return { moved: false, displaced: null, src: null };
-    }
-
-    const s = getSettings();
-    if (!s.customPortraits) return { moved: false, displaced: null, src: null };
-    const src = s.customPortraits[oldKey];
-    if (!src) return { moved: false, displaced: null, src: null };
-
-    const displaced = s.customPortraits[newKey] || null;
-    s.customPortraits[newKey] = src;
-    delete s.customPortraits[oldKey];
-
-    return { moved: true, displaced: displaced && displaced !== src ? displaced : null, src };
-}
-
-/**
- * Move a portrait map entry when an NPC/character is renamed (portraits are keyed by name).
- * @param {string} oldName
- * @param {string} newName
- * @returns {Promise<boolean>} true if a key was moved
- */
+/** Explicit visual rename: detached revisioned references, never a render-time guess. */
 export async function renamePortraitEntity(oldName, newName) {
-    const result = migratePortraitMapKey(oldName, newName);
-    if (!result.moved) return false;
-
-    const s = getSettings();
-    if (result.displaced && isManagedPortraitPath(result.displaced) && countPortraitPathRefs(s, result.displaced) === 0) {
-        await deletePortraitFile(result.displaced);
+    const oldKey = normalizeEntityName(oldName), newKey = normalizeEntityName(newName);
+    if (!oldKey || !newKey || oldKey === newKey) return false;
+    const view = readStateComponent("visual", { fields: ["customPortraits"] });
+    const references = { ...(view.value.customPortraits || {}) };
+    const storedKey = Object.keys(references).find(key => key.toLowerCase() === oldKey.toLowerCase());
+    if (!storedKey) return false;
+    if (Object.keys(references).some(key => key !== storedKey && key.toLowerCase() === newKey.toLowerCase())) {
+        throw new Error("The destination already has a portrait. Clear it explicitly before renaming.");
     }
-
-    await persistVisualState();
+    const reference = references[storedKey];
+    delete references[storedKey];
+    references[newKey] = reference;
+    await commitCampaignValues({ customPortraits: references }, { component: "visual", chatId: view.scopeId, expectedRevision: view.revision });
     return true;
 }
 
-/**
- * Levenshtein edit distance (case-insensitive compare via callers).
- * @param {string} a
- * @param {string} b
- * @returns {number}
- */
-function editDistance(a, b) {
-    const m = a.length;
-    const n = b.length;
-    if (m === 0) return n;
-    if (n === 0) return m;
-    /** @type {number[]} */
-    let prev = Array.from({ length: n + 1 }, (_, i) => i);
-    for (let i = 1; i <= m; i++) {
-        /** @type {number[]} */
-        const cur = [i];
-        for (let j = 1; j <= n; j++) {
-            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-            cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
-        }
-        prev = cur;
-    }
-    return prev[n];
-}
-
-/**
- * Pair removed names with added names (memo renames / typo fixes).
- * 1↔1 is always treated as a rename; otherwise greedy fuzzy match.
- * @param {string[]} previous
- * @param {string[]} current
- * @returns {Array<[string, string]>} [oldName, newName] pairs
- */
-function matchEntityRenames(previous, current) {
-    const prevSet = new Set(previous.map(n => n.toUpperCase()));
-    const currSet = new Set(current.map(n => n.toUpperCase()));
-    const removed = previous.filter(n => !currSet.has(n.toUpperCase()));
-    const added = current.filter(n => !prevSet.has(n.toUpperCase()));
-    if (!removed.length || !added.length) return [];
-
-    /** @type {Array<[string, string]>} */
-    const pairs = [];
-
-    if (removed.length === 1 && added.length === 1) {
-        pairs.push([removed[0], added[0]]);
-        return pairs;
-    }
-
-    const usedRemoved = new Set();
-    for (const newName of added) {
-        const newUp = newName.toUpperCase();
-        let best = null;
-        let bestDist = Infinity;
-        for (const oldName of removed) {
-            if (usedRemoved.has(oldName.toUpperCase())) continue;
-            const oldUp = oldName.toUpperCase();
-            const dist = editDistance(oldUp, newUp);
-            const maxLen = Math.max(oldUp.length, newUp.length) || 1;
-            const threshold = Math.max(2, Math.floor(maxLen / 3));
-            if (dist <= threshold && dist < bestDist) {
-                bestDist = dist;
-                best = oldName;
-            }
-        }
-        if (best) {
-            usedRemoved.add(best.toUpperCase());
-            pairs.push([best, newName]);
-        }
-    }
-    return pairs;
-}
-
-/** @returns {string[]} */
-function getBenchedPartyMembers() {
-    const s = getSettings();
-    if (!s.currentMemo) return [];
-    const blocks = parseMemoBlocks(s.currentMemo);
-    const block = blocks['BENCHED PARTY'];
-    if (!block) return [];
-    const members = [];
-    for (const line of block.split('\n').map(l => l.trim()).filter(Boolean)) {
-        const cleanLine = line.replace(/^\s*[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
-        const hpMatch = cleanLine.match(/^(.+?):\s*([\d,]+)(?:\/([\d,]+))?\s*HP/i);
-        if (hpMatch) members.push(hpMatch[1].trim());
-    }
-    return members;
-}
-
-/** @returns {string[]} PARTY + BENCHED PARTY names (display order, may have dupes if mis-filed) */
-function getAllRosterNames() {
-    return [...getPartyMembers(), ...getBenchedPartyMembers()];
-}
-
-/**
- * Last memo entity names seen while the rendered tracker was active.
- * Used to detect in-place renames (Raw View typo fixes) so portraits follow the new name.
- * @type {{ roster: string[], enemies: string[], character: string|null } | null}
- */
-let _lastMemoEntitySnapshot = null;
-
-/**
- * If a current entity has no portrait, steal a close orphan key (typo / rename left behind).
- * @param {string[]} names
- * @returns {{ moved: boolean, displaced: string[] }}
- */
-function salvageOrphanPortraitKeysForNames(names) {
-    const s = getSettings();
-    if (!s.customPortraits) return { moved: false, displaced: [] };
-
-    const currentKeys = new Set(
-        names.map(n => normalizeEntityName(n).toUpperCase()).filter(Boolean)
-    );
-    /** Reserved alias keys — never treat as orphan typo sources. */
-    const reserved = new Set(['CHARACTER', 'PC', 'PLAYER']);
-    let orphanKeys = Object.keys(s.customPortraits).filter(k => {
-        const up = k.toUpperCase();
-        return !currentKeys.has(up) && !reserved.has(up);
-    });
-    if (!orphanKeys.length) return { moved: false, displaced: [] };
-
-    let moved = false;
-    /** @type {string[]} */
-    const displaced = [];
-    for (const name of names) {
-        const norm = normalizeEntityName(name);
-        if (!norm || s.customPortraits[norm]) continue;
-        const nameUp = norm.toUpperCase();
-        let best = null;
-        let bestDist = Infinity;
-        for (const orphan of orphanKeys) {
-            const dist = editDistance(orphan.toUpperCase(), nameUp);
-            const maxLen = Math.max(orphan.length, nameUp.length) || 1;
-            const threshold = Math.max(2, Math.floor(maxLen / 3));
-            if (dist > 0 && dist <= threshold && dist < bestDist) {
-                bestDist = dist;
-                best = orphan;
-            }
-        }
-        if (!best) continue;
-        const result = migratePortraitMapKey(best, name);
-        if (result.moved) {
-            moved = true;
-            if (result.displaced) displaced.push(result.displaced);
-            orphanKeys = orphanKeys.filter(k => k.toUpperCase() !== best.toUpperCase());
-            console.log(`[RPG Tracker] Portrait key salvaged for rename: "${best}" → "${name}"`);
-        }
-    }
-    return { moved, displaced };
-}
-
-/**
- * Detect State Tracker memo renames and move portrait keys before render / auto-gen.
- * Fixes empty portrait + re-generation when changing one letter in Raw View then returning.
- * @returns {boolean} true if any portrait key was moved
- */
-export function reconcileMemoPortraitRenames() {
-    const s = getSettings();
-    const roster = getAllRosterNames();
-    const enemies = getEnemyEntities();
-    const character = getPrimaryCharacterBlockName(s) || null;
-    const allNames = [
-        ...roster,
-        ...enemies,
-        ...(character ? [character] : []),
-    ];
-
-    /** @type {Array<[string, string]>} */
-    const pairs = [];
-    if (_lastMemoEntitySnapshot) {
-        pairs.push(...matchEntityRenames(_lastMemoEntitySnapshot.roster, roster));
-        pairs.push(...matchEntityRenames(_lastMemoEntitySnapshot.enemies, enemies));
-        if (_lastMemoEntitySnapshot.character && character
-            && _lastMemoEntitySnapshot.character.toUpperCase() !== character.toUpperCase()) {
-            pairs.push([_lastMemoEntitySnapshot.character, character]);
-        }
-    }
-
-    /** @type {string[]} */
-    const orphanDisplaced = [];
-    let moved = false;
-    for (const [oldName, newName] of pairs) {
-        const result = migratePortraitMapKey(oldName, newName);
-        if (result.moved) {
-            moved = true;
-            if (result.displaced) orphanDisplaced.push(result.displaced);
-            console.log(`[RPG Tracker] Portrait key migrated after memo rename: "${oldName}" → "${newName}"`);
-        }
-        knownEntities.delete(oldName.toUpperCase());
-        knownEntities.add(newName.toUpperCase());
-    }
-
-    const salvaged = salvageOrphanPortraitKeysForNames(allNames);
-    if (salvaged.moved) {
-        moved = true;
-        orphanDisplaced.push(...salvaged.displaced);
-    }
-
-    _lastMemoEntitySnapshot = {
-        roster: [...roster],
-        enemies: [...enemies],
-        character,
-    };
-
-    if (moved) {
-        for (const path of orphanDisplaced) {
-            if (isManagedPortraitPath(path) && countPortraitPathRefs(s, path) === 0) {
-                void deletePortraitFile(path);
-            }
-        }
-        void persistVisualState();
-    }
-    return moved;
-}
 
 // ── Pollinations.ai model list (image-only, sorted cheapest → most expensive) ──
 export const POLLINATIONS_IMAGE_MODELS = [
@@ -883,10 +640,8 @@ export async function autoGenerateEnemyPortraits(refresh) {
  * @param {function} refresh - callback to refresh the UI
  */
 export async function removeAllPortraits(refresh) {
-    const s = getSettings();
-    await purgeAllPortraitData(s);
-    await persistVisualState();
-    toastr['success']('All custom portraits removed (including saved chat copies).', 'RPG Tracker');
+    await purgeAllPortraitData();
+    toastr['success']('Portrait references cleared for this campaign.', 'RPG Tracker');
     if (typeof refresh === 'function') refresh();
 }
 
@@ -1010,7 +765,6 @@ export function resetAutoGenerationTracking() {
     console.log('[RPG Tracker] resetAutoGenerationTracking called. Clearing knownEntities and resetting isFirstCheck to true.');
     knownEntities.clear();
     isFirstCheck = true;
-    _lastMemoEntitySnapshot = null;
 }
 
 /**
@@ -1097,9 +851,6 @@ export async function checkAndTriggerAutoGenerations(refresh) {
         console.log('[RPG Tracker] checkAndTriggerAutoGenerations: enablePortraits is false. Exiting.');
         return;
     }
-
-    // Move portrait keys for in-place memo renames before treating names as "new".
-    reconcileMemoPortraitRenames();
 
     const currentParty = getPartyMembers();
     const currentEnemies = getEnemyEntities();

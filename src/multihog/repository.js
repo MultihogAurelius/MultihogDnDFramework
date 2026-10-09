@@ -1507,6 +1507,10 @@ export class MultihogRepository {
                 || !loreChecks.expectedBookRevisions || typeof loreChecks.expectedBookRevisions !== 'object'
                 || Array.isArray(loreChecks.expectedBookRevisions)
                 || Object.keys(loreChecks.expectedBookRevisions).length > 64
+                || (loreChecks.expectedScopeBookIds !== undefined && (!Array.isArray(loreChecks.expectedScopeBookIds)
+                    || loreChecks.expectedScopeBookIds.length > 64
+                    || new Set(loreChecks.expectedScopeBookIds).size !== loreChecks.expectedScopeBookIds.length
+                    || loreChecks.expectedScopeBookIds.some(id => !Number.isSafeInteger(id) || id < 1)))
                 || Object.values(loreChecks.expectedBookRevisions).some(revision => !Number.isInteger(revision) || revision < 0)))
             || (error && (componentChecks.length || loreChecks))) {
             throw new MultihogStateError('Job input checks must contain bounded inspected revisions.', 'INVALID_JOB_INPUT_CHECKS', 400);
@@ -1550,6 +1554,13 @@ export class MultihogRepository {
                         const scopeId = String(effectTarget.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id);
                         const actual = Number(this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0);
                         if (actual !== loreChecks.expectedScopeRevision) throw new MultihogRevisionConflictError(loreChecks.expectedScopeRevision, actual);
+                        if (loreChecks.expectedScopeBookIds) {
+                            const actualBooks = this.database.prepare('SELECT lorebook_id FROM scope_books WHERE scope_id = ? ORDER BY lorebook_id')
+                                .all(scopeId).map(row => Number(row.lorebook_id));
+                            const expectedBooks = [...loreChecks.expectedScopeBookIds].sort((a, b) => a - b);
+                            if (serialize(actualBooks) !== serialize(expectedBooks)) throw new MultihogStateError(
+                                'The inspected lore scope associations changed during generation.', 'REVISION_CONFLICT', 409);
+                        }
                         for (const [name, expected] of Object.entries(loreChecks.expectedBookRevisions)) {
                             const book = this.database.prepare(`SELECT b.revision FROM lorebooks b JOIN scope_books s ON s.lorebook_id = b.id
                                 WHERE s.scope_id = ? AND b.name = ? COLLATE NOCASE`).get(scopeId, name);
@@ -1579,10 +1590,15 @@ export class MultihogRepository {
                                     'JOB_LORE_SCOPE_CONFLICT', 409, { id });
                             }
                             if (operation?.op === 'create') {
-                                const book = this.database.prepare(`SELECT b.id, s.scope_id FROM lorebooks b LEFT JOIN scope_books s
+                                const book = this.database.prepare(`SELECT b.id, s.scope_id,
+                                    (SELECT count(*) FROM scope_books other WHERE other.lorebook_id = b.id) AS scope_count
+                                    FROM lorebooks b LEFT JOIN scope_books s
                                     ON s.lorebook_id = b.id AND s.scope_id = ? WHERE b.name = ? COLLATE NOCASE`).get(scopeId, operation.book);
                                 if (book && !book.scope_id) throw new MultihogStateError('The requested book belongs outside this lore scope.',
                                     'JOB_LORE_SCOPE_CONFLICT', 409);
+                                if (book && ['world-progression', 'world-progression-recheck'].includes(job.kind)
+                                    && Number(book.scope_count) !== 1) throw new MultihogStateError(
+                                    'World Progression cannot change a shared report book.', 'JOB_LORE_SCOPE_CONFLICT', 409);
                             }
                         }
                         loreResult = loreRepository.withTransaction(this.database, view => view.commitEntries({

@@ -12,6 +12,7 @@ import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src
 
 export const WORLD_PROGRESSION_JOB_KINDS = Object.freeze(['world-progression', 'world-progression-recheck']);
 export const WORLD_PROGRESSION_LEASE_MS = 3 * 60 * 1000;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -58,9 +59,11 @@ function locationDossiers(lore, catalog) {
 }
 
 function recentNarrative(chats, run, lookback) {
+    const count = Math.max(0, Number(lookback) || 0);
+    if (!count) return '';
     const messages = chats.getChat(run.chatId).messages || [];
     return messages.filter(message => !message.is_user && !message.is_system && String(message.mes || '').trim())
-        .slice(-Math.max(0, Number(lookback) || 0))
+        .slice(-count)
         .map(message => String(message.mes).replace(/<details[^>]*>[\s\S]*?<\/details>/gi, '').trim())
         .filter(Boolean).join('\n\n');
 }
@@ -93,6 +96,16 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const scopeId = String(settings.lorebookScopeId || run.chatId);
+    const scope = lore.getScopeState(scopeId);
+    const scopeBooks = lore.listScopeBooks(scopeId);
+    if (scopeBooks.length > 64) throw new MultihogStateError('World Progression scope exceeds the inspected-book limit.',
+        'WORLD_PROGRESSION_CONTEXT_TOO_LARGE', 413);
+    const expectedBookRevisions = Object.fromEntries(scopeBooks.map(name => [name, lore.getBookRevision(name)]));
+    const expectedScopeBookIds = repository.database.prepare('SELECT lorebook_id FROM scope_books WHERE scope_id = ? ORDER BY lorebook_id')
+        .all(scopeId).map(row => Number(row.lorebook_id));
+    const componentChecks = [MULTIHOG_COMPONENTS.TRACKER, MULTIHOG_COMPONENTS.SCHEDULER, MULTIHOG_COMPONENTS.MAP,
+        MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG].map(component => ({ component,
+        expectedRevision: repository.getComponent('campaign', run.chatId, component).revision }));
     const catalog = lore.catalog({ scopeId });
     const selected = selectWorldProgressionLocations(locationDossiers(lore, catalog), {
         count: settings.worldProgressionLocationsPerReport,
@@ -100,15 +113,30 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         randomize: settings.worldProgressionLocationRandomize !== false,
     });
     const locations = selected.map(row => row.name);
-    const worldRows = catalog.filter(isWorldReportEntry);
+    const worldRows = catalog.filter(isWorldReportEntry)
+        .sort((a, b) => Number(a.id.split(':')[1]) - Number(b.id.split(':')[1]));
     const historical = lore.readEntries(worldRows.map(row => row.id))
         .slice(-(Number(settings.worldProgressionHistoryLookback) || worldRows.length || 1))
         .map(row => `### ${row.entry.comment || row.id}\n${row.entry.content || ''}`).join('\n\n');
     const periodLabel = formatInWorldTime(nowMinutes);
+    const existingBook = worldRows[0]?.book;
+    const preferredName = `${settings.routerCampaignPrefix || 'Campaign'}_World`;
+    // A creation label does not grant ownership of a pre-existing book.
+    // Scope-derived disambiguation is only a new display name, never a lookup rule.
+    const book = existingBook || (lore.getBookRevision(preferredName) > 0
+        ? `${preferredName} (${scopeId})` : preferredName);
+    const existingTarget = repository.database.prepare(`SELECT b.id,
+        (SELECT count(*) FROM scope_books s WHERE s.lorebook_id = b.id) AS scope_count,
+        (SELECT count(*) FROM scope_books s WHERE s.lorebook_id = b.id AND s.scope_id = ?) AS owned
+        FROM lorebooks b WHERE b.name = ? COLLATE NOCASE`).get(scopeId, book);
+    if (existingTarget && (!existingTarget.owned || Number(existingTarget.scope_count) !== 1)) {
+        throw new MultihogStateError('World Progression cannot write a foreign or shared report book.', 'WORLD_REPORT_SCOPE_CONFLICT', 409);
+    }
+    const writeBookRevisions = { ...expectedBookRevisions, [book]: existingTarget ? lore.getBookRevision(book) : 0 };
     const system = String(settings.worldProgressionSystemPrompt || DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT)
         .replace(/\{periodLabel\}/g, periodLabel).replace(/\{wordTarget\}/g, '600');
     const user = `## DESIGNATED LOCATIONS\n${locations.map(name => `- ${name}`).join('\n') || '(none; write Wider Currents only)'}\n\n## LOCATION DOSSIERS\n${selected.map(row => `# ${row.name}\n${row.text}`).join('\n\n') || '(none)'}\n\n## HISTORICAL WORLD REPORTS\n${historical || 'None.'}\n\n## RECENT NARRATIVE\n${recentNarrative(chats, run, settings.worldProgressionLookback) || 'None.'}\n\nWrite the report for ${periodLabel}.`;
-    let report = '';
+    let report = '', bytes = 0;
     try {
         const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
         for await (const event of provider.dispatch({
@@ -116,20 +144,30 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
             messages: [
                 { role: 'system', content: system }, { role: 'user', content: user },
             ],
-        })) if (event.type === 'delta' && event.text) report += event.text;
+        })) {
+            if (event.type === 'delta' && event.text) {
+                bytes += Buffer.byteLength(event.text, 'utf8');
+                if (bytes > MAX_RESPONSE_BYTES) throw new MultihogStateError('World Progression output exceeds the response limit.',
+                    'WORLD_PROGRESSION_RESPONSE_TOO_LARGE', 502);
+                report += event.text;
+            }
+            if (event.type === 'done' && ['length', 'max_tokens', 'content_filter'].includes(event.finishReason)) {
+                throw new MultihogStateError('World Progression did not complete its report.', 'WORLD_PROGRESSION_INCOMPLETE', 502);
+            }
+        }
     } catch (error) {
         throw new MultihogStateError(redactSecrets(error.message, secrets), error.code || 'WORLD_PROGRESSION_FAILED',
             error.status || 502, redactSecrets(error.details, secrets));
     }
     if (!report.trim()) throw new MultihogStateError('World Progression returned no report.', 'WORLD_PROGRESSION_EMPTY', 502);
-    const existingBook = worldRows[0]?.book;
-    const book = existingBook || `${settings.routerCampaignPrefix || 'Campaign'}_World`;
-    const scope = lore.getScopeState(scopeId);
+    if (/\[\/?(?:CORE|MAP)\]/i.test(report)) throw new MultihogStateError(
+        'World Progression reports cannot contain protected identity or map blocks.', 'WORLD_PROGRESSION_INVALID_REPORT', 502);
     const keep = Math.max(1, Number(settings.worldProgressionKeepActive) || 1);
     const prior = worldRows.map(row => row.id);
     const activeWorldKeys = [...(keep > 1 ? prior.slice(-(keep - 1)) : []), '$created:0'];
     const loreWrite = {
         expectedScopeRevision: scope.revision,
+        expectedBookRevisions: writeBookRevisions,
         operations: [{ op: 'create', book, category: 'WORLD', label: periodLabel,
             keys: ['world progression', 'world report', periodLabel.toLowerCase()], content: report.trim(),
             extensions: { rpgWorldProgression: { periodLabel, selectedLocations: locations } } }],
@@ -138,5 +176,6 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     };
     return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
         loreWrite, loreRepository: lore, componentWrites: [watermarkWrite(scheduler, periodLabel, locations)],
+        componentChecks, loreChecks: { expectedScopeRevision: scope.revision, expectedBookRevisions, expectedScopeBookIds },
         output: { periodLabel, selectedLocations: locations } });
 }

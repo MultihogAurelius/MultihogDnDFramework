@@ -10,6 +10,19 @@ function response(status, body) {
 describe('utility generation browser client', () => {
     afterEach(() => clearChatIdentity());
 
+    test('forwards Companion component revision without sending a client prompt', async () => {
+        let body;
+        await startUtilityGeneration({ callerId: 'companion-turn', purpose: 'Adventure Companion', scope: 'campaign',
+            chatId: 'chat-1', expectedChatRevision: 7, profileId: 'profile-1', expectedProfileRevision: 3,
+            expectedGlobalRevision: 2, expectedCampaignRevision: 4, expectedTrackerRevision: 6, expectedCompanionRevision: 9,
+            intent: { kind: 'companion-turn', text: 'Hello.' }, mutationId: 'companion-1',
+            fetchImpl: async (_url, init) => { body = JSON.parse(init.body); return response(202, { runId: 'run-1' }); } });
+        expect(body.expectedCompanionRevision).toBe(9);
+        expect(body.messages).toBeUndefined();
+        expect(body.tools).toEqual([]);
+        expect(body.policy).toEqual({});
+    });
+
     test('binds campaign requests to the loaded immutable chat revision', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 7, loadToken: 'token' });
         let body;

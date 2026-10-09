@@ -82,7 +82,7 @@ const COMPONENT_KEYS = Object.freeze({
 /** Explicit global authority. Adding defaults requires an intentional registry assignment. */
 export const GLOBAL_CONFIG_KEYS = Object.freeze([
     '_activePreset_npcSectionPresets', '_activePreset_pcSectionPresets', 'activeMapThemePresetId', 'activePortraitPromptPresetId',
-    'adventureCompanionCompletionPresetId', 'adventureCompanionConnectionProfileId', 'adventureCompanionConnectionSource', 'adventureCompanionMaxTokens',
+    'adventureCompanionCompletionPresetId', 'adventureCompanionConnectionProfileId', 'adventureCompanionConnectionSource', 'adventureCompanionMaxTokens', 'adventureCompanionPreferences',
     'agentFontSize', 'agentImmersionMode', 'agentPanelBgImage', 'agentPanelBgImageNight',
     'agentPanelBgOverlayStrength', 'animateAllCustomBarChanges', 'apiSetupGateSeen', 'autoResetPromptsOnUpdate',
     'barColors', 'categoryRenderOptions', 'characterCreationCompletionPresetId', 'characterCreationConnectionProfileId',

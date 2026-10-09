@@ -7,8 +7,11 @@ import { buildNpcEditPayload, validateNpcEditIntent } from './npc-edit-generatio
 import { buildNpcGenerationPayload, validateNpcGenerationIntent } from './npc-generation.js';
 import { buildPortraitPayload, validatePortraitIntent } from './portrait-generation.js';
 import { buildGameSystemPayload, validateGameSystemIntent } from './game-system-generation.js';
+import { buildCompanionPayload, validateCompanionIntent } from './companion-context.js';
 
 const definitions = {
+    'companion-turn': { purpose: 'Adventure Companion', scopes: ['campaign'], kind: 'companion-turn', tracker: true, companion: true,
+        error: 'INVALID_COMPANION_INTENT', validate: validateCompanionIntent, build: buildCompanionPayload },
     'game-system-preview': { purpose: 'Game Systems Wizard', scopes: ['global', 'campaign'], kind: 'game-system', tracker: 'campaign',
         error: 'INVALID_GAME_SYSTEM_INTENT', validate: validateGameSystemIntent, build: buildGameSystemPayload },
     'portrait-subject': { purpose: 'Visual Prompt', scopes: ['campaign'], kind: 'visual-prompt', tracker: true, visual: true,
@@ -43,6 +46,7 @@ export function validateUtilityIntentRequest(request) {
         || (request.scope === 'campaign' && (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0))
         || (spec?.tracker && (spec.tracker !== 'campaign' || request.scope === 'campaign') && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
         || (spec?.visual && (!Number.isSafeInteger(request.expectedVisualRevision) || request.expectedVisualRevision < 0))
+        || (spec?.companion && (!Number.isSafeInteger(request.expectedCompanionRevision) || request.expectedCompanionRevision < 0))
         || request.messages !== undefined || !Array.isArray(request.tools) || request.tools.length
         || !request.policy || typeof request.policy !== 'object' || Array.isArray(request.policy) || Object.keys(request.policy).length) fail();
     spec.validate(request.intent);

@@ -1070,6 +1070,7 @@ export class MultihogRepository {
         expectedCampaignRevision,
         expectedTrackerRevision,
         expectedVisualRevision,
+        expectedCompanionRevision,
         mutationId,
     }) {
         const cleanCallerId = String(callerId || '').trim();
@@ -1085,7 +1086,7 @@ export class MultihogRepository {
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         const intentSpec = validateUtilityIntentRequest({ callerId: cleanCallerId, purpose: cleanPurpose, scope,
-            intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, expectedVisualRevision, messages, tools, policy });
+            intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, expectedVisualRevision, expectedCompanionRevision, messages, tools, policy });
         if (!intentSpec) validateUtilityPayload(messages, tools, policy);
         const now = Date.now();
         return commitGenerationMutation(this, {
@@ -1093,7 +1094,7 @@ export class MultihogRepository {
             request: {
                 action: 'utility.queue', callerId: cleanCallerId, purpose: cleanPurpose, scope,
                 chatId: cleanChatId, expectedChatRevision, profileId: cleanProfileId,
-                expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, expectedVisualRevision,
+                expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, expectedVisualRevision, expectedCompanionRevision,
             },
             apply: () => {
                 let payload = { messages, tools, policy };
@@ -1154,6 +1155,11 @@ export class MultihogRepository {
                         if (visual.revision !== expectedVisualRevision) throw new MultihogRevisionConflictError(expectedVisualRevision, visual.revision);
                         components.visual = visual;
                         inputRevisions.visual = visual.revision;
+                    }
+                    if (intentSpec.companion) {
+                        const companion = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.COMPANION);
+                        if (companion.revision !== expectedCompanionRevision) throw new MultihogRevisionConflictError(expectedCompanionRevision, companion.revision);
+                        components.companion = companion;
                     }
                     payload = intentSpec.build(intent, values, main, { database: this.database, userRoot: this.userRoot,
                         chatId: cleanChatId, components, inputRevisions });

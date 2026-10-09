@@ -81,6 +81,29 @@ describe('server-owned utility generation', () => {
             intent: { kind: 'persona-biography', name: 'Sera', wordCount: 150 }, ...overrides };
     }
 
+    test('Player Card edit freezes the committed card, not browser prose, and returns a preview only', async () => {
+        const card = { name: 'Sera', bio: 'Original card prose.', customExtension: { keep: true } };
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'player-card-base', operations: [{ type: 'set', path: 'playerCharacter', value: card }] });
+        const input = biographyRequest({ callerId: 'panel-pc-ai-edit', purpose: 'Player Card Editor', expectedTrackerRevision: 1,
+            intent: { kind: 'player-card-edit', instructions: 'Make her patient.' } });
+        const queued = multihog.queueUtilityRun(input);
+        const frozen = multihog.getUtilityRun(queued.runId);
+        expect(frozen.messages[1].content).toContain('Original card prose.');
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'forged-player-card', intent: { ...input.intent, bio: 'Forged browser card' } })).toThrow(expect.objectContaining({ code: 'INVALID_BIOGRAPHY_INTENT' }));
+        const provider = { async *dispatch() { yield { type: 'delta', text: 'Sera is patient.' }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { bio: 'Sera is patient.' } });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.playerCharacter).toEqual(card);
+    });
+
+    test('Player Card edit rejects an absent committed card before queueing', () => {
+        expect(() => multihog.queueUtilityRun(biographyRequest({ callerId: 'panel-pc-ai-edit', purpose: 'Player Card Editor',
+            intent: { kind: 'player-card-edit', instructions: 'Change her.' } }))).toThrow(expect.objectContaining({ code: 'INVALID_BIOGRAPHY_INTENT' }));
+        expect(multihog.getStatus().utilityRuns).toBe(0);
+    });
+
     test('biography freezes committed tracker and validates the result without saving a card', async () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
             mutationId: 'biography-memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CHARACTER]Sera: brave[/CHARACTER]' }] });

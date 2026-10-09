@@ -1,5 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
+import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
@@ -1693,10 +1694,12 @@ export function createPanel(dependencies) {
                 const prefix = (s.routerCampaignPrefix || '').trim();
                 const hasCampaign = getChatIdentity().state === 'loaded';
                 // ── Player Character Rendering ──
-                if (runtimeState.currentChatId && s.playerCharacter) {
-                    const pc = s.playerCharacter;
-                    const pcChatId = runtimeState.currentChatId;
-                    const persistPc = () => saveSettingsFields(['playerCharacter'], { chatId: pcChatId });
+                const playerCardEditor = hasCampaign ? createPlayerCardEditor() : null;
+                if (playerCardEditor?.card) {
+                    const pcEditor = playerCardEditor;
+                    let pc = pcEditor.card;
+                    if (!pc) throw new Error('The Player Card changed while loading Campaign Records.');
+                    const persistPc = async bio => { pc = await pcEditor.saveBio(bio); };
 
                     const desc = getCardAppearanceSynopsis(pc.bio || '');
                     const portraitSrc = resolvePortraitSrcForPlayerCharacter(s, pc.name);
@@ -1820,7 +1823,9 @@ export function createPanel(dependencies) {
                         const aiRegenBtn = /** @type {HTMLButtonElement} */ (popupDom.querySelector('.rt-npc-popup-ai-regen-btn'));
                         const aiApplyBtn = /** @type {HTMLButtonElement} */ (popupDom.querySelector('.rt-npc-popup-ai-apply-btn'));
 
+                        let paneEpoch = 0;
                         const showPane = (pane) => {
+                            paneEpoch++;
                             viewPane.style.display = 'none';
                             editPane.style.display = 'none';
                             aiEditPane.style.display = 'none';
@@ -1847,14 +1852,15 @@ export function createPanel(dependencies) {
                         cancelBtn.addEventListener('click', () => showPane(viewPane));
 
                         saveBtn.addEventListener('click', async () => {
-                            pc.bio = textarea.value;
-                            await persistPc();
-                            const newHtml = renderSectionsHtml(pc.bio, true) || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
-                            sectionsDiv.innerHTML = newHtml;
-                            showPane(viewPane);
-                            if (typeof refreshAgentManifestNow === 'function') refreshAgentManifestNow();
-                            // @ts-ignore
-                            if (typeof toastr !== 'undefined') toastr.success('Player Character saved.', 'Campaign Records');
+                            try {
+                                await persistPc(textarea.value);
+                                const newHtml = renderSectionsHtml(pc.bio, true) || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
+                                sectionsDiv.innerHTML = newHtml;
+                                showPane(viewPane);
+                                if (typeof refreshAgentManifestNow === 'function') refreshAgentManifestNow();
+                                // @ts-ignore
+                                if (typeof toastr !== 'undefined') toastr.success('Player Character saved.', 'Campaign Records');
+                            } catch (error) { toastr.error(error.message, 'Player Card not saved'); }
                         });
 
                         // ── AI Edit ────────────────────────────────────────────
@@ -1872,45 +1878,38 @@ export function createPanel(dependencies) {
                             if (!instructions) { toastr['warning']('Please describe what you want changed.', 'Edit with AI'); return; }
                             aiGenerateBtn.disabled = true; aiRegenBtn.disabled = true;
                             aiGenerateBtn.textContent = '⏳ Generating…';
-                            const curSettings = getSettings();
-                            const aiSettings = {
-                                connectionSource: curSettings.routerConnectionSource ?? 'default',
-                                connectionProfileId: curSettings.routerConnectionProfileId || '',
-                                completionPresetId: curSettings.routerCompletionPresetId || '',
-
-                                maxTokens: curSettings.routerMaxTokens || 0,
-                                debugMode: curSettings.debugMode,
-                            };
-                            const sysPrompt = `You are a persona editor for a roleplay system. The user wants to make specific changes to an existing character persona. Output the ENTIRE revised persona with the requested changes applied — keep everything else identical. Do not add preambles or commentary. Output only the revised persona text.`;
-                            const userMsg = `CURRENT PERSONA:\n${pc.bio || ''}\n\nREQUESTED CHANGES:\n${instructions}\n\nOutput the full revised persona now.`;
+                            const epoch = paneEpoch;
+                            const previousPreview = aiPreviewText.value;
                             try {
-                                const result = await sendStateRequest(aiSettings, sysPrompt, userMsg, null, { callerId: 'panel-pc-ai-edit', scope: 'campaign' });
-                                const trimmed = (result || '').trim();
-                                if (trimmed) {
-                                    aiPreviewText.value = trimmed;
-                                    aiPreviewPane.style.display = 'flex';
-                                } else {
-                                    toastr['warning']('AI returned an empty result. Please try again.', 'Edit with AI');
+                                    const trimmed = await pcEditor.generate(instructions);
+                                    if (!popupDom.isConnected || paneEpoch !== epoch || aiInstructionsEl.value.trim() !== instructions || aiPreviewText.value !== previousPreview) return;
+                                    if (trimmed) {
+                                        aiPreviewText.value = trimmed;
+                                        aiPreviewPane.style.display = 'flex';
+                                    } else {
+                                        toastr['warning']('AI returned an empty result. Please try again.', 'Edit with AI');
+                                    }
+                                } catch (err) {
+                                    toastr['error'](`AI edit failed: ${String(err.message || err).substring(0, 120)}`, 'Edit with AI');
+                                } finally {
+                                aiGenerateBtn.disabled = false; aiRegenBtn.disabled = false;
+                                aiGenerateBtn.textContent = '✨ Generate';
                                 }
-                            } catch (err) {
-                                toastr['error'](`AI edit failed: ${String(err.message || err).substring(0, 120)}`, 'Edit with AI');
-                            }
-                            aiGenerateBtn.disabled = false; aiRegenBtn.disabled = false;
-                            aiGenerateBtn.textContent = '✨ Generate';
-                        };
+                            };
 
-                        aiGenerateBtn.addEventListener('click', runAiEdit);
-                        aiRegenBtn.addEventListener('click', runAiEdit);
+                            aiGenerateBtn.addEventListener('click', runAiEdit);
+                            aiRegenBtn.addEventListener('click', runAiEdit);
 
-                        aiApplyBtn.addEventListener('click', async () => {
-                            pc.bio = aiPreviewText.value;
-                            await persistPc();
-                            const newHtml = renderSectionsHtml(pc.bio, true) || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
-                            sectionsDiv.innerHTML = newHtml;
-                            showPane(viewPane);
-                            if (typeof refreshAgentManifestNow === 'function') refreshAgentManifestNow();
-                            // @ts-ignore
-                            if (typeof toastr !== 'undefined') toastr.success('Player Character updated via AI.', 'Campaign Records');
+                            aiApplyBtn.addEventListener('click', async () => {
+                                try {
+                                await persistPc(aiPreviewText.value);
+                                const newHtml = renderSectionsHtml(pc.bio, true) || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
+                                sectionsDiv.innerHTML = newHtml;
+                                showPane(viewPane);
+                                if (typeof refreshAgentManifestNow === 'function') refreshAgentManifestNow();
+                                // @ts-ignore
+                                if (typeof toastr !== 'undefined') toastr.success('Player Character updated via AI.', 'Campaign Records');
+                            } catch (error) { toastr.error(error.message, 'Player Card not saved'); }
                         });
 
                         if (startInEditMode) startEdit();
@@ -1919,11 +1918,12 @@ export function createPanel(dependencies) {
                         await ctx.callGenericPopup(popupDom, ctx.POPUP_TYPE?.TEXT ?? 1, '', popupOpts);
                         // Close while Edit Text is open should persist (Cancel discards; Close keeps).
                         if (editPane.style.display !== 'none' && textarea.value !== (pc.bio || '')) {
-                            pc.bio = textarea.value;
-                            await persistPc();
-                            if (typeof refreshAgentManifestNow === 'function') refreshAgentManifestNow();
-                            // @ts-ignore
-                            if (typeof toastr !== 'undefined') toastr.success('Player Character saved.', 'Campaign Records');
+                            try {
+                                await persistPc(textarea.value);
+                                if (typeof refreshAgentManifestNow === 'function') refreshAgentManifestNow();
+                                // @ts-ignore
+                                if (typeof toastr !== 'undefined') toastr.success('Player Character saved.', 'Campaign Records');
+                            } catch (error) { toastr.error(error.message, 'Player Card not saved'); }
                         }
                     };
                     runtimeState.openPcDetail = openPcPopup;
@@ -1962,9 +1962,10 @@ export function createPanel(dependencies) {
                         delBtn.addEventListener('click', async (e) => {
                             e.stopPropagation();
                             if (confirm('Unlink this Player Character from the current chat?')) {
-                                delete s.playerCharacter;
-                                await persistPc();
-                                if (typeof refreshAgentManifestNow === 'function') await refreshAgentManifestNow();
+                                try {
+                                    await pcEditor.unlink();
+                                    if (typeof refreshAgentManifestNow === 'function') await refreshAgentManifestNow();
+                                } catch (error) { toastr.error(error.message, 'Player Card not unlinked'); }
                             }
                         });
                     }

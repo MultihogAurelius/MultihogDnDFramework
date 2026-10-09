@@ -5228,30 +5228,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "prefix",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId && s.playerCharacter) {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:currentChatId:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "prefix",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId;",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:openPcDetail:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

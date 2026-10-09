@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
+vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEditor: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
@@ -11,6 +12,18 @@ import { runtimeState } from '../src/app/runtime-state.js';
 import { buildPanelMarkup } from '../src/ui/panel/panel-markup.js';
 
 describe('panel builder', () => {
+    it('routes Player Card editing through the revisioned store and server-owned intent controller', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const pcFlow = source.slice(source.indexOf('// ── Player Character Rendering'), source.indexOf('const forceFullRefresh'));
+        expect(pcFlow).toContain('createPlayerCardEditor()');
+        expect(pcFlow).toContain('pcEditor.generate(instructions)');
+        expect(pcFlow).toContain('pcEditor.unlink()');
+        expect(pcFlow).not.toContain('sendStateRequest');
+        expect(pcFlow).not.toContain('pc.bio =');
+        expect(pcFlow).not.toContain('delete s.playerCharacter');
+        expect(pcFlow).toContain('paneEpoch !== epoch');
+        expect(pcFlow).toContain('aiPreviewText.value !== previousPreview');
+    });
     it('never offers the retired tag-based mode and exposes only a one-way disable action for old configuration', () => {
         const settings = { enabled: true, currentMemo: '', routerBasicMode: true, routerBasicSystemPromptTemplate: 'Custom old prompt.' };
         expect(buildPanelMarkup({ settings, agentPanelCollapsedClass: '' })).toContain('id="rt-agent-retire-basic"');

@@ -5,6 +5,7 @@ import { buildModuleEditPayload, validateModuleEditIntent } from './module-gener
 import { buildBiographyPayload, validateBiographyIntent } from './biography-generation.js';
 
 const definitions = {
+    'panel-pc-ai-edit': { purpose: 'Player Card Editor', scopes: ['campaign'], kind: 'player-card-edit', error: 'INVALID_BIOGRAPHY_INTENT', tracker: true, validate: validateBiographyIntent, build: buildBiographyPayload },
     'theme-wizard': { purpose: 'Theme Wizard', scopes: ['global'], kind: 'tracker-theme', error: 'INVALID_THEME_INTENT', validate: validateThemeIntent, build: buildThemeGenerationPayload },
     'custom-field-ai': { purpose: 'Custom Field Creator', scopes: ['global', 'campaign'], kind: 'custom-field', error: 'INVALID_CUSTOM_FIELD_INTENT', validate: validateCustomFieldIntent, build: buildCustomFieldGenerationPayload },
     'ui-custom-module-ai': { purpose: 'Custom Module Editor', scopes: ['global', 'campaign'], kind: 'custom-module-edit', error: 'INVALID_MODULE_EDIT_INTENT', validate: validateModuleEditIntent, build: buildModuleEditPayload },

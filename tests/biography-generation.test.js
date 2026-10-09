@@ -21,4 +21,9 @@ describe('biography result and intent contracts', () => {
         expect(() => parseGeneratedBiography('Personality:\n{{char}} is brave.', { minimal: true })).toThrow();
         expect(() => parseGeneratedBiography('Brave.', { minimal: true })).toThrow();
     });
+    test('editing preserves an existing unstructured card without imposing factory sections', () => {
+        expect(parseGeneratedBiography('Sera is patient.\nShe remembers the river.', { edited: true })).toBe('Sera is patient.\nShe remembers the river.');
+        expect(() => parseGeneratedBiography('Sera is {{user}}.', { edited: true })).toThrow();
+        expect(() => parseGeneratedBiography('```Sera is patient.```', { edited: true })).toThrow();
+    });
 });

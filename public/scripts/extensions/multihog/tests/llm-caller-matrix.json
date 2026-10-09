@@ -71,20 +71,6 @@
       "scope": "campaign"
     },
     {
-      "id": "panel-pc-ai-edit",
-      "feature": "PC Manager AI edit",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "runAiEdit",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(aiSettings, sysPrompt, userMsg, null, { callerId: 'panel-pc-ai-edit', scope: 'campaign' })",
-      "promptType": "persona-prose",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "lorebook-agent-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "panel-npc-ai-edit",
       "feature": "NPC Manager AI edit",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

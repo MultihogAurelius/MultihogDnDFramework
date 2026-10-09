@@ -9,7 +9,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function validateBiographyIntent(intent) {
     if (!intent || typeof intent !== 'object' || Array.isArray(intent)
-        || !['persona-biography', 'pc-import-minimal', 'pc-import-full'].includes(intent.kind)) invalid('An explicit biography intent is required.');
+        || !['persona-biography', 'pc-import-minimal', 'pc-import-full', 'player-card-edit'].includes(intent.kind)) invalid('An explicit biography intent is required.');
+    if (intent.kind === 'player-card-edit') {
+        if (Object.keys(intent).some(key => !['kind', 'instructions'].includes(key)) || typeof intent.instructions !== 'string'
+            || !intent.instructions.trim() || intent.instructions.length > 32_000) invalid('Player Card edits require a bounded change instruction.');
+        return;
+    }
     const persona = intent.kind === 'persona-biography';
     const allowed = persona ? ['kind', 'name', 'wordCount', 'hints', 'preferCharacterBlock', 'lookback'] : ['kind', 'ownerId', 'cardChecksum', 'wordCount'];
     if (Object.keys(intent).some(key => !allowed.includes(key))
@@ -35,6 +40,14 @@ export function buildBiographyPayload(intent, values, main, context) {
     const settings = resolvePromptSettings(values);
     const { database, userRoot, chatId, components, inputRevisions } = context;
     const tracker = components.tracker;
+    if (intent.kind === 'player-card-edit') {
+        const card = tracker.value.playerCharacter;
+        if (!card || typeof card.bio !== 'string' || !card.bio.trim() || card.bio.length > 64_000) invalid('The committed Player Card is missing or exceeds the editing limit.');
+        return { messages: [
+            { role: 'system', content: 'You are a persona editor for a roleplay system. Apply only the requested changes to the existing Player Card. Preserve all other details, names, structure and prose. Output the entire revised card, without preamble, commentary, Markdown fences or template macros.' },
+            { role: 'user', content: `CURRENT PERSONA:\n${card.bio}\n\nREQUESTED CHANGES:\n${intent.instructions}\n\nOutput the full revised persona now.` },
+        ], tools: [], policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true, resultContract: 'biography-v1', edited: true } };
+    }
     const sections = sectionsFor(settings);
     const headers = sections.map(section => section.name.trim());
     const template = sections.map(section => `${section.name.trim()}:\n${section.description}`).join('\n\n');
@@ -83,6 +96,8 @@ export function parseGeneratedBiography(content, policy) {
     const bio = content.trim();
     if (policy.minimal) {
         if (!/^Personality:\s*\n\S/.test(bio) || /\{\{char\}\}/i.test(bio)) fail();
+    } else if (policy.edited) {
+        if (/\{\{[^}]+\}\}/.test(bio)) fail();
     } else {
         if (/\{\{[^}]+\}\}/.test(bio) || !Array.isArray(policy.sectionHeaders) || !policy.sectionHeaders.length) fail();
         const labels = [...bio.matchAll(/^([^\n:\r]{1,80}):[ \t]*/gm)].map(match => match[1]);

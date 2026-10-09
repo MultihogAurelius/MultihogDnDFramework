@@ -2,6 +2,7 @@ import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, persist
 import { getCampaignComponentRevision, refreshDatabaseCampaign, saveGlobalFields } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
+import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { sendStateRequest } from './llm-client.js';
 import { parseMemoBlocks } from './renderer.js';
@@ -1009,7 +1010,7 @@ export async function autoGeneratePartyPortraits(refresh) {
         if (getActiveChatId() !== sourceChatId) break;
         imageGenToast('info', `Generating for ${name}...`, 'RPG Tracker');
         try {
-            const context = captureImageContext('customPortraits', normalizeEntityName(name));
+            const context = await resolveImageSubjectContext({ kind: 'character', label: name });
             const prompt = await generatePortraitPrompt(name);
             await generatePortraitDirect(prompt, name, { context });
             successCount++;
@@ -1051,7 +1052,7 @@ export async function autoGenerateEnemyPortraits(refresh) {
         if (getActiveChatId() !== sourceChatId) break;
         imageGenToast('info', `Generating for enemy ${name}...`, 'RPG Tracker');
         try {
-            const context = captureImageContext('customPortraits', normalizeEntityName(name));
+            const context = await resolveImageSubjectContext({ kind: 'character', label: name });
             const prompt = await generatePortraitPrompt(name);
             await generatePortraitDirect(prompt, name, { context });
             successCount++;
@@ -1139,8 +1140,7 @@ export function getEnemyEntities() {
  */
 export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = null) {
     const alreadyHas = hasPortrait(name);
-    const context = captureImageContext('customPortraits', normalizeEntityName(name));
-    const generationKey = `${context.chatId}:${name}`;
+    const generationKey = `${getChatIdentity().chatId}:${name}`;
     const alreadyGenerating = activeGenerations.has(generationKey);
     console.log(`[RPG Tracker] triggerBackgroundPortraitGeneration for "${name}". alreadyHasPortrait:`, alreadyHas, `alreadyGenerating:`, alreadyGenerating);
     if (alreadyHas) return;
@@ -1150,6 +1150,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = 
     imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
     void (async () => {
         try {
+            const context = await resolveImageSubjectContext({ kind: npcContent ? 'npc' : 'character', label: name });
             console.log(`[RPG Tracker] Generating prompt for "${name}" (NPC content provided: ${!!npcContent})`);
             const prompt = npcContent
                 ? await generateNpcPortraitPrompt(name, npcContent)
@@ -1765,8 +1766,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
 
     const normPath = normalizeLocationPath(locationPath);
     if (!normPath) return;
-    const context = captureImageContext('customLocationImages', normPath);
-    const generationKey = `${context.chatId}:${normPath}`;
+    const generationKey = `${getChatIdentity().chatId}:${normPath}`;
     const forceReplace = !!opts.forceReplace;
     if (hasLocationImage(normPath) && !forceReplace) return;
     if (activeLocationGenerations.has(generationKey)) return;
@@ -1783,6 +1783,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
         const realtimeAbortController = isRealtimeArrival ? new AbortController() : null;
         if (realtimeAbortController) activeRealtimeLocationAbortController = realtimeAbortController;
         try {
+            const context = await resolveImageSubjectContext({ kind: 'location', label: normPath });
             // Respect an explicit Real-Time mode stop before starting prompt work.
             if (isRealtimeArrival && (!getSettings().portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) {
                 return;

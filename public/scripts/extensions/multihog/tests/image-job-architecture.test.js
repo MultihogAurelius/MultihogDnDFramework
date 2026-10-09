@@ -9,7 +9,7 @@ describe('first-party image job architecture', () => {
             'triggerBackgroundPortraitGeneration', 'triggerBackgroundLocationGeneration']) {
             const start = portraits.indexOf(`function ${name}(`);
             const body = portraits.slice(start, portraits.indexOf('\n}', start));
-            expect(body).toContain('captureImageContext(');
+            expect(body).toContain('await resolveImageSubjectContext(');
             expect(body).toContain('context');
             expect(body).not.toContain('await applyPortraitData(');
             expect(body).not.toContain('await applyLocationImageData(');

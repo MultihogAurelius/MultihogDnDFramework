@@ -11,6 +11,7 @@ import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { normalizeTemplateOutput, normalizeTemplatePersona } from '../public/scripts/multihog/template-persona.js';
 import { parseGeneratedTheme, THEME_KEYS } from '../src/multihog/theme-generation.js';
+import { createProviderDispatcher } from '../src/multihog/provider-dispatch.js';
 
 describe('server-owned utility generation', () => {
     let directories;
@@ -127,6 +128,38 @@ describe('server-owned utility generation', () => {
         coordinator.runOnce(); await coordinator.waitForIdle();
         expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry', output: null,
             error: { code: 'INVALID_THEME_OUTPUT' } });
+        expect(multihog.bootstrap().global.revision).toBe(0);
+    });
+
+    test('a parseable but unterminated theme cannot trigger format fallback or become a durable result', async () => {
+        const queued = multihog.queueUtilityRun(themeRequest());
+        let dispatches = 0;
+        const theme = Object.fromEntries(THEME_KEYS.map(key => [key, '#abcdef']));
+        const provider = { async *dispatch() { dispatches++; yield { type: 'delta', text: JSON.stringify(theme) }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(dispatches).toBe(1);
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry',
+            error: { code: 'UTILITY_OUTPUT_INCOMPLETE' }, output: null });
+        expect(multihog.getComponent('global', 'current', 'global-config').revision).toBe(0);
+    });
+
+    test.each([
+        ['data: {"choices":[{"delta":{"content":"partial"}}]}\n\n', 'PROVIDER_STREAM_INCOMPLETE'],
+        ['data: not-json\n\n', 'PROVIDER_STREAM_INVALID'],
+    ])('transport failure cannot be mistaken for schema incompatibility: %s', async (body, code) => {
+        const queued = multihog.queueUtilityRun(themeRequest());
+        let dispatches = 0;
+        const provider = createProviderDispatcher({ directories, fetchImpl: async () => {
+            dispatches++;
+            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+        } });
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(dispatches).toBe(1);
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry', output: null, error: { code } });
         expect(multihog.bootstrap().global.revision).toBe(0);
     });
 
@@ -276,7 +309,9 @@ describe('server-owned utility generation', () => {
 
     test('redacts escaped credential echoes from persisted content, reasoning and tool arguments', async () => {
         const secret = 'credential-"\\-value';
-        const queued = multihog.queueUtilityRun(request());
+        const queued = multihog.queueUtilityRun(request({ tools: [
+            { type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } },
+        ] }));
         const provider = { async *dispatch() {
             yield { type: 'reasoning', text: 'echo ' + encodeURIComponent(secret) };
             yield { type: 'delta', text: 'echo ' + secret };

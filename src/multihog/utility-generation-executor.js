@@ -2,6 +2,7 @@ import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { normalizeTemplateOutput } from '../../public/scripts/multihog/template-persona.js';
 import { parseGeneratedTheme } from './theme-generation.js';
+import { collectUtilityOutput } from './utility-model-output.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -20,25 +21,6 @@ function responseFormatFor(policy) {
             schema,
         },
     };
-}
-
-async function collect(provider, request) {
-    let content = '';
-    let reasoning = '';
-    let finishReason = 'stop';
-    let toolCall = null;
-    for await (const event of provider.dispatch(request)) {
-        if (event.type === 'delta' && event.text) content += event.text;
-        else if (event.type === 'reasoning' && event.text) reasoning += event.text;
-        else if (event.type === 'tool_call' && !toolCall) {
-            toolCall = {
-                id: String(event.id || ''),
-                name: String(event.name || ''),
-                rawArguments: String(event.arguments || ''),
-            };
-        } else if (event.type === 'done') finishReason = String(event.finishReason || 'stop');
-    }
-    return { content, reasoning: reasoning || null, toolCall, finishReason };
 }
 
 /** Execute one durable, non-turn-barrier Multihog model request. */
@@ -72,10 +54,12 @@ export async function executeUtilityGeneration({
     try {
         let output;
         try {
-            output = await collect(provider, request);
+            output = await collectUtilityOutput(provider, request);
         } catch (error) {
-            if (signal?.aborted || !responseFormat || policy.structuredOutput === 'required') throw error;
-            output = await collect(provider, { ...request, responseFormat: null });
+            if (signal?.aborted || !responseFormat || policy.structuredOutput === 'required'
+                || String(error.code || '').startsWith('UTILITY_OUTPUT_')
+                || ['PROVIDER_STREAM_INCOMPLETE', 'PROVIDER_STREAM_INVALID', 'PROVIDER_RESPONSE_INVALID'].includes(error.code)) throw error;
+            output = await collectUtilityOutput(provider, { ...request, responseFormat: null });
             output.structuredFallback = true;
         }
         if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');

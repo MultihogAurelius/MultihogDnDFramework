@@ -1,10 +1,10 @@
 import { getSettings, DEFAULT_PC_SECTIONS } from './state-manager.js';
-import { sendStateRequest } from './llm-client.js';
+import { generateCharacterBiography } from '../../multihog/biography-generation-client.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { getRequestHeaders, saveSettings as saveNativeSettings } from '../../../script.js';
 import { sendDirectPrompt, refreshAgentManifestNow, refreshRenderedView, syncTimeFormatSettingsUi } from './src/app/runtime-bridge.js';
-import { saveCampaignFields, saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { saveCampaignFields, saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { openPcSectionEditor } from './ui-editors.js';
 import {
     buildNameOnlyPersonaIdentity,
@@ -303,17 +303,14 @@ export async function addPlayerCardToLorebookAgent(name, bio, wordCount = 150) {
     const finalBio = String(bio || '').trim();
     if (!finalBio) return false;
 
-    const s = getSettings();
-    const currentChatId = SillyTavern.getContext().chatId;
-    if (!currentChatId) return false;
-
-    s.playerCharacter = {
+    const view = readStateComponent('tracker', { fields: ['playerCharacter'] });
+    const playerCharacter = {
         name: safeName,
         bio: finalBio,
         wordCount: wordCount || 100,
         timestamp: Date.now(),
     };
-    await saveCampaignFields(['playerCharacter'], { chatId: currentChatId });
+    await commitCampaignValues({ playerCharacter }, { component: 'tracker', chatId: view.scopeId, expectedRevision: view.revision });
     // The card is ready as soon as it is stored above. Campaign Records can be
     // rebuilding a large lorebook or Scene View, so never make the approval UI
     // wait for that unrelated work to finish.
@@ -791,64 +788,11 @@ async function handleCharRollGenerate(el, panel) {
 }
 
 export async function generatePersonaBio(charName, wordCount, extraHints = '', opts = {}) {
-    const s = getSettings();
-    const rawMemo = s.currentMemo || '';
-    let cleanMemo = rawMemo.replace(/<\/?memo>/gi, '').replace(/<[^>]+>/g, ' ').trim();
-    if (opts.preferCharacterBlock) {
-        const charBlock = rawMemo.match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i);
-        if (charBlock) {
-            cleanMemo = `[CHARACTER]\n${charBlock[1].trim()}\n[/CHARACTER]\n\n${cleanMemo}`;
-        }
-    }
-
-    const coreSections = s.pcCoreSections && Array.isArray(s.pcCoreSections) && s.pcCoreSections.length > 0 ? s.pcCoreSections : DEFAULT_PC_SECTIONS;
-    const sectionsTemplate = coreSections.map(sec => `${sec.name}:\n${sec.description}`).join('\n\n');
-
-    const systemPrompt = `You are a persona writer for a roleplay system. Based on the character state card provided, write a persona description for ${charName || 'this character'} in third person.${extraHints}
-
-You MUST use this exact section format — each section on its own line with the label followed by a colon:
-
-${sectionsTemplate}
-
-Rules:
-- Use the exact section headers shown above. Do not add extra sections or merge them.
-- CRITICAL: Do NOT blindly copy the formatting or sections of other characters found in ACTIVE MEMORY or the character card. You MUST strictly use ONLY the sections instructed above and ignore any other sections.
-- Total word count across all sections: approximately ${wordCount} words.
-- Write in third person (he/she/they).
-- Keep the prose grounded and natural. Avoid purple prose, excessive em-dashes, or clichés (e.g. "deliberate step", "breath hitched").
-- Do not include a preamble, title, or closing statement. Output ONLY the ${coreSections.length} sections listed above.
-- CRITICAL: You MUST faithfully and explicitly incorporate ALL provided traits, background hints, species, gender, and appearance hints from the character card and the PLAYER PREFERENCES. Do not ignore user-provided details.
-- CRITICAL: Do NOT describe worn clothing, armor, or gear in the Body section — that belongs exclusively in the Equipment section (if present).
-- CRITICAL: Never output template macro strings such as {{char}}, {{user}}, or any other {{...}} placeholders. Always replace them with the actual character's name or a fitting proper name.
-- Use recent story messages only for voice, relationships, and ongoing situation — do not invent stats that contradict the character card.`;
-
-    const { chat } = SillyTavern.getContext();
-    let chatLog = '';
-    if (chat && chat.length > 0) {
-        const defaultLookback = s.directPromptContext > 0 ? s.directPromptContext : 15;
-        const numMsgs = Number.isFinite(opts.chatLookback) && opts.chatLookback > 0
-            ? opts.chatLookback
-            : defaultLookback;
-        // Prefer real story turns (skip empty/system) so "last N messages" means narrative context.
-        const storyMsgs = chat.filter(m => {
-            if (m?.is_system) return false;
-            const text = String(m?.mes || m?.content || '').trim();
-            return !!text;
-        });
-        const recentChat = storyMsgs.slice(-numMsgs);
-        chatLog = `## RECENT STORY (Last ${recentChat.length} messages)\n` +
-            recentChat.map(m => {
-                const name = m.is_user ? 'Player' : (m.name || 'Narrator');
-                return `${name}: ${m.mes || m.content || ''}`;
-            }).join('\n\n');
-    }
-
-    const userPrompt = `CHARACTER CARD:\n${cleanMemo}\n\n${chatLog}\n\nWrite the persona description for ${charName || 'this character'}.\nIMPORTANT REMINDER: The total word count across all sections MUST be approximately ${wordCount} words!`;
     try {
-        const result = await sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-persona-bio', scope: 'campaign' });
-        return (result || '').trim() || null;
-    } catch (e) {
-        toastr['warning']('Player Card generation failed.', 'Character Creator');
+        return await generateCharacterBiography({ kind: 'persona-biography', name: charName, wordCount, hints: extraHints,
+            preferCharacterBlock: !!opts.preferCharacterBlock, lookback: opts.chatLookback });
+    } catch (error) {
+        toastr.warning('Player Card generation failed: ' + error.message, 'Character Creator');
         return null;
     }
 }
@@ -957,6 +901,7 @@ export async function activateSillyTavernPersona(name, options = {}) {
 }
 
 export function showPersonaConfirmOverlay(bioText, charName, wordCount, extraHints = '', opts = {}) {
+    const previewView = readStateComponent('tracker', { fields: [] });
     const existing = document.getElementById('rt-persona-confirm-overlay');
     if (existing) existing.remove();
 
@@ -1003,6 +948,16 @@ export function showPersonaConfirmOverlay(bioText, charName, wordCount, extraHin
 
      // ── Add as Player into Lorebook Agent ────────────────────────────────────
      overlay.querySelector('#rt-pco-add-pc').addEventListener('click', async () => {
+         try {
+         const live = readStateComponent('tracker', { fields: [] });
+         if (live.scopeId !== previewView.scopeId || live.revision !== previewView.revision) {
+             toastr.error('The campaign changed. Reopen the Player Card preview before saving.', 'Character Creator');
+             return;
+         }
+         const button = overlay.querySelector('#rt-pco-add-pc');
+         if (button.disabled) return;
+         button.disabled = true;
+         try {
          const finalBio = /** @type {HTMLTextAreaElement} */ (overlay.querySelector('#rt-pco-bio')).value.trim();
          const safeName = charName.replace(/['"\\]/g, '').trim() || 'My Character';
          const ok = await addPlayerCardToLorebookAgent(safeName, finalBio, wordCount || 100);
@@ -1012,21 +967,38 @@ export function showPersonaConfirmOverlay(bioText, charName, wordCount, extraHin
              toastr['error']('No active chat found to link the Player Character.', 'Character Creator');
          }
          overlay.remove();
+         } catch (error) {
+             toastr.error('Player Card was not saved: ' + error.message, 'Character Creator');
+         } finally { if (button.isConnected) button.disabled = false; }
+         } catch (error) { toastr.error(error.message, 'Character Creator'); }
      });
  
      // ── Regenerate button ────────────────────────────────────────────────────
      overlay.querySelector('#rt-pco-regen').addEventListener('click', async () => {
          const regenBtn = /** @type {HTMLButtonElement} */ (overlay.querySelector('#rt-pco-regen'));
+         if (regenBtn.disabled) return;
+         try {
+         const live = readStateComponent('tracker', { fields: [] });
+         if (live.scopeId !== previewView.scopeId || live.revision !== previewView.revision) {
+             toastr.error('The campaign changed. Reopen the Player Card preview before regenerating.', 'Character Creator');
+             return;
+         }
+         const draft = overlay.querySelector('#rt-pco-bio').value;
          regenBtn.disabled = true;
          regenBtn.textContent = '⏳ Regenerating...';
          const newBio = await generatePersonaBio(charName, wordCount, extraHints, opts);
-         if (newBio) {
+         if (newBio && overlay.isConnected && overlay.querySelector('#rt-pco-bio').value === draft) {
              /** @type {HTMLTextAreaElement} */ (overlay.querySelector('#rt-pco-bio')).value = newBio;
-         } else {
+         } else if (!newBio) {
              toastr['warning']('Regeneration failed. Please try again.', 'Character Creator');
          }
-         regenBtn.disabled = false;
-         regenBtn.textContent = '🔄 Regenerate';
+         } catch (error) { toastr.error(error.message, 'Character Creator'); }
+         finally {
+             if (regenBtn.isConnected) {
+                 regenBtn.disabled = false;
+                 regenBtn.textContent = '🔄 Regenerate';
+             }
+         }
      });
 }
 
@@ -1356,96 +1328,11 @@ ${worldCtx}`;
  * @returns {Promise<string|null>}
  */
 async function generatePcImportBio(charCard, mode, wordCount) {
-    const s = getSettings();
-    const ctx = SillyTavern.getContext();
-    const name = charCard.name || 'Unnamed';
-
-    // Build card text — {{char}} replaced with actual name; no artificial size cap
-    const replaceCharMacro = (s) => s.replace(/\{\{char\}\}/gi, name).replace(/\{\{Char\}\}/g, name);
-    const descText = replaceCharMacro((charCard.description || '').trim());
-    const persText = replaceCharMacro((charCard.personality || '').trim());
-    const cardText = [
-        `Name: ${name}`,
-        descText  ? `Description:\n${descText}`  : '',
-        persText  ? `Personality:\n${persText}`  : '',
-    ].filter(Boolean).join('\n\n');
-
-    // World/narrator hint — reference only, never to be copied into the bio
-    let worldHint = '';
     try {
-        const charData = ctx.characters?.[ctx.characterId];
-        if (charData?.description) worldHint = charData.description.trim();
-    } catch (_) {}
-
-    if (mode === 'minimal') {
-        // Minimal mode: copy the card's writing as faithfully as possible.
-        // The AI's job is like copy-paste with ONLY surgical era/world fixes.
-        // No section format is imposed — preserve the card's own structure and voice.
-        const systemPrompt = `You are a persona transcription assistant. Your ONLY job is to copy the provided character card text into the persona field with the absolute minimum number of changes.
-
-RULES — read carefully:
-- Copy the original text almost verbatim. Think of yourself as a copy-paste tool, not a writer.
-- The ONLY changes you are allowed to make are:
-  a) Hard logical impossibilities caused by a world or era mismatch (e.g. "smartphone" in a medieval world, "spaceship" in a historical setting).
-  b) Replace every literal occurrence of {{char}} or {{Char}} in the text with the character's actual name: ${name}. This is mandatory.
-- Do NOT restructure, reformat, reorder, or expand anything.
-- Do NOT add new sentences, new details, or your own creative additions.
-- If the card fits the setting fine (other than the {{char}} substitution), output it almost completely unchanged.
-- Your output MUST start with exactly this line and nothing before it: \`Personality:\` — then the transcribed card text on the next line. Do NOT add any other section headers beyond this one.
-- No preamble, no commentary, no closing remarks.
-- CRITICAL: The world reference below is provided ONLY so you can spot era/world conflicts. Do NOT copy or include any text from it in your output.`;
-
-        const worldSection = worldHint
-            ? `\n\n--- WORLD REFERENCE (do NOT copy — for conflict-checking only) ---\n${worldHint}\n--- END WORLD REFERENCE ---`
-            : '';
-        const userPrompt = `CARD TO TRANSCRIBE:\n${cardText}${worldSection}\n\nOutput the transcribed persona text now.`;
-
-        try {
-            const result = await sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-minimal', scope: 'campaign' });
-            return (result || '').trim() || null;
-        } catch (err) {
-            toastr['error'](`Bio generation failed: ${String(err.message || err).substring(0, 120)}`, 'PC Import');
-            return null;
-        }
-    }
-
-    // Full mode: structured section bio adapted to the campaign setting
-    const coreSections = s.pcCoreSections && Array.isArray(s.pcCoreSections) && s.pcCoreSections.length > 0 ? s.pcCoreSections : DEFAULT_PC_SECTIONS;
-    const sectionsTemplate = coreSections.map(sec => `${sec.name}:\n${sec.description}`).join('\n\n');
-
-    const systemPrompt = `You are a persona writer for a roleplay system. Based on the provided character card, write a persona description for ${name} in third person.
-
-Rewrite the bio as if this character were native to the current campaign setting. Actively adapt and integrate their appearance, background, and mannerisms so they feel like a natural part of the world's lore and ongoing story.
-
-You MUST use this exact section format — each section on its own line with the label followed by a colon:
-
-${sectionsTemplate}
-
-Rules:
-- Use the exact section headers shown above. Do not add extra sections or merge them.
-- CRITICAL: Do NOT blindly copy the formatting or sections of other characters found in ACTIVE MEMORY or the original character card. You MUST strictly use ONLY the sections instructed above and ignore any other sections.
-${wordCount === 'same' 
-    ? '- MATCH LENGTH: Aim to make your output approximately the same length/word count as the original character card.'
-    : `- Total word count across all sections: approximately ${wordCount} words.`}
-- Write in third person (he/she/they).
-- Keep prose grounded and natural. Avoid purple prose.
-- Do not include a preamble, title, or closing statement. Output ONLY the ${coreSections.length} sections listed above.
-- Faithfully incorporate all provided traits, species, gender, and appearance from the card.
-- Do NOT describe worn clothing, armor, or gear in the Body section — that belongs exclusively in the Equipment section (if present).
-- CRITICAL: The world reference below is for setting context only — do NOT copy text from it.
-- CRITICAL: Never output template macro strings such as {{char}}, {{user}}, or any other {{...}} placeholders. Always replace them with the actual character's name or a fitting proper name.`;
-
-    const worldSection = worldHint
-        ? `\n\n--- WORLD/CAMPAIGN REFERENCE (context only — do NOT copy) ---\n${worldHint}\n--- END WORLD REFERENCE ---`
-        : '';
-    const userPrompt = `CHARACTER CARD:\n${cardText}${worldSection}\n\nWrite the persona description for ${name}.`;
-
-
-    try {
-        const result = await sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-full', scope: 'campaign' });
-        return (result || '').trim() || null;
-    } catch (err) {
-        toastr['error'](`Bio generation failed: ${String(err.message || err).substring(0, 120)}`, 'PC Import');
+        return await generateCharacterBiography({ kind: mode === 'minimal' ? 'pc-import-minimal' : 'pc-import-full',
+            externalKey: charCard.avatar, wordCount });
+    } catch (error) {
+        toastr.error('Bio generation failed: ' + error.message, 'PC Import');
         return null;
     }
 }

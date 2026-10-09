@@ -2,12 +2,16 @@ import { MultihogStateError } from './errors.js';
 import { buildThemeGenerationPayload, validateThemeIntent } from './theme-generation.js';
 import { buildCustomFieldGenerationPayload, validateCustomFieldIntent } from './custom-field-generation.js';
 import { buildModuleEditPayload, validateModuleEditIntent } from './module-generation.js';
+import { buildBiographyPayload, validateBiographyIntent } from './biography-generation.js';
 
 const definitions = {
     'theme-wizard': { purpose: 'Theme Wizard', scopes: ['global'], kind: 'tracker-theme', error: 'INVALID_THEME_INTENT', validate: validateThemeIntent, build: buildThemeGenerationPayload },
     'custom-field-ai': { purpose: 'Custom Field Creator', scopes: ['global', 'campaign'], kind: 'custom-field', error: 'INVALID_CUSTOM_FIELD_INTENT', validate: validateCustomFieldIntent, build: buildCustomFieldGenerationPayload },
     'ui-custom-module-ai': { purpose: 'Custom Module Editor', scopes: ['global', 'campaign'], kind: 'custom-module-edit', error: 'INVALID_MODULE_EDIT_INTENT', validate: validateModuleEditIntent, build: buildModuleEditPayload },
     'ui-stock-module-ai': { purpose: 'Stock Module Editor', scopes: ['campaign'], kind: 'stock-module-edit', error: 'INVALID_MODULE_EDIT_INTENT', validate: validateModuleEditIntent, build: buildModuleEditPayload },
+    'character-creator-persona-bio': { purpose: 'Character Biography', scopes: ['campaign'], kind: 'persona-biography', error: 'INVALID_BIOGRAPHY_INTENT', tracker: true, validate: validateBiographyIntent, build: buildBiographyPayload },
+    'character-creator-pc-import-minimal': { purpose: 'Character Biography', scopes: ['campaign'], kind: 'pc-import-minimal', error: 'INVALID_BIOGRAPHY_INTENT', tracker: true, validate: validateBiographyIntent, build: buildBiographyPayload },
+    'character-creator-pc-import-full': { purpose: 'Character Biography', scopes: ['campaign'], kind: 'pc-import-full', error: 'INVALID_BIOGRAPHY_INTENT', tracker: true, validate: validateBiographyIntent, build: buildBiographyPayload },
 };
 
 export function validateUtilityIntentRequest(request) {
@@ -19,6 +23,7 @@ export function validateUtilityIntentRequest(request) {
         || !spec.scopes.includes(request.scope) || request.intent.kind !== spec.kind
         || !Number.isSafeInteger(request.expectedGlobalRevision) || request.expectedGlobalRevision < 0
         || (request.scope === 'campaign' && (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0))
+        || (spec?.tracker && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
         || request.messages !== undefined || !Array.isArray(request.tools) || request.tools.length
         || !request.policy || typeof request.policy !== 'object' || Array.isArray(request.policy) || Object.keys(request.policy).length) fail();
     spec.validate(request.intent);

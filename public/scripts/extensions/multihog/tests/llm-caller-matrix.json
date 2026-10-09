@@ -15,48 +15,6 @@
       "scope": "campaign"
     },
     {
-      "id": "character-creator-persona-bio",
-      "feature": "Character Creator persona bio",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "generatePersonaBio",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-persona-bio', scope: 'campaign' })",
-      "promptType": "persona-prose",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "character-creation-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "character-creator-pc-import-minimal",
-      "feature": "Character Creator PC import (minimal)",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "generatePcImportBio",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-minimal', scope: 'campaign' })",
-      "promptType": "persona-prose",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "character-creation-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "character-creator-pc-import-full",
-      "feature": "Character Creator PC import (full)",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "generatePcImportBio",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(getCharacterCreationConnectionSettings(), systemPrompt, userPrompt, null, { callerId: 'character-creator-pc-import-full', scope: 'campaign' })",
-      "promptType": "persona-prose",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "character-creation-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "game-systems-wizard",
       "feature": "Game Systems wizard",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",

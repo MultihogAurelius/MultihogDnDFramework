@@ -30,7 +30,7 @@ import { composeManualLorebookPlan, validateManualLorebookOptions } from '../mul
 import { composeManualUpdaterPlan, validateManualUpdaterOptions } from '../multihog/manual-updater-plan.js';
 import { composeManualWorldPlan, validateManualWorldOptions } from '../multihog/manual-world-plan.js';
 import { composeManualArchitectPlan, validateManualArchitectOptions } from '../multihog/manual-architect-plan.js';
-import { listArchitectCharacterCards } from '../multihog/map-architect-character-references.js';
+import { listArchitectCharacterCards, inspectBiographyCharacter } from '../multihog/map-architect-character-references.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1292,6 +1292,26 @@ export class ChatStateRepository {
     queueArchitectTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, options = {} }) {
         return this.#queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision,
             kind: 'map-architect', intent: validateManualArchitectOptions(options) });
+    }
+
+    resolveBiographyCharacter({ chatId, expectedRevision, mutationId, loadToken, externalKey }) {
+        if (typeof externalKey !== 'string' || !externalKey.trim() || externalKey.length > 512
+            || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+            throw new ChatStateError('A native card alias and loaded revision are required.', 'CHARACTER_REFERENCE_REQUIRED', 428);
+        }
+        const id = String(chatId || '');
+        return this.#mutation({ mutationId, chatId: id, payload: { action: 'character.reference', chatId: id, expectedRevision, externalKey },
+            apply: () => {
+                this.#verifyLoadToken(loadToken, id, expectedRevision);
+                const chat = this.#chatRow(id);
+                if (Number(chat.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
+                const card = inspectBiographyCharacter(this.directories, externalKey);
+                const key = externalKey.replace(/\.png$/i, '');
+                const owners = this.database.prepare("SELECT id FROM chat_owners WHERE kind = 'character' AND external_key IN (?, ?)").all(key, `${key}.png`);
+                if (owners.length > 1) throw new ChatStateError('Character owner aliases are ambiguous.', 'CHARACTER_CARD_OWNER_AMBIGUOUS', 409);
+                const owner = owners[0] || this.#getOrCreateOwner('character', key);
+                return { id: owner.id, name: card.name, checksum: card.checksum };
+            } });
     }
 
     architectReferenceCatalog({ chatId, expectedRevision, mutationId, loadToken }) {

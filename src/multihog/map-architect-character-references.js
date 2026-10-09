@@ -29,7 +29,8 @@ function cardText(card) {
     ].flatMap(([label, value]) => typeof value === 'string' && value.trim() ? [`${label}: ${value.trim()}`] : []);
     const text = fields.length ? `### CHARACTER CARD: ${name}\n${fields.join('\n\n')}` : '';
     if (Buffer.byteLength(text) > MAX_REFERENCE_BYTES) invalid('Character reference exceeds its text limit.', 'MAP_ARCHITECT_CHARACTER_TOO_LARGE', 413);
-    return { name, text, checksum: crypto.createHash('sha256').update(text).digest('hex') };
+    return { name, text, checksum: crypto.createHash('sha256').update(text).digest('hex'),
+        biography: { name, description: String(data?.description || ''), personality: String(data?.personality || '') } };
 }
 
 function readCard(directory, filename) {
@@ -76,6 +77,23 @@ export function snapshotArchitectCharacters(database, directories, ids = []) {
         const reference = readCard(directory, filename);
         bytes += Buffer.byteLength(reference.text);
         if (bytes > MAX_SELECTED_BYTES) invalid('Selected character references exceed their combined limit.', 'MAP_ARCHITECT_CHARACTER_TOO_LARGE', 413);
-        return { id: owner.id, ...reference };
+        return { id: owner.id, name: reference.name, text: reference.text, checksum: reference.checksum };
     });
+}
+
+/** Safe native-card lookup by its mutable external alias; callers retain the owner UUID afterwards. */
+export function inspectBiographyCharacter(directories, externalKey) {
+    const directory = cardDirectory(directories);
+    const filename = /\.png$/i.test(String(externalKey)) ? externalKey : `${externalKey}.png`;
+    const reference = readCard(directory, filename);
+    const card = reference.biography;
+    return { ...card, checksum: crypto.createHash('sha256').update(JSON.stringify(card)).digest('hex') };
+}
+
+export function snapshotBiographyCharacter(database, directories, ownerId, expectedChecksum) {
+    const owner = database.prepare("SELECT external_key FROM chat_owners WHERE id = ? AND kind = 'character'").get(ownerId);
+    if (!owner) invalid('The selected character owner is unavailable.', 'CHARACTER_CARD_UNAVAILABLE');
+    const card = inspectBiographyCharacter(directories, owner.external_key);
+    if (card.checksum !== expectedChecksum) invalid('The selected character card changed. Refresh the selection.', 'CHARACTER_CARD_REVISION_CONFLICT');
+    return card;
 }

@@ -941,6 +941,7 @@ export class MultihogRepository {
         intent,
         expectedGlobalRevision,
         expectedCampaignRevision,
+        expectedTrackerRevision,
         mutationId,
     }) {
         const cleanCallerId = String(callerId || '').trim();
@@ -956,7 +957,7 @@ export class MultihogRepository {
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         const intentSpec = validateUtilityIntentRequest({ callerId: cleanCallerId, purpose: cleanPurpose, scope,
-            intent, expectedGlobalRevision, expectedCampaignRevision, messages, tools, policy });
+            intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, messages, tools, policy });
         if (!intentSpec) validateUtilityPayload(messages, tools, policy);
         const now = Date.now();
         return commitGenerationMutation(this, {
@@ -964,7 +965,7 @@ export class MultihogRepository {
             request: {
                 action: 'utility.queue', callerId: cleanCallerId, purpose: cleanPurpose, scope,
                 chatId: cleanChatId, expectedChatRevision, profileId: cleanProfileId,
-                expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision,
+                expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision,
             },
             apply: () => {
                 let payload = { messages, tools, policy };
@@ -1014,7 +1015,14 @@ export class MultihogRepository {
                         inputRevisions.nativeSettings = sources.nativeSettingsRevision;
                         main = sources.managedMain ?? sources.promptManager.main;
                     }
-                    payload = intentSpec.build(intent, values, main);
+                    if (intentSpec.tracker) {
+                        const tracker = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.TRACKER);
+                        if (tracker.revision !== expectedTrackerRevision) throw new MultihogRevisionConflictError(expectedTrackerRevision, tracker.revision);
+                        components.tracker = tracker;
+                        inputRevisions.tracker = tracker.revision;
+                    }
+                    payload = intentSpec.build(intent, values, main, { database: this.database, userRoot: this.userRoot,
+                        chatId: cleanChatId, components, inputRevisions });
                     validateUtilityPayload(payload.messages, payload.tools, payload.policy);
                 }
                 const profileSnapshot = profileRow(profile);

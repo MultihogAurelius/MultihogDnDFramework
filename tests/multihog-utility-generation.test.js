@@ -12,6 +12,7 @@ import { MultihogRepository } from '../src/multihog/repository.js';
 import { normalizeTemplateOutput, normalizeTemplatePersona } from '../public/scripts/multihog/template-persona.js';
 import { parseGeneratedTheme, THEME_KEYS } from '../src/multihog/theme-generation.js';
 import { createProviderDispatcher } from '../src/multihog/provider-dispatch.js';
+import { write as writeCharacterCard } from '../src/character-card-parser.js';
 
 describe('server-owned utility generation', () => {
     let directories;
@@ -74,6 +75,63 @@ describe('server-owned utility generation', () => {
             chatId: chat.chatId, expectedChatRevision: chat.revision, expectedCampaignRevision: 0,
             intent: { kind: 'stock-module-edit', target: 'time_24h', description: 'Clarify time.' }, ...overrides };
     }
+
+    function biographyRequest(overrides = {}) {
+        return { ...moduleRequest(), callerId: 'character-creator-persona-bio', purpose: 'Character Biography', expectedTrackerRevision: 0,
+            intent: { kind: 'persona-biography', name: 'Sera', wordCount: 150 }, ...overrides };
+    }
+
+    test('biography freezes committed tracker and validates the result without saving a card', async () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'biography-memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CHARACTER]Sera: brave[/CHARACTER]' }] });
+        const queued = multihog.queueUtilityRun(biographyRequest({ expectedTrackerRevision: 1 }));
+        const frozen = multihog.getUtilityRun(queued.runId);
+        expect(frozen.messages[1].content).toContain('Sera: brave');
+        expect(frozen.inputRevisions.tracker).toBe(1);
+        const bio = frozen.policy.sectionHeaders.map(header => `${header}:\nGrounded character prose.`).join('\n\n');
+        multihog.close(); multihog = new MultihogRepository(directories.root);
+        expect(multihog.getUtilityRun(queued.runId).messages).toEqual(frozen.messages);
+        const provider = { async *dispatch() { yield { type: 'delta', text: bio }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { bio } });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(1);
+    });
+
+    test.each([{ expectedTrackerRevision: undefined }, { expectedTrackerRevision: 1 }, { messages: [{ role: 'user', content: 'forged memo' }] }])('biography rejects missing or stale context %j', extra => {
+        expect(() => multihog.queueUtilityRun(biographyRequest(extra))).toThrow();
+        expect(multihog.getStatus().utilityRuns).toBe(0);
+    });
+
+    test('native import resolves an immutable metadata-only reference and rejects a changed card', () => {
+        const directory = path.join(directories.root, 'characters'); fs.mkdirSync(directory);
+        const image = fs.readFileSync(new URL('../public/img/user-default.png', import.meta.url));
+        const write = description => fs.writeFileSync(path.join(directory, 'sera.png'), writeCharacterCard(image,
+            JSON.stringify({ data: { name: 'Sera', description, personality: 'Brave' } })));
+        write('Original native description');
+        const referenceRequest = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'native-reference', externalKey: 'sera.png' };
+        const reference = chats.resolveBiographyCharacter(referenceRequest);
+        expect(Object.keys(reference).sort()).toEqual(['checksum', 'id', 'name']);
+        expect(chats.resolveBiographyCharacter(referenceRequest)).toEqual(reference);
+        const input = biographyRequest({ callerId: 'character-creator-pc-import-minimal', intent: { kind: 'pc-import-minimal', ownerId: reference.id, cardChecksum: reference.checksum, wordCount: 'same' } });
+        const queued = multihog.queueUtilityRun(input);
+        expect(multihog.getUtilityRun(queued.runId).messages[1].content).toContain('Original native description');
+        write('Changed native description');
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'changed-native' })).toThrow(expect.objectContaining({ code: 'CHARACTER_CARD_REVISION_CONFLICT' }));
+        expect(multihog.getUtilityRun(queued.runId).messages[1].content).not.toContain('Changed native description');
+        expect(() => chats.resolveBiographyCharacter({ ...referenceRequest, mutationId: 'bad-reference', externalKey: '../sera.png' })).toThrow();
+        expect(() => chats.resolveBiographyCharacter({ ...referenceRequest, mutationId: 'no-token', loadToken: undefined })).toThrow();
+        expect(() => chats.resolveBiographyCharacter({ ...referenceRequest, mutationId: 'stale-reference', expectedRevision: chat.revision + 1 })).toThrow();
+    });
+
+    test.each(['Malformed prose without sections', 'Personality:\n{{char}} remains unresolved.'])('malformed biography never becomes an acknowledged result', async text => {
+        const queued = multihog.queueUtilityRun(biographyRequest());
+        const provider = { async *dispatch() { yield { type: 'delta', text }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry', output: null, error: { code: 'INVALID_BIOGRAPHY_OUTPUT' } });
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(0);
+    });
 
     test('stock intent freezes campaign context and explicit draft across restart and later changes', async () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config', expectedRevision: 0,

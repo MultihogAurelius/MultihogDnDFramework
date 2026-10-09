@@ -5,6 +5,7 @@ import { parseGeneratedTheme } from './theme-generation.js';
 import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedCustomField } from './custom-field-generation.js';
 import { parseGeneratedStockPrompt } from './module-generation.js';
+import { parseGeneratedBiography } from './biography-generation.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -79,6 +80,10 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'stock-module-v1') {
             output.prompt = parseGeneratedStockPrompt(output.content);
             output.content = output.prompt;
+        }
+        if (policy.resultContract === 'biography-v1') {
+            output.bio = parseGeneratedBiography(output.content, policy);
+            output.content = output.bio;
         }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {

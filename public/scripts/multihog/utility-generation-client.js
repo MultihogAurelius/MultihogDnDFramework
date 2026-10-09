@@ -50,6 +50,7 @@ export async function startUtilityGeneration({
     intent,
     expectedGlobalRevision,
     expectedCampaignRevision,
+    expectedTrackerRevision,
     mutationId = crypto.randomUUID(),
     headers = {},
     fetchImpl = globalThis.fetch,
@@ -69,7 +70,7 @@ export async function startUtilityGeneration({
         body: {
             callerId, purpose, scope, chatId: scope === 'campaign' ? chatId : null,
             expectedChatRevision: scope === 'campaign' ? expectedChatRevision : null,
-            profileId, expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision, mutationId,
+            profileId, expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, mutationId,
         },
     });
 }

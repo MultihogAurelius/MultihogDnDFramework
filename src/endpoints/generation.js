@@ -70,6 +70,11 @@ router.post('/updater/start', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.post('/character/reference', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).resolveBiographyCharacter(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/architect/references', (request, response) => {
     try {
         const result = getChatStateRepository(request.user.directories).architectReferenceCatalog(request.body || {});

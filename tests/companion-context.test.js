@@ -83,7 +83,7 @@ describe('committed Companion prompt context', () => {
     test('queue retries do not duplicate jobs or mutate transcript', () => {
         const first = multihog.queueUtilityRun(request());
         expect(multihog.queueUtilityRun(request()).runId).toBe(first.runId);
-        expect(multihog.getComponent('campaign', chat.chatId, 'companion').revision).toBe(1);
+        expect(multihog.getComponent('campaign', chat.chatId, 'companion').revision).toBe(2);
         expect(multihog.database.prepare('SELECT count(*) AS n FROM multihog_utility_runs').get().n).toBe(1);
     });
     test('queue failure rolls back the job and receipt without changing the transcript', () => {
@@ -94,10 +94,10 @@ describe('committed Companion prompt context', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'companion').revision).toBe(1);
         expect(queued().status).toBe('queued');
     });
-    test('queued context survives restart and later edits without being recomposed', () => {
+    test('queued context survives restart and blocks conflicting component edits', () => {
         const before = queued();
-        write('tracker', { currentMemo: 'Later memo, not the queued input.' });
-        write('companion', { adventureCompanion: { history: [{ role: 'user', content: 'Later conversation.' }] } });
+        expect(() => write('tracker', { currentMemo: 'Conflicting memo.' })).toThrow(expect.objectContaining({ code: 'COMPANION_IN_PROGRESS' }));
+        expect(() => write('companion', { adventureCompanion: { history: [] } })).toThrow(expect.objectContaining({ code: 'COMPANION_IN_PROGRESS' }));
         multihog.close();
         multihog = new MultihogRepository(directories.root);
         const after = multihog.getUtilityRun(before.id);

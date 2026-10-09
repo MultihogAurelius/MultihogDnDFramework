@@ -1,8 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { decode } from 'html-entities';
 import { MultihogStateError } from './errors.js';
 import { COMPANION_PERSONA, COMPANION_ACTION_TOOLS } from '../../public/scripts/multihog/companion-contract.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
+import { GENERATION_AGENT_KINDS } from './generation-profile-selection.js';
+import { COMPANION_CONTRACT } from './companion-run.js';
+import { isCyoaEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { cleanToolCallMessage, memoForGmContext } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { extractDungeonMapSection, findLatestDungeonLocation, formatDungeonMapForPlayer,
     locationContainsSiteRoot, normalizeDungeonLabel, parseDungeonMapDocument,
@@ -15,9 +19,13 @@ const fail = message => { throw new MultihogStateError(message, 'INVALID_COMPANI
 /** The client supplies a request, never a transcript, map, system prompt or tool declaration. */
 export function validateCompanionIntent(intent) {
     if (!intent || typeof intent !== 'object' || Array.isArray(intent)
-        || intent.kind !== 'companion-turn' || Object.keys(intent).some(key => !['kind', 'text'].includes(key))
+        || intent.kind !== 'companion-turn' || Object.keys(intent).some(key => !['kind', 'text', 'profiles'].includes(key))
         || typeof intent.text !== 'string' || !intent.text.trim() || Buffer.byteLength(intent.text) > 32 * 1024
         || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(intent.text)) fail('Companion requires a bounded player request.');
+    if (intent.profiles !== undefined && (!intent.profiles || typeof intent.profiles !== 'object' || Array.isArray(intent.profiles)
+        || Object.entries(intent.profiles).some(([kind, ref]) => !['narrator', ...GENERATION_AGENT_KINDS].includes(kind)
+            || !ref || Object.keys(ref).some(key => !['id', 'revision'].includes(key)) || typeof ref.id !== 'string'
+            || !ref.id.trim() || ref.id.length > 200 || !Number.isSafeInteger(ref.revision) || ref.revision < 1))) fail('Companion action profiles require inspected immutable profile references.');
 }
 
 function historyFor(component) {
@@ -92,11 +100,28 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
     if (preferences.injectMap !== false) append('ACTIVE SITE MAP', maps[0]
         ? `Player-facing knowledge only: unrevealed rooms, traps and occupants are unknown.\n${formatDungeonMapForPlayer(maps[0].document, location)}`
         : 'The party is not inside a mapped site right now.');
-    // Until the server-owned action executor resolves a message/variant choice,
-    // do not offer browser DOM ordinals as durable choice identities.
-    append('PLAYER ACTION CAPABILITY', 'For an explicitly requested player turn, provide concise action_text and organic commentary. No indexed choices are supplied.');
+    const tail = messages.at(-1);
+    const choiceBlock = isCyoaEnabled(settings) && tail && !tail.is_user && !tail.is_system
+        ? String(tail.mes || tail.content || '').match(/<choices\b[^>]*>([\s\S]*?)<\/choices>/i)?.[1] : '';
+    const choices = choiceBlock ? [...choiceBlock.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)]
+        .filter(match => !/(?:^|\s)disabled(?:\s|=|$)/i.test(match[1]))
+        .map(match => decode(match[2].replace(/<[^>]*>/g, '')).trim()).filter(Boolean) : [];
+    if (choices.length > 50 || choices.some(choice => Buffer.byteLength(choice) > 32 * 1024)) fail('Committed choices exceed the Companion action bounds.');
+    const choiceSnapshot = choices.length ? { messageId: tail.id, messageRevision: tail.revision,
+        variantId: database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?').get(tail.id)?.variant_id || null, choices } : null;
+    append('PLAYER ACTION CAPABILITY', `For an explicitly requested player turn, provide concise action_text and organic commentary.${choices.length
+        ? ` Alternatively use choice_index from these current committed choices:\n${choices.map((choice, index) => `${index + 1}. ${choice}`).join('\n')}` : ' No indexed choices are supplied.'}`);
     const history = historyFor(components.companion);
     inputRevisions.companion = components.companion.revision;
+    const profiles = {};
+    for (const [kind, ref] of Object.entries(intent.profiles || {})) {
+        const row = database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(ref.id);
+        if (!row || Number(row.revision) !== ref.revision) throw new MultihogStateError('A Companion action profile changed or disappeared.', 'REVISION_CONFLICT', 409);
+        profiles[kind] = { id: row.id, name: row.name, provider: row.provider, revision: Number(row.revision),
+            config: JSON.parse(row.config_json), secretRefs: JSON.parse(row.secret_refs_json) };
+    }
     return { messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: intent.text.trim() }],
-        tools: structuredClone(COMPANION_ACTION_TOOLS), policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true } };
+        tools: structuredClone(COMPANION_ACTION_TOOLS), policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
+            resultContract: COMPANION_CONTRACT, companionRevision: components.companion.revision + 1, profiles,
+            choiceSnapshot, playerName: components.tracker.value.playerCharacter?.name || 'Player' } };
 }

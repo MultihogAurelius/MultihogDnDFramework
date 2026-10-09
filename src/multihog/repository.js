@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, saveCompanionProgress } from './companion-run.js';
 import { releaseAbortedNarratorToolEffects } from './narrator-tool-store.js';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -592,6 +593,7 @@ export class MultihogRepository {
     }
 
     #assertCampaignIdle(chatId) {
+        assertNoCompanionRun(this.database, chatId);
         if (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
             AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(chatId)
             || this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
@@ -858,6 +860,7 @@ export class MultihogRepository {
                 committed = true;
                 return response;
             }
+            if (scope === CAMPAIGN_SCOPE) assertNoCompanionRun(this.database, scopeId);
             const response = this.#applyComponentWrite({ scope, scopeId, component, expectedRevision,
                 mutationId, operations, variantId }, now);
             const responseJson = serialize(response);
@@ -1157,6 +1160,7 @@ export class MultihogRepository {
                         inputRevisions.visual = visual.revision;
                     }
                     if (intentSpec.companion) {
+                        this.#assertCampaignIdle(cleanChatId);
                         const companion = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.COMPANION);
                         if (companion.revision !== expectedCompanionRevision) throw new MultihogRevisionConflictError(expectedCompanionRevision, companion.revision);
                         components.companion = companion;
@@ -1167,6 +1171,10 @@ export class MultihogRepository {
                 }
                 const profileSnapshot = profileRow(profile);
                 const runId = crypto.randomUUID();
+                if (intentSpec?.companion) {
+                    appendCompanionTranscript(this.database, { chatId: cleanChatId, expectedRevision: expectedCompanionRevision,
+                        message: { role: 'user', content: intent.text.trim() }, mutationId, now });
+                }
                 this.database.prepare(`INSERT INTO multihog_utility_runs(
                     id, caller_id, purpose, scope_type, scope_id, chat_id, status,
                     profile_id, profile_revision, profile_snapshot_json, messages_json, tools_json,
@@ -1189,6 +1197,20 @@ export class MultihogRepository {
             .get(String(runId || ''));
         if (!row) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
         return utilityRow(row);
+    }
+
+    advanceCompanionRun({ runId, leaseToken, progress, delay = 0 }) {
+        return commitGenerationMutation(this, { mutationId: `companion-step:${runId}:${leaseToken}`,
+            request: { action: 'companion.advance', runId, progress, delay }, apply: () => {
+                saveCompanionProgress(this.database, { runId, leaseToken, progress, delay });
+                return { runId, status: 'queued' };
+            } });
+    }
+
+    completeCompanionRun({ runId, leaseToken, content, progress }) {
+        return commitGenerationMutation(this, { mutationId: `companion-finish:${runId}:${leaseToken}`,
+            request: { action: 'companion.finish', runId, content, progress }, apply: () =>
+                finishCompanionRun(this.database, { runId, leaseToken, content, progress, mutationId: `companion-finish:${runId}` }) });
     }
 
     claimNextUtilityRun({ leaseMs = 3 * 60 * 1_000 } = {}) {
@@ -1292,11 +1314,29 @@ export class MultihogRepository {
                 const run = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?')
                     .get(String(runId || ''));
                 if (!run) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
-                if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return { runId: run.id, aborted: false };
+                if (['succeeded', 'cancelled'].includes(run.status) || (run.status === 'failed' && run.caller_id !== 'companion-turn')) return { runId: run.id, aborted: false };
+                const childJobIds = [];
+                if (run.caller_id === 'companion-turn') {
+                    const childRunId = parse(run.output_json, {})?.childRunId;
+                    if (childRunId) {
+                        childJobIds.push(...this.database.prepare(`SELECT id FROM multihog_generation_jobs WHERE run_id = ?
+                            AND status NOT IN ('succeeded', 'waived', 'cancelled')`).all(childRunId).map(job => job.id));
+                        this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
+                            lease_expires_at = NULL, next_attempt_at = NULL, completed_at = ?, updated_at = ?
+                            WHERE run_id = ? AND status NOT IN ('succeeded', 'waived', 'cancelled')`).run(now, now, childRunId);
+                        this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
+                            WHERE id = ? AND status <> 'finalized'`).run(now, childRunId);
+                    }
+                }
                 this.database.prepare(`UPDATE multihog_utility_runs SET status = 'cancelled', next_attempt_at = NULL,
-                    lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
-                    .run(now, now, run.id);
-                return { runId: run.id, aborted: true };
+                    lease_token = NULL, lease_expires_at = NULL,
+                    messages_json = CASE WHEN caller_id = 'companion-turn' THEN '[]' ELSE messages_json END,
+                    tools_json = CASE WHEN caller_id = 'companion-turn' THEN '[]' ELSE tools_json END,
+                    policy_json = CASE WHEN caller_id = 'companion-turn' THEN '{}' ELSE policy_json END,
+                    output_json = CASE WHEN caller_id = 'companion-turn' THEN ? ELSE output_json END,
+                    updated_at = ?, completed_at = ? WHERE id = ?`)
+                    .run(serialize({ actions: parse(run.output_json, {})?.results || [] }), now, now, run.id);
+                return { runId: run.id, aborted: true, childJobIds };
             },
         });
         return { ...result, run: this.getUtilityRun(result.runId) };
@@ -1315,9 +1355,20 @@ export class MultihogRepository {
                 if (run.status !== 'failed') {
                     throw new MultihogStateError('Only a failed utility run can be retried.', 'UTILITY_RETRY_CONFLICT', 409);
                 }
+                if (run.caller_id === 'companion-turn') {
+                    const progress = parse(run.output_json, {});
+                    if (progress.childRunId) {
+                        this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,
+                            next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
+                            completed_at = NULL, updated_at = ? WHERE run_id = ? AND status = 'failed'`).run(now, progress.childRunId);
+                        this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming', error_json = NULL,
+                            updated_at = ? WHERE id = ? AND status = 'barrier_failed'`).run(now, progress.childRunId);
+                    }
+                }
                 this.database.prepare(`UPDATE multihog_utility_runs SET status = 'queued', attempt_count = 0,
                     next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
-                    output_json = NULL, completed_at = NULL, updated_at = ? WHERE id = ?`).run(now, run.id);
+                    output_json = CASE WHEN caller_id = 'companion-turn' THEN output_json ELSE NULL END,
+                    completed_at = NULL, updated_at = ? WHERE id = ?`).run(now, run.id);
                 return { runId: run.id, retried: true };
             },
         });

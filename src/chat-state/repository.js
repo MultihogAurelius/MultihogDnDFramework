@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { assertNoCompanionRun, finishCompanionRun, owningCompanionRun, saveCompanionProgress } from '../multihog/companion-run.js';
+import { formatPlayerTurnCommentary } from '../../public/scripts/multihog/companion-contract.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { constants as sqliteConstants, DatabaseSync } from 'node:sqlite';
@@ -437,7 +439,8 @@ export class ChatStateRepository {
         return row;
     }
 
-    #assertNoUnresolvedGeneration(chatId) {
+    #assertNoUnresolvedGeneration(chatId, companionOwnerId = null) {
+        assertNoCompanionRun(this.database, chatId, companionOwnerId);
         const run = this.database.prepare(`SELECT id, status FROM multihog_generation_runs
             WHERE chat_id = ? AND status NOT IN ('finalized', 'failed', 'aborted')
             ORDER BY created_at DESC LIMIT 1`).get(chatId);
@@ -1406,7 +1409,24 @@ export class ChatStateRepository {
         return { chatId: id, scopeId, revision: expectedRevision, books, characters, issues: native.issues };
     }
 
-    #queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, kind, intent }) {
+    /** First-party worker entrypoint; never exposed as a browser request contract. */
+    queueCompanionCommand({ runId, leaseToken }) {
+        const { row, policy, progress } = owningCompanionRun(this.database, runId, leaseToken);
+        const action = progress?.actions?.[progress.actionIndex];
+        const kind = { command_state_tracker: 'state-tracker', command_lorebook_agent: 'lorebook-agent', command_map_updater: 'map-updater' }[action?.name];
+        if (progress?.phase !== 'actions' || !kind) throw new ChatStateError('The saved Companion command is invalid.', 'INVALID_COMPANION_ACTION', 409);
+        const profile = policy.profiles[kind];
+        if (!profile) throw new ChatStateError('No frozen generation profile was supplied for this Companion command.', 'COMPANION_PROFILE_REQUIRED', 409);
+        const expectedRevision = JSON.parse(row.input_revisions_json).chat;
+        const options = kind === 'map-updater' ? validateManualUpdaterOptions({ instruction: action.instruction })
+            : kind === 'state-tracker' ? validateManualTrackerOptions({ mode: 'direct', instruction: action.instruction })
+                : validateManualLorebookOptions({ mode: 'direct', instruction: action.instruction });
+        return this.#queueManualTask({ chatId: row.chat_id, expectedRevision, mutationId: `companion-command:${runId}:${progress.actionCount}`,
+            loadToken: this.#loadToken(row.chat_id, expectedRevision), profileId: profile.id, expectedProfileRevision: profile.revision, kind, intent: options },
+        { runId, leaseToken, profile, progress });
+    }
+
+    #queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, kind, intent }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !profileId
             || !Number.isSafeInteger(expectedProfileRevision) || expectedProfileRevision < 1) {
@@ -1416,11 +1436,13 @@ export class ChatStateRepository {
             payload: { action: kind === 'state-tracker' ? 'tracker.queue' : `${kind}.queue`,
                 chatId: id, expectedRevision, profileId, expectedProfileRevision, options: intent },
             apply: () => {
+                if (companion) owningCompanionRun(this.database, companion.runId, companion.leaseToken);
                 this.#verifyLoadToken(loadToken, id, expectedRevision);
                 const chat = this.#chatRow(id);
                 if (Number(chat.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
-                this.#assertNoUnresolvedGeneration(id);
-                const profile = this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId);
+                this.#assertNoUnresolvedGeneration(id, companion?.runId);
+                const profile = companion ? { ...companion.profile, config_json: json(companion.profile.config), secret_refs_json: json(companion.profile.secretRefs) }
+                    : this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId);
                 if (!profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
                 if (Number(profile.revision) !== expectedProfileRevision) {
                     throw new ChatStateError('The selected generation profile changed. Reload before running the agent.', 'REVISION_CONFLICT', 409);
@@ -1465,14 +1487,41 @@ export class ChatStateRepository {
                 recordLifecycleEvent(this.database, { type: 'generation:queued', chatId: id, generationId: runId,
                     variantId: selected?.variant_id || null, chatRevision: expectedRevision, mutationId,
                     payload: { mode: 'manual', kind, chunks }, now });
+                if (companion) saveCompanionProgress(this.database, { runId: companion.runId, leaseToken: companion.leaseToken,
+                    progress: { ...companion.progress, phase: 'waiting', childRunId: runId } });
                 return { runId, chatId: id, revision: expectedRevision, chunks,
                     ...this.#loadResponseIdentity(id, expectedRevision) };
             } });
     }
 
+    queueCompanionPlayerTurn({ runId, leaseToken }) {
+        const { row, policy, progress } = owningCompanionRun(this.database, runId, leaseToken);
+        const action = progress?.actions?.[progress.actionIndex];
+        if (progress?.phase !== 'actions' || action?.name !== 'act_for_user') throw new ChatStateError('The saved Companion player action is invalid.', 'INVALID_COMPANION_ACTION', 409);
+        if (!policy.profiles.narrator) throw new ChatStateError('No frozen Narrator profile was supplied.', 'COMPANION_PROFILE_REQUIRED', 409);
+        let text = action.action_text;
+        if (!text) {
+            const choice = policy.choiceSnapshot;
+            const message = choice && this.database.prepare('SELECT revision FROM chat_messages WHERE chat_id = ? AND message_id = ?').get(row.chat_id, choice.messageId);
+            const selected = choice && this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?').get(choice.messageId)?.variant_id || null;
+            if (!message || Number(message.revision) !== choice.messageRevision || selected !== choice.variantId
+                || !Number.isSafeInteger(action.choice_index) || !choice.choices[action.choice_index - 1]) throw new ChatStateError('The committed choice is no longer available.', 'COMPANION_CHOICE_CONFLICT', 409);
+            text = choice.choices[action.choice_index - 1];
+        }
+        const expectedRevision = JSON.parse(row.input_revisions_json).chat;
+        const profile = structuredClone(policy.profiles.narrator);
+        profile.agentProfiles = Object.fromEntries(Object.entries(policy.profiles).filter(([kind]) => isGenerationAgentKind(kind)));
+        const result = { action: 'Player turn', success: true, status: 'submitted', terminal: true, message: 'The player turn was committed and queued.' };
+        const finished = { ...progress, results: [...progress.results, result] };
+        const content = formatPlayerTurnCommentary(action, progress.modelText, finished.results);
+        return this.queueGeneration({ chatId: row.chat_id, expectedRevision, loadToken: this.#loadToken(row.chat_id, expectedRevision),
+            mutationId: `companion-player:${runId}:${progress.actionCount}`, profileId: profile.id,
+            userMessage: { name: policy.playerName, is_user: true, mes: text } }, { runId, leaseToken, profile, progress: finished, content });
+    }
+
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {} }) {
+        profileId = null, agentProfileIds = {} }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1485,11 +1534,14 @@ export class ChatStateRepository {
         }
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
             userMessage: mode === 'append' ? userMessage : null,
-            userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds };
+            userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
+            ...(companion ? { companionRunId: companion.runId } : {}) };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
             // Receipts are checked before this transaction: a retry must not be
             // rejected by its own jobs or allocate a second set of identities.
             this.#verifyLoadToken(loadToken, id, expectedRevision);
+            if (companion) owningCompanionRun(this.database, companion.runId, companion.leaseToken);
+            assertNoCompanionRun(this.database, id, companion?.runId);
             const chat = this.#chatRow(id);
             if (Number(chat.revision) !== expectedRevision) {
                 throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
@@ -1530,7 +1582,8 @@ export class ChatStateRepository {
                     ORDER BY ordinal DESC LIMIT 1`).get(id, target.ordinal)?.message_id || null;
             }
             const draftId = crypto.randomUUID();
-            const profile = profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
+            const profile = companion ? { ...companion.profile, config_json: json(companion.profile.config), secret_refs_json: json(companion.profile.secretRefs) }
+                : profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
             if (profileId && !profile) throw new ChatStateError('Generation profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
             const snapshotProfile = row => ({
                 id: row.id, name: row.name, provider: row.provider, revision: Number(row.revision),
@@ -1540,7 +1593,7 @@ export class ChatStateRepository {
                 id: profile.id, name: profile.name, provider: profile.provider, revision: Number(profile.revision),
                 config: parse(profile.config_json, {}), secretRefs: parse(profile.secret_refs_json, {}),
             } : { id: null, name: 'Unconfigured', provider: 'unconfigured', revision: 0, config: {}, secretRefs: {} };
-            profileSnapshot.agentProfiles = {};
+            profileSnapshot.agentProfiles = companion ? structuredClone(companion.profile.agentProfiles) : {};
             for (const [kind, requestedProfileId] of Object.entries(agentProfileIds)) {
                 const boundId = String(requestedProfileId || '').trim();
                 if (!boundId) continue;
@@ -1567,6 +1620,8 @@ export class ChatStateRepository {
                 draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
             ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`)
                 .run(draftId, id, assistantMessageId, mode, json({ name: 'Narrator', mes: '', extra: { streaming: true } }), nextRevision, now);
+            if (companion) finishCompanionRun(this.database, { runId: companion.runId, leaseToken: companion.leaseToken,
+                content: companion.content, progress: companion.progress, generationRunId: runId, mutationId });
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
                 mode, targetMessageId: mode === 'swipe' ? targetMessageId : null, inputRevisions };

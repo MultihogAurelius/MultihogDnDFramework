@@ -9,6 +9,8 @@ import { parseGeneratedBiography } from './biography-generation.js';
 import { parseGeneratedNpc } from './npc-generation.js';
 import { parseGeneratedPortraitPrompt } from './portrait-generation.js';
 import { parseGeneratedGameSystem } from './game-system-generation.js';
+import { COMPANION_CONTRACT } from './companion-run.js';
+import { executeCompanionStep } from './companion-executor.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -37,6 +39,7 @@ export async function executeUtilityGeneration({
     directories,
     readSecret,
     signal,
+    chats,
 }) {
     if (!provider || !directories) {
         throw new MultihogStateError('Server-owned utility generation is unavailable.',
@@ -58,6 +61,9 @@ export async function executeUtilityGeneration({
         responseFormat,
     };
     try {
+        if (policy.resultContract === COMPANION_CONTRACT) {
+            return await executeCompanionStep({ repository, chats, run, provider, request, secrets });
+        }
         let output;
         try {
             output = await collectUtilityOutput(provider, request);

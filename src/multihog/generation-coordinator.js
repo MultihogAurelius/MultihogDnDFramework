@@ -300,6 +300,7 @@ export class GenerationCoordinator {
         try {
             await executeUtilityGeneration({
                 repository: this.repository,
+                chats: this.chats,
                 run,
                 provider,
                 directories: this.directories,
@@ -335,6 +336,7 @@ export class GenerationCoordinator {
     abortUtility(runId, mutationId) {
         const result = this.repository.abortUtilityRun({ runId, mutationId });
         this.inFlight.get(String(runId || ''))?.controller?.abort();
+        for (const jobId of result.childJobIds || []) this.inFlight.get(jobId)?.controller?.abort();
         return result;
     }
 

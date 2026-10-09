@@ -124,3 +124,116 @@ export const COMPANION_ACTION_TOOLS = [
         },
     },
 ];
+export function parseCompanionFallbackActions(text) {
+    const actions = [];
+    const source = String(text || '');
+    const actionPattern = /<companion_action\s+type=(?:"([^"]+)"|'([^']+)')\s*>([\s\S]*?)<\/companion_action>/gi;
+    const visibleText = source.replace(actionPattern, (_match, doubleQuotedType, singleQuotedType, body) => {
+        const type = String(doubleQuotedType || singleQuotedType || '').trim().toLowerCase();
+        const instruction = String(body || '').trim();
+        if (instruction && (type === 'state_tracker' || type === 'lorebook_agent' || type === 'map_updater')) {
+            const nameByType = {
+                state_tracker: 'command_state_tracker',
+                lorebook_agent: 'command_lorebook_agent',
+                map_updater: 'command_map_updater',
+            };
+            actions.push({
+                name: nameByType[type],
+                instruction,
+            });
+        } else if (instruction && type === 'act_for_user') {
+            let args = null;
+            try {
+                const parsed = JSON.parse(instruction);
+                if (parsed && typeof parsed === 'object') args = parsed;
+            } catch (_) {
+                args = { action_text: instruction };
+            }
+            const normalized = normalizeCompanionAction('act_for_user', args);
+            if (normalized) actions.push(normalized);
+        }
+        return '';
+    }).trim();
+    return { actions, visibleText };
+}
+
+/**
+ * @param {string} name
+ * @param {any} args
+ * @returns {any|null}
+ */
+export function normalizeCompanionAction(name, args) {
+    if (name === 'act_for_user') {
+        const choiceIndex = Number(args?.choice_index);
+        const actionText = String(args?.action_text || '').trim();
+        const commentary = String(args?.commentary || '').trim();
+        if (Number.isInteger(choiceIndex) && choiceIndex > 0) {
+            return {
+                name,
+                choice_index: choiceIndex,
+                action_text: actionText,
+                ...(commentary ? { commentary } : {}),
+            };
+        }
+        if (actionText) {
+            return {
+                name,
+                action_text: actionText,
+                ...(commentary ? { commentary } : {}),
+            };
+        }
+        return null;
+    }
+    if (name !== 'command_state_tracker' && name !== 'command_lorebook_agent' && name !== 'command_map_updater') return null;
+    const instruction = String(args?.instruction || '').trim();
+    if (!instruction) return null;
+    return { name, instruction };
+}
+
+/** @param {any} action */
+export function companionActionArgs(action) {
+    if (action.name === 'act_for_user') {
+        const args = {};
+        if (Number.isInteger(action.choice_index)) args.choice_index = action.choice_index;
+        if (action.action_text) args.action_text = action.action_text;
+        if (action.commentary) args.commentary = action.commentary;
+        return args;
+    }
+    return { instruction: action.instruction };
+}
+
+export function formatCompanionActionReceipt(results, options = {}) {
+    const lines = results.map((result) => `${result.success ? '✓' : '✗'} ${result.action}: ${result.message}`);
+    if (options.summaryFailed) {
+        lines.push('', 'The action result above is authoritative. The update finished, but I could not generate an additional conversational summary.');
+    }
+    return lines.join('\n');
+}
+
+export function formatPlayerTurnCommentary(action, modelText = '', completedActions = []) {
+    const candidates = [
+        String(action?.commentary || '').trim(),
+        String(modelText || '').trim(),
+    ];
+    const looksLikeDryReceipt = (text) => /^(?:[✓✗✔✘]\s*)?(?:player turn\s*:|submitted (?:player action|cyoa choice)|action submitted\b)/i.test(text);
+    let commentary = candidates.find((text) => text && !looksLikeDryReceipt(text));
+
+    if (!commentary) {
+        const actionText = String(action?.action_text || '').toLowerCase();
+        if (/\b(kick|shoot|fire|charge|smash|break|threaten|lawgiver|gun)\b/.test(actionText)) {
+            commentary = 'Subtlety has officially left the building. Let’s see who flinches first.';
+        } else if (/\b(sneak|quiet|careful|cautious|listen|hide|observe)\b/.test(actionText)) {
+            commentary = 'Quiet feet, sharp eyes, and absolutely no invitation for fate to behave itself.';
+        } else if (Number.isInteger(action?.choice_index)) {
+            commentary = 'I’ve cast our lot. Now let’s find out whether that was inspired or catastrophically educational.';
+        } else {
+            commentary = 'The move is made. Now let’s see how the world decides to complicate it.';
+        }
+    }
+
+    const priorResults = completedActions.slice(0, -1);
+    if (priorResults.length) {
+        commentary += `\n\n${formatCompanionActionReceipt(priorResults)}`;
+    }
+    return commentary;
+}

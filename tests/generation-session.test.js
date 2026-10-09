@@ -245,6 +245,8 @@ describe('foreground generation session', () => {
         ['startEvolution', 'submitEvolution', 'map-evolution'],
         ['startLorebook', 'submitLorebook', 'lorebook-agent'],
         ['startUpdater', 'submitUpdater', 'map-updater'],
+        ['startWorld', 'submitWorld', 'world-progression'],
+        ['startArchitect', 'submitArchitect', 'map-architect'],
     ])('%s waits for all required work, never adds or redraws a Narrator message', async (startMethod, submitMethod, kind) => {
         const updates = stream();
         const manual = { ...committed(), mode: 'manual', assistantMessageId: null, assistantMessage: null,
@@ -259,7 +261,8 @@ describe('foreground generation session', () => {
         updates.push({ ...manual, status: 'finalized', jobs: [
             { kind, required: true, status: 'succeeded', output: { changed: true } },
         ] });
-        expect(await pending).toMatchObject({ status: 'finalized', changed: true });
+        expect(await pending).toMatchObject({ status: 'finalized', changed: true,
+            jobs: [{ kind, required: true, status: 'succeeded', output: { changed: true } }] });
         expect(f.view.onBusy.mock.calls.map(call => call[0])).toEqual([true, false]);
         f.session.detach();
     });

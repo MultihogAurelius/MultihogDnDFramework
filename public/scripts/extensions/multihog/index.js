@@ -17,7 +17,6 @@ import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveC
 import { unregisterLogQuestTool } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
-import { inferMapArchitectArgs, runMapArchitect } from './map-architect.js';
 import { rollbackRouterPass, reapplyRouterPass, captureRouterLoreState, getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass, setLorebookEntryPinned, rememberCampaignBook, persistLorebookScopeState } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
@@ -3207,8 +3206,6 @@ function createPanel() {
         resolveLocationImageWithMeta,
         resolvePortraitSrcForPlayerCharacter,
         rollbackRouterPass,
-        runMapArchitect,
-        inferMapArchitectArgs,
         runRealtimeSceneArtCheck,
         runMapEvolutionPass,
         listMappedEvolutionSites,

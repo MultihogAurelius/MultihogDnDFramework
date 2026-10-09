@@ -1,6 +1,7 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
+import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 import { getChatIdentity } from '../../../../../chat-state-client.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
@@ -120,29 +121,6 @@ function parseLookbackValue(value, fallback) {
     return Math.max(0, Math.min(100, parsed));
 }
 
-function selectedCharacterCardReference(card) {
-    if (!card || typeof card !== 'object') return null;
-    const result = {};
-    for (const key of ['name', 'description', 'personality', 'scenario', 'mes_example', 'mesExample', 'first_mes', 'firstMessage', 'creator_notes', 'creatorNotes']) {
-        if (card[key] != null) result[key] = String(card[key]);
-    }
-    return result;
-}
-
-async function mapCreationLorebookNames(ctx) {
-    const scopeId = runtimeState.currentChatId;
-    if (!scopeId) return [];
-    const response = await fetch('/api/worldinfo/catalog', {
-        method: 'POST',
-        headers: ctx?.getRequestHeaders?.() || {},
-        body: JSON.stringify({ scopeId }),
-    });
-    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
-    const payload = await response.json();
-    return [...new Set((payload.books || []).map(name => String(name || '').trim()).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b));
-}
-
 async function loadLorebookSnapshot(bookName, ctx) {
     const response = await fetch('/api/worldinfo/get', {
         method: 'POST',
@@ -154,57 +132,36 @@ async function loadLorebookSnapshot(bookName, ctx) {
     return payload?.entries ? payload : null;
 }
 
-async function populateMapCreationContextOptions(root, ctx) {
+async function populateMapCreationContextOptions(root, task) {
     const lorebooks = root?.querySelector?.('[data-map-context-lorebooks]');
     const cards = root?.querySelector?.('[data-map-context-character-cards]');
     if (!lorebooks || !cards) return;
-
-    lorebooks.replaceChildren();
+    lorebooks.textContent = cards.textContent = 'Loading references…';
     try {
-        const names = await mapCreationLorebookNames(ctx);
-        if (!names.length) {
-            lorebooks.textContent = 'No lorebooks found.';
-        } else {
-            for (const name of names) {
+        const catalog = await task.references();
+        if (!catalog || !task.isCurrent()) return;
+        for (const [container, records, attribute] of [[lorebooks, catalog.books, 'mapContextLorebook'],
+            [cards, catalog.characters, 'mapContextCharacterCard']]) {
+            container.replaceChildren();
+            if (!records.length) container.textContent = 'No references found.';
+            for (const record of records) {
                 const label = document.createElement('label');
                 label.className = 'checkbox_label';
                 label.style.cssText = 'display:flex;gap:6px;align-items:center;font-size:0.9em;';
-                const input = document.createElement('input');
-                input.type = 'checkbox';
-                input.dataset.mapContextLorebook = name;
-                const text = document.createElement('span');
-                text.textContent = name;
-                label.append(input, text);
-                lorebooks.append(label);
+                const input = document.createElement('input'); input.type = 'checkbox';
+                input.dataset[attribute] = String(record.id);
+                const text = document.createElement('span'); text.textContent = record.name;
+                label.append(input, text); container.append(label);
             }
         }
-    } catch (_) {
-        lorebooks.textContent = 'Could not load lorebooks.';
-    }
-
-    cards.replaceChildren();
-    const available = (Array.isArray(ctx?.characters) ? ctx.characters : [])
-        .map((card, index) => ({ index, name: String(card?.name || '').trim() }))
-        .filter(({ name }) => name);
-    if (!available.length) {
-        cards.textContent = 'No character cards found.';
-        return;
-    }
-    for (const { index, name } of available) {
-        const label = document.createElement('label');
-        label.className = 'checkbox_label';
-        label.style.cssText = 'display:flex;gap:6px;align-items:center;font-size:0.9em;';
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.dataset.mapContextCharacterCard = String(index);
-        const text = document.createElement('span');
-        text.textContent = name;
-        label.append(input, text);
-        cards.append(label);
+        if (catalog.issues.length) cards.append(document.createTextNode(' Some cards could not be read; see the character library.'));
+    } catch (error) {
+        if (task.isCurrent()) lorebooks.textContent = cards.textContent = error.message || 'Could not load references.';
     }
 }
 
-async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtml, { runMapArchitect, inferMapArchitectArgs, listMappedEvolutionSites, lookbackDefault } = {}) {
+async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtml, { siteId, listMappedEvolutionSites, lookbackDefault } = {}) {
+    const task = captureArchitectTask();
     const site = String(siteRoot || '').trim();
     if (!site) return { ok: false, error: 'No location root to map.' };
     const ctx = SillyTavern.getContext();
@@ -219,6 +176,7 @@ async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtm
     const mappedSites = typeof listMappedEvolutionSites === 'function'
         ? await listMappedEvolutionSites().catch(() => [])
         : [];
+    if (!task.isCurrent()) return { ok: false, cancelled: true };
     const eligibleIncludes = mappedSites.filter(item => ['DUNGEON', 'INTERIOR'].includes(item.kind) && !item.hostSite && item.siteRoot !== site);
     const includeOptions = eligibleIncludes.length
         ? eligibleIncludes.map(item => `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-map-include-site="${escapeHtml(item.siteRoot)}"> ${escapeHtml(item.siteRoot)} <span style="opacity:.6">(${item.kind})</span></label>`).join('')
@@ -303,61 +261,34 @@ async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtm
                     prompt: popupValue(root, '#rt-map-create-prompt', '') || premiseDefault,
                     briefDescription: popupValue(root, '#rt-map-create-brief-description', '') || briefDescriptionDefault,
                     lookback: parseLookbackValue(popupValue(root, '#rt-map-create-lookback', lookbackValue), lookbackValue),
-                    lorebookNames: [...root.querySelectorAll('input[data-map-context-lorebook]:checked')]
-                        .map(input => String(input.dataset.mapContextLorebook || '').trim()).filter(Boolean),
-                    characterCards: [...root.querySelectorAll('input[data-map-context-character-card]:checked')]
-                        .map(input => selectedCharacterCardReference(ctx.characters?.[Number(input.dataset.mapContextCharacterCard)]))
-                        .filter(Boolean),
+                    referenceBookIds: [...root.querySelectorAll('input[data-map-context-lorebook]:checked')]
+                        .map(input => Number(input.dataset.mapContextLorebook)),
+                    referenceCharacterIds: [...root.querySelectorAll('input[data-map-context-character-card]:checked')]
+                        .map(input => input.dataset.mapContextCharacterCard),
                     include: [...root.querySelectorAll('input[data-map-include-site]:checked')]
                         .map(input => String(input.dataset.mapIncludeSite || '').trim()).filter(Boolean),
                 };
             }
             return true;
         },
-        onOpen: (popup) => { void populateMapCreationContextOptions(popup?.dlg, ctx); },
+        onOpen: (popup) => { void populateMapCreationContextOptions(popup?.dlg, task); },
     });
+    if (!task.isCurrent()) return { ok: false, cancelled: true };
     if (!choice) return { ok: false, cancelled: true };
     if (!form) return { ok: false, error: 'Could not read the map form.' };
 
     try {
-        if (form.mode === 'manual') {
-            await runMapArchitect({
-                site,
-                entrance: form.entrance,
-                kind: form.kind,
-                scale: form.scale,
-                threat: form.threat,
-                prompt: form.prompt,
-                brief_description: form.briefDescription,
-                include: form.include,
-                allowOffsite: true,
-                lorebookNames: form.lorebookNames,
-                characterCards: form.characterCards,
-            });
-            return { ok: true, siteRoot: site };
-        }
-
-        if (typeof inferMapArchitectArgs !== 'function') {
-            return { ok: false, error: 'Map Architect auto-fill is not available.' };
-        }
-        try { globalThis.toastr?.info?.(`Filling map brief for ${site}…`, 'Map Architect', { timeOut: 4000 }); } catch (_) { /* best effort */ }
-        const inferred = await inferMapArchitectArgs({
-            site,
-            loreEntry: loreEntry || premiseDefault,
-            lookback: form.lookback,
-            lorebookNames: form.lorebookNames,
-            characterCards: form.characterCards,
-        });
-        await runMapArchitect({
-            ...inferred,
-            site,
-            lookback: form.lookback,
-            allowOffsite: true,
-            lorebookNames: form.lorebookNames,
-            characterCards: form.characterCards,
-        });
-        return { ok: true, siteRoot: site };
+        const common = { siteId, site, lookback: form.lookback,
+            referenceBookIds: form.referenceBookIds, referenceCharacterIds: form.referenceCharacterIds };
+        const result = await task.run(form.mode === 'manual'
+            ? { ...common, mode: 'create', entrance: form.entrance, kind: form.kind,
+                scale: form.scale, threat: form.threat, prompt: form.prompt,
+                brief_description: form.briefDescription, include: form.include }
+            : { ...common, mode: 'infer' });
+        if (!task.isCurrent() || result.detached) return { ok: false, cancelled: true };
+        return { ok: result.success, siteRoot: result.siteRoot || site, error: result.message };
     } catch (error) {
+        if (!task.isCurrent()) return { ok: false, cancelled: true };
         return { ok: false, error: error?.message || String(error) };
     }
 }
@@ -366,7 +297,8 @@ function parseKeywordInput(value) {
     return String(value || '').split(/[,;\n]/).map(part => part.trim()).filter(Boolean);
 }
 
-async function promptAndCreateMappedLocation({ runMapArchitect, inferMapArchitectArgs, listMappedEvolutionSites, escapeHtml, lookbackDefault } = {}) {
+async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeHtml, lookbackDefault } = {}) {
+    const task = captureArchitectTask();
     const ctx = SillyTavern.getContext();
     const { Popup } = ctx || {};
     if (!Popup?.show?.confirm) return { ok: false, error: 'Popup API is not available.' };
@@ -374,6 +306,7 @@ async function promptAndCreateMappedLocation({ runMapArchitect, inferMapArchitec
     const mappedSites = typeof listMappedEvolutionSites === 'function'
         ? await listMappedEvolutionSites().catch(() => [])
         : [];
+    if (!task.isCurrent()) return { ok: false, cancelled: true };
     const eligibleIncludes = mappedSites.filter(item => ['DUNGEON', 'INTERIOR'].includes(item.kind) && !item.hostSite);
     const safe = typeof escapeHtml === 'function' ? escapeHtml : value => String(value || '');
     const includeOptions = eligibleIncludes.length
@@ -465,11 +398,10 @@ async function promptAndCreateMappedLocation({ runMapArchitect, inferMapArchitec
                     mode: popupChecked(root, 'rt-map-loc-mode', 'auto'),
                     userBrief: popupValue(root, '#rt-map-loc-brief'),
                     lookback: parseLookbackValue(popupValue(root, '#rt-map-loc-lookback', lookbackValue), lookbackValue),
-                    lorebookNames: [...root.querySelectorAll('input[data-map-context-lorebook]:checked')]
-                        .map(input => String(input.dataset.mapContextLorebook || '').trim()).filter(Boolean),
-                    characterCards: [...root.querySelectorAll('input[data-map-context-character-card]:checked')]
-                        .map(input => selectedCharacterCardReference(ctx.characters?.[Number(input.dataset.mapContextCharacterCard)]))
-                        .filter(Boolean),
+                    referenceBookIds: [...root.querySelectorAll('input[data-map-context-lorebook]:checked')]
+                        .map(input => Number(input.dataset.mapContextLorebook)),
+                    referenceCharacterIds: [...root.querySelectorAll('input[data-map-context-character-card]:checked')]
+                        .map(input => input.dataset.mapContextCharacterCard),
                     locationKeys: parseKeywordInput(popupValue(root, '#rt-map-loc-keys')),
                     kind,
                     entrance: popupValue(root, '#rt-map-loc-entrance', 'Entrance') || 'Entrance',
@@ -483,8 +415,9 @@ async function promptAndCreateMappedLocation({ runMapArchitect, inferMapArchitec
             }
             return true;
         },
-        onOpen: (popup) => { void populateMapCreationContextOptions(popup?.dlg, ctx); },
+        onOpen: (popup) => { void populateMapCreationContextOptions(popup?.dlg, task); },
     });
+    if (!task.isCurrent()) return { ok: false, cancelled: true };
     if (!choice) return { ok: false, cancelled: true };
     if (!form) return { ok: false, error: 'Could not read the mapped location form.' };
 
@@ -493,51 +426,17 @@ async function promptAndCreateMappedLocation({ runMapArchitect, inferMapArchitec
     if (site.includes('::')) return { ok: false, error: 'Use a location root name, not a nested :: path.' };
 
     try {
-        if (form.mode === 'manual') {
-            if (!form.prompt || !form.briefDescription) return { ok: false, error: 'Map-generation prompt and brief description are required.' };
-            await runMapArchitect({
-                site,
-                entrance: form.entrance,
-                kind: form.kind,
-                scale: form.scale,
-                threat: form.threat,
-                prompt: form.prompt,
-                brief_description: form.briefDescription,
-                include: form.include,
-                allowOffsite: true,
-                requireNew: true,
-                locationKeys: form.locationKeys,
-                locationCore: form.briefDescription,
-                lorebookNames: form.lorebookNames,
-                characterCards: form.characterCards,
-            });
-            return { ok: true, siteRoot: site };
-        }
-
-        if (typeof inferMapArchitectArgs !== 'function') {
-            return { ok: false, error: 'Map Architect auto-fill is not available.' };
-        }
-        try { globalThis.toastr?.info?.(`Filling map brief for ${site}…`, 'Map Architect', { timeOut: 4000 }); } catch (_) { /* best effort */ }
-        const inferred = await inferMapArchitectArgs({
-            site,
-            userBrief: form.userBrief,
-            lookback: form.lookback,
-            lorebookNames: form.lorebookNames,
-            characterCards: form.characterCards,
-        });
-        await runMapArchitect({
-            ...inferred,
-            site,
-            lookback: form.lookback,
-            allowOffsite: true,
-            requireNew: true,
-            locationKeys: inferred.keywords,
-            locationCore: inferred.brief_description,
-            lorebookNames: form.lorebookNames,
-            characterCards: form.characterCards,
-        });
-        return { ok: true, siteRoot: site };
+        const common = { site, requireNew: true, locationKeys: form.locationKeys, lookback: form.lookback,
+            referenceBookIds: form.referenceBookIds, referenceCharacterIds: form.referenceCharacterIds };
+        const result = await task.run(form.mode === 'manual'
+            ? { ...common, mode: 'create', entrance: form.entrance, kind: form.kind,
+                scale: form.scale, threat: form.threat, prompt: form.prompt,
+                brief_description: form.briefDescription, include: form.include }
+            : { ...common, mode: 'infer', instruction: form.userBrief });
+        if (!task.isCurrent() || result.detached) return { ok: false, cancelled: true };
+        return { ok: result.success, siteRoot: result.siteRoot || site, error: result.message };
     } catch (error) {
+        if (!task.isCurrent()) return { ok: false, cancelled: true };
         return { ok: false, error: error?.message || String(error) };
     }
 }
@@ -705,8 +604,6 @@ export function createPanel(dependencies) {
         resolveLocationImageWithMeta,
         resolvePortraitSrcForPlayerCharacter,
         rollbackRouterPass,
-        runMapArchitect,
-        inferMapArchitectArgs,
         runRealtimeSceneArtCheck,
         runMapEvolutionPass,
         listMappedEvolutionSites,
@@ -2426,8 +2323,6 @@ export function createPanel(dependencies) {
                                         addMappedBtn.disabled = true;
                                         try {
                                             const choice = await promptAndCreateMappedLocation({
-                                                 runMapArchitect,
-                                                 inferMapArchitectArgs,
                                                  listMappedEvolutionSites,
                                                  escapeHtml,
                                                  lookbackDefault: getSettings()?.mapArchitectLookback,
@@ -3746,8 +3641,7 @@ export function createPanel(dependencies) {
                                                     node.item?.content || '',
                                                     escapeHtml,
                                                     {
-                                                        runMapArchitect,
-                                                        inferMapArchitectArgs,
+                                                        siteId: node.item.id,
                                                         listMappedEvolutionSites,
                                                         lookbackDefault: getSettings()?.mapArchitectLookback,
                                                     },
@@ -6350,8 +6244,6 @@ ${namingRule}`;
         runMapEvolutionPass,
         listMappedEvolutionSites,
         promptMappedEvolutionSites,
-        runMapArchitect,
-        inferMapArchitectArgs,
         escapeHtml,
         updateAgentStatusIndicator,
         isRouterRunning,

@@ -302,7 +302,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController, registerArchitectTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -310,6 +310,7 @@ import {
     resolveNarratorGenerationProfile,
     resolveUtilityGenerationProfile,
     syncAgentGenerationProfiles,
+    getServerArchitectReferences,
 } from './scripts/generation-client.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
@@ -2038,6 +2039,22 @@ registerUpdaterTaskController(createManualTaskController({
             getChatCompletionModel, getPresetManager } }),
     refresh: refreshFirstPartyCampaign,
 }));
+
+registerArchitectTaskController({ ...createManualTaskController({
+    session: generationSession, submitTask: options => generationSession.submitArchitect(options), label: 'Map Architect', kind: 'map-architect',
+    flush: flushFirstPartyMultihogState,
+    getSettings: async () => {
+        const settings = await getFirstPartyMultihogSettings();
+        return { connectionSource: settings.mapArchitectConnectionSource || 'default',
+            connectionProfileId: settings.mapArchitectConnectionProfileId || '',
+            completionPresetId: settings.mapArchitectCompletionPresetId || '',
+            maxTokens: Math.max(1000, Number(settings.mapArchitectMaxTokens) || 25000) };
+    },
+    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-architect',
+        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
+            getChatCompletionModel, getPresetManager } }),
+    refresh: refreshFirstPartyCampaign,
+}), references: identity => getServerArchitectReferences({ identity, headers: getRequestHeaders() }) });
 
 registerWorldTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitWorld(options), label: 'World Progression', kind: 'world-progression',

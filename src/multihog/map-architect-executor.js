@@ -14,6 +14,7 @@ import {
     getDungeonMessageText,
     normalizeMapSiteKind,
     normalizeMapSiteThreat,
+    locationContainsSiteRoot,
     defaultMapSiteThreat,
     parseDungeonMapDocument,
     stripCapturedDungeonMapsFromPrompt,
@@ -380,7 +381,7 @@ export async function executeManualArchitectJob(context) {
             args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback });
             verify();
         }
-        return await runCreateAreaMap(args, { ...context, run, completeMap: complete, referenceContext: references });
+        return await runCreateAreaMap(args, { ...context, run, completeMap: complete, referenceContext: references, manualCreation: true });
     } catch (error) {
         context.signal?.throwIfAborted();
         if (error instanceof MultihogStateError) throw error;
@@ -427,8 +428,9 @@ async function runCreateAreaMap(rawArgs, context) {
         settings.routerCampaignPrefix ? `${settings.routerCampaignPrefix}_Locations` : 'Locations');
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const currentLocation = findLatestDungeonLocation(messages);
-    const hostContext = resolveHostedCreationContext(loaded, currentLocation, args);
-    const entranceKnowledge = hostContext?.explicit ? 'UNREVEALED' : 'VISITED';
+    const hostContext = resolveHostedCreationContext(loaded, context.manualCreation ? '' : currentLocation, args);
+    const entranceKnowledge = hostContext?.explicit || (context.manualCreation && !locationContainsSiteRoot(currentLocation, args.site))
+        ? 'UNREVEALED' : 'VISITED';
     const existing = findExistingArchitectSite(loaded.sites, args.site, hostContext);
     const includeManifest = resolveArchitectInclusions(include, loaded.sites, { kind: args.kind, existing, hostContext });
     if (existing?.mapChunks?.length) {

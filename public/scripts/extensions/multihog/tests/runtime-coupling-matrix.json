@@ -5156,18 +5156,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:mapcreationlorebooknames:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "mapCreationLorebookNames",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:agentclosebtn:renderRouterUI:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

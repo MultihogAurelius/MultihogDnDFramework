@@ -731,6 +731,16 @@ export function startServerWorldTask(options = {}) {
     return startServerManualTask('/api/generation/world/start', options);
 }
 
+export function startServerArchitectTask(options = {}) {
+    return startServerManualTask('/api/generation/architect/start', options);
+}
+
+export function getServerArchitectReferences({ identity = getChatIdentity(), headers = {}, fetchImpl = globalThis.fetch } = {}) {
+    if (!canStartServerGeneration(identity)) throw Object.assign(new Error('Load a chat before choosing map references.'), { code: 'LOAD_TOKEN_REQUIRED' });
+    return postJson('/api/generation/architect/references', { chatId: identity.chatId, expectedRevision: identity.revision,
+        loadToken: identity.loadToken, mutationId: crypto.randomUUID() }, { headers, fetchImpl });
+}
+
 async function startServerManualTask(queueUrl, { profileId, expectedProfileRevision, options = {},
     mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,

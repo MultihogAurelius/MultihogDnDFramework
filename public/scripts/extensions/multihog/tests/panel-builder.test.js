@@ -114,8 +114,10 @@ describe('panel builder', () => {
         expect(source).toContain('rt-dungeon-map-delete');
         expect(source).toContain('rt-dungeon-map-create');
         expect(source).toContain('deleteDungeonMapFromLocationEntry');
-        expect(source).toContain('runMapArchitect');
-        expect(source).toContain('allowOffsite: true');
+        expect(source).toContain('captureArchitectTask()');
+        expect(source).toContain('siteId: node.item.id');
+        expect(source).not.toContain('runMapArchitect');
+        expect(source).not.toContain('allowOffsite: true');
         expect(source).toContain('Create a private map for this location root');
         expect(source).toContain('Remove the private map from this Location (keeps CORE)');
         expect(source).not.toContain('startUserRequestedAreaMapGeneration');
@@ -124,10 +126,11 @@ describe('panel builder', () => {
         expect(source).toContain('stripDungeonMapSection(item.content');
         expect(source).toContain("Math.round(stripDungeonMapSection(node.item.content || '').length / 4)");
         expect(source).toContain('rt-map-create-mode');
-        expect(source).toContain('inferMapArchitectArgs');
+        expect(source).toContain("mode: 'infer'");
+        expect(source).not.toContain('inferMapArchitectArgs');
         expect(source).toContain("value=\"auto\" checked");
         expect(source).toContain('rt-map-create-lookback');
-        expect(source).toContain('Filling map brief for');
+        expect(source).toContain('if (!task.isCurrent() || result.detached)');
         expect(source).toContain('id="rt-map-create-manual" hidden');
         expect(source).toContain('rt-loc-add-mapped-btn');
         expect(source).toContain('rt-loc-maps-guide-btn');
@@ -147,8 +150,13 @@ describe('panel builder', () => {
         expect(source).toContain('data-map-context-character-cards');
         expect(source).toContain('populateMapCreationContextOptions');
         expect(source).toContain('rt-map-create-mode');
-        expect(source).toContain('lorebookNames: form.lorebookNames');
-        expect(source).toContain('characterCards: form.characterCards');
+        expect(source).toContain('referenceBookIds: form.referenceBookIds');
+        expect(source).toContain('referenceCharacterIds: form.referenceCharacterIds');
+        expect(source).not.toContain('selectedCharacterCardReference');
+        const creationForms = source.slice(source.indexOf('async function promptAndRunLorebookAgentMap'),
+            source.indexOf('export function resolveModeAfterAgentAttach'));
+        expect(creationForms).not.toContain('ctx.characters');
+        expect(creationForms).not.toContain('lorebookNames');
         expect(source).not.toContain('Keywords are required');
         expect(source).not.toContain('Include the location name.');
         expect(source).toContain('Add Mapped Location');

@@ -20,6 +20,8 @@ import {
     startServerLorebookTask,
     startServerUpdaterTask,
     startServerWorldTask,
+    startServerArchitectTask,
+    getServerArchitectReferences,
     syncAgentGenerationProfiles,
 } from '../public/scripts/generation-client.js';
 import { beginChatLoad, clearChatIdentity, getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
@@ -73,11 +75,25 @@ describe('browser generation subscriber', () => {
         expect(canStartServerGeneration()).toBe(false);
     });
 
+    test('Architect references require loaded authority and send only the revisioned identity', async () => {
+        const calls = [];
+        const fetchImpl = async (url, options) => { calls.push({ url, body: JSON.parse(options.body) });
+            return jsonResponse(200, { books: [{ id: 1, name: 'Canon' }], characters: [], issues: [] }); };
+        expect(() => getServerArchitectReferences({ fetchImpl })).toThrow(expect.objectContaining({ code: 'LOAD_TOKEN_REQUIRED' }));
+        expect(calls).toEqual([]);
+        const identity = { state: 'loaded', chatId: 'test-chat', revision: 4, loadToken: 'load-token' };
+        expect(await getServerArchitectReferences({ identity, fetchImpl })).toMatchObject({ books: [{ id: 1 }] });
+        expect(calls).toEqual([{ url: '/api/generation/architect/references', body: {
+            chatId: identity.chatId, expectedRevision: 4, loadToken: identity.loadToken, mutationId: expect.any(String),
+        } }]);
+    });
+
     test.each([
         ['Tracker', startServerTrackerTask, '/api/generation/tracker/start'],
         ['Evolution', startServerEvolutionTask, '/api/generation/evolution/start'],
         ['Lorebook', startServerLorebookTask, '/api/generation/lorebook/start'],
         ['Updater', startServerUpdaterTask, '/api/generation/updater/start'],
+        ['Architect', startServerArchitectTask, '/api/generation/architect/start'],
         ['World', startServerWorldTask, '/api/generation/world/start'],
     ])('manual %s barrier waiting retries its own endpoint with the same identity and mutation', async (_label, startTask, endpoint) => {
         setLoadedChatIdentity({ chatId: 'chat-1', revision: 2, loadToken: 'token-2' });

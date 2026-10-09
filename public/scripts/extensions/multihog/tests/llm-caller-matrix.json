@@ -85,48 +85,6 @@
       "scope": "global"
     },
     {
-      "id": "map-architect-topology",
-      "feature": "Map Architect topology",
-      "sourceFile": "public/scripts/extensions/multihog/map-architect.js",
-      "enclosingName": "runMapArchitectOnce",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest( requestSettings(settings), DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT, topologyPrompt, null, { jsonSchema: MAP_ARCHITECT_TOPOLOGY_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Topology', callerId: 'map-architect-topology', scope: 'campaign' }, )",
-      "promptType": "map-topology-json",
-      "streaming": "required",
-      "structuredOutput": "json-schema",
-      "cancellation": "none",
-      "connectionSettings": "map-architect-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "map-architect-assets",
-      "feature": "Map Architect assets",
-      "sourceFile": "public/scripts/extensions/multihog/map-architect.js",
-      "enclosingName": "runMapArchitectOnce",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest( requestSettings(settings), placementSystemPrompt, placementPrompt, null, { jsonSchema: MAP_ARCHITECT_ASSETS_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Assets', callerId: 'map-architect-assets', scope: 'campaign' }, )",
-      "promptType": "map-assets-json",
-      "streaming": "required",
-      "structuredOutput": "json-schema",
-      "cancellation": "none",
-      "connectionSettings": "map-architect-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "map-architect-brief",
-      "feature": "Map Architect brief inference",
-      "sourceFile": "public/scripts/extensions/multihog/map-architect.js",
-      "enclosingName": "inferMapArchitectArgs",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest( requestSettings(settings, { maxTokens: Math.min(4000, Math.max(1000, Number(settings.mapArchitectMaxTokens) || 25000)) }), DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT, userPrompt, null, { jsonSchema: MAP_ARCHITECT_BRIEF_JSON_SCHEMA, stream: true, debugSource: 'Map Architect', callerId: 'map-architect-brief', scope: 'campaign' }, )",
-      "promptType": "map-brief-json",
-      "streaming": "required",
-      "structuredOutput": "json-schema",
-      "cancellation": "none",
-      "connectionSettings": "map-architect-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "portrait-character",
       "feature": "Portrait prompt (character)",
       "sourceFile": "public/scripts/extensions/multihog/portraits.js",

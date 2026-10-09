@@ -2,14 +2,18 @@ import { ChatStateError } from '../chat-state/errors.js';
 import { snapshotArchitectCharacters } from './map-architect-character-references.js';
 
 const fields = ['site', 'entrance', 'kind', 'scale', 'threat', 'prompt', 'brief_description', 'attachTo', 'include'];
-const referenceFields = ['referenceBookIds', 'referenceCharacterIds', 'lookback'];
+const referenceFields = ['referenceBookIds', 'referenceCharacterIds', 'lookback', 'requireNew', 'locationKeys'];
 /** A manual creation intent contains guidance, never a map, transcript or provider request. */
 export function validateManualArchitectOptions(value = {}) {
     const invalid = () => { throw new ChatStateError('Invalid manual Map Architect creation intent.', 'INVALID_AGENT_OPTIONS', 400); };
     if (!value || typeof value !== 'object' || Array.isArray(value)
         || Object.keys(value).some(key => ![...fields, ...referenceFields, 'mode', 'siteId', 'instruction'].includes(key))) invalid();
-    const mode = value.mode || 'create';
+    const mode = value.mode === undefined ? 'create' : value.mode;
     if (!['create', 'infer'].includes(mode)
+        || (value.requireNew !== undefined && typeof value.requireNew !== 'boolean')
+        || (value.locationKeys !== undefined && (!Array.isArray(value.locationKeys) || value.locationKeys.length > 6
+            || value.locationKeys.some(key => typeof key !== 'string' || !key.trim())))
+        || (value.siteId !== undefined && (typeof value.siteId !== 'string' || !/^LOC:[1-9]\d*$/.test(value.siteId)))
         || (value.lookback !== undefined && (!Number.isSafeInteger(value.lookback) || value.lookback < 0 || value.lookback > 100))
         || (value.referenceBookIds !== undefined && (!Array.isArray(value.referenceBookIds) || value.referenceBookIds.length > 32
             || value.referenceBookIds.some(id => !Number.isSafeInteger(id) || id < 1)))
@@ -26,8 +30,9 @@ export function validateManualArchitectOptions(value = {}) {
             || Buffer.byteLength(JSON.stringify(value)) > 64 * 1024) invalid();
         return structuredClone({ ...value, mode });
     }
-    if (value.siteId !== undefined || value.instruction !== undefined) invalid();
+    if (value.instruction !== undefined) invalid();
     for (const field of ['site', 'entrance', 'prompt', 'brief_description']) {
+        if (field === 'site' && value.siteId && value.site === undefined) continue;
         if (typeof value[field] !== 'string' || !value[field].trim()) invalid();
     }
     if (!['DUNGEON', 'SETTLEMENT', 'INTERIOR'].includes(value.kind)
@@ -56,6 +61,12 @@ export function composeManualArchitectPlan(database, chatId, intent, directories
     const target = intent.siteId ? database.prepare(`SELECT e.label FROM entries e JOIN scope_books s
         ON s.lorebook_id = e.lorebook_id WHERE e.public_id = ? AND s.scope_id = ?`).get(intent.siteId, scopeId) : null;
     if (intent.siteId && !target) throw new ChatStateError('The selected location is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
+    const site = target?.label || intent.site;
+    if (intent.requireNew && database.prepare(`SELECT e.id FROM entries e JOIN scope_books s
+        ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.normalized_label = ? LIMIT 1`)
+        .get(scopeId, site.normalize('NFKC').trim().toLocaleLowerCase())) {
+        throw new ChatStateError('A location with this name already exists. Use its Map action instead.', 'MAP_ARCHITECT_LOCATION_EXISTS', 409);
+    }
     return { args: { ...intent, ...(target ? { site: target.label } : {}), referenceBookIds },
         characterReferences: snapshotArchitectCharacters(database, directories, intent.referenceCharacterIds),
         scopeId, bookIds: books.map(row => Number(row.id)),

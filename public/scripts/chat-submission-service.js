@@ -5,6 +5,25 @@ let evolutionController = null;
 let lorebookController = null;
 let updaterController = null;
 let worldController = null;
+let architectController = null;
+
+export function registerArchitectTaskController(controller) {
+    if (['submit', 'stop', 'isRunning', 'references'].some(key => typeof controller?.[key] !== 'function')) {
+        throw new TypeError('Map Architect task and reference handlers are required.');
+    }
+    architectController = controller;
+    return () => { if (architectController === controller) architectController = null; };
+}
+
+export function submitArchitectTask(options = {}) {
+    if (!architectController) return Promise.reject(new Error('The Map Architect task controller is not ready.'));
+    return architectController.submit({ options: structuredClone(options) });
+}
+
+export function requestArchitectReferences(identity) {
+    if (!architectController) return Promise.reject(new Error('The Map Architect task controller is not ready.'));
+    return architectController.references(structuredClone(identity));
+}
 
 export function registerWorldTaskController(controller) {
     if (typeof controller?.submit !== 'function' || typeof controller?.stop !== 'function' || typeof controller?.isRunning !== 'function') {

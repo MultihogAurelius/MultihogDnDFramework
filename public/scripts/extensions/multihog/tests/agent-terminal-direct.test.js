@@ -33,9 +33,12 @@ describe('agent terminal direct prompts', () => {
         expect(direct).not.toContain('runRouterPass');
         expect(direct).not.toContain('getNarrativeBlocks');
         expect(direct).toMatch(/directInstruction: msg,\s*lookback,/);
-        expect(direct).toContain('inferMapArchitectArgs');
+        expect(direct).toContain('captureArchitectTask()');
+        expect(direct).toContain("architectTask.run({ mode: 'infer'");
+        expect(direct).not.toContain('inferMapArchitectArgs');
         expect(direct).toContain('const siteRoot = directive?.site || activeSiteRoot');
-        expect(direct).toContain('args.kind = directive.kind');
+        expect(direct).toContain('{ kind: directive.kind }');
+        expect(direct).toContain('if (!architectTask.isCurrent() || result.detached) return;');
     });
 
     it('persists per-agent direct prompt drafts', () => {

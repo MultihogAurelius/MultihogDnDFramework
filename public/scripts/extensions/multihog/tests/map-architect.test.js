@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { parseMapArchitectResponse } from '../map-architect-parser.js';
-import { buildMapArchitectReferenceContext } from '../map-architect-context.js';
 import {
     MAP_ARCHITECT_ASSETS_JSON_SCHEMA,
     MAP_ARCHITECT_BRIEF_JSON_SCHEMA,
@@ -112,20 +111,12 @@ describe('Map Architect component', () => {
             attachTo: { site: crypt.siteRoot, cell: 'Western Seal' },
         })).toThrow(/limited to 3 mapped levels/);
     });
-    it('builds explicit lorebook and character-card context independently from story lookback', async () => {
-        const context = await buildMapArchitectReferenceContext({
-            loadWorldInfo: async (name) => name === 'Eldoria Lore'
-                ? { entries: { 3: { comment: 'Moon Keep', content: 'An ancient fortress.' } } }
-                : null,
-        }, {
-            lorebookNames: ['Eldoria Lore'],
-            characterCards: [{ name: 'Captain Vale', description: 'A scarred royal scout.', personality: 'Cautious.' }],
-        });
-        expect(context).toContain('USER-SELECTED REFERENCE CONTEXT');
-        expect(context).toContain('### LOREBOOK: Eldoria Lore');
-        expect(context).toContain('#### Moon Keep');
-        expect(context).toContain('### CHARACTER CARD: Captain Vale');
-        expect(context).toContain('Personality: Cautious.');
+    it('reads reference context only in the server executor', () => {
+        const brief = readFileSync(new URL('../../../../../src/multihog/map-architect-brief.js', import.meta.url), 'utf8');
+        expect(brief).toContain('architectReferenceContext');
+        expect(brief).toContain('referenceBookIds');
+        expect(brief).toContain('characterReferences');
+        expect(brief).toContain('checksum');
     });
 
     it('recovers a valid JSON object from a fenced response', () => {
@@ -142,12 +133,12 @@ describe('Map Architect component', () => {
 
     it('defaults Map Architect max output tokens to 25000 without capping below that', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
-        const architect = readFileSync(new URL('../map-architect.js', import.meta.url), 'utf8');
+        const architect = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         expect(defaults).toContain('mapArchitectMaxTokens: 25000');
         expect(architect).toContain('Number(settings.mapArchitectMaxTokens) || 25000');
-        expect(architect).toContain('stream: true');
+        expect(architect).toContain("profileKey: 'manual-map-architect'");
         expect(index).toContain('settings.mapArchitectMaxTokens ?? 25000');
         expect(index).toContain('Math.min(32000, parseInt(String($(this).val()), 10) || 25000)');
         expect(settingsMarkup).toMatch(/id="rpg_map_architect_max_tokens"[^>]*max="32000"/);
@@ -164,86 +155,25 @@ describe('Map Architect component', () => {
         expect(defaults).not.toContain('maxActiveKeysMigratedTo12');
     });
 
-    it('broadcasts Map Architect lifecycle steps to the Agent Console', () => {
-        const architect = readFileSync(new URL('../map-architect.js', import.meta.url), 'utf8');
-        expect(architect).toContain("metadata: { source: 'map_architect', ...metadata }");
-        expect(architect).toContain("broadcastStep('start', `Initializing Map Architect for ${args.site}...`)");
-        expect(architect).toContain("broadcastStep('finish', `Map Architect finished for ${args.site}.`)");
-        expect(architect).toContain("broadcastStep('error', describeFailure(error))");
-    });
-
-    it('registers a hidden narrator tool and a dedicated connection path', () => {
+    it('uses durable server jobs rather than browser models or narrator registration', () => {
         const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
-        const architect = readFileSync(new URL('../map-architect.js', import.meta.url), 'utf8');
-        const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-        expect(hooks).toContain('You are also a soft map editor');
-        expect(hooks).toContain('without moving the player and without first creating a BUILDING');
-        expect(hooks).toContain('attachTo.site');
-        expect(hooks).toContain('attachTo.cell');
-        expect(hooks).toContain('Nesting is limited to three mapped levels');
-        expect(hooks).not.toContain('buildMappedSitesInjection');
-        expect(architect).not.toContain('mapSiteFooterMismatchHint');
-        expect(architect).toContain('copy this exact site name into the Location footer');
-        expect(hooks).toContain('does not need to match the current Location footer');
-        expect(architect).toContain('Live location footer:');
-        expect(router).not.toContain('mapSiteFooterMismatchHint(site, currentLocation)');
-        expect(hooks).toContain("unregisterFunctionTool('CreateDungeonMap')");
-        expect(hooks).toContain("enum: ['NONE', 'LOW', 'MODERATE', 'HIGH', 'DEADLY']");
-        expect(hooks).toContain("enum: ['DUNGEON', 'SETTLEMENT', 'INTERIOR']");
-        expect(hooks).toContain("include: { type: 'array'");
-        expect(hooks).toContain("attachTo: {");
-        expect(hooks).toContain("formatMessage: () => ''");
-        expect(hooks).toContain('isMapArchitectTextOpener(settings)');
-        expect(hooks).toContain('attachTo: {');
-        expect(hooks).not.toContain('applyMapArchitectTextOpenerCyoaCaveat');
-        expect(hooks).not.toContain("ctx.generate('continue')");
-        expect(hooks).not.toContain('clearAssistantReasoning(message)');
-        expect(hooks).not.toContain('seedMapArchitectContinueText');
-        expect(hooks).not.toContain("completed_offsite_attachment");
-        expect(hooks).not.toContain('buildMapArchitectContinueBrief');
-        expect(hooks).not.toContain('maybeRunMapArchitectTextOpener');
-        expect(hooks).not.toContain('findCreateAreaMapCandidate');
-        expect(hooks).not.toContain('export async function onMapArchitectAssistantMessage');
-        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(index).not.toContain('onMapArchitectAssistantMessage');
-        expect(hooks).toContain('export function syncLocationMappingRuntime()');
+        const entry = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const executor = readFileSync(new URL('../../../../../src/multihog/map-architect-executor.js', import.meta.url), 'utf8');
+        const actions = readFileSync(new URL('../../../multihog/architect-actions.js', import.meta.url), 'utf8');
+        expect(existsSync(new URL('../map-architect.js', import.meta.url))).toBe(false);
+        expect(existsSync(new URL('../map-architect-context.js', import.meta.url))).toBe(false);
+        expect(hooks).not.toContain('registerMapArchitectTool');
+        expect(entry).not.toContain('runMapArchitect');
+        expect(actions).toContain('submitArchitectTask');
+        expect(actions).toContain('createdRootOperationIndex');
+        expect(executor).toContain('executeManualArchitectJob');
+        expect(executor).toContain('completeMap');
+        expect(executor).toContain('resolveHostedCreationContext');
+        expect(executor).toContain('manualCreation: true');
+        expect(executor).toContain('canonicalizeReciprocalConnectionDetails');
+        expect(hooks).toContain('syncLocationMappingRuntime');
         expect(hooks).toContain('stopMapUpdaterPass()');
         expect(hooks).toContain('stopMapEvolutionPass()');
-        expect(hooks).toContain('runtimeState.hasActiveDungeonMap = false');
-        expect(architect).toContain('MAX_CORRECTION_ATTEMPTS = 2');
-        expect(architect).toContain('persistArchitectDungeonMap');
-        expect(architect).toContain('requireNew');
-        expect(architect).toContain('locationKeys');
-        expect(architect).toContain('locationCore');
-        expect(architect).toContain('locationRootExists');
-        expect(architect).toContain('export async function inferMapArchitectArgs');
-        expect(architect).toContain('MAP_ARCHITECT_BRIEF_JSON_SCHEMA');
-        expect(architect).toContain('canonicalizeReciprocalConnectionDetails');
-        expect(architect).toContain('direction-neutral description of the passage');
-        expect(architect).toContain('USER BRIEF');
-        expect(architect).toContain('vacuum — do not invent from chat');
-        expect(router).toContain('export async function deleteDungeonMapFromLocationEntry');
-        expect(router).toContain('export async function locationRootExists');
-        expect(router).toContain('locationKeysForNewRoot');
-        expect(router).toContain('requireNew');
-        expect(router).toContain("commitEvolutionSandboxCommand({ type: 'detach-map' }");
-        expect(architect).toContain('mapArchitectConnectionSource');
-        expect(architect).not.toContain('mapRuntimeConnectionSource');
-        expect(architect).toContain("{ jsonSchema: MAP_ARCHITECT_TOPOLOGY_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Topology', callerId: 'map-architect-topology', scope: 'campaign' }");
-        expect(architect).toContain("{ jsonSchema: MAP_ARCHITECT_ASSETS_JSON_SCHEMA, stream: true, debugSource: 'Map Architect: Assets', callerId: 'map-architect-assets', scope: 'campaign' }");
-        expect(architect).toContain('Topology locked with ${topology.areas.length} areas');
-        expect(architect).toContain('persistArchitectDungeonMap(args.site, completedMap');
-        expect(architect).toContain('locationCore: rawArgs?.locationCore || args.briefDescription');
-        expect(hooks).toContain('Stored as the Location CORE General field');
-        expect(architect).toContain('CreateAreaMap');
-        expect(architect).toContain('Threat: ${args.threat}');
-        expect(architect).toContain('Current in-world time (authoritative): ${currentTime');
-        expect(architect).toContain('extractCurrentTimeStr');
-        expect(architect).not.toContain('CreateDungeonMap');
-        expect(architect).toContain('Generating a location map for');
-        expect(architect).toContain('Location map ready for');
-        expect(architect).toContain('Location map generation failed for');
-        expect(architect).toContain('startMapArchitectToast');
     });
 
     it('defines the complete structured map response contract', () => {
@@ -262,38 +192,18 @@ describe('Map Architect component', () => {
             .toEqual(expect.arrayContaining(['OBJECT', 'BUILDING', 'SUBDUNGEON', 'SUBINTERIOR']));
     });
 
-    it('preflights exact include peers and persists absorption/promotion in one book save', () => {
-        const architect = readFileSync(new URL('../map-architect.js', import.meta.url), 'utf8');
-        const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
+    it('preflights inclusion and hosting in the server atomic map plan', () => {
+        const executor = readFileSync(new URL('../../../../../src/multihog/map-architect-executor.js', import.meta.url), 'utf8');
+        const persistence = readFileSync(new URL('../../../../../src/multihog/map-architect-persist.js', import.meta.url), 'utf8');
         const hosting = readFileSync(new URL('../map-hosting.js', import.meta.url), 'utf8');
-        const hostingContext = readFileSync(new URL('../map-hosting-context.js', import.meta.url), 'utf8');
-        expect(architect).toContain('resolveIncludeManifest(include, current.sites, args.site)');
-        expect(architect).toContain('include must name one existing mapped DUNGEON or INTERIOR exactly');
-        expect(architect).toContain('INCLUDED EXISTING PEERS (LOCKED)');
-        expect(architect).toContain('Create exactly one asset named');
-        expect(architect).toContain('resolveHostedCreationContext');
-        expect(hostingContext).toContain('peerSite: buildHostedPeerSitePath(hostDocument, hostedAsset)');
-        expect(hostingContext).toContain("const expectedAssetKind = args.kind === 'INTERIOR' ? 'SUBINTERIOR' : 'SUBDUNGEON'");
-        expect(hostingContext).toContain('MAX_HOSTED_MAP_DEPTH');
-
-        const start = router.indexOf('export async function persistArchitectDungeonMap');
-        const end = router.indexOf('export async function persistManualDungeonMapDocument', start);
-        const persistence = router.slice(start, end);
+        expect(executor).toContain('resolveArchitectInclusions');
+        expect(executor).toContain('architectInclusionErrors');
         expect(persistence).toContain('promoteHostedPeerAsset');
-        expect(persistence).toContain('findArchitectMapEntry');
         expect(persistence).toContain('reparentHostedLocationEntries');
-        expect(persistence).toContain('persistedDocument.site = site');
         expect(persistence).toContain('stampHostedPeerDocument');
         expect(persistence).toContain('ensureHostCoreMirror');
-        expect(persistence).toContain('Included peer');
-        expect(persistence).toContain('const hostedSite = buildHostedPeerSitePath(persistedDocument, matchingAssets[0])');
-        expect(persistence).toContain('stamped.site = hostedSite');
-        expect(persistence.match(/reparentHostedLocationEntries\(/g)).toHaveLength(2);
-        expect(persistence.match(/saveWorldInfoSnapshot\(/g)).toHaveLength(1);
+        expect(persistence).toContain('locationKeysForNewRoot');
         expect(hosting).toContain('is already hosted inside');
-        expect(hosting).toContain('Contained in ${hostDocument.site}, ${area.name}.');
-        expect(hosting).toContain('Host Site: ${hostSite}');
-        expect(hosting).toContain('Host Brief: ${hostBrief}');
     });
 
     it('ships the current taxonomy prompts directly without prompt-signature migrations', () => {

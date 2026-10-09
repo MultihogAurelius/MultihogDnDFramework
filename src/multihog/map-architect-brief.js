@@ -74,7 +74,8 @@ Do not include the locked site name in keywords. Output only the JSON object.`;
         const { keywords, ...args } = parsed;
         const validated = validateManualArchitectOptions({ ...args, site: intent.site,
             ...(intent.kind ? { kind: intent.kind } : {}), referenceBookIds: intent.referenceBookIds, lookback });
-        return { ...validated, locationKeys: [...new Set(keywords || [])].filter(key => key !== intent.site) };
+        return { ...validated, requireNew: intent.requireNew === true,
+            locationKeys: [...new Set([...(intent.locationKeys || []), ...(keywords || [])])].filter(key => key !== intent.site).slice(0, 6) };
     } catch (error) {
         signal?.throwIfAborted();
         throw new MultihogStateError(redactSecrets(error.message, secrets),

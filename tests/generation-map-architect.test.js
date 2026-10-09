@@ -86,7 +86,9 @@ function scriptedArchitectProvider(capture = {}) {
             capture.requests.push(request);
             const text = blob(request);
             if (text.includes('CREATE ONE PRIVATE TOPOLOGY') || text.includes('TOPOLOGY CORRECTION PASS')) {
-                yield { type: 'delta', text: JSON.stringify(TOPOLOGY) };
+                const topology = structuredClone(TOPOLOGY);
+                if (/[Ee]ntrance knowledge: UNREVEALED/.test(text)) topology.areas[0].knowledge = 'UNREVEALED';
+                yield { type: 'delta', text: JSON.stringify(topology) };
                 yield { type: 'done', finishReason: 'stop' };
                 return;
             }
@@ -440,7 +442,7 @@ describe('server-owned CreateAreaMap tool', () => {
     });
 
     test.each([{ messages: [] }, { map: {} }, { site: '' }, { kind: 'OBJECT' }, { attachTo: { site: SITE } },
-        { include: [42] }])('rejects malformed or browser-owned manual intent %j before queueing', patch => {
+        { include: [42] }, { mode: '' }, { requireNew: 'yes' }, { locationKeys: [42] }, { siteId: 'NPC:1' }])('rejects malformed or browser-owned manual intent %j before queueing', patch => {
         expect(() => chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, ...patch })))
             .toThrow(expect.objectContaining({ code: 'INVALID_AGENT_OPTIONS' }));
     });
@@ -455,6 +457,44 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(multihog.getGenerationRun(queued.runId).jobs[0]).toMatchObject({ status: 'succeeded',
             output: { ok: true, existing: true, changed: false, entryId: id } });
         expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+    });
+
+    test('new-location intent rejects an existing normalized name before creating a job', () => {
+        seedExistingMap();
+        expect(() => chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, site: `  ${SITE.toLowerCase()}  `, requireNew: true })))
+            .toThrow(expect.objectContaining({ code: 'MAP_ARCHITECT_LOCATION_EXISTS' }));
+        expect(multihog.database.prepare("SELECT count(*) AS n FROM multihog_generation_jobs WHERE kind='map-architect'").get().n).toBe(0);
+    });
+
+    test('an existing location action resolves its immutable ID rather than trusting the displayed name', async () => {
+        seedExistingMap();
+        const id = lore.catalog({ scopeId: chat.chatId })[0].id;
+        const queued = chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, site: 'Wrong cached display name', siteId: id }));
+        const capture = {}; await worker(capture).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).jobs[0]).toMatchObject({ status: 'succeeded',
+            output: { entryId: id, siteRoot: SITE, existing: true } });
+        expect(capture.requests || []).toEqual([]);
+    });
+
+    test('offsite manual creation preserves explicit aliases without revealing the entrance', async () => {
+        seedPrefix();
+        const queued = chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, requireNew: true, locationKeys: ['old cistern', 'waterworks'] }));
+        const capture = {}; await worker(capture).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
+        const entry = Object.values(lore.getBook(`${PREFIX}_Locations`).entries)[0];
+        expect(entry.key).toEqual([SITE, 'old cistern', 'waterworks']);
+        expect(capture.requests[0].messages.at(-1).content).toContain('Entrance knowledge: UNREVEALED');
+    });
+
+    test('manual creation at the committed location marks the entrance visited', async () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'At site', mutationId: 'at-site-chat',
+            messages: [{ name: 'Narrator', is_user: false, mes: `Arrived.\n\n(Location: ${SITE}, ${ENTRANCE})` }] });
+        seedPrefix();
+        const queued = chats.queueArchitectTask(manualRequest());
+        await worker().waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(mapDocument().areas[0].knowledge).toBe('VISITED');
     });
 
     test('a tracker change after queueing rejects manual work before dispatch', async () => {

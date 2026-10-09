@@ -19,8 +19,6 @@ import { runtimeState } from './src/app/runtime-state.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { isPercentFormula, resolveDiceCompare } from './src/state/dice-compare.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
-import { runMapArchitect } from './map-architect.js';
-import { isMapArchitectTextOpener } from './map-architect-opener.js';
 export { isPercentFormula, resolveDiceCompare };
 
 // ── Dice naming helpers ────────────────────────────────────────────────────────
@@ -316,58 +314,9 @@ async function executeDiceToolAction(args, opts = {}) {
     return result;
 }
 
-export function registerMapArchitectTool() {
-    try {
-        const ctx = SillyTavern.getContext();
-        const { registerFunctionTool, unregisterFunctionTool } = ctx;
-        if (!registerFunctionTool || !unregisterFunctionTool) return;
-        unregisterFunctionTool('CreateDungeonMap');
-        unregisterFunctionTool('CreateAreaMap');
 
-        const settings = getSettings();
-        if (!isLocationMappingEnabled(settings)) return;
-        if (isMapArchitectTextOpener(settings)) return;
-        registerFunctionTool({
-            name: 'CreateAreaMap',
-            displayName: 'Map Architect',
-            description: 'Create and save one private objective map. You are also a soft map editor: a map may be created and attached from anywhere, without moving the player and without first creating a BUILDING. For a standalone map, omit attachTo. For a nested map, set attachTo.site to the exact existing parent map and attachTo.cell to the exact parent AREA that receives the gateway. site names the new child map; attachTo.cell names where it belongs, so similar names such as Cellar Crypt and Cellar Crypt Dungeon remain different. Example: site="Cellar Crypt Dungeon", attachTo={site:"Malarkey Monument", cell:"Cellar Crypt"}. Request only DUNGEON, INTERIOR, or SETTLEMENT; runtime creates/promotes the appropriate SUB* gateway, canonical path, host metadata, and inactive-parent edit. Explicit attachTo never changes the Location footer or implies entry. Nesting is limited to three mapped levels. If attachTo is omitted while a mapped site is active, runtime may use the active cell as shorthand. Never create placeholder structures, move the party merely to authorize creation, map OBJECT props/wilderness/roads/districts, or call again after success. include[] remains creation-only for a new SETTLEMENT that absorbs exact standalone DUNGEON/INTERIOR peers.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    site: { type: 'string', description: 'Name of the map being created. For a new dungeon/interior you are about to enter, invent this name now — it does not need to match the current Location footer. After the map is saved, copy this exact name into the footer. Never translate an already-mapped name.' },
-                    entrance: { type: 'string', description: 'Exact first area inside the new map: a gate, threshold, landing, door, square, or docks. Never translate it. Explicit offsite attachment leaves it UNREVEALED; active-location creation marks it VISITED.' },
-                    kind: { type: 'string', enum: ['DUNGEON', 'SETTLEMENT', 'INTERIOR'], description: 'DUNGEON = high-risk room-scale site. INTERIOR = significant lower-risk multi-room site. SETTLEMENT = city/town/village district-scale graph.' },
-                    scale: { type: 'string', enum: ['SMALL', 'MEDIUM', 'LARGE'], description: 'Geographic size, not danger. DUNGEON: SMALL 4-7 rooms, MEDIUM 7-12, LARGE 12-20. SETTLEMENT: SMALL 4-7 districts, MEDIUM 6-10, LARGE 8-14.' },
-                    threat: { type: 'string', enum: ['NONE', 'LOW', 'MODERATE', 'HIGH', 'DEADLY'], description: 'Site danger for occupancy and trap density. NONE forbids invented active danger. Independent of party level and scale.' },
-                    prompt: { type: 'string', description: 'Complete private map-generation guidance: purpose/history, topology, expected inhabitants or danger, tone, and anything that must not be contradicted. This can be detailed. Prompt facts do not by themselves grant player knowledge.' },
-                    brief_description: { type: 'string', description: 'Brief current description of the site (1–2 sentences: what it is, notable features, typical atmosphere). Stored as the Location CORE General field, and as parent SUBDUNGEON/SUBINTERIOR gateway detail. Do not copy the full prompt.' },
-                    attachTo: {
-                        type: 'object',
-                        additionalProperties: false,
-                        description: 'Optional structural address for a nested map. Use it from any player location. Omit it only for a standalone map or when deliberately using the active-cell shorthand.',
-                        properties: {
-                            site: { type: 'string', description: 'Exact canonical name/path of the existing parent map being edited.' },
-                            cell: { type: 'string', description: 'Exact existing AREA name on the parent map that receives the new map gateway. No BUILDING or asset is required.' },
-                        },
-                        required: ['site', 'cell'],
-                    },
-                    include: { type: 'array', items: { type: 'string' }, description: 'Optional only for first creation of a SETTLEMENT. Exact existing mapped DUNGEON/INTERIOR names to absorb as SUBDUNGEON/SUBINTERIOR peers.' },
-                },
-                required: ['site', 'entrance', 'kind', 'scale', 'threat', 'prompt', 'brief_description'],
-            },
-            action: async args => runMapArchitect(args),
-            // Map Architect owns one persistent lifecycle toast. Returning no
-            // tool-call message prevents SillyTavern from showing a duplicate.
-            formatMessage: () => '',
-        });
-    } catch (error) {
-        console.warn('[RPG Tracker] Could not register Map Architect tool:', error);
-    }
-}
-
-/** Unregister CreateAreaMap and abort Map Updater / Map Evolution when Persistent Maps is off. */
+/** Abort manual map work and clear immersion when Persistent Maps is off. */
 export function syncLocationMappingRuntime() {
-    registerMapArchitectTool();
     if (isLocationMappingEnabled(getSettings())) return;
     stopMapUpdaterPass();
     stopMapEvolutionPass();

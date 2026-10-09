@@ -1,8 +1,9 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
-const services = vi.hoisted(() => ({ identity: {}, signal: {}, view: {}, commit: vi.fn(), persist: vi.fn() }));
+const services = vi.hoisted(() => ({ identity: {}, signal: {}, view: {}, commit: vi.fn(), resolve: vi.fn(), persist: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => services.identity, getChatViewSignal: () => services.signal }));
-vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => services.view, commitCampaignValues: services.commit }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => services.view, commitVisualReferenceValue: services.commit }));
+vi.mock('../../../multihog/visual-subject-client.js', () => ({ resolveImageSubjectContext: services.resolve }));
 import { createVisualReferenceEditor } from '../../../multihog/visual-reference-editor.js';
 
 describe('owned manual visual reference writes', () => {
@@ -13,19 +14,27 @@ describe('owned manual visual reference writes', () => {
         services.view = Object.freeze({ scopeId: 'original', revision: 5, value: Object.freeze({
             customPortraits: Object.freeze({ Sera: 'old', Other: 'retained' }), customLocationImages: Object.freeze({ Ward: 'old-location' }) }) });
         services.persist.mockResolvedValue('managed-reference');
-        services.commit.mockImplementation(async values => {
-            services.view = { ...services.view, revision: services.view.revision + 1, value: { ...services.view.value, ...values } };
+        services.resolve.mockImplementation(async selector => ({ chatId: 'original', expectedChatRevision: 3, expectedVisualRevision: 5,
+            target: { subjectId: selector.kind === 'location' ? 'location-id' : 'actor-id', subjectChecksum: 'a'.repeat(64) } }));
+        services.commit.mockImplementation(async (reference, context) => {
+            const field = context.target.subjectId === 'location-id' ? 'customLocationImages' : 'customPortraits';
+            const key = field === 'customLocationImages' ? 'Ward' : 'Sera';
+            const map = { ...services.view.value[field] };
+            if (reference) map[key] = reference; else delete map[key];
+            services.view = { ...services.view, revision: services.view.revision + 1, value: { ...services.view.value, [field]: map } };
             return services.view;
         });
     });
     afterEach(() => vi.restoreAllMocks());
-    it('submits inline bytes and the detached reference field in one campaign write', async () => {
+    it('submits inline bytes and the immutable subject without a browser-owned map', async () => {
         const original = services.view;
         const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
         await editor.apply('data:image/png;base64,AQID');
         expect(services.persist).not.toHaveBeenCalled();
-        expect(services.commit).toHaveBeenCalledWith({ customPortraits: { Sera: 'data:image/png;base64,AQID', Other: 'retained' } },
-            { component: 'visual', chatId: 'original', expectedRevision: 5 });
+        expect(services.resolve).toHaveBeenCalledWith({ kind: 'character', label: 'Sera' });
+        expect(services.commit).toHaveBeenCalledWith('data:image/png;base64,AQID',
+            { chatId: 'original', expectedChatRevision: 3, expectedVisualRevision: 5,
+                target: { subjectId: 'actor-id', subjectChecksum: 'a'.repeat(64) } }, expect.any(String));
         expect(original.value.customPortraits.Sera).toBe('old');
     });
     it('location attachments and intentional clears preserve unrelated entries', async () => {
@@ -33,7 +42,9 @@ describe('owned manual visual reference writes', () => {
         await editor.apply('https://example.invalid/map.png');
         expect(services.persist).not.toHaveBeenCalled();
         await editor.apply(null);
-        expect(services.commit.mock.calls[1]).toEqual([{ customLocationImages: {} }, { component: 'visual', chatId: 'original', expectedRevision: 6 }]);
+        expect(services.resolve).toHaveBeenCalledWith({ kind: 'location', label: 'Ward' });
+        expect(services.commit.mock.calls[1]).toEqual([null, { chatId: 'original', expectedChatRevision: 3, expectedVisualRevision: 6,
+            target: { subjectId: 'location-id', subjectChecksum: 'a'.repeat(64) } }, expect.any(String)]);
         expect(services.view.value.customPortraits).toEqual({ Sera: 'old', Other: 'retained' });
     });
     it('navigation during acknowledgement never redirects the captured campaign write', async () => {
@@ -62,6 +73,7 @@ describe('owned manual visual reference writes', () => {
         await expect(editor.apply(null)).rejects.toThrow('Disk failure');
         expect(services.view).toBe(original);
         await editor.apply(null);
+        expect(services.commit.mock.calls[1][2]).toBe(services.commit.mock.calls[0][2]);
         expect(services.view.value.customPortraits).toEqual({ Other: 'retained' });
     });
     it('overlapping approvals cannot race within one editor', async () => {
@@ -70,6 +82,7 @@ describe('owned manual visual reference writes', () => {
         const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
         const pending = editor.apply('image');
         await expect(editor.apply(null)).rejects.toThrow('already being saved');
+        await Promise.resolve();
         release(services.view);
         await pending;
         expect(services.commit).toHaveBeenCalledTimes(1);
@@ -78,6 +91,24 @@ describe('owned manual visual reference writes', () => {
         expect(() => createVisualReferenceEditor({ field: 'customPortraits', key: '__proto__' })).toThrow(TypeError);
         services.identity.state = 'failed';
         expect(() => createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    });
+    it('failed subject resolution never falls back to a name-keyed write', async () => {
+        services.resolve.mockRejectedValueOnce(Object.assign(new Error('Ambiguous subject'), { code: 'VISUAL_SUBJECT_AMBIGUOUS' }));
+        const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
+        await expect(editor.apply('image')).rejects.toMatchObject({ code: 'VISUAL_SUBJECT_AMBIGUOUS' });
+        expect(services.commit).not.toHaveBeenCalled();
+    });
+    it('an unacknowledged approval cannot be replaced by a different mutation', async () => {
+        services.commit.mockRejectedValueOnce(new Error('Lost acknowledgement'));
+        const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
+        await expect(editor.apply('image')).rejects.toThrow('Lost acknowledgement');
+        await expect(editor.apply(null)).rejects.toThrow('Retry the pending image change');
+        expect(services.commit).toHaveBeenCalledTimes(1);
+    });
+    it('navigation during subject resolution rejects approval before dispatch', async () => {
+        services.resolve.mockImplementationOnce(async () => { services.signal.aborted = true; return {}; });
+        await expect(createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' }).apply('image')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(services.commit).not.toHaveBeenCalled();
     });
     it('attachment wrappers no longer mutate the flat settings facade or delete bytes before acknowledgement', () => {
         const body = fs.readFileSync(new URL('../portraits.js', import.meta.url), 'utf8');
@@ -88,7 +119,14 @@ describe('owned manual visual reference writes', () => {
             expect(implementation).toContain('.apply(src)');
         }
         const index = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(index).toContain('capturePortraitReferenceEditor(entityName)');
-        expect(index).toContain('captureLocationReferenceEditor(normPath)');
+        expect(index).toContain('capturePortraitReferenceEditor(entityName,');
+        expect(index).toContain('captureLocationReferenceEditor(normPath,');
+    });
+    it('known lore and player cards resolve their explicit identity instead of ambiguous names', async () => {
+        await createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera', selector: { kind: 'npc', entryId: 'NPC:7' } }).apply(null);
+        expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:7' });
+        const panel = fs.readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        expect(panel).toContain("{ kind: 'player' }");
+        expect(panel.match(/\{ entryId: (?:node\.)?item\.id \}/g)).toHaveLength(4);
     });
 });

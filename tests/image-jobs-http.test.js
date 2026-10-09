@@ -87,6 +87,17 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
         expect(aborted.body.aborted).toBe(true);
         release(); await new Promise(resolve => setTimeout(resolve, 10));
         expect(repo.images.get(job.id).status).toBe('cancelled');
+        repo.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'manual-player', operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Cormac', bio: 'Mage' } }] });
+        const subject = chats.resolveVisualSubject({ chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken,
+            selector: { kind: 'player' }, mutationId: 'manual-subject' }).subject;
+        const approval = { chatId: other.chatId, expectedChatRevision: other.revision, expectedVisualRevision: 0,
+            target: { subjectId: subject.id, subjectChecksum: subject.checksum }, reference: imported.body.reference, mutationId: 'manual-approval' };
+        const acknowledged = await post('/images/reference/commit', approval);
+        expect(acknowledged.status).toBe(200);
+        expect(acknowledged.body.value.customPortraits.cormac).toBe(imported.body.reference);
+        expect((await post('/images/reference/commit', approval)).body).toEqual(acknowledged.body);
+        expect((await post('/images/reference/commit', { ...approval, mutationId: 'stale-approval' })).status).toBe(409);
         expect((await post(`/images/jobs/${job.id}/retry`, { expectedRevision: job.revision, mutationId: 'stale' })).status).toBe(409);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {

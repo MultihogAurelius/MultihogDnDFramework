@@ -221,6 +221,11 @@ router.post('/media/store', (request, response) => {
     } catch (error) { return sendError(response, error); }
 });
 
+router.post('/images/reference/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitVisualReference(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/images/start', (request, response) => {
     try {
         response.status(202).json(repositoryFor(request).images.queue(request.body || {}));

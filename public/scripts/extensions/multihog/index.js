@@ -2304,7 +2304,8 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
     const s = getSettings();
     const imageContext = captureImageContext();
     const imageViewSignal = getChatViewSignal();
-    const referenceEditor = typeof options.applyPortrait === 'function' ? null : capturePortraitReferenceEditor(entityName);
+    const referenceEditor = typeof options.applyPortrait === 'function' ? null : capturePortraitReferenceEditor(entityName,
+        options.entryId ? { kind: 'npc', entryId: options.entryId } : options.kind === 'player' ? { kind: 'player' } : null);
     const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName) || '');
     const zoomWrapperId = `rt-portrait-zoom-wrap-${Date.now()}`;
     const zoomImgId     = `rt-portrait-zoom-img-${Date.now()}`;
@@ -2722,13 +2723,13 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
     }
 }
 
-async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent = '') {
+async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent = '', options = {}) {
     const refresh = onRefresh || refreshRenderedView;
     const s = getSettings();
     const imageContext = captureImageContext();
     const imageViewSignal = getChatViewSignal();
     const normPath = normalizeLocationPath(locationPath);
-    const referenceEditor = captureLocationReferenceEditor(normPath);
+    const referenceEditor = captureLocationReferenceEditor(normPath, options.entryId ? { kind: 'location', entryId: options.entryId } : null);
     const imageMeta = resolveLocationImageWithMeta(normPath);
     const currentSrc = imageMeta.src;
     const previewHtml = currentSrc

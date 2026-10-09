@@ -55,8 +55,8 @@ export function scaleImageTo512Square(dataUrl) {
 // Re-export portrait key helpers (single source of truth in portrait-storage.js)
 export { normalizeEntityName, lookupCustomPortraitSrc } from './portrait-storage.js';
 
-export function capturePortraitReferenceEditor(entityName) {
-    return createVisualReferenceEditor({ field: 'customPortraits', key: normalizeEntityName(entityName) });
+export function capturePortraitReferenceEditor(entityName, selector = null) {
+    return createVisualReferenceEditor({ field: 'customPortraits', key: normalizeEntityName(entityName), selector });
 }
 
 export async function applyPortraitData(entityName, src) {
@@ -1026,8 +1026,8 @@ export function hasLocationImage(path) {
  * @param {string} locationPath Full hierarchical path
  * @param {string|null} src Image URL, data URL, managed path, or null to clear
  */
-export function captureLocationReferenceEditor(locationPath) {
-    return createVisualReferenceEditor({ field: 'customLocationImages', key: normalizeLocationPath(locationPath) });
+export function captureLocationReferenceEditor(locationPath, selector = null) {
+    return createVisualReferenceEditor({ field: 'customLocationImages', key: normalizeLocationPath(locationPath), selector });
 }
 
 export async function applyLocationImageData(locationPath, src) {

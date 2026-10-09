@@ -7,7 +7,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 
 /** Capture before the first await. Names resolve once; the queued image targets only a UUID. */
 export async function resolveImageSubjectContext(selector) {
-    const identity = getChatIdentity();
+    const identity = { ...getChatIdentity() };
     const signal = getChatViewSignal();
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken) throw conflict();
     const global = readStateComponent('global-config', { fields: ['pollinationsModel', 'portraitGeneratorSource'] });

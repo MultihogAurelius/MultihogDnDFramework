@@ -27,6 +27,7 @@ import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { externalizeVisualImports } from './managed-media.js';
+import { readVisualSubject } from './visual-subjects.js';
 import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
@@ -822,6 +823,43 @@ export class MultihogRepository {
         const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false,
             ...(component === MULTIHOG_COMPONENTS.TRACKER ? { undoAvailable } : {}) };
         return response;
+    }
+
+    /** Manual approvals resolve the persisted subject, not browser-supplied names or maps. */
+    commitVisualReference({ chatId, expectedChatRevision, expectedVisualRevision, target, reference, mutationId }) {
+        if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200
+            || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1
+            || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0) {
+            throw new MultihogStateError('A loaded chat, visual revision and mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        if (!target || Object.keys(target).some(key => !['subjectId', 'subjectChecksum'].includes(key))
+            || !/^[a-f0-9]{64}$/.test(target.subjectChecksum || '')
+            || (reference !== null && (typeof reference !== 'string' || !reference
+                || reference.length > 12 * 1024 * 1024
+                || !/^(?:data:image\/|https?:\/\/|\/?user\/images\/|\/api\/multihog\/images\/media\/)/.test(reference)))) {
+            throw new MultihogStateError('An immutable subject and image reference or explicit clear are required.', 'INVALID_VISUAL_REFERENCE', 400);
+        }
+        const request = { action: 'visual.reference.commit', chatId, expectedChatRevision, expectedVisualRevision, target, reference };
+        return commitGenerationMutation(this, { mutationId, request, apply: () => {
+            this.#assertTarget(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            this.#assertCampaignIdle(chatId);
+            const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(chatId);
+            if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
+            const subject = readVisualSubject(this.database, chatId, target.subjectId);
+            if (subject.checksum !== target.subjectChecksum) {
+                throw new MultihogStateError('The committed image subject changed. Reopen its editor.', 'VISUAL_SUBJECT_CONFLICT', 409);
+            }
+            if (reference?.startsWith('/api/multihog/images/media/')) this.images.media(reference.slice('/api/multihog/images/media/'.length));
+            const visual = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            const references = { ...(visual.value[subject.field] || {}) };
+            // Display keys are compatibility metadata. Only the server resolves them.
+            for (const key of Object.keys(references)) if (key.toLowerCase() === subject.key.toLowerCase()) delete references[key];
+            if (reference !== null) references[subject.key] = reference;
+            const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
+                component: MULTIHOG_COMPONENTS.VISUAL, expectedRevision: expectedVisualRevision, mutationId,
+                operations: [{ type: 'set', path: subject.field, value: references }] }, Date.now());
+            return { ...result, subjectId: subject.id, reference: result.value[subject.field]?.[subject.key] || null };
+        } });
     }
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {

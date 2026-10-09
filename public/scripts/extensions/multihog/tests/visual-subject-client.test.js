@@ -37,6 +37,11 @@ describe('automatic image subject capture', () => {
         fetch.mockImplementationOnce(async () => { services.signal.aborted = true; return { ok: true, json: async () => result }; });
         await expect(resolveImageSubjectContext({ kind: 'npc', label: 'Sera' })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
     });
+    it('in-place identity mutation during resolution cannot redirect the captured subject', async () => {
+        fetch.mockImplementationOnce(async () => { services.identity.chatId = 'other'; return { ok: true, json: async () => result }; });
+        await expect(resolveImageSubjectContext({ kind: 'npc', label: 'Sera' })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(JSON.parse(fetch.mock.calls[0][1].body).chatId).toBe('original');
+    });
     it.each(['global-config', 'campaign-config', 'tracker', 'visual'])('changed %s revisions reject late resolution', async component => {
         fetch.mockImplementationOnce(async () => { services.views[component] = { ...services.views[component], revision: 99 }; return { ok: true, json: async () => result }; });
         await expect(resolveImageSubjectContext({ kind: 'npc', label: 'Sera' })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });

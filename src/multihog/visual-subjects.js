@@ -18,14 +18,14 @@ export function visualCampaign(database, chatId) {
 }
 
 export function visualMemoBlocks(memo) {
-    return Object.fromEntries([...String(memo || '').matchAll(/\[([A-Z][A-Z0-9_]*)\]([\s\S]*?)\[\/\1\]/gi)]
+    return Object.fromEntries([...String(memo || '').matchAll(/\[([A-Z][A-Z0-9_ ]*)\]([\s\S]*?)\[\/\1\]/gi)]
         .map(match => [match[1].toUpperCase(), match[2].trim()]));
 }
 
 function memoActors(tracker) {
     const blocks = visualMemoBlocks(tracker.currentMemo);
     const actors = [];
-    for (const tag of ['CHARACTER', 'PARTY', 'COMBAT']) {
+    for (const tag of ['CHARACTER', 'PARTY', 'BENCHED PARTY', 'COMBAT']) {
         const lines = String(blocks[tag] || '').split('\n');
         for (const [index, original] of lines.entries()) {
             const line = original.trim().replace(/^[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');

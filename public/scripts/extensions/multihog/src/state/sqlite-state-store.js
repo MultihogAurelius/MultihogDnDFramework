@@ -748,6 +748,37 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
     return acknowledged;
 }
 
+/** Subject-bound approval shares the existing serialized visual component writer. */
+export async function commitVisualReferenceValue(reference, context, mutationId = crypto.randomUUID()) {
+    const { chatId, expectedVisualRevision } = context;
+    const request = { chatId, expectedVisualRevision, expectedChatRevision: context.expectedChatRevision,
+        target: clone(context.target), reference };
+    const component = MULTIHOG_COMPONENTS.VISUAL;
+    const epoch = campaignLoadEpoch;
+    const queueKey = `${chatId}\u0000${component}`;
+    const prior = campaignQueues.get(queueKey) || Promise.resolve();
+    const queued = prior.catch(() => {}).then(async () => {
+        if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch
+            || expectedVisualRevision !== Number(campaignRevisions.get(component) || 0)) {
+            throw Object.assign(new Error('The image approval context changed. Reopen its editor.'), { code: 'REVISION_CONFLICT' });
+        }
+        const result = await postOperations('/api/multihog/images/reference/commit', [], 0,
+            request, mutationId);
+        if (chatId === activeCampaignId && epoch === campaignLoadEpoch) {
+            const previous = campaignValues[component] || {};
+            campaignValues[component] = clone(result.value);
+            campaignRevisions.set(component, result.revision);
+            for (const field of ['customPortraits', 'customLocationImages']) {
+                if (JSON.stringify(runtimeSettings[field] || {}) === JSON.stringify(previous[field] || {})) runtimeSettings[field] = clone(result.value[field] || {});
+            }
+            notifyManagedMainChanged();
+        }
+        return { ...result, detached: chatId !== activeCampaignId || epoch !== campaignLoadEpoch };
+    });
+    campaignQueues.set(queueKey, queued);
+    return queued;
+}
+
 /** One acknowledged server transaction owns the reviewed catalog bundle and its campaign activation. */
 export async function approveGameSystemValues(draft, { context, existingSystemId = null, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/game-systems/approve', { draft: clone(draft), existingSystemId }, context, mutationId);

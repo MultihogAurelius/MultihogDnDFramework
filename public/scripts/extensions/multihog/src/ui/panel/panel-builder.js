@@ -1739,7 +1739,7 @@ export function createPanel(dependencies) {
                                     if (typeof refreshManifest === 'function') refreshManifest();
                                     if (typeof refreshRenderedView === 'function') refreshRenderedView();
                                 };
-                                await showPortraitSettingsMenu(pc.name, refreshBoth, pc.bio || '');
+                                await showPortraitSettingsMenu(pc.name, refreshBoth, pc.bio || '', { kind: 'player' });
                             }
                         });
                     }
@@ -2656,7 +2656,7 @@ export function createPanel(dependencies) {
                                                 if (typeof refreshManifest === 'function') refreshManifest();
                                                 if (typeof refreshRenderedView === 'function') refreshRenderedView();
                                             };
-                                            await showPortraitSettingsMenu(item.label, refreshPopupPortrait, item.content || '');
+                                            await showPortraitSettingsMenu(item.label, refreshPopupPortrait, item.content || '', { entryId: item.id });
                                         });
                                     }
 
@@ -3034,7 +3034,7 @@ export function createPanel(dependencies) {
                                                 heroWrap.innerHTML = renderLocPopupHeroInner(meta.src);
                                                 if (typeof refreshManifest === 'function') refreshManifest();
                                             };
-                                            await showLocationImageSettingsMenu(normPath, refreshPopupHero, stripDungeonMapSection(item.content || ''));
+                                            await showLocationImageSettingsMenu(normPath, refreshPopupHero, stripDungeonMapSection(item.content || ''), { entryId: item.id });
                                         });
                                     }
 
@@ -3190,7 +3190,7 @@ export function createPanel(dependencies) {
                                                 if (typeof refreshManifest === 'function') refreshManifest();
                                                 if (typeof refreshRenderedView === 'function') refreshRenderedView();
                                             };
-                                            await showPortraitSettingsMenu(item.label, refreshBoth, item.content || '');
+                                            await showPortraitSettingsMenu(item.label, refreshBoth, item.content || '', { entryId: item.id });
                                         });
                                     }
 
@@ -3655,7 +3655,7 @@ export function createPanel(dependencies) {
                                     if (locThumbWrap && node.item && locFullPath) {
                                         locThumbWrap.addEventListener('click', async (e) => {
                                             e.stopPropagation();
-                                            await showLocationImageSettingsMenu(locFullPath, () => refreshManifest(), stripDungeonMapSection(node.item.content || ''));
+                                            await showLocationImageSettingsMenu(locFullPath, () => refreshManifest(), stripDungeonMapSection(node.item.content || ''), { entryId: node.item.id });
                                         });
                                         locThumbWrap.addEventListener('dragover', (ev) => { ev.preventDefault(); locThumbWrap.classList.add('rt-loc-thumb-drag'); });
                                         locThumbWrap.addEventListener('dragleave', () => { locThumbWrap.classList.remove('rt-loc-thumb-drag'); });

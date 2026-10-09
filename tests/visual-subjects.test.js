@@ -131,10 +131,97 @@ describe('immutable campaign visual subjects', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customLocationImages['Malarkey :: Old Ward']).toBe(result.output.reference);
     });
 
-    test('corruption recovery replays acknowledged subject identity and image attachment together', async () => {
+    function manual(subject, overrides = {}) {
+        return multihog.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
+            target: { subjectId: subject.id, subjectChecksum: subject.checksum }, reference: 'data:image/png;base64,AQID',
+            mutationId: 'manual-reference', ...overrides });
+    }
+
+    test('manual imports accept only subject identity and atomically preserve unrelated visual fields', () => {
+        const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        const result = manual(subject);
+        expect(result).toMatchObject({ subjectId: subject.id, revision: 1 });
+        expect(result.reference).toMatch(/^\/api\/multihog\/images\/media\/[a-f0-9]{64}$/);
+        expect(result.value.customPortraits.sera).toBe(result.reference);
+        expect(manual(subject)).toEqual(result);
+        expect(() => manual(subject, { target: { subjectId: subject.id, subjectChecksum: subject.checksum, key: 'Other' }, mutationId: 'forged-key' }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_VISUAL_REFERENCE' }));
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n).toBe(1);
+    });
+
+    test('a manual approval follows a lore rename, never a new NPC with the old display label', () => {
+        const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'manual-rename', operations: [{ op: 'patch', id, label: 'Serena' }] });
+        seedNpc('Sera', 'New NPCs');
+        const result = manual(subject);
+        expect(result.value.customPortraits.serena).toBe(result.reference);
+        expect(result.value.customPortraits.sera).toBeUndefined();
+    });
+
+    test('stale chat, visual and source revisions fail without storing imported bytes', () => {
+        const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        expect(() => manual(subject, { expectedChatRevision: chat.revision + 1 })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => manual(subject, { expectedVisualRevision: 1 })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'manual-body-change', operations: [{ op: 'replace', id, content: 'Different appearance' }] });
+        expect(() => manual(subject)).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_CONFLICT' }));
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n).toBe(0);
+    });
+
+    test('foreign and deleted subjects cannot receive a manual approval', () => {
+        const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'manual-other' });
+        expect(() => manual(subject, { chatId: other.chatId, expectedChatRevision: other.revision })).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_UNAVAILABLE' }));
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'manual-delete', operations: [{ op: 'delete', id }] });
+        seedNpc('Sera', 'Replacement NPCs');
+        expect(() => manual(subject)).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_UNAVAILABLE' }));
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n).toBe(0);
+    });
+
+    test('manual clear preserves other images and shared bytes; malformed references do not commit', () => {
+        const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        const result = manual(subject);
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 1, mutationId: 'other-image',
+            operations: [{ type: 'set', path: 'customLocationImages', value: { Ward: result.reference } }] });
+        const clear = manual(subject, { expectedVisualRevision: 2, reference: null, mutationId: 'manual-clear' });
+        expect(clear.value.customPortraits).toEqual({});
+        expect(clear.value.customLocationImages.Ward).toBe(result.reference);
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n).toBe(1);
+        for (const reference of ['javascript:alert(1)', '', '/api/multihog/images/media/' + 'a'.repeat(64)]) {
+            expect(() => manual(subject, { expectedVisualRevision: 3, reference, mutationId: `bad-${reference}` })).toThrow();
+        }
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(3);
+    });
+
+    test('manual approval rolls back on failure and seals a lost acknowledgement idempotently', () => {
+        const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        multihog.testHooks.beforeCommit = () => { throw new Error('injected'); };
+        expect(() => manual(subject)).toThrow('injected');
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n).toBe(0);
+        delete multihog.testHooks.beforeCommit;
+        multihog.testHooks.afterCommit = () => { throw new Error('lost acknowledgement'); };
+        expect(() => manual(subject)).toThrow('lost acknowledgement');
+        delete multihog.testHooks.afterCommit;
+        expect(manual(subject).revision).toBe(1);
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n).toBe(1);
+    });
+
+    test('benched party actors remain explicit committed subjects', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'benched',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[BENCHED PARTY]\nSera: 10/12 HP\n[/BENCHED PARTY]' }] });
+        const subject = resolve({ kind: 'character', label: 'Sera' }).subject;
+        expect(subject.kind).toBe('memo');
+        expect(manual(subject).value.customPortraits.sera).toBeTruthy();
+    });
+
+    test.each(['generated', 'manual'])('corruption recovery replays acknowledged %s subject identity and image attachment together', async mode => {
         await maintainRecoveryBases(app);
         const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
-        queue(subject); const completed = finish(multihog.images.claim());
+        let completed;
+        if (mode === 'generated') { queue(subject); completed = finish(multihog.images.claim()); }
+        else {
+            const result = manual(subject);
+            completed = { output: { reference: result.reference, checksum: result.reference.split('/').pop() } };
+        }
         multihog.close(); chats.close(); lore.close(); app.close();
         const file = path.join(directories.root, 'user-state.sqlite3');
         fs.writeFileSync(file, Buffer.from('deliberately damaged fixture database'));

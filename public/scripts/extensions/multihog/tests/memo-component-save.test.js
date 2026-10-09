@@ -11,6 +11,7 @@ import {
     saveGlobalFields,
     commitGlobalValues,
     commitCampaignValues,
+    commitVisualReferenceValue,
     readStateComponent,
     getStateStoreStatus,
     saveMemoDocument,
@@ -90,6 +91,28 @@ describe('tracker-only memo persistence', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it('serializes subject-bound visual approvals and adopts only acknowledged visual state', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const originalPost = appStateClient.post.getMockImplementation();
+        vi.spyOn(appStateClient, 'post').mockImplementation(async (url, body) => {
+            if (url !== '/api/multihog/images/reference/commit') return originalPost(url, body);
+            requests.push({ url, body });
+            return new Response(JSON.stringify({ revision: 1, scopeId: 'chat-uuid',
+                value: { customPortraits: { sera: '/api/multihog/images/media/hash' } } }), { status: 200 });
+        });
+        const context = { chatId: 'chat-uuid', expectedChatRevision: 3, expectedVisualRevision: 0,
+            target: { subjectId: 'subject-uuid', subjectChecksum: 'a'.repeat(64) } };
+        await commitVisualReferenceValue('data:image/png;base64,AQID', context, 'manual-approval');
+        expect(readStateComponent('visual').revision).toBe(1);
+        expect(getRuntimeSettings().customPortraits.sera).toBe('/api/multihog/images/media/hash');
+        expect(requests.filter(request => request.url.endsWith('/reference/commit'))).toEqual([{
+            url: '/api/multihog/images/reference/commit', body: expect.objectContaining({ ...context,
+                reference: 'data:image/png;base64,AQID', mutationId: 'manual-approval' }),
+        }]);
+        await expect(commitVisualReferenceValue(null, context)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(requests.filter(request => request.url.endsWith('/reference/commit'))).toHaveLength(1);
+    });
 
     it('commits detached campaign editor fields without serializing tracker or global data', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });

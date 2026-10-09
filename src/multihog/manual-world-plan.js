@@ -2,21 +2,24 @@ import { ChatStateError } from '../chat-state/errors.js';
 import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { composeWorldSourcePlan } from './world-source.js';
+import { composeWorldSkeletonPlan } from './world-skeleton.js';
 
 export function validateManualWorldOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).some(key => !['mode', 'instruction', 'count', 'lookback'].includes(key))
-        || (value.mode !== undefined && !['report', 'consolidate', 'source'].includes(value.mode))
+        || Object.keys(value).some(key => !['mode', 'instruction', 'count', 'lookback', 'append'].includes(key))
+        || (value.mode !== undefined && !['report', 'consolidate', 'source', 'skeleton'].includes(value.mode))
         || (value.count !== undefined && ((value.mode || 'report') !== 'consolidate'
             || !Number.isSafeInteger(value.count) || value.count < 2 || value.count > 128))
-        || (['consolidate', 'source'].includes(value.mode) && Boolean(value.instruction))
+        || (['consolidate', 'source', 'skeleton'].includes(value.mode) && Boolean(value.instruction))
+        || (value.append !== undefined && (value.mode !== 'skeleton' || typeof value.append !== 'boolean'))
         || (value.lookback !== undefined && (value.mode !== 'source'
             || !Number.isSafeInteger(value.lookback) || value.lookback < 0 || value.lookback > 100))
         || (value.instruction !== undefined && typeof value.instruction !== 'string')
         || Buffer.byteLength(value.instruction || '', 'utf8') > 64 * 1024) {
         throw new ChatStateError('Only a bounded World Progression instruction is accepted.', 'INVALID_AGENT_OPTIONS', 400);
     }
-    return value.mode === 'source' ? { mode: 'source', lookback: value.lookback ?? 30 }
+    return value.mode === 'skeleton' ? { mode: 'skeleton', append: value.append ?? false }
+        : value.mode === 'source' ? { mode: 'source', lookback: value.lookback ?? 30 }
         : value.mode === 'consolidate' ? { mode: 'consolidate', count: value.count ?? 7 }
         : { mode: 'report', instruction: (value.instruction || '').trim() };
 }
@@ -24,6 +27,7 @@ export function validateManualWorldOptions(value = {}) {
 /** UI cannot supply time, transcript, lore, or revisions for a manual world report. */
 export function composeManualWorldPlan(database, chatId, intent) {
     if (intent.mode === 'source') return composeWorldSourcePlan(database, chatId, intent);
+    if (intent.mode === 'skeleton') return composeWorldSkeletonPlan(database, chatId, intent);
     if (intent.mode === 'consolidate') {
         const config = database.prepare(`SELECT payload FROM multihog_components
             WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);

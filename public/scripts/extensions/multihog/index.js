@@ -8019,24 +8019,19 @@ RULES:
         });
 
         $wpGenerateSkeleton.on('click', async function () {
+            const task = captureWorldTask();
             const atmosphere = String($wpSkeletonAtmosphere.val() || '').trim();
             const useLorebooks = !!$wpSkeletonUseLorebooks.prop('checked');
             if (!atmosphere && !useLorebooks) {
                 toastr['warning']('Please enter a Skeleton Source or enable existing lorebook sources before generating.', 'World Skeleton');
                 return;
             }
-            const ctx = SillyTavern.getContext();
-            const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId || '');
-            if (!prefix) {
-                toastr['warning']('No campaign prefix set. Set a prefix or open a chat in SillyTavern first.', 'World Skeleton');
-                return;
-            }
             $wpGenerateSkeleton.prop('disabled', true).html('<i class="fa-solid fa-spinner fa-spin"></i> Generating…');
             try {
-                const { runSkeletonGenerationPass } = await import('./router.js');
-                const count = await runSkeletonGenerationPass(atmosphere, false);
+                const result = await task.run({ mode: 'skeleton', append: false });
+                if (!result.success) return;
                 await updateSkeletonStatus();
-                toastr['success'](`World Skeleton generated: ${count} entries created.`, 'World Skeleton');
+                if (task.isCurrent()) toastr['success'](`World Skeleton generated: ${result.count} entries created.`, 'World Skeleton');
             } catch (e) {
                 toastr['error'](`World Skeleton error: ${e.message}`, 'World Skeleton');
             } finally {
@@ -8045,6 +8040,7 @@ RULES:
         });
 
         $wpAddSkeleton.on('click', async function () {
+            const task = captureWorldTask();
             const atmosphere = String($wpSkeletonAtmosphere.val() || '').trim();
             const useExisting = !!$wpSkeletonUseExisting.prop('checked');
             const useLorebooks = !!$wpSkeletonUseLorebooks.prop('checked');
@@ -8052,18 +8048,12 @@ RULES:
                 toastr['warning']('Please enter a Skeleton Source or enable an existing source before adding entries.', 'World Skeleton');
                 return;
             }
-            const ctx = SillyTavern.getContext();
-            const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId || '');
-            if (!prefix) {
-                toastr['warning']('No campaign prefix set. Set a prefix or open a chat in SillyTavern first.', 'World Skeleton');
-                return;
-            }
             $wpAddSkeleton.prop('disabled', true).html('<i class="fa-solid fa-spinner fa-spin"></i> Adding…');
             try {
-                const { runSkeletonGenerationPass } = await import('./router.js');
-                const count = await runSkeletonGenerationPass(atmosphere, true, useExisting);
+                const result = await task.run({ mode: 'skeleton', append: true });
+                if (!result.success) return;
                 await updateSkeletonStatus();
-                toastr['success'](`World Skeleton updated: ${count} additional entries added.`, 'World Skeleton');
+                if (task.isCurrent()) toastr['success'](`World Skeleton updated: ${result.count} additional entries added.`, 'World Skeleton');
             } catch (e) {
                 toastr['error'](`World Skeleton error: ${e.message}`, 'World Skeleton');
             } finally {

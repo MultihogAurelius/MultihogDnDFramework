@@ -42,4 +42,10 @@ describe('manual World actions', () => {
             output: { ok: true, mode: 'source', summary: 'Civic tensions.' } }] });
         expect(await source.task.run({ mode: 'source', lookback: 30 })).toMatchObject({ success: true, summary: 'Civic tensions.' });
     });
+    it('requires the acknowledged Skeleton job before claiming entries were created', async () => {
+        expect(await fixture().task.run({ mode: 'skeleton', append: false })).toMatchObject({ success: false });
+        const seeds = fixture({ status: 'finalized', jobs: [{ kind: 'world-progression', status: 'succeeded',
+            output: { ok: true, mode: 'skeleton', count: 3, append: true } }] });
+        expect(await seeds.task.run({ mode: 'skeleton', append: true })).toMatchObject({ success: true, count: 3 });
+    });
 });

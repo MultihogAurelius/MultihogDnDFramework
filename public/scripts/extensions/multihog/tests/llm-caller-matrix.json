@@ -183,20 +183,6 @@
       "scope": "campaign"
     },
     {
-      "id": "world-skeleton",
-      "feature": "World Skeleton generation",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "runSkeletonGenerationPass",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { callerId: 'world-skeleton', scope: 'campaign' })",
-      "promptType": "world-skeleton-tagged",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "world-progression-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "panel-pc-ai-edit",
       "feature": "PC Manager AI edit",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

@@ -277,20 +277,41 @@ export class GenerationCoordinator {
     }
 
     async #runUtility(run, controller) {
+        const signal = controller.signal;
+        const renewLease = () => this.repository.renewUtilityLease({
+            runId: run.id, leaseToken: run.leaseToken, leaseMs: UTILITY_GENERATION_LEASE_MS,
+        });
+        const heartbeat = setInterval(() => {
+            if (signal.aborted) return;
+            try { renewLease(); } catch { controller.abort(); }
+        }, JOB_HEARTBEAT_MS);
+        heartbeat.unref?.();
+        const upstream = this.provider;
+        const provider = { async *dispatch(request) {
+            signal.throwIfAborted();
+            renewLease();
+            const requestSignal = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
+            for await (const event of upstream.dispatch({ ...request, signal: requestSignal })) {
+                signal.throwIfAborted();
+                yield event;
+            }
+            signal.throwIfAborted();
+        } };
         try {
             await executeUtilityGeneration({
                 repository: this.repository,
                 run,
-                provider: this.provider,
+                provider,
                 directories: this.directories,
                 readSecret: this.readSecret,
-                signal: controller.signal,
+                signal,
             });
         } catch (error) {
             if (!controller.signal.aborted && error.code !== 'UTILITY_LEASE_CONFLICT') {
                 console.error('[Multihog] Utility generation failed outside its durable job boundary.', error);
             }
         } finally {
+            clearInterval(heartbeat);
             this.inFlight.delete(run.id);
         }
     }

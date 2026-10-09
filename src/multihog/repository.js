@@ -1239,6 +1239,25 @@ export class MultihogRepository {
         }
     }
 
+    renewUtilityLease({ runId, leaseToken, leaseMs = 180_000 }) {
+        const now = Date.now();
+        return commitGenerationMutation(this, {
+            mutationId: `utility-lease:${crypto.randomUUID()}`,
+            request: { action: 'utility.renew', runId, leaseToken, leaseMs },
+            apply: () => {
+                const run = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?').get(String(runId || ''));
+                if (!run) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
+                if (run.status !== 'running' || run.lease_token !== leaseToken || Number(run.lease_expires_at) <= now) {
+                    throw new MultihogStateError('Utility generation lease is no longer valid.', 'UTILITY_LEASE_CONFLICT', 409);
+                }
+                const leaseExpiresAt = now + Math.max(1_000, Number(leaseMs) || 180_000);
+                this.database.prepare('UPDATE multihog_utility_runs SET lease_expires_at = ?, updated_at = ? WHERE id = ?')
+                    .run(leaseExpiresAt, now, run.id);
+                return { runId: run.id, leaseExpiresAt };
+            },
+        });
+    }
+
     completeUtilityRun({ runId, leaseToken, output = null, error = null }) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {

@@ -147,6 +147,21 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(multihog.database.prepare('SELECT count(*) n FROM multihog_generation_jobs').get().n).toBe(0);
     });
 
+    test('visual subject HTTP resolution returns a stable scoped UUID without bodies or provider calls', async () => {
+        const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-subject-seed', operations: [{ op: 'create', book: 'Visual NPCs',
+            category: 'NPC', label: 'Sera', content: '[CORE]PRIVATE_VISUAL_SOURCE[/CORE]', keys: ['Sera'] }] });
+        const input = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            selector: { kind: 'npc', entryId: seeded.created[0].id }, mutationId: 'http-visual-subject' };
+        expect((await post('/visual/subject', { ...input, loadToken: null })).status).toBe(428);
+        const result = await post('/visual/subject', input);
+        expect(result).toMatchObject({ status: 200, body: { chatId: chat.chatId, subject: { kind: 'lore', label: 'Sera', entryId: seeded.created[0].id } } });
+        expect(result.body.subject.id).toMatch(/^[0-9a-f-]{36}$/);
+        expect(JSON.stringify(result.body)).not.toContain('PRIVATE_VISUAL_SOURCE');
+        expect(await post('/visual/subject', input)).toEqual(result);
+        expect(captures).toEqual([]);
+        expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
+    });
+
     test('NPC creation HTTP requires a load token, acknowledges one atomic entry and repairs its projection', async () => {
         const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, bookName: 'HTTP NPCs' };
         expect((await post('/npc/create/read', { ...contract, loadToken: null })).status).toBe(428);

@@ -1,0 +1,131 @@
+import crypto from 'node:crypto';
+import { MultihogStateError } from './errors.js';
+
+const invalid = (message, code = 'INVALID_VISUAL_SUBJECT', status = 400) => { throw new MultihogStateError(message, code, status); };
+const normalized = text => String(text || '').normalize('NFKC').replace(/\s*::\s*/g, ' :: ').trim().toLocaleLowerCase();
+const portraitKey = text => String(text || '').trim().toLowerCase();
+const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function visualCampaign(database, chatId) {
+    const rows = database.prepare(`SELECT component_name, revision, payload FROM multihog_components
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name IN ('campaign-config', 'tracker')`).all(chatId);
+    const components = Object.fromEntries(rows.map(row => [row.component_name, { revision: Number(row.revision), value: JSON.parse(row.payload) }]));
+    const configuration = components['campaign-config'] || { revision: 0, value: {} };
+    const tracker = components.tracker || { revision: 0, value: {} };
+    return { components, configuration, tracker, scopeId: String(configuration.value.lorebookScopeId || chatId) };
+}
+
+export function visualMemoBlocks(memo) {
+    return Object.fromEntries([...String(memo || '').matchAll(/\[([A-Z][A-Z0-9_]*)\]([\s\S]*?)\[\/\1\]/gi)]
+        .map(match => [match[1].toUpperCase(), match[2].trim()]));
+}
+
+function memoActors(tracker) {
+    const blocks = visualMemoBlocks(tracker.currentMemo);
+    const actors = [];
+    for (const tag of ['CHARACTER', 'PARTY', 'COMBAT']) {
+        const lines = String(blocks[tag] || '').split('\n');
+        for (const [index, original] of lines.entries()) {
+            const line = original.trim().replace(/^[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
+            const hp = line.match(/^(.+?):\s*[\d,]+(?:\/[\d,]+)?\s*HP\b/i);
+            const primary = tag === 'CHARACTER' && index === lines.findIndex(value => value.trim())
+                ? line.match(/^(?:Name:\s*)?([^:\n]+)(?::.*)?$/i)?.[1] : null;
+            const name = hp?.[1] || primary;
+            if (name?.trim()) actors.push({ label: name.trim(), tag, content: blocks[tag] });
+        }
+    }
+    return actors;
+}
+
+function scopedEntry(database, scopeId, entryId) {
+    return database.prepare(`SELECT e.public_id, e.label, e.category, e.content, e.revision, b.revision AS book_revision
+        FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN lorebooks b ON b.id = e.lorebook_id
+        WHERE s.scope_id = ? AND e.public_id = ?`).get(scopeId, entryId);
+}
+
+function inspectSource(database, chatId, sourceKind, sourceKey) {
+    const campaign = visualCampaign(database, chatId);
+    if (sourceKind === 'lore') {
+        const entry = scopedEntry(database, campaign.scopeId, sourceKey);
+        if (!entry || !['NPC', 'LOC'].includes(entry.category)) invalid('The visual lore subject is no longer in this campaign.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+        return { ...campaign, label: entry.label, content: entry.content, category: entry.category,
+            entryId: entry.public_id, entryRevision: Number(entry.revision), bookRevision: Number(entry.book_revision),
+            field: entry.category === 'LOC' ? 'customLocationImages' : 'customPortraits',
+            key: entry.category === 'LOC' ? entry.label.split('::').map(part => part.trim()).join(' :: ') : portraitKey(entry.label) };
+    }
+    const actors = memoActors(campaign.tracker.value);
+    if (sourceKind === 'player') {
+        const card = campaign.tracker.value.playerCharacter;
+        const memo = actors.find(actor => actor.tag === 'CHARACTER');
+        const label = String(card?.name || memo?.label || '').trim();
+        if (!label) invalid('The campaign has no committed player identity.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+        return { ...campaign, label, content: String(card?.bio || memo?.content || ''), category: 'PLAYER', field: 'customPortraits', key: portraitKey(label) };
+    }
+    if (sourceKind === 'memo') {
+        const matches = actors.filter(actor => normalized(actor.label) === sourceKey);
+        if (!matches.length) invalid('The memo actor is no longer present in the committed roster.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+        return { ...campaign, label: matches[0].label, content: [...new Set(matches.map(actor => `[${actor.tag}]\n${actor.content}`))].join('\n\n'),
+            category: 'ACTOR', field: 'customPortraits', key: portraitKey(matches[0].label) };
+    }
+    invalid('Unsupported visual source.');
+}
+
+/** Names/aliases are lookup inputs only. Every subsequent request targets the persisted UUID. */
+export function registerVisualSubject(database, chatId, selector) {
+    if (!selector || typeof selector !== 'object' || Array.isArray(selector)
+        || !['character', 'npc', 'location', 'player'].includes(selector.kind)
+        || Object.keys(selector).some(key => !['kind', 'entryId', 'label'].includes(key))
+        || (selector.kind === 'player' && (selector.label !== undefined || selector.entryId !== undefined))
+        || (selector.label !== undefined && (typeof selector.label !== 'string' || !selector.label.trim() || selector.label.length > 500))
+        || (selector.entryId !== undefined && (typeof selector.entryId !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(selector.entryId)))) invalid('A bounded visual selector is required.');
+    const campaign = visualCampaign(database, chatId);
+    let sourceKind, sourceKey;
+    const entries = selector.entryId ? [scopedEntry(database, campaign.scopeId, selector.entryId)].filter(Boolean)
+        : database.prepare(`SELECT e.public_id, e.label, e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+            WHERE s.scope_id = ? AND e.category IN ('NPC', 'LOC')`).all(campaign.scopeId).filter(entry => normalized(entry.label) === normalized(selector.label));
+    const wantedCategory = selector.kind === 'location' ? 'LOC' : 'NPC';
+    let candidates = entries.filter(entry => entry.category === wantedCategory);
+    if (!selector.entryId && !candidates.length && selector.label) {
+        candidates = database.prepare(`SELECT DISTINCT e.public_id, e.label, e.category FROM entries e
+            JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN entry_keywords k ON k.entry_id = e.id
+            WHERE s.scope_id = ? AND e.category = ? AND k.kind = 0 AND k.normalized_value = ?`)
+            .all(campaign.scopeId, wantedCategory, normalized(selector.label));
+    }
+    if (selector.entryId && candidates.length !== 1) invalid('The selected lore subject is unavailable.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+    const actors = memoActors(campaign.tracker.value);
+    const playerNames = [campaign.tracker.value.playerCharacter?.name, ...actors.filter(actor => actor.tag === 'CHARACTER').map(actor => actor.label)].filter(Boolean);
+    const isPlayer = selector.kind === 'player' || (selector.kind === 'character' && !selector.entryId
+        && playerNames.some(name => normalized(name) === normalized(selector.label)));
+    if (isPlayer && candidates.length && selector.kind !== 'player') invalid('The player and an NPC share this name. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
+    if (candidates.length > 1) invalid('Several scoped lore entries share this label. Select a compact ID.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
+    if (isPlayer) { sourceKind = 'player'; sourceKey = 'player'; }
+    else if (candidates.length) { sourceKind = 'lore'; sourceKey = candidates[0].public_id; }
+    else if (selector.kind === 'character' && actors.some(actor => normalized(actor.label) === normalized(selector.label))) {
+        sourceKind = 'memo'; sourceKey = normalized(selector.label);
+    } else invalid('No committed visual subject matches this selector.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+    const source = inspectSource(database, chatId, sourceKind, sourceKey);
+    let row = database.prepare('SELECT id FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = ? AND source_key = ?').get(chatId, sourceKind, sourceKey);
+    if (!row) {
+        row = { id: crypto.randomUUID() };
+        database.prepare('INSERT INTO multihog_visual_subjects(id, chat_id, source_kind, source_key, created_at) VALUES (?, ?, ?, ?, ?)')
+            .run(row.id, chatId, sourceKind, sourceKey, Date.now());
+    }
+    return publicSubject(row.id, sourceKind, sourceKey, source);
+}
+
+function publicSubject(id, kind, sourceKey, source) {
+    if (['__proto__', 'prototype', 'constructor'].includes(source.key)) invalid('The visual display key is reserved. Rename this subject before generating art.');
+    return { id, kind, label: source.label, category: source.category, field: source.field, key: source.key,
+        scopeId: source.scopeId, trackerRevision: source.tracker.revision, campaignRevision: source.configuration.revision,
+        ...(source.entryId ? { entryId: source.entryId, entryRevision: source.entryRevision, bookRevision: source.bookRevision } : {}),
+        checksum: checksum({ kind, sourceKey, category: source.category, content: source.content }) };
+}
+
+export function readVisualSubject(database, chatId, subjectId) {
+    if (!uuid.test(subjectId || '')) invalid('An immutable visual subject UUID is required.');
+    const row = database.prepare('SELECT * FROM multihog_visual_subjects WHERE id = ? AND chat_id = ?').get(subjectId, chatId);
+    if (!row) invalid('The visual subject does not belong to this campaign.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+    const source = inspectSource(database, chatId, row.source_kind, row.source_key);
+    return { ...publicSubject(row.id, row.source_kind, row.source_key, source), content: source.content, components: source.components };
+}

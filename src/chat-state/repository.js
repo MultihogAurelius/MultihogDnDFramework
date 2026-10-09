@@ -33,6 +33,7 @@ import { composeManualArchitectPlan, validateManualArchitectOptions } from '../m
 import { listArchitectCharacterCards, inspectBiographyCharacter } from '../multihog/map-architect-character-references.js';
 import { readScopedNpcEntry } from '../multihog/npc-edit-generation.js';
 import { inspectNpcDestination } from '../multihog/npc-creation.js';
+import { registerVisualSubject } from '../multihog/visual-subjects.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -52,6 +53,7 @@ const RECOVERY_TABLES = Object.freeze([
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants', 'multihog_rebuild_profiles',
     'multihog_narrator_tools',
     'multihog_utility_runs', 'multihog_image_jobs',
+    'multihog_visual_subjects',
     'multihog_variant_selection', 'multihog_variant_slots', 'multihog_variant_tombstones',
     'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_stale_waivers', 'multihog_evolution_history',
     'multihog_lifecycle_events', 'multihog_components', 'multihog_mutation_receipts',
@@ -1314,6 +1316,18 @@ export class ChatStateRepository {
                 const owner = owners[0] || this.#getOrCreateOwner('character', key);
                 return { id: owner.id, name: card.name, checksum: card.checksum };
             } });
+    }
+
+    resolveVisualSubject({ chatId, expectedRevision, loadToken, selector, mutationId }) {
+        return this.#mutation({ mutationId, chatId, payload: { action: 'visual.subject.resolve', chatId, expectedRevision, selector }, apply: () => {
+            this.#verifyLoadToken(loadToken, chatId, expectedRevision);
+            const chat = this.#chatRow(chatId);
+            if (chat.revision !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, chat.revision);
+            const subject = registerVisualSubject(this.database, chatId, selector);
+            const visual = this.database.prepare(`SELECT revision FROM multihog_components WHERE scope_type = 'campaign'
+                AND scope_id = ? AND component_name = 'visual'`).get(chatId);
+            return { chatId, chatRevision: chat.revision, subject, visualRevision: Number(visual?.revision || 0) };
+        } });
     }
 
     readNpcCreationTarget({ chatId, expectedRevision, loadToken, bookName }) {

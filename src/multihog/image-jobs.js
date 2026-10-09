@@ -5,6 +5,7 @@ import { recordLifecycleEvent } from './lifecycle-events.js';
 import { POLLINATIONS_IMAGE_MAX_BYTES } from './image-service.js';
 import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
+import { readVisualSubject } from './visual-subjects.js';
 
 const ACTIVE_LIMIT = 32;
 const HISTORY_LIMIT = 128;
@@ -75,12 +76,16 @@ export class ImageJobRepository {
         if (chatId !== null && (typeof chatId !== 'string' || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1)) {
             invalid('Campaign image jobs require chatId and expectedChatRevision.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        if (target && (!chatId || !['customPortraits', 'customLocationImages'].includes(target.field)
+        const boundSubject = target?.subjectId !== undefined;
+        if (boundSubject && (!chatId || Object.keys(target).some(key => !['subjectId', 'subjectChecksum'].includes(key))
+            || typeof target.subjectId !== 'string' || !/^[0-9a-f-]{36}$/i.test(target.subjectId)
+            || typeof target.subjectChecksum !== 'string' || !/^[0-9a-f]{64}$/.test(target.subjectChecksum))) invalid('Invalid immutable image subject.');
+        if (target && (!chatId || (!boundSubject && (!['customPortraits', 'customLocationImages'].includes(target.field)
             || typeof target.key !== 'string' || !target.key.trim() || target.key.length > 500
-            || ['__proto__', 'prototype', 'constructor'].includes(target.key)
+            || ['__proto__', 'prototype', 'constructor'].includes(target.key)))
             || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0)) invalid('Invalid campaign image target.');
         const request = { chatId, expectedChatRevision, expectedVisualRevision, prompt, model, allowFallback,
-            target: target ? { field: target.field, key: target.key } : null };
+            target: target ? boundSubject ? { subjectId: target.subjectId, subjectChecksum: target.subjectChecksum } : { field: target.field, key: target.key } : null };
         return this.#mutate(mutationId, { action: 'image.queue', ...request }, () => {
             if (chatId) {
                 const chat = this.database.prepare('SELECT revision, deleted_at FROM chats WHERE id = ?').get(chatId);
@@ -88,10 +93,15 @@ export class ImageJobRepository {
                 if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
             }
             if (target) {
+                if (boundSubject) {
+                    const subject = readVisualSubject(this.database, chatId, target.subjectId);
+                    if (subject.checksum !== target.subjectChecksum) invalid('The visual subject changed after inspection.', 'IMAGE_SUBJECT_CONFLICT', 409);
+                    request.target = { ...request.target, field: subject.field, key: subject.key };
+                }
                 const visual = this.repository.getComponent('campaign', chatId, 'visual');
                 if (visual.revision !== expectedVisualRevision) throw new MultihogRevisionConflictError(expectedVisualRevision, visual.revision);
-                const map = visual.value[target.field] || {};
-                request.targetBase = { present: own(map, target.key), value: map[target.key] ?? null };
+                const map = visual.value[request.target.field] || {};
+                request.targetBase = { present: own(map, request.target.key), value: map[request.target.key] ?? null };
                 request.variantId = this.database.prepare(`SELECT s.variant_id FROM chat_messages m
                     JOIN multihog_variant_selection s ON s.message_id = m.message_id
                     WHERE m.chat_id = ? ORDER BY m.ordinal DESC LIMIT 1`).get(chatId)?.variant_id || null;
@@ -179,18 +189,33 @@ export class ImageJobRepository {
                     }
                 }
                 if (request.target) {
+                    let target = request.target;
+                    if (target.subjectId) {
+                        let subject;
+                        try { subject = readVisualSubject(this.database, row.chat_id, target.subjectId); } catch {
+                            this.database.prepare('UPDATE multihog_image_jobs SET output_json = ? WHERE id = ?').run(json(output), jobId);
+                            this.#failure(row, { code: 'IMAGE_SUBJECT_CONFLICT', message: 'The original visual subject is unavailable; the image remains available for review.' }, now, false);
+                            return { jobId };
+                        }
+                        if (subject.checksum !== target.subjectChecksum) {
+                            this.database.prepare('UPDATE multihog_image_jobs SET output_json = ? WHERE id = ?').run(json(output), jobId);
+                            this.#failure(row, { code: 'IMAGE_SUBJECT_CONFLICT', message: 'The original visual source changed; the image remains available for review.' }, now, false);
+                            return { jobId };
+                        }
+                        target = { ...target, field: subject.field, key: subject.key };
+                    }
                     const visual = this.repository.getComponent('campaign', row.chat_id, 'visual');
-                    const map = visual.value[request.target.field] || {};
-                    const base = { present: own(map, request.target.key), value: map[request.target.key] ?? null };
+                    const map = visual.value[target.field] || {};
+                    const base = { present: own(map, target.key), value: map[target.key] ?? null };
                     if (json(base) !== json(request.targetBase)
                         || (request.variantId && !isSelectedVariantForChat(this.database, request.variantId, row.chat_id))) {
                         this.database.prepare('UPDATE multihog_image_jobs SET output_json = ? WHERE id = ?').run(json(output), jobId);
                         this.#failure(row, { code: 'IMAGE_TARGET_CONFLICT', message: 'The original image target changed; the generated image remains available for review.' }, now, false);
                         return { jobId };
                     }
-                    const value = { ...visual.value, [request.target.field]: { ...map, [request.target.key]: output.reference } };
+                    const value = { ...visual.value, [target.field]: { ...map, [target.key]: output.reference } };
                     recordComponentEffect(this.database, { variantId: request.variantId, chatId: row.chat_id,
-                        component: 'visual', before: visual.value, after: value, paths: [request.target.field], now });
+                        component: 'visual', before: visual.value, after: value, paths: [target.field], now });
                     const payload = json(value), revision = visual.revision + 1;
                     this.database.prepare(`INSERT INTO multihog_components VALUES ('campaign', ?, 'visual', ?, ?, ?, ?, ?)
                         ON CONFLICT(scope_type, scope_id, component_name) DO UPDATE SET revision = excluded.revision,
@@ -251,6 +276,9 @@ export class ImageJobRepository {
 
     status() {
         return { jobs: this.database.prepare('SELECT status, count(*) AS count FROM multihog_image_jobs GROUP BY status').all(),
+            subjectCount: this.database.prepare('SELECT count(*) AS count FROM multihog_visual_subjects').get().count,
+            subjectIdentityBytes: this.database.prepare(`SELECT coalesce(sum(length(CAST(id AS BLOB)) + length(CAST(chat_id AS BLOB))
+                + length(CAST(source_kind AS BLOB)) + length(CAST(source_key AS BLOB)) + 8), 0) AS bytes FROM multihog_visual_subjects`).get().bytes,
             jobBytes: this.database.prepare(`SELECT coalesce(sum(length(request_json) + coalesce(length(output_json), 0)
                 + coalesce(length(error_json), 0)), 0) AS bytes FROM multihog_image_jobs`).get().bytes,
             mediaBytes: this.database.prepare('SELECT coalesce(sum(length(content)), 0) AS bytes FROM multihog_image_media').get().bytes,

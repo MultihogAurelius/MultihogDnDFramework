@@ -5,6 +5,14 @@
  */
 export function ensureMultihogSchema(database) {
     database.exec(`
+        CREATE TABLE IF NOT EXISTS multihog_visual_subjects (
+            id TEXT PRIMARY KEY,
+            chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+            source_kind TEXT NOT NULL CHECK (source_kind IN ('player', 'lore', 'memo')),
+            source_key TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE(chat_id, source_kind, source_key)
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_evolution_history (
             id TEXT PRIMARY KEY,
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,

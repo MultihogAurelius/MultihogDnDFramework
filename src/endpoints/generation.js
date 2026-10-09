@@ -77,6 +77,11 @@ router.post('/character/reference', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/visual/subject', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).resolveVisualSubject(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/npc/create/read', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(getChatStateRepository(request.user.directories).readNpcCreationTarget(request.body || {})); }
     catch (error) { sendError(response, error); }

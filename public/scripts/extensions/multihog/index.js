@@ -7828,20 +7828,22 @@ RULES:
         const $wpConsolidateNow = $('#rpg_world_progression_btn_consolidate_now');
 
         $wpConsolidateNow.on('click', async function () {
+            const task = captureWorldTask();
             const count = parseInt(String($wpConsolidateCount.val() || '')) || 7;
-            if (count < 2) {
-                toastr['warning']('Please enter a count of at least 2 reports to consolidate.', 'World Progression');
+            if (count < 2 || count > 128) {
+                toastr['warning']('Please enter between 2 and 128 reports to consolidate.', 'World Progression');
                 return;
             }
             if (!confirm(`Are you sure you want to consolidate the oldest ${count} raw reports right now?`)) {
                 return;
             }
 
-            const { runWorldProgressionConsolidationPass } = await import('./router.js');
+            if (!task.isCurrent()) return;
             $wpConsolidateNow.prop('disabled', true).text('Consolidating…');
             try {
-                const label = await runWorldProgressionConsolidationPass(count);
-                toastr['success'](`Consolidated into "${label}".`, 'World Progression');
+                const result = await task.run({ mode: 'consolidate', count });
+                if (!result.success) return;
+                toastr['success'](`Consolidated ${result.count} reports into "${result.periodLabel}".`, 'World Progression');
             } catch (e) {
                 toastr['error'](`Consolidation error: ${e.message}`, 'World Progression');
             } finally {

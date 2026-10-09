@@ -1581,13 +1581,18 @@ export class MultihogRepository {
                         if (!Array.isArray(loreWrite.operations)) {
                             throw new MultihogStateError('Atomic lore operations must be an array.', 'INVALID_JOB_LORE_WRITE', 400);
                         }
-                        const scopedEntry = this.database.prepare(`SELECT 1 FROM entries e JOIN scope_books s
+                        const scopedEntry = this.database.prepare(`SELECT (SELECT count(*) FROM scope_books other
+                            WHERE other.lorebook_id = e.lorebook_id) AS scope_count FROM entries e JOIN scope_books s
                             ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.public_id = ? COLLATE NOCASE`);
                         for (const operation of loreWrite.operations) {
                             const ids = [operation?.id, operation?.survivorId, ...(operation?.targetIds || [])].filter(Boolean);
-                            for (const id of ids) if (!scopedEntry.get(scopeId, id)) {
-                                throw new MultihogStateError('An agent cannot mutate lore outside its queued scope.',
-                                    'JOB_LORE_SCOPE_CONFLICT', 409, { id });
+                            for (const id of ids) {
+                                const row = scopedEntry.get(scopeId, id);
+                                if (!row || (['world-progression', 'world-progression-recheck'].includes(job.kind)
+                                    && Number(row.scope_count) !== 1)) {
+                                    throw new MultihogStateError('An agent cannot mutate lore outside its exclusive queued scope.',
+                                        'JOB_LORE_SCOPE_CONFLICT', 409, { id });
+                                }
                             }
                             if (operation?.op === 'create') {
                                 const book = this.database.prepare(`SELECT b.id, s.scope_id,

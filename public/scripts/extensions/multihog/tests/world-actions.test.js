@@ -28,4 +28,12 @@ describe('manual World actions', () => {
         expect(await f.task.run()).toMatchObject({ success: false, code: 'REVISION_CONFLICT' });
         expect(f.notifyError).toHaveBeenCalledWith('Stale memo');
     });
+    it('requires an acknowledged consolidation result rather than accepting an ordinary report', async () => {
+        const f = fixture();
+        expect(await f.task.run({ mode: 'consolidate', count: 7 })).toMatchObject({ success: false });
+        const compressed = fixture({ status: 'finalized', jobs: [{ kind: 'world-progression', status: 'succeeded',
+            output: { ok: true, mode: 'consolidate', periodLabel: 'Days 1–7', count: 7 } }] });
+        expect(await compressed.task.run({ mode: 'consolidate', count: 7 })).toMatchObject({ success: true, count: 7, periodLabel: 'Days 1–7' });
+        expect(compressed.submit).toHaveBeenCalledWith({ mode: 'consolidate', count: 7 });
+    });
 });

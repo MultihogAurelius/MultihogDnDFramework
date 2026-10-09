@@ -5,18 +5,15 @@ import { composeWorldProgressionSystemPrompt } from '../../public/scripts/extens
 import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { buildWorldProgressionLocationDossiers, selectWorldProgressionLocations, stampLocationAdvancement } from '../../public/scripts/extensions/multihog/world-progression-lib.js';
 import { MultihogStateError } from './errors.js';
-import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { lorebookVisibleContent } from './lorebook-agent-context.js';
+import { consolidatedWorldScope, prepareWorldConsolidation, rawWorldReports } from './world-consolidation.js';
+import { requestWorldText } from './world-model-request.js';
 
 export const WORLD_PROGRESSION_JOB_KINDS = Object.freeze(['world-progression', 'world-progression-recheck']);
 export const WORLD_PROGRESSION_LEASE_MS = 3 * 60 * 1000;
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
 
 function settingsFor(repository, run) {
     return generationSettings(repository, run, [
@@ -77,6 +74,7 @@ function recentNarrative(chats, run, lookback) {
 export async function executeWorldProgressionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
     const manual = run.mode === 'manual' ? run.promptSnapshot?.manualWorld : null;
+    const consolidating = manual?.mode === 'consolidate';
     if (run.mode === 'manual' && !manual) throw new MultihogStateError(
         'The manual World Progression intent is missing.', 'MANUAL_WORLD_PLAN_REQUIRED', 409);
     const settings = settingsFor(repository, run);
@@ -86,10 +84,10 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     }
     const time = currentTime(settings);
     const nowMinutes = parseInWorldTime(time);
-    if (manual && repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).revision !== manual.trackerRevision) {
+    if (manual && !consolidating && repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).revision !== manual.trackerRevision) {
         throw new MultihogStateError('The State Memo changed after the world report was queued.', 'REVISION_CONFLICT', 409);
     }
-    if (!time || !Number.isFinite(nowMinutes) || nowMinutes < 0) {
+    if (!consolidating && (!time || !Number.isFinite(nowMinutes) || nowMinutes < 0)) {
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
     const lastLabel = String(settings.worldProgressionLastFiredPeriodLabel || '').trim();
@@ -118,6 +116,22 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG].map(component => ({ component,
         expectedRevision: repository.getComponent('campaign', run.chatId, component).revision }));
     const catalog = lore.catalog({ scopeId });
+    const reports = lore.readEntries(catalog.filter(isWorldReportEntry).map(row => row.id));
+    const consolidationArgs = { rows: reports, repository, scopeId, provider, job, run, profile: generationProfile, secrets };
+    if (consolidating) {
+        if (manual.scopeId !== scopeId || manual.scopeRevision !== scope.revision
+            || JSON.stringify(manual.bookIds) !== JSON.stringify(expectedScopeBookIds)
+            || Object.entries(manual.bookRevisions).some(([name, revision]) => expectedBookRevisions[name] !== revision)) {
+            throw new MultihogStateError('World reports changed after consolidation was queued.', 'REVISION_CONFLICT', 409);
+        }
+        const prepared = await prepareWorldConsolidation({ ...consolidationArgs, ids: manual.ids });
+        return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, componentChecks,
+            loreWrite: { expectedScopeRevision: scope.revision, expectedBookRevisions, operations: prepared.operations,
+                scopeState: consolidatedWorldScope(scope.value, prepared.affectedIds, prepared.survivorId) },
+            loreChecks: { expectedScopeRevision: scope.revision, expectedBookRevisions, expectedScopeBookIds }, loreRepository: lore,
+            output: { ok: true, mode: 'consolidate', periodLabel: prepared.periodLabel, count: prepared.count,
+                affectedIds: prepared.affectedIds, survivorId: prepared.survivorId } });
+    }
     const context = locationContext(lore, catalog, settings);
     const selected = selectWorldProgressionLocations(context.dossiers, {
         count: settings.worldProgressionLocationsPerReport,
@@ -127,9 +141,6 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const locations = selected.map(row => row.name);
     const worldRows = catalog.filter(isWorldReportEntry)
         .sort((a, b) => Number(a.id.split(':')[1]) - Number(b.id.split(':')[1]));
-    const historical = lore.readEntries(worldRows.map(row => row.id))
-        .slice(-(Number(settings.worldProgressionHistoryLookback) || worldRows.length || 1))
-        .map(row => `### ${row.entry.comment || row.id}\n${lorebookVisibleContent(row.entry.content)}`).join('\n\n');
     const periodLabel = manual?.periodLabel || formatInWorldTime(nowMinutes);
     const existingBook = worldRows[0]?.book;
     const preferredName = `${settings.routerCampaignPrefix || 'Campaign'}_World`;
@@ -145,48 +156,34 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         throw new MultihogStateError('World Progression cannot write a foreign or shared report book.', 'WORLD_REPORT_SCOPE_CONFLICT', 409);
     }
     const writeBookRevisions = { ...expectedBookRevisions, [book]: existingTarget ? lore.getBookRevision(book) : 0 };
+    const threshold = Math.max(2, Math.min(128, Number(settings.worldProgressionConsolidateInterval) || 7));
+    const consolidation = settings.worldProgressionConsolidateEnabled && rawWorldReports(reports).length >= threshold
+        ? await prepareWorldConsolidation({ ...consolidationArgs, count: threshold }) : null;
+    const historyRows = (consolidation?.rows || reports).sort((a, b) => Number(a.id.split(':')[1]) - Number(b.id.split(':')[1]));
+    const historical = historyRows.slice(-(Number(settings.worldProgressionHistoryLookback) || historyRows.length || 1))
+        .map(row => `### ${row.entry.comment || row.id}\n${lorebookVisibleContent(row.entry.content)}`).join('\n\n');
     const system = composeWorldProgressionSystemPrompt(settings, periodLabel, manual?.instruction || '');
     const user = `## DESIGNATED LOCATIONS\n${locations.map(name => `- ${name}`).join('\n') || '(none; write Wider Currents only)'}\n\n## LOCATION DOSSIERS\nNamed entities are read-only constraints, not simulation subjects.\n${selected.map(row => `# ${row.name}\n${row.text}`).join('\n\n') || '(none)'}\n\n## WIDER-WORLD CONTEXT\nUse only for regional or global pressures; do not advance named individuals.\n${context.globalContext}\n\n## HISTORICAL WORLD REPORTS\n${historical || 'None.'}\n\n## RECENT NARRATIVE\n${recentNarrative(chats, run, settings.worldProgressionLookback) || 'None.'}\n\nWrite the report for ${periodLabel}.`;
-    let report = '', bytes = 0;
-    try {
-        const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: false } };
-        for await (const event of provider.dispatch({
-            purpose: job.kind, runId: run.id, jobId: job.id, profile, secrets,
-            messages: [
-                { role: 'system', content: system }, { role: 'user', content: user },
-            ],
-        })) {
-            if (event.type === 'delta' && event.text) {
-                bytes += Buffer.byteLength(event.text, 'utf8');
-                if (bytes > MAX_RESPONSE_BYTES) throw new MultihogStateError('World Progression output exceeds the response limit.',
-                    'WORLD_PROGRESSION_RESPONSE_TOO_LARGE', 502);
-                report += event.text;
-            }
-            if (event.type === 'done' && ['length', 'max_tokens', 'content_filter'].includes(event.finishReason)) {
-                throw new MultihogStateError('World Progression did not complete its report.', 'WORLD_PROGRESSION_INCOMPLETE', 502);
-            }
-        }
-    } catch (error) {
-        throw new MultihogStateError(redactSecrets(error.message, secrets), error.code || 'WORLD_PROGRESSION_FAILED',
-            error.status || 502, redactSecrets(error.details, secrets));
-    }
-    if (!report.trim()) throw new MultihogStateError('World Progression returned no report.', 'WORLD_PROGRESSION_EMPTY', 502);
-    if (/\[\/?(?:CORE|MAP)\]/i.test(report)) throw new MultihogStateError(
-        'World Progression reports cannot contain protected identity or map blocks.', 'WORLD_PROGRESSION_INVALID_REPORT', 502);
+    const report = await requestWorldText({ provider, job, run, profile: generationProfile, secrets,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }] });
     const keep = Math.max(1, Number(settings.worldProgressionKeepActive) || 1);
-    const prior = worldRows.map(row => row.id);
-    const activeWorldKeys = [...(keep > 1 ? prior.slice(-(keep - 1)) : []), '$created:0'];
+    const prior = historyRows.map(row => row.id);
+    const operations = consolidation?.operations || [];
+    const activeWorldKeys = [...(keep > 1 ? prior.slice(-(keep - 1)) : []), `$created:${operations.length}`];
+    const scopeState = consolidation ? consolidatedWorldScope(scope.value, consolidation.affectedIds, consolidation.survivorId) : scope.value;
     const loreWrite = {
         expectedScopeRevision: scope.revision,
         expectedBookRevisions: writeBookRevisions,
-        operations: [{ op: 'create', book, category: 'WORLD', label: periodLabel,
+        operations: [...operations, { op: 'create', book, category: 'WORLD', label: periodLabel,
             keys: ['world progression', 'world report', periodLabel.toLowerCase()], content: report.trim(),
             extensions: { rpgWorldProgression: { periodLabel, selectedLocations: locations } } }],
-        scopeState: { ...scope.value, activeWorldKeys,
+        scopeState: { ...scopeState, activeWorldKeys,
             campaignBooks: [...new Set([...(scope.value.campaignBooks || []), book])] },
     };
     return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
         loreWrite, loreRepository: lore, componentWrites: [watermarkWrite(scheduler, periodLabel, locations)],
         componentChecks, loreChecks: { expectedScopeRevision: scope.revision, expectedBookRevisions, expectedScopeBookIds },
-        output: { ok: true, periodLabel, selectedLocations: locations } });
+        output: { ok: true, periodLabel, selectedLocations: locations,
+            ...(consolidation ? { consolidation: { count: consolidation.count, survivorId: consolidation.survivorId,
+                affectedIds: consolidation.affectedIds, periodLabel: consolidation.periodLabel } } : {}) } });
 }

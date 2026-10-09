@@ -197,20 +197,6 @@
       "scope": "campaign"
     },
     {
-      "id": "world-progression-consolidate-manual",
-      "feature": "World Progression manual consolidation",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "runWorldProgressionConsolidationPass",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(routerSettings, consolidationSystemPrompt, consolidationUserPrompt, null, { stream: true, debugSource: 'World Progression', callerId: 'world-progression-consolidate-manual', scope: 'campaign' })",
-      "promptType": "world-progression-consolidation",
-      "streaming": "required",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "world-progression-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "world-skeleton-source",
       "feature": "World Skeleton Source generation",
       "sourceFile": "public/scripts/extensions/multihog/router.js",

@@ -165,6 +165,37 @@ describe('World Progression inspected completion', () => {
         expect(lore.listHistory(chat.chatId)).toEqual([]);
     });
 
+    test('a due automatic turn compresses its backlog and creates its report in one variant-owned commit', async () => {
+        field('worldProgressionConsolidateEnabled', true);
+        field('worldProgressionConsolidateInterval', 2);
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'second-raw-report', operations: [{ op: 'create', book: bookName,
+            category: 'WORLD', label: 'Day 1 afternoon', content: 'SECOND RAW BODY', extensions: { rpgWorldProgression: {} } }] });
+        const beforeHistory = lore.listHistory(chat.chatId).length, scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const requests = [];
+        await execute({ async *dispatch(input) {
+            requests.push(input);
+            if (input.purpose === 'world-progression') {
+                expect(input.messages[1].content).toContain('Combined historical pressures');
+                expect(input.messages[1].content).not.toContain('SECOND RAW BODY');
+                expect(reports()).toHaveLength(2);
+            }
+            yield { type: 'delta', text: input.purpose === 'world-consolidation' ? 'Combined historical pressures.'
+                : '## Old Ward\nThe port tightens credit.\n\n## Wider Currents\nTrade shifts.' };
+            yield { type: 'done', finishReason: 'stop' };
+        } });
+        expect(requests.map(row => row.purpose)).toEqual(['world-consolidation', 'world-progression']);
+        expect(reports()).toHaveLength(2);
+        const run = state.getGenerationRun(queued.runId);
+        expect(run.mode).not.toBe('manual');
+        const output = run.jobs.find(row => row.id === job.id).output;
+        expect(output.consolidation).toMatchObject({ survivorId: oldReportId, count: 2 });
+        expect(lore.getScopeState(chat.chatId).value.activeWorldKeys).toEqual([oldReportId, output.created[0].id]);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').revision).toBe(scheduler.revision + 1);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(beforeHistory + 1);
+        const effect = state.database.prepare('SELECT 1 FROM multihog_variant_effect_sets WHERE variant_id = ?').get(run.selectedVariantId);
+        expect(effect).toBeTruthy();
+    });
+
     test.each(['tracker', 'scheduler', 'map', 'campaign-config', 'scope', 'book', 'association'])
     ('rejects a concurrent %s edit without report, history, watermark or job acknowledgement', async kind => {
         const before = lore.getBook(bookName);
@@ -176,7 +207,7 @@ describe('World Progression inspected completion', () => {
             } else if (kind === 'scope') {
                 const scope = lore.getScopeState(chat.chatId);
                 lore.saveScopeState({ scopeId: chat.chatId, expectedRevision: scope.revision, mutationId: 'concurrent-scope',
-                    scopeState: { ...scope.value, pinnedRouterKeys: [oldReportId] } });
+                    state: { ...scope.value, pinnedRouterKeys: [oldReportId] } });
             } else if (kind === 'book') {
                 const changed = structuredClone(before); changed.entries[0].content += ' Hand edit.';
                 lore.replaceBook(bookName, changed, { expectedRevision: lore.getBookRevision(bookName) });

@@ -1577,7 +1577,7 @@
                     <div class="flex-container flexFlowColumn gap-1">
                         <div style="font-size: 0.8em; opacity: 0.65; line-height: 1.4; margin-bottom: 8px; border: 1px solid rgba(100,160,255,0.2); border-radius: 6px; padding: 8px 10px; background: rgba(100,160,255,0.04);">
                             World Progression automatically generates off-screen world simulation reports at a fixed in-world time interval.
-                            Reports are written by a standalone LLM pass and stored in the <code style="font-size:0.9em;">{prefix}_World</code> lorebook.
+                            Reports are written by durable server jobs and stored in this campaign's SQLite lore scope. Book titles can change without breaking ownership.
                             The trigger is <b>deterministic</b> — JavaScript checks the <code>[TIME]</code> block after every State Tracker update;
                             the AI only writes the report, never decides whether to generate one.
                         </div>

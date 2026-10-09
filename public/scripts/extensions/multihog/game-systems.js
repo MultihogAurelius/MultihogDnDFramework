@@ -1,6 +1,7 @@
 import { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, sanitizeSnakeTag, sanitizeUpperTag, buildWizardSystemPrompt, normalizeDrivers, parseWizardResponse } from '../../multihog/game-system-contract.js';
 import { generateGameSystemPreview } from '../../multihog/game-system-generation-client.js';
 import { getChatViewSignal } from '../../chat-state-client.js';
+import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 export { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, parseWizardResponse };
 // ─────────────────────────────────────────────────────────────────────────
 // Game Systems — Wizard, bundle management, and base-section unlocking.
@@ -24,7 +25,7 @@ import { getSortableDelay } from '../../utils.js';
 import { getMainPromptText } from '../../multihog/main-prompt-slot.js';
 import { POPUP_RESULT } from '../../popup.js';
 import { openManageGameCartridges } from './game-cartridges.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced } from './src/state/sqlite-state-store.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced, flushStateSaves, approveGameSystemValues } from './src/state/sqlite-state-store.js';
 import {
     refreshRenderedView,
     autoApplySysprompt,
@@ -52,6 +53,7 @@ const WIZARD_CONTEXT_FIELDS = [
     'gameSystemWizardLookback', 'gameSystemWizardLookbackAll', 'gameSystemWizardInjectLore',
     'gameSystemWizardInjectMemo', 'gameSystemWizardInjectModulePrompts', 'gameSystemWizardModuleExampleKeys',
 ];
+const gameSystemReviewContexts = new WeakMap();
 function assertWizardView(signal) {
     if (signal.aborted) throw Object.assign(new Error('This Wizard belongs to a previous chat view. Reopen it.'), { code: 'REVISION_CONFLICT' });
 }
@@ -227,16 +229,6 @@ async function getPlayerMacroReplacementNames() {
 // ─────────────────────────────────────────────────────────────────────────
 
 
-
-function uniqueTag(base, isTaken) {
-    let candidate = base;
-    let counter = 1;
-    while (isTaken(candidate)) {
-        counter++;
-        candidate = `${base}_${counter}`;
-    }
-    return candidate;
-}
 
 
 
@@ -805,6 +797,9 @@ async function promptGameSystemIterationFeedback() {
  */
 async function showGameSystemPreview(parsed, { description = '', isEdit = false, allowBack = false } = {}) {
     const wizardViewSignal = getChatViewSignal();
+    await flushStateSaves();
+    assertWizardView(wizardViewSignal);
+    const approvalContext = captureUtilityEditorContext({ globalFields: [] });
     const { Popup } = SillyTavern.getContext();
     const settings = getSettings();
     const previewContextPrefs = normalizeGameSystemWizardContextPrefs(settings);
@@ -1264,7 +1259,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
         return null;
     }
 
-    return {
+    const approvedDraft = {
         name: state.name.trim(),
         icon: state.icon.trim() || '✨',
         includeGm: !!state.gmContent.trim(),
@@ -1282,125 +1277,26 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
         saveMode: state.saveMode || 'apply',
         description,
     };
+    gameSystemReviewContexts.set(approvedDraft, { context: approvalContext, signal: wizardViewSignal });
+    return approvedDraft;
 }
 
 /** Writes a wizard result into the linked customSyspromptLibrary/customFields/gameSystems records. */
 async function saveGameSystemFromPreview(result, existingSystemId = null) {
-    const settings = getSettings();
-    if (!settings.customSyspromptLibrary) settings.customSyspromptLibrary = [];
-    if (!settings.customFields) settings.customFields = [];
-    if (!settings.gameSystems) settings.gameSystems = [];
-
-    const enabled = result.saveMode === 'apply';
-    const existing = existingSystemId ? settings.gameSystems.find(g => g.id === existingSystemId) : null;
-    const bundleScope = getChatSetupItemScope(settings, 'gameSystem', existing || { scope: 'chat' });
-
-    // ── GM section half ──
-    let syspromptLibraryId = existing?.syspromptLibraryId || null;
-    if (result.includeGm) {
-        const wrapped = normalizeGmContent(result.gmTag, result.gmContent);
-        let libItem = syspromptLibraryId ? settings.customSyspromptLibrary.find(p => p.id === syspromptLibraryId) : null;
-        if (libItem) {
-            libItem.tag = result.gmTag;
-            libItem.content = wrapped;
-            libItem.description = `Game System: ${result.name}`;
-            libItem.enabled = enabled;
-            libItem._chatSetupMember = true;
-        } else {
-            const isTaken = (tag) => settings.customSyspromptLibrary.some(p => p.tag === tag);
-            const finalTag = uniqueTag(result.gmTag, isTaken);
-            libItem = {
-                id: Date.now().toString(),
-                tag: finalTag,
-                content: normalizeGmContent(finalTag, result.gmContent),
-                enabled,
-                icon: 'fa-hat-wizard',
-                description: `Game System: ${result.name}`,
-                origin: 'wizard',
-                scope: bundleScope,
-            };
-            settings.customSyspromptLibrary.push(libItem);
-            syspromptLibraryId = libItem.id;
-        }
-    } else if (syspromptLibraryId) {
-        // User unchecked the GM half during edit — drop the linked library entry.
-        settings.customSyspromptLibrary = settings.customSyspromptLibrary.filter(p => p.id !== syspromptLibraryId);
-        removeChatSetupCatalogEntries(settings, { syspromptIds: [syspromptLibraryId] });
-        syspromptLibraryId = null;
+    const review = gameSystemReviewContexts.get(result);
+    try {
+        if (!review) throw new Error('Reopen the Game System review before approving it.');
+        assertWizardView(review.signal);
+        assertUtilityEditorContext(review.context);
+        const saved = await approveGameSystemValues(result, { context: review.context, existingSystemId });
+        assertWizardView(review.signal);
+        if (saved.detached) return false;
+        refreshOrderList();
+        return true;
+    } catch (error) {
+        reportGameSystemSaveError('Game system', error);
+        return false;
     }
-
-    // ── Tracker module half ──
-    let customFieldTag = existing?.customFieldTag || null;
-    if (result.includeTracker) {
-        let field = customFieldTag ? settings.customFields.find(f => f.tag.toUpperCase() === customFieldTag) : null;
-        if (field) {
-            field.label = result.trackerLabel;
-            field.icon = result.trackerIcon;
-            field.prompt = result.trackerContent;
-            field.template = extractGameSystemWizardTemplate(result.trackerContent, result.trackerTag);
-            field.enabled = enabled;
-            field.origin = 'wizard';
-            field._chatSetupMember = true;
-        } else {
-            const isTaken = (tag) => settings.customFields.some(f => f.tag.toUpperCase() === tag) ||
-                ['COMBAT', 'CHARACTER', 'PARTY', 'INVENTORY', 'ABILITIES', 'SPELLS', 'XP', 'TIME'].includes(tag);
-            const finalTag = uniqueTag(result.trackerTag, isTaken);
-            field = {
-                tag: finalTag,
-                label: result.trackerLabel,
-                icon: result.trackerIcon,
-                prompt: result.trackerContent,
-                template: extractGameSystemWizardTemplate(result.trackerContent, result.trackerTag),
-                enabled,
-                origin: 'wizard',
-                scope: bundleScope,
-            };
-            settings.customFields.push(field);
-            customFieldTag = finalTag;
-        }
-    } else if (customFieldTag) {
-        // User unchecked the tracker half during edit — drop the linked field + its blockOrder slot.
-        settings.customFields = settings.customFields.filter(f => f.tag.toUpperCase() !== customFieldTag);
-        if (settings.blockOrder) settings.blockOrder = settings.blockOrder.filter(t => t.toUpperCase() !== customFieldTag);
-        removeChatSetupCatalogEntries(settings, { customFieldTags: [customFieldTag] });
-        customFieldTag = null;
-    }
-
-    // ── Bundle record ──
-    if (existing) {
-        existing.name = result.name;
-        existing.icon = result.icon;
-        existing.enabled = enabled;
-        existing._chatSetupMember = true;
-        existing.needsTracker = result.includeTracker;
-        existing.driverTime = result.driverTime;
-        existing.driverGmAnnotation = result.driverGmAnnotation;
-        existing.driverStatedFact = result.driverStatedFact;
-        existing.effectOwner = result.effectOwner;
-        existing.syspromptLibraryId = syspromptLibraryId;
-        existing.customFieldTag = customFieldTag;
-        existing.description = result.description || existing.description || '';
-    } else {
-        settings.gameSystems.push({
-            id: Date.now().toString(),
-            name: result.name,
-            icon: result.icon,
-            enabled,
-            scope: 'chat',
-            needsTracker: result.includeTracker,
-            driverTime: result.driverTime,
-            driverGmAnnotation: result.driverGmAnnotation,
-            driverStatedFact: result.driverStatedFact,
-            effectOwner: result.effectOwner,
-            syspromptLibraryId,
-            customFieldTag,
-            description: result.description || '',
-            createdAt: Date.now(),
-        });
-    }
-
-    refreshOrderList();
-    return persistGameSystemFields(GAME_SYSTEM_BUNDLE_FIELDS, 'Game system');
 }
 
 /** Example mechanic descriptions shown as clickable chips in the wizard prompt UI. */

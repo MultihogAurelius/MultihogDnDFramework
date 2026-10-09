@@ -748,6 +748,37 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
     return acknowledged;
 }
 
+/** One acknowledged server transaction owns the reviewed catalog bundle and its campaign activation. */
+export async function approveGameSystemValues(draft, { context, existingSystemId = null, mutationId = crypto.randomUUID() } = {}) {
+    const captured = clone(draft), chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
+    const assertCurrent = () => {
+        if (!context || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
+            || globalRevision !== context.globalView.revision
+            || (chatId && Number(campaignRevisions.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) || 0) !== context.campaignView.revision)) {
+            throw Object.assign(new Error('The reviewed Game System context changed. Reopen it before approving.'), { code: 'REVISION_CONFLICT' });
+        }
+    };
+    await flushStateSaves(); assertCurrent();
+    const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
+    const queued = prior.then(() => {
+        assertCurrent();
+        return postOperations('/api/multihog/game-systems/approve', [], 0, { draft: captured, chatId,
+            expectedChatRevision: context.chat?.revision, expectedGlobalRevision: context.globalView.revision,
+            expectedCampaignRevision: context.campaignView?.revision, existingSystemId }, mutationId);
+    });
+    globalQueue = queued;
+    if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
+    const result = await queued;
+    if (epoch !== campaignLoadEpoch || chatId !== activeCampaignId) return { ...result, detached: true };
+    try {
+        await refreshDatabaseCampaign(chatId, { includeGlobal: true });
+    } catch (error) {
+        throw Object.assign(new Error('The Game System was committed but its view could not refresh. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED', cause: error });
+    }
+    if (epoch !== campaignLoadEpoch || chatId !== activeCampaignId) return { ...result, detached: true };
+    return result;
+}
+
 async function persistGlobalValues(captured, defaults, expectedRevision) {
     const requested = Object.keys(captured);
     if (requested.some(key => key === 'mapTheme' || key === 'savedMapThemePresets')) {

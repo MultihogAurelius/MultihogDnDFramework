@@ -47,8 +47,12 @@ Status: ((PILLS)) Adequate
         expect(source).toContain('preview.innerHTML = renderMemoAsCards(previewMemo, trackerTag, previewSectionPages, {');
         expect(source).toContain("preview.querySelector('.rt-fullview-btn')?.addEventListener('click'");
         expect(source).toContain("preview.querySelectorAll('.rt-page-btn').forEach");
-        expect(source).toContain('field.template = extractGameSystemWizardTemplate(result.trackerContent, result.trackerTag);');
-        expect(source).toContain('template: extractGameSystemWizardTemplate(result.trackerContent, result.trackerTag),');
+        const approval = readFileSync(new URL('../../../../../src/multihog/game-system-approval.js', import.meta.url), 'utf8');
+        expect(approval).toContain('field.template = extractGameSystemWizardTemplate(result.trackerContent, result.trackerTag);');
+        expect(approval).toContain('template: extractGameSystemWizardTemplate(result.trackerContent, result.trackerTag),');
+        expect(source).toContain('approveGameSystemValues(result, { context: review.context, existingSystemId })');
+        const approvalHandler = source.slice(source.indexOf('async function saveGameSystemFromPreview('), source.indexOf('\n}', source.indexOf('async function saveGameSystemFromPreview(')) + 2);
+        expect(approvalHandler).not.toContain('persistGameSystemFields(');
     });
 
     it('can hide persistent category controls and override full-list mode for previews', () => {

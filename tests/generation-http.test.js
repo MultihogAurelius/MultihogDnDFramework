@@ -189,6 +189,31 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
     });
 
+    test('Wizard approval HTTP requires reviewed revisions and commits once without provider dispatch', async () => {
+        const draft = { name: 'Fuel', icon: '✨', includeGm: true, gmTag: 'fuel', gmContent: 'Narrate fuel use.',
+            includeTracker: true, trackerTag: 'FUEL', trackerLabel: 'Fuel', trackerIcon: '✨',
+            trackerContent: 'Track fuel.\n[FUEL]\nFuel: 10/100\n[/FUEL]', driverTime: true,
+            driverGmAnnotation: false, driverStatedFact: false, effectOwner: 'tracker', saveMode: 'apply', description: '' };
+        const input = { chatId: chat.chatId, expectedChatRevision: chat.revision, expectedGlobalRevision: 0,
+            expectedCampaignRevision: 0, draft, mutationId: 'http-wizard-approve' };
+        const send = async body => {
+            const response = await fetch(url.replace('/api/generation', '/api/multihog/game-systems/approve'), {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json() };
+        };
+        expect((await send({ ...input, expectedGlobalRevision: undefined })).status).toBe(428);
+        expect((await send({ ...input, expectedCampaignRevision: 99 })).status).toBe(409);
+        expect((await send({ ...input, draft: { ...draft, trackerContent: '[OTHER]wrong[/OTHER]' } })).status).toBe(400);
+        const approved = await send(input);
+        expect(approved.status).toBe(200);
+        expect(approved.body.systemId).toMatch(/^[0-9a-f-]{36}$/);
+        expect((await send(input)).body).toEqual(approved.body);
+        expect(multihog.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toHaveLength(1);
+        expect(captures).toEqual([]);
+        expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
+    });
+
     test('portrait utility HTTP requires typed revisions and freezes server-owned subject prose', async () => {
         const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-portrait-seed', operations: [{ op: 'create', book: 'Portrait NPCs',
             category: 'NPC', label: 'Sera', content: 'Authoritative silver-haired captain.', keys: ['Sera'] }] });

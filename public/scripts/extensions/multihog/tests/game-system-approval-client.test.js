@@ -1,0 +1,68 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const service = vi.hoisted(() => ({ post: vi.fn(), beginWrite: vi.fn(), finishWrite: vi.fn(), failWrite: vi.fn(), markMultihogLoaded: vi.fn() }));
+vi.mock('../../../app-state-client.js', () => ({ appStateClient: service }));
+
+describe('atomic acknowledged Game System approval client', () => {
+    let store, global, campaign, posted;
+    const json = body => new Response(JSON.stringify(body), { status: 200 });
+    beforeEach(async () => {
+        vi.resetModules(); vi.resetAllMocks();
+        global = { revision: 4, value: {} }; campaign = { revision: 2, value: {} }; posted = [];
+        service.post.mockImplementation(async (url, body) => {
+            if (url === '/api/multihog/bootstrap') return json({ global: structuredClone(global), campaign: body.chatId ? { 'campaign-config': structuredClone(campaign) } : {} });
+            if (url === '/api/worldinfo/history/list') return json({ scopeState: { revision: 0, value: {} } });
+            if (url === '/api/multihog/game-systems/approve') {
+                posted.push(structuredClone(body));
+                global = { revision: 5, value: { gameSystems: [{ id: 'acknowledged-system', name: body.draft.name }] } };
+                campaign = { revision: 3, value: { setup: { gameSystemStates: { 'acknowledged-system': true } } } };
+                return json({ ok: true, chatId: body.chatId, systemId: 'acknowledged-system', revisions: { 'global-config': 5, 'campaign-config': 3 } });
+            }
+            throw new Error(`Unexpected request: ${url}`);
+        });
+        store = await import('../src/state/sqlite-state-store.js');
+        await store.initializeSqliteStateStore({ chatId: 'original' });
+    });
+    const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('does not expose definitions or activation before acknowledgement; one request carries both revisions', async () => {
+        const original = service.post.getMockImplementation(); let release;
+        service.post.mockImplementation((url, body) => url === '/api/multihog/game-systems/approve'
+            ? new Promise(resolve => { release = () => resolve(original(url, body)); }) : original(url, body));
+        const draft = { name: 'Reviewed draft' };
+        const pending = store.approveGameSystemValues(draft, { context: context(), mutationId: 'approve' });
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+        draft.name = 'Later editor mutation';
+        expect(store.getRuntimeSettings().gameSystems).toEqual([]);
+        expect(store.getRuntimeSettings().setup?.gameSystemStates || {}).toEqual({});
+        release(); await pending;
+        expect(posted).toHaveLength(1);
+        expect(posted[0]).toMatchObject({ chatId: 'original', expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2,
+            mutationId: 'approve', draft: { name: 'Reviewed draft' } });
+        expect(store.getRuntimeSettings().gameSystems[0].name).toBe('Reviewed draft');
+        expect(store.getRuntimeSettings().setup.gameSystemStates['acknowledged-system']).toBe(true);
+    });
+    it('stale reviewed revisions fail without a write or a mutable-view edit', async () => {
+        await expect(store.approveGameSystemValues({ name: 'Stale' }, { context: { ...context(), globalView: { revision: 3 } } }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(posted).toEqual([]); expect(store.getRuntimeSettings().gameSystems).toEqual([]);
+    });
+    it('failed acknowledgement never installs a draft into the visible state', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/game-systems/approve'
+            ? Promise.resolve(new Response(JSON.stringify({ error: 'Injected failure' }), { status: 500 })) : original(url, body));
+        await expect(store.approveGameSystemValues({ name: 'Not committed' }, { context: context() })).rejects.toThrow('Injected failure');
+        expect(store.getRuntimeSettings().gameSystems).toEqual([]);
+        expect(service.finishWrite).not.toHaveBeenCalled();
+        expect(service.failWrite).toHaveBeenCalledOnce();
+    });
+    it('navigation during acknowledgement cannot publish the original activation into the new campaign', async () => {
+        const original = service.post.getMockImplementation(); let release;
+        service.post.mockImplementation((url, body) => url === '/api/multihog/game-systems/approve'
+            ? new Promise(resolve => { release = () => resolve(original(url, body)); }) : original(url, body));
+        const pending = store.approveGameSystemValues({ name: 'Original' }, { context: context() });
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+        await store.initializeSqliteStateStore({ chatId: 'other' }); release();
+        expect(await pending).toMatchObject({ detached: true, chatId: 'original' });
+        expect(store.getRuntimeSettings().setup?.gameSystemStates || {}).toEqual({});
+        expect(store.readStateComponent('campaign-config', { fields: [] }).scopeId).toBe('other');
+    });
+});

@@ -105,4 +105,87 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('global', 'current', 'global-config').revision).toBe(revision);
         expect(repository.getComponent('campaign', chat.chatId, 'tracker').revision).toBe(1);
     });
+
+    function approvedDraft(overrides = {}) {
+        return { name: 'Reputation', icon: '✨', includeGm: true, gmTag: 'reputation', gmContent: 'You narrate reputation.',
+            includeTracker: true, trackerTag: 'REPUTATION', trackerLabel: 'Reputation', trackerIcon: '✨',
+            trackerContent: 'You track reputation.\n[REPUTATION]\nStanding: 10/100\n[/REPUTATION]',
+            driverTime: false, driverGmAnnotation: true, driverStatedFact: false, effectOwner: 'tracker', saveMode: 'apply', description: 'Faction standing.', ...overrides };
+    }
+    function approval(draft = approvedDraft(), overrides = {}) {
+        return { chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedGlobalRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repository.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            draft, mutationId: 'approve-system', ...overrides };
+    }
+    test('approval commits UUID catalog definitions and activation together, leaving other campaigns inactive', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const result = repository.approveGameSystem(approval());
+        expect(result.systemId).toMatch(/^[0-9a-f-]{36}$/);
+        const global = repository.getComponent('global', 'current', 'global-config');
+        const campaign = repository.getComponent('campaign', chat.chatId, 'campaign-config');
+        const system = global.value.gameSystemDatabase.find(item => item.id === result.systemId);
+        expect(system).toMatchObject({ customFieldTag: 'REPUTATION', scope: 'chat' });
+        expect(system.syspromptLibraryId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(campaign.value.setup.gameSystemStates[result.systemId]).toBe(true);
+        expect(campaign.value.blockOrder).toContain('REPUTATION');
+        expect(global.value.connectionProfileId).toBeUndefined();
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other' });
+        expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value.setup).toBeUndefined();
+        const { value: tracker } = repository.getComponent('campaign', chat.chatId, 'tracker');
+        expect(tracker.currentMemo).toBe('[CHARACTER]Fuel: 20[/CHARACTER]');
+    });
+    test('a failure after both writes rolls back catalog, activation, lifecycle and receipt together', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const input = approval();
+        const before = repository.database.prepare('SELECT count(*) n FROM multihog_lifecycle_events').get().n;
+        repository.testHooks = { beforeCommit() { throw new Error('Injected approval crash'); } };
+        expect(() => repository.approveGameSystem(input)).toThrow('Injected approval crash');
+        repository.testHooks = {};
+        expect(repository.getComponent('global', 'current', 'global-config').revision).toBe(input.expectedGlobalRevision);
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(input.expectedCampaignRevision);
+        expect(repository.database.prepare('SELECT count(*) n FROM multihog_lifecycle_events').get().n).toBe(before);
+        expect(repository.approveGameSystem(input).ok).toBe(true);
+    });
+    test('approval retry remains one bundle across restart; changed reuse, stale revisions and invalid drafts write nothing', () => {
+        configure({ chatSetupLinkEnabled: true }); const input = approval();
+        const result = repository.approveGameSystem(input);
+        repository.close(); repository = new MultihogRepository(directories.root);
+        expect(repository.approveGameSystem(input).systemId).toBe(result.systemId);
+        expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toHaveLength(1);
+        expect(() => repository.approveGameSystem({ ...input, draft: approvedDraft({ name: 'Changed' }) })).toThrow();
+        expect(() => repository.approveGameSystem({ ...input, mutationId: 'stale' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => repository.approveGameSystem(approval(approvedDraft({ trackerContent: '[OTHER]wrong[/OTHER]' }), { mutationId: 'invalid-draft' }))).toThrow();
+        expect(() => repository.approveGameSystem(approval(approvedDraft(), { existingSystemId: 'missing', mutationId: 'missing-target' }))).toThrow();
+        expect(() => repository.approveGameSystem(approval(approvedDraft(), { mutationId: 'duplicate-tag' }))).toThrow(expect.objectContaining({ code: 'GAME_SYSTEM_TAG_CONFLICT' }));
+        expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toHaveLength(1);
+    });
+    test('campaign-less approval creates an explicitly global disabled library bundle', () => {
+        const result = repository.approveGameSystem(approval(approvedDraft({ saveMode: 'disabled' }), { chatId: '', mutationId: 'global-approval' }));
+        const global = repository.getComponent('global', 'current', 'global-config').value;
+        expect(global.gameSystemDatabase.find(item => item.id === result.systemId)).toMatchObject({ scope: 'global', globalEnabled: false });
+        expect(global.syspromptSnippetDatabase.find(item => item.tag === 'reputation')).toMatchObject({ scope: 'global', globalEnabled: false });
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
+    });
+
+    test('editing preserves bundle identity and unrelated fields; removing a half removes its activation', () => {
+        configure({ chatSetupLinkEnabled: true });
+        const created = repository.approveGameSystem(approval());
+        const global = repository.getComponent('global', 'current', 'global-config').value;
+        const record = global.gameSystemDatabase.find(item => item.id === created.systemId);
+        const snippetId = record.syspromptLibraryId;
+        record.customExtension = { retained: true };
+        configure({ gameSystemDatabase: global.gameSystemDatabase });
+        const edited = repository.approveGameSystem(approval(approvedDraft({ name: 'Faction Reputation', includeGm: false }), {
+            existingSystemId: created.systemId, mutationId: 'edit-system',
+        }));
+        expect(edited.systemId).toBe(created.systemId);
+        const after = repository.getComponent('global', 'current', 'global-config').value;
+        expect(after.gameSystemDatabase).toHaveLength(1);
+        expect(after.gameSystemDatabase[0]).toMatchObject({ name: 'Faction Reputation', syspromptLibraryId: null, customExtension: { retained: true } });
+        expect(after.syspromptSnippetDatabase.some(item => item.id === snippetId)).toBe(false);
+        const setup = repository.getComponent('campaign', chat.chatId, 'campaign-config').value.setup;
+        expect(setup.gameSystemStates[created.systemId]).toBe(true);
+        expect(setup.syspromptStates?.[snippetId]).toBeUndefined();
+    });
 });

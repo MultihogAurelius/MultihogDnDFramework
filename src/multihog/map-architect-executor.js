@@ -32,6 +32,9 @@ import { resolveArchitectInclusions, architectInclusionPrompt, architectInclusio
 import { NARRATOR_LEASE_MS } from './narrator-executor.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
+import { collectModelText } from './model-text.js';
+import { MultihogStateError } from './errors.js';
+import { getJobGenerationRun } from './derived-rebuild.js';
 
 export const CREATE_AREA_MAP_TOOL_NAME = 'CreateAreaMap';
 const MAX_CORRECTION_ATTEMPTS = 1;
@@ -311,14 +314,6 @@ function currentTimeFrom(settings) {
     return memoTimeMatch ? extractCurrentTimeStr(memoTimeMatch[1]) : '';
 }
 
-async function collectText(provider, request) {
-    let output = '';
-    for await (const event of provider.dispatch(request)) {
-        if (event.type === 'delta' && event.text) output += event.text;
-    }
-    return output;
-}
-
 function renewLease(context) {
     const { repository, job } = context;
     if (!repository?.renewJobLease || !job?.id || !job?.leaseToken) return;
@@ -337,6 +332,52 @@ export async function executeCreateAreaMapTool(rawArgs, context = {}) {
         context.signal?.throwIfAborted();
         return wrapFailure(error);
     }
+}
+
+/** Manual creation uses the same workflow, but errors hold its required barrier. */
+export async function executeManualArchitectJob(context) {
+    const { repository, lore, job } = context;
+    const run = getJobGenerationRun(repository, job);
+    const plan = run.promptSnapshot?.manualArchitect;
+    if (!plan || !lore) throw new MultihogStateError('The queued Map Architect intent is unavailable.', 'MAP_ARCHITECT_PLAN_REQUIRED', 409);
+    const loreChecks = { expectedScopeRevision: plan.scopeRevision, expectedScopeBookIds: plan.bookIds,
+        expectedBookRevisions: plan.bookRevisions };
+    const componentChecks = [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: plan.trackerRevision }];
+    const verify = () => {
+        const books = repository.database.prepare('SELECT lorebook_id FROM scope_books WHERE scope_id = ? ORDER BY lorebook_id')
+            .all(plan.scopeId).map(row => Number(row.lorebook_id));
+        if (String(architectSettings(repository, run).lorebookScopeId || run.chatId) !== plan.scopeId
+            || lore.getScopeState(plan.scopeId).revision !== plan.scopeRevision
+            || repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).revision !== plan.trackerRevision
+            || JSON.stringify(books) !== JSON.stringify(plan.bookIds)
+            || Object.entries(plan.bookRevisions).some(([name, revision]) => lore.getBookRevision(name) !== revision)) {
+            throw new MultihogStateError('Map Architect inputs changed after queueing.', 'REVISION_CONFLICT', 409);
+        }
+    };
+    verify();
+    const complete = prepared => {
+        context.signal?.throwIfAborted();
+        return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, componentChecks, loreChecks,
+            loreRepository: lore, loreWrite: prepared.loreWrite ? { ...prepared.loreWrite,
+                expectedScopeRevision: plan.scopeRevision } : null,
+            output: { ok: true, siteRoot: prepared.document.site, createdMap: prepared.created,
+                existing: prepared.existing === true, changed: Boolean(prepared.loreWrite?.operations.length),
+                entryId: prepared.entryId.startsWith('$created:') ? null : prepared.entryId,
+                createdRootOperationIndex: prepared.entryId.startsWith('$created:') ? Number(prepared.entryId.slice(9)) : null } });
+    };
+    try {
+        return await runCreateAreaMap(plan.args, { ...context, run, completeMap: complete });
+    } catch (error) {
+        context.signal?.throwIfAborted();
+        if (error instanceof MultihogStateError) throw error;
+        throw new MultihogStateError(wrapFailure(error), 'MAP_ARCHITECT_EXECUTION_FAILED', 502);
+    }
+}
+
+function commitPreparedMap(context, plan, args, hostContext) {
+    if (context.completeMap) return context.completeMap(plan);
+    return commitNarratorTool(context.repository, { job: context.job, call: context.toolCall, lore: context.lore,
+        loreWrite: plan.loreWrite, renderResult: result => successResult(resolveArchitectResult(plan, result), args, hostContext) });
 }
 
 async function runCreateAreaMap(rawArgs, context) {
@@ -385,9 +426,10 @@ async function runCreateAreaMap(rawArgs, context) {
                 settings,
                 inspected: loaded,
             });
-            return commitNarratorTool(repository, { job, call: context.toolCall, lore, loreWrite: plan.loreWrite,
-                renderResult: result => successResult(resolveArchitectResult(plan, result), args, hostContext) });
+            return commitPreparedMap(context, plan, args, hostContext);
         }
+        if (context.completeMap) return context.completeMap({ entryId: existing.entryId, created: false, existing: true,
+            document: parseDungeonMapDocument(existing.mapChunks[0], existing.siteRoot).document });
         return existingResult(existing);
     }
 
@@ -416,13 +458,13 @@ async function runCreateAreaMap(rawArgs, context) {
         renewLease(context);
         let output = '';
         try {
-            output = await collectText(provider, {
+            output = await collectModelText(provider, {
                 purpose: 'map-architect:topology', runId: run.id, jobId: job.id,
-                profile, secrets, messages: [
+                profile, secrets, signal: context.signal, messages: [
                     { role: 'system', content: DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT },
                     { role: 'user', content: topologyPrompt },
                 ],
-            });
+            }, { errorPrefix: 'MAP_ARCHITECT' });
         } catch (error) {
             throw mapArchitectFailure(redactSecrets(error.message, secrets));
         }
@@ -465,13 +507,13 @@ async function runCreateAreaMap(rawArgs, context) {
         renewLease(context);
         let output = '';
         try {
-            output = await collectText(provider, {
+            output = await collectModelText(provider, {
                 purpose: 'map-architect:placement', runId: run.id, jobId: job.id,
-                profile, secrets, messages: [
+                profile, secrets, signal: context.signal, messages: [
                     { role: 'system', content: placementSystem },
                     { role: 'user', content: placementPrompt },
                 ],
-            });
+            }, { errorPrefix: 'MAP_ARCHITECT' });
         } catch (error) {
             throw mapArchitectFailure(redactSecrets(error.message, secrets));
         }
@@ -510,8 +552,7 @@ async function runCreateAreaMap(rawArgs, context) {
         inspected: loaded,
         includeManifest,
     });
-    return commitNarratorTool(repository, { job, call: context.toolCall, lore, loreWrite: plan.loreWrite,
-        renderResult: result => successResult(resolveArchitectResult(plan, result), args, hostContext) });
+    return commitPreparedMap(context, plan, args, hostContext);
 }
 
 export function createCreateAreaMapTool() {

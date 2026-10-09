@@ -1573,7 +1573,7 @@ export class MultihogRepository {
                         ? captureEvolutionLeaves(this, job.chat_id, componentWrites, loreWrite?.operations) : null;
                     let loreResult;
                     if (loreWrite) {
-                        if (!['lorebook-agent', 'lorebook-cleanup', 'world-progression', 'world-progression-recheck', 'map-updater', 'map-evolution'].includes(job.kind)
+                        if (!['lorebook-agent', 'lorebook-cleanup', 'world-progression', 'world-progression-recheck', 'map-updater', 'map-evolution', 'map-architect'].includes(job.kind)
                             || !loreRepository || scopeWrite || !Number.isInteger(loreWrite.expectedScopeRevision)) {
                             throw new MultihogStateError('Invalid atomic job lore write.', 'INVALID_JOB_LORE_WRITE', 400);
                         }
@@ -1588,7 +1588,7 @@ export class MultihogRepository {
                             const ids = [operation?.id, operation?.survivorId, ...(operation?.targetIds || [])].filter(Boolean);
                             for (const id of ids) {
                                 const row = scopedEntry.get(scopeId, id);
-                                if (!row || (['world-progression', 'world-progression-recheck'].includes(job.kind)
+                                if (!row || (['world-progression', 'world-progression-recheck', 'map-architect'].includes(job.kind)
                                     && Number(row.scope_count) !== 1)) {
                                     throw new MultihogStateError('An agent cannot mutate lore outside its exclusive queued scope.',
                                         'JOB_LORE_SCOPE_CONFLICT', 409, { id });
@@ -1601,9 +1601,9 @@ export class MultihogRepository {
                                     ON s.lorebook_id = b.id AND s.scope_id = ? WHERE b.name = ? COLLATE NOCASE`).get(scopeId, operation.book);
                                 if (book && !book.scope_id) throw new MultihogStateError('The requested book belongs outside this lore scope.',
                                     'JOB_LORE_SCOPE_CONFLICT', 409);
-                                if (book && ['world-progression', 'world-progression-recheck'].includes(job.kind)
+                                if (book && ['world-progression', 'world-progression-recheck', 'map-architect'].includes(job.kind)
                                     && Number(book.scope_count) !== 1) throw new MultihogStateError(
-                                    'World Progression cannot change a shared report book.', 'JOB_LORE_SCOPE_CONFLICT', 409);
+                                    'This agent cannot change a shared destination book.', 'JOB_LORE_SCOPE_CONFLICT', 409);
                             }
                         }
                         loreResult = loreRepository.withTransaction(this.database, view => view.commitEntries({

@@ -70,6 +70,13 @@ router.post('/updater/start', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.post('/architect/start', (request, response) => {
+    try {
+        const result = getChatStateRepository(request.user.directories).queueArchitectTask(request.body || {});
+        response.status(202).json(result);
+    } catch (error) { sendError(response, error); }
+});
+
 router.post('/world/start', (request, response) => {
     try {
         const result = getChatStateRepository(request.user.directories).queueWorldTask(request.body || {});

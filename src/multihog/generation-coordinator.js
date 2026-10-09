@@ -1,4 +1,4 @@
-import { createCreateAreaMapTool } from './map-architect-executor.js';
+import { createCreateAreaMapTool, executeManualArchitectJob } from './map-architect-executor.js';
 import { chatReaderForRebuild, getJobGenerationRun } from './derived-rebuild.js';
 import { MultihogStateError } from './errors.js';
 import { executeNarratorJob, NARRATOR_LEASE_MS } from './narrator-executor.js';
@@ -124,6 +124,13 @@ export class GenerationCoordinator {
                 });
             }
             completed++;
+        }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const job = this.repository.claimNextJob({ kinds: ['map-architect'], leaseMs: NARRATOR_LEASE_MS });
+            if (job) {
+                this.#launchJob(job, executeManualArchitectJob, 'Map Architect', 'MAP_ARCHITECT_EXECUTION_FAILED');
+                completed++;
+            }
         }
         if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
             const job = this.repository.claimNextJob({ kinds: [NARRATOR_JOB_KIND], leaseMs: NARRATOR_LEASE_MS });

@@ -220,6 +220,130 @@ describe('server-owned CreateAreaMap tool', () => {
         });
     }
 
+    function manualRequest(options = TOOL_ARGS) {
+        const profile = multihog.saveGenerationProfile({ name: 'Manual architect', provider: 'openrouter',
+            config: { model: 'manual/model' }, secretRefs: { apiKey: 'api_key_openrouter' },
+            expectedRevision: 0, mutationId: 'manual-profile' });
+        return { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'manual-map', options };
+    }
+
+    test('manual creation is idempotent, restartable and atomically acknowledges scoped lore without chat text', async () => {
+        const input = manualRequest();
+        const queued = chats.queueArchitectTask(input);
+        expect(chats.queueArchitectTask(input).runId).toBe(queued.runId);
+        expect(multihog.getGenerationRun(queued.runId).jobs.map(job => job.kind)).toEqual(['map-architect']);
+        close(); open();
+        const capture = {};
+        await worker(capture).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.status).toBe('finalized');
+        expect(run.jobs[0]).toMatchObject({ status: 'succeeded', output: { ok: true, createdMap: true,
+            created: [expect.objectContaining({ id: expect.stringMatching(/^LOC:/) })] } });
+        expect(capture.requests).toHaveLength(2);
+        expect(capture.requests.every(request => request.profile.config.model === 'manual/model')).toBe(true);
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
+
+    test.each([{ messages: [] }, { map: {} }, { site: '' }, { kind: 'OBJECT' }, { attachTo: { site: SITE } },
+        { include: [42] }])('rejects malformed or browser-owned manual intent %j before queueing', patch => {
+        expect(() => chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, ...patch })))
+            .toThrow(expect.objectContaining({ code: 'INVALID_AGENT_OPTIONS' }));
+    });
+
+    test('manual reuse acknowledges the existing compact ID without provider calls or undo churn', async () => {
+        seedExistingMap();
+        const queued = chats.queueArchitectTask(manualRequest());
+        const capture = {};
+        await worker(capture).waitForIdle();
+        expect(capture.requests || []).toEqual([]);
+        const id = lore.catalog({ scopeId: chat.chatId })[0].id;
+        expect(multihog.getGenerationRun(queued.runId).jobs[0]).toMatchObject({ status: 'succeeded',
+            output: { ok: true, existing: true, changed: false, entryId: id } });
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+    });
+
+    test('a tracker change after queueing rejects manual work before dispatch', async () => {
+        const queued = chats.queueArchitectTask(manualRequest());
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo', value: 'New committed context.' }], 'intervening-memo');
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        let sent = false;
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: { async *dispatch() { sent = true; } } })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(sent).toBe(false);
+        expect(multihog.getGenerationRun(queued.runId).jobs[0].status).toBe('running');
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+    });
+
+    test('an intervening scope mutation cannot be absorbed into a new completion base', async () => {
+        chats.queueArchitectTask(manualRequest());
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        const scripted = scriptedArchitectProvider();
+        let edited = false;
+        const provider = { async *dispatch(input) {
+            for await (const event of scripted.dispatch(input)) {
+                if (!edited && input.purpose === 'map-architect:placement') {
+                    edited = true;
+                    lore.replaceBook('Concurrent notes', { entries: {} }, { scopeId: chat.chatId });
+                }
+                yield event;
+            }
+        } };
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(lore.getBook('Locations')).toBeNull();
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        expect(multihog.getGenerationRun(job.runId).jobs[0].status).toBe('running');
+    });
+
+    test('failure immediately before acknowledgement rolls back the map, history and job together', async () => {
+        chats.queueArchitectTask(manualRequest());
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        const scripted = scriptedArchitectProvider();
+        const provider = { async *dispatch(input) {
+            for await (const event of scripted.dispatch(input)) {
+                if (input.purpose === 'map-architect:placement' && event.type === 'done') {
+                    multihog.testHooks.beforeCommit = () => { throw new Error('Injected commit failure'); };
+                }
+                yield event;
+            }
+        } };
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'MAP_ARCHITECT_EXECUTION_FAILED' });
+        delete multihog.testHooks.beforeCommit;
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        expect(multihog.getGenerationRun(job.runId).jobs[0].status).toBe('running');
+        const result = await executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedArchitectProvider() });
+        expect(result.status).toBe('finalized');
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+    });
+
+    test('manual creation cannot change a Locations book shared by another scope', async () => {
+        lore.replaceBook('Locations', { entries: { 0: { uid: 0, key: [SITE], comment: SITE,
+            content: '[CORE]\nAn unmapped cistern.\n[/CORE]', extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        const book = multihog.database.prepare("SELECT id FROM lorebooks WHERE name = 'Locations'").get();
+        multihog.database.prepare('INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)')
+            .run('other-campaign', book.id, Date.now());
+        const before = lore.getBook('Locations');
+        chats.queueArchitectTask(manualRequest());
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedArchitectProvider() })).rejects.toMatchObject({ code: 'JOB_LORE_SCOPE_CONFLICT' });
+        expect(lore.getBook('Locations')).toEqual(before);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        expect(multihog.getGenerationRun(job.runId).jobs[0].status).toBe('running');
+    });
+
     test('creates a scoped map without a campaign prefix in the actual Narrator tool loop', async () => {
         const queued = queue();
         await worker().waitForIdle();
@@ -304,6 +428,31 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(String(tool.messages.at(-1).content)).toContain('already attached');
         expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator'))
             .toMatchObject({ status: 'succeeded' });
+    });
+
+    test.each([
+        { stage: 'topology', finishReason: 'length' },
+        { stage: 'topology', finishReason: null },
+        { stage: 'placement', finishReason: 'max_tokens' },
+        { stage: 'placement', finishReason: null },
+    ])('never saves parseable but unfinished $stage output ($finishReason)', async ({ stage, finishReason }) => {
+        const capture = {};
+        const scripted = scriptedArchitectProvider(capture);
+        const provider = { async *dispatch(request) {
+            for await (const event of scripted.dispatch(request)) {
+                if (request.purpose === `map-architect:${stage}` && event.type === 'done') {
+                    if (finishReason) yield { ...event, finishReason };
+                } else yield event;
+            }
+        } };
+        const queued = queue();
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider }).waitForIdle();
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator').status).toBe('succeeded');
+        const response = capture.requests.find(request => request.messages.some(message => message.role === 'tool'));
+        expect(response.messages.at(-1).content).toContain('MAP_ARCHITECT_ERROR');
+        expect(capture.requests.filter(request => request.purpose === `map-architect:${stage}`)).toHaveLength(1);
+        if (stage === 'topology') expect(capture.requests.some(request => request.purpose === 'map-architect:placement')).toBe(false);
     });
 
     test('still pauses unknown tools for the browser', async () => {

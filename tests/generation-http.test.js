@@ -146,6 +146,18 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(captures.map(capture => capture.purpose)).toEqual(['lorebook-agent']);
     });
 
+    test('manual Architect HTTP rejects stale or absent identity and forged browser payloads before dispatch', async () => {
+        const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            profileId: 'http-profile', expectedProfileRevision: 1, mutationId: 'manual-architect-http', options: {
+                site: 'Cistern', entrance: 'Gate', kind: 'DUNGEON', scale: 'SMALL', threat: 'HIGH',
+                prompt: 'Private map instruction.', brief_description: 'An old cistern.' } };
+        expect((await post('/architect/start', { ...request, loadToken: null })).status).toBe(428);
+        expect((await post('/architect/start', { ...request, expectedProfileRevision: 99 })).status).toBe(409);
+        expect((await post('/architect/start', { ...request, options: { ...request.options, messages: [] } })).status).toBe(400);
+        expect(captures).toEqual([]);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+    });
+
     test('manual World HTTP runs expose only acknowledged status, not private instructions or profile secrets', async () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
             mutationId: 'world-time', operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]' }] });

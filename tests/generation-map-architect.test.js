@@ -228,6 +228,96 @@ describe('server-owned CreateAreaMap tool', () => {
             profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'manual-map', options };
     }
 
+    function briefProvider(capture = {}, brief = null) {
+        const scripted = scriptedArchitectProvider(capture);
+        const { site: ignored, ...defaults } = TOOL_ARGS;
+        return { async *dispatch(input) {
+            if (input.purpose === 'map-architect:brief') {
+                capture.requests ||= []; capture.requests.push(input);
+                yield { type: 'delta', text: JSON.stringify(brief || { ...defaults, keywords: ['old cistern'] }) };
+                yield { type: 'done', finishReason: 'stop' };
+            } else yield* scripted.dispatch(input);
+        } };
+    }
+
+    test('one durable job infers and creates a map from zero-lookback intent without exposing its private brief', async () => {
+        const queued = chats.queueArchitectTask(manualRequest({ mode: 'infer', site: SITE,
+            instruction: 'A private flooded ruin.', lookback: 0 }));
+        const capture = {};
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider: briefProvider(capture) }).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.status).toBe('finalized');
+        expect(capture.requests.map(request => request.purpose)).toEqual([
+            'map-architect:brief', 'map-architect:topology', 'map-architect:placement']);
+        expect(capture.requests[0].messages[1].content).toContain('0 messages; vacuum');
+        expect(lore.catalog({ scopeId: chat.chatId })[0].keys).toContain('old cistern');
+        expect(JSON.stringify(run.jobs[0].output)).not.toContain('A private flooded ruin.');
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
+    });
+
+    test('inference reads canonical scoped location and selected book bodies from SQLite at every pass', async () => {
+        lore.replaceBook('An atlas with a mutable name', { entries: { 0: { uid: 0, key: [SITE], comment: SITE,
+            content: '[CORE]\nEstablished flooded ruin.\n[/CORE]', extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        const siteId = lore.catalog({ scopeId: chat.chatId })[0].id;
+        const bookId = Number(multihog.database.prepare("SELECT id FROM lorebooks WHERE name = 'An atlas with a mutable name'").get().id);
+        const queued = chats.queueArchitectTask(manualRequest({ mode: 'infer', siteId, site: 'Do not use this browser label',
+            referenceBookIds: [bookId], lookback: 0 }));
+        const capture = {};
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider: briefProvider(capture) }).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(capture.requests).toHaveLength(3);
+        for (const request of capture.requests) {
+            expect(blob(request)).toContain('Established flooded ruin.');
+            expect(blob(request)).not.toContain('Do not use this browser label');
+        }
+        expect(lore.catalog({ scopeId: chat.chatId })[0].id).toBe(siteId);
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('[MAP]');
+    });
+
+    test('a foreign reference book fails before any job is queued', () => {
+        lore.replaceBook('Foreign canon', { entries: {} }, { scopeId: 'foreign-campaign' });
+        const bookId = Number(multihog.database.prepare("SELECT id FROM lorebooks WHERE name = 'Foreign canon'").get().id);
+        expect(() => chats.queueArchitectTask(manualRequest({ mode: 'infer', site: SITE, referenceBookIds: [bookId] })))
+            .toThrow(expect.objectContaining({ code: 'MAP_ARCHITECT_REFERENCE_CONFLICT' }));
+        expect(multihog.database.prepare("SELECT count(*) AS n FROM multihog_generation_jobs WHERE kind='map-architect'").get().n).toBe(0);
+    });
+
+    test.each([{ entrance: '' }, { kind: 'OBJECT' }, { scale: 'HUGE' }, { threat: 'INVALID' },
+        { keywords: [42] }, { map: {} }, { site: 'Different model-selected identity' }])
+    ('invalid inferred brief %j cannot start topology or save partial state', async patch => {
+        const { site: ignored, ...brief } = TOOL_ARGS;
+        chats.queueArchitectTask(manualRequest({ mode: 'infer', site: SITE }));
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        const capture = {};
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: briefProvider(capture, { ...brief, ...patch }) })).rejects.toMatchObject({ code: 'MAP_ARCHITECT_BRIEF_INVALID' });
+        expect(capture.requests).toHaveLength(1);
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+        expect(multihog.getGenerationRun(job.runId).jobs[0].status).toBe('running');
+    });
+
+    test('a scope edit during inference fails before topology instead of adopting a new base', async () => {
+        chats.queueArchitectTask(manualRequest({ mode: 'infer', site: SITE }));
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        const capture = {}, scripted = briefProvider(capture);
+        const provider = { async *dispatch(input) {
+            for await (const event of scripted.dispatch(input)) {
+                if (input.purpose === 'map-architect:brief' && event.type === 'done') {
+                    lore.replaceBook('Concurrent canon', { entries: {} }, { scopeId: chat.chatId });
+                }
+                yield event;
+            }
+        } };
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(capture.requests).toHaveLength(1);
+        expect(lore.getBook('Locations')).toBeNull();
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+    });
+
     test('manual creation is idempotent, restartable and atomically acknowledges scoped lore without chat text', async () => {
         const input = manualRequest();
         const queued = chats.queueArchitectTask(input);

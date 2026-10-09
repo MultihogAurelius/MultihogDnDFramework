@@ -35,6 +35,7 @@ import { generationProfileFor } from './generation-profile-selection.js';
 import { collectModelText } from './model-text.js';
 import { MultihogStateError } from './errors.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
+import { architectReferenceContext, inferArchitectBrief } from './map-architect-brief.js';
 
 export const CREATE_AREA_MAP_TOOL_NAME = 'CreateAreaMap';
 const MAX_CORRECTION_ATTEMPTS = 1;
@@ -366,7 +367,20 @@ export async function executeManualArchitectJob(context) {
                 createdRootOperationIndex: prepared.entryId.startsWith('$created:') ? Number(prepared.entryId.slice(9)) : null } });
     };
     try {
-        return await runCreateAreaMap(plan.args, { ...context, run, completeMap: complete });
+        const settings = architectSettings(repository, run);
+        if (!isLocationMappingEnabled(settings)) throw new MultihogStateError(
+            'Persistent Maps is disabled. No map was generated or saved.', 'MAP_ARCHITECT_DISABLED', 409);
+        const references = architectReferenceContext(lore, plan);
+        let args = plan.args;
+        if (args.mode === 'infer') {
+            const loaded = loadArchitectSites(lore, plan.scopeId);
+            const lookback = args.lookback ?? lookbackTurns(settings);
+            const story = recentStory(context.chats.getChat(run.chatId).messages, lookback, { sites: loaded.sites });
+            renewLease(context);
+            args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback });
+            verify();
+        }
+        return await runCreateAreaMap(args, { ...context, run, completeMap: complete, referenceContext: references });
     } catch (error) {
         context.signal?.throwIfAborted();
         if (error instanceof MultihogStateError) throw error;
@@ -378,6 +392,11 @@ function commitPreparedMap(context, plan, args, hostContext) {
     if (context.completeMap) return context.completeMap(plan);
     return commitNarratorTool(context.repository, { job: context.job, call: context.toolCall, lore: context.lore,
         loreWrite: plan.loreWrite, renderResult: result => successResult(resolveArchitectResult(plan, result), args, hostContext) });
+}
+
+function withArchitectReferences(prompt, context) {
+    if (!context.referenceContext) return prompt;
+    return `${prompt.replace('\n\nUSER-SELECTED REFERENCE CONTEXT\n(none selected)\n', '\n')}\n\n${context.referenceContext}`;
 }
 
 async function runCreateAreaMap(rawArgs, context) {
@@ -421,6 +440,7 @@ async function runCreateAreaMap(rawArgs, context) {
                 siteRoot: args.site,
                 mapDocument: existingDocument,
                 locationCore: args.briefDescription,
+                locationKeys: rawArgs.locationKeys,
                 hostContext,
                 scopeId: String(settings.lorebookScopeId || run.chatId),
                 settings,
@@ -440,7 +460,7 @@ async function runCreateAreaMap(rawArgs, context) {
         ...generationProfile,
         config: { ...asObject(generationProfile.config), stream: false },
     };
-    const story = recentStory(messages, lookbackTurns(settings), { sites: loaded.sites });
+    const story = recentStory(messages, rawArgs.lookback ?? lookbackTurns(settings), { sites: loaded.sites });
     const currentTime = currentTimeFrom(settings);
     const architectureOpts = {
         site: args.site,
@@ -462,7 +482,7 @@ async function runCreateAreaMap(rawArgs, context) {
                 purpose: 'map-architect:topology', runId: run.id, jobId: job.id,
                 profile, secrets, signal: context.signal, messages: [
                     { role: 'system', content: DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT },
-                    { role: 'user', content: topologyPrompt },
+                    { role: 'user', content: withArchitectReferences(topologyPrompt, context) },
                 ],
             }, { errorPrefix: 'MAP_ARCHITECT' });
         } catch (error) {
@@ -511,7 +531,7 @@ async function runCreateAreaMap(rawArgs, context) {
                 purpose: 'map-architect:placement', runId: run.id, jobId: job.id,
                 profile, secrets, signal: context.signal, messages: [
                     { role: 'system', content: placementSystem },
-                    { role: 'user', content: placementPrompt },
+                    { role: 'user', content: withArchitectReferences(placementPrompt, context) },
                 ],
             }, { errorPrefix: 'MAP_ARCHITECT' });
         } catch (error) {
@@ -546,6 +566,7 @@ async function runCreateAreaMap(rawArgs, context) {
         siteRoot: args.site,
         mapDocument: completedMap,
         locationCore: args.briefDescription,
+        locationKeys: rawArgs.locationKeys,
         hostContext,
         scopeId: String(settings.lorebookScopeId || run.chatId),
         settings,

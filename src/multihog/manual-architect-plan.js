@@ -1,11 +1,28 @@
 import { ChatStateError } from '../chat-state/errors.js';
 
 const fields = ['site', 'entrance', 'kind', 'scale', 'threat', 'prompt', 'brief_description', 'attachTo', 'include'];
+const referenceFields = ['referenceBookIds', 'lookback'];
 /** A manual creation intent contains guidance, never a map, transcript or provider request. */
 export function validateManualArchitectOptions(value = {}) {
     const invalid = () => { throw new ChatStateError('Invalid manual Map Architect creation intent.', 'INVALID_AGENT_OPTIONS', 400); };
     if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).some(key => !fields.includes(key))) invalid();
+        || Object.keys(value).some(key => ![...fields, ...referenceFields, 'mode', 'siteId', 'instruction'].includes(key))) invalid();
+    const mode = value.mode || 'create';
+    if (!['create', 'infer'].includes(mode)
+        || (value.lookback !== undefined && (!Number.isSafeInteger(value.lookback) || value.lookback < 0 || value.lookback > 100))
+        || (value.referenceBookIds !== undefined && (!Array.isArray(value.referenceBookIds) || value.referenceBookIds.length > 32
+            || value.referenceBookIds.some(id => !Number.isSafeInteger(id) || id < 1)))) invalid();
+    if (mode === 'infer') {
+        if (Object.keys(value).some(key => !['mode', 'site', 'siteId', 'instruction', 'kind', ...referenceFields].includes(key))
+            || (value.siteId !== undefined && (typeof value.siteId !== 'string' || !/^LOC:[1-9]\d*$/.test(value.siteId)))
+            || (!value.siteId && (typeof value.site !== 'string' || !value.site.trim()))
+            || (value.site !== undefined && (typeof value.site !== 'string' || !value.site.trim()))
+            || (value.instruction !== undefined && typeof value.instruction !== 'string')
+            || (value.kind !== undefined && !['DUNGEON', 'SETTLEMENT', 'INTERIOR'].includes(value.kind))
+            || Buffer.byteLength(JSON.stringify(value)) > 64 * 1024) invalid();
+        return structuredClone({ ...value, mode });
+    }
+    if (value.siteId !== undefined || value.instruction !== undefined) invalid();
     for (const field of ['site', 'entrance', 'prompt', 'brief_description']) {
         if (typeof value[field] !== 'string' || !value[field].trim()) invalid();
     }
@@ -28,7 +45,14 @@ export function composeManualArchitectPlan(database, chatId, intent) {
     const books = database.prepare(`SELECT b.id, b.name, b.revision FROM lorebooks b
         JOIN scope_books s ON s.lorebook_id = b.id WHERE s.scope_id = ? ORDER BY b.id`).all(scopeId);
     if (books.length > 64) throw new ChatStateError('Map Architect scope exceeds the book limit.', 'MAP_ARCHITECT_CONTEXT_TOO_LARGE', 413);
-    return { args: intent, scopeId, bookIds: books.map(row => Number(row.id)),
+    const referenceBookIds = [...new Set(intent.referenceBookIds || [])].sort((a, b) => a - b);
+    if (referenceBookIds.some(id => !books.some(book => Number(book.id) === id))) {
+        throw new ChatStateError('A selected reference book is outside this campaign.', 'MAP_ARCHITECT_REFERENCE_CONFLICT', 409);
+    }
+    const target = intent.siteId ? database.prepare(`SELECT e.label FROM entries e JOIN scope_books s
+        ON s.lorebook_id = e.lorebook_id WHERE e.public_id = ? AND s.scope_id = ?`).get(intent.siteId, scopeId) : null;
+    if (intent.siteId && !target) throw new ChatStateError('The selected location is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
+    return { args: { ...intent, ...(target ? { site: target.label } : {}), referenceBookIds }, scopeId, bookIds: books.map(row => Number(row.id)),
         bookRevisions: Object.fromEntries(books.map(row => [row.name, Number(row.revision)])),
         scopeRevision: Number(database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0),
         trackerRevision: Number(database.prepare(`SELECT revision FROM multihog_components

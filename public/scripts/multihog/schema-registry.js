@@ -101,7 +101,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'inventoryWorthMode', 'lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'legacyDiceNaming',
     'locationImages', 'lookbackMessages', 'lookbackSinceLastUser', 'lorebookFilter',
     'mapArchitectCompletionPresetId', 'mapArchitectConnectionProfileId', 'mapArchitectConnectionSource', 'mapArchitectLookback',
-    'mapArchitectMaxTokens', 'mapArchitectOpener', 'mapArchitectSystemPrompt', 'mapEvolutionCompletionPresetId',
+    'mapArchitectMaxTokens', 'mapArchitectSystemPrompt', 'mapEvolutionCompletionPresetId',
     'mapEvolutionCompressEnabled', 'mapEvolutionCompressSystemPrompt', 'mapEvolutionCompressThreshold', 'mapEvolutionConnectionProfileId',
     'mapEvolutionConnectionSource', 'mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionLookback',
     'mapEvolutionMaxTokens', 'mapEvolutionNarratorCommitTokens', 'mapEvolutionOnSiteIntervalHours', 'mapEvolutionOnSiteIntervalMinutes',

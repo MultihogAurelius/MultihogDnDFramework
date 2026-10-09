@@ -5,9 +5,7 @@
 import { QUESTS_NARRATOR } from '../extensions/multihog/constants.js';
 import { getNpcRelationshipMax } from '../extensions/multihog/src/state/relationship-math.js';
 import { buildRelationshipTrackingSysprompt } from '../extensions/multihog/src/state/relationship-prompts.js';
-import { LOCATION_MAPPING_SECTION_TAG } from '../extensions/multihog/src/state/section-enabled.js';
 import { buildNarrativePacingSection } from '../extensions/multihog/src/state/narrative-pacing.js';
-import { isMapArchitectTextOpener, MAP_ARCHITECT_TEXT_OPENER_RULES } from '../extensions/multihog/map-architect-opener.js';
 
 /** Matches sysprompt section tag names, including bracket-prefixed tags like [PARTY]_mechanics. */
 const SYSPROMPT_TAG_NAME = '(?:\\[[^\\]]+\\][\\w_-]*|\\w[\\w_-]*)';
@@ -130,12 +128,6 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
 
     if (tag === 'party_bench') {
         return '';
-    }
-
-    if (tag === LOCATION_MAPPING_SECTION_TAG && isMapArchitectTextOpener(settings)) {
-        const restStart = innerContent.search(/- DUNGEON maps are room-scale/);
-        const rest = restStart >= 0 ? innerContent.slice(restStart).trim() : '';
-        return `<${LOCATION_MAPPING_SECTION_TAG}>\n${MAP_ARCHITECT_TEXT_OPENER_RULES}${rest ? `\n${rest}` : ''}\n</${LOCATION_MAPPING_SECTION_TAG}>`;
     }
 
     if (tag === 'end_of_output_footer') {

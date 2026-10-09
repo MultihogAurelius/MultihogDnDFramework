@@ -33,7 +33,6 @@ import {
     autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
 import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
-import { syncMapArchitectOpenerNestedVisibility } from './map-architect-opener.js';
 import { normalizeGmContent, unwrapManagedSectionContent } from './src/state/sysprompt-content.js';
 import { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent } from '../../multihog/prompt-sections.js';
 export { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent };
@@ -279,7 +278,6 @@ function syncNarratorToggleUi(tag, settings) {
     if (tag === LOCATION_MAPPING_SECTION_TAG) {
         el.disabled = false;
         if (label) label.title = LOCATION_MAPPING_TOGGLE_TITLE;
-        syncMapArchitectOpenerNestedVisibility(el.checked);
         return;
     }
     el.disabled = unlocked;

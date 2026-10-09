@@ -51,7 +51,6 @@ import {
     applyConnectionSetupToAll,
     findAgentConnectionSetup,
 } from './src/state/connection-setups.js';
-import { applyMapArchitectOpenerToUi, normalizeMapArchitectOpener, syncMapArchitectOpenerNestedVisibility } from './map-architect-opener.js';
 import { openManageGameCartridges, promptAndSaveCurrentAsCartridge } from './game-cartridges.js';
 import {
     deleteNpcFromLibrary,
@@ -1460,8 +1459,6 @@ function syncOnboardingUI() {
                 : (s.syspromptModules?.[key] ?? true);
         }
     }
-    applyMapArchitectOpenerToUi(s.mapArchitectOpener);
-    syncMapArchitectOpenerNestedVisibility(s.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
 
     // Time & Date sync — Character Creator + "Other ways to begin" drawer
     syncSegToggle(onboarding.querySelector('#rt-cr-date-seg'), s.useDdMmYyFormat ? 'date' : 'day');
@@ -3836,14 +3833,6 @@ export const multihogReady = (async function init() {
             await bindFeatureConnectionSettings({ definition, settings });
         }
         $('#multihog_generation_profiles').on('click', () => { void showGenerationProfiles(); });
-        applyMapArchitectOpenerToUi(settings.mapArchitectOpener);
-        syncMapArchitectOpenerNestedVisibility(settings.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
-        $('input[name="rpg_map_architect_opener"], input[name="rpg_map_architect_opener_components"]').on('change', function () {
-            settings.mapArchitectOpener = normalizeMapArchitectOpener($(this).val());
-            void persistMapAgentFields(['mapArchitectOpener']);
-            scheduleAutoApply();
-            applyMapArchitectOpenerToUi(settings.mapArchitectOpener);
-        });
         $('#rpg_map_architect_lookback').val(settings.mapArchitectLookback ?? 12).on('change', function () {
             settings.mapArchitectLookback = Math.max(0, Math.min(100, parseInt(String($(this).val()), 10) || 0));
             $(this).val(settings.mapArchitectLookback);
@@ -6852,9 +6841,6 @@ export const multihogReady = (async function init() {
                     $('#rpg_quests_options').toggle(checked);
                     refreshOrderList();
                 }
-                if (key === LOCATION_MAPPING_SECTION_TAG) {
-                    syncMapArchitectOpenerNestedVisibility(checked);
-                }
                 if (key === 'party_bench') {
                     if (!fresh.modules) fresh.modules = {};
                     fresh.modules['benched party'] = checked;
@@ -6876,9 +6862,6 @@ export const multihogReady = (async function init() {
 
             if (key === 'quests') {
                 $('#rpg_quests_options').toggle(val);
-            }
-            if (key === LOCATION_MAPPING_SECTION_TAG) {
-                syncMapArchitectOpenerNestedVisibility(val);
             }
         });
 
@@ -8109,8 +8092,6 @@ export const multihogReady = (async function init() {
             $('#rpg_portrait_location_system_prompt').val(s.portraitLocationSystemPrompt || getDefaultPortraitLocationSystemPrompt(!!s.portraitLocationIncludePresentNpcs));
 
             // Persistent Maps
-            applyMapArchitectOpenerToUi(s.mapArchitectOpener);
-            syncMapArchitectOpenerNestedVisibility(s.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
             $('#rpg_map_architect_lookback').val(s.mapArchitectLookback ?? 12);
             $('#rpg_map_architect_max_tokens').val(s.mapArchitectMaxTokens ?? 25000);
             $('#rpg_map_architect_system_prompt').val(s.mapArchitectSystemPrompt || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT);

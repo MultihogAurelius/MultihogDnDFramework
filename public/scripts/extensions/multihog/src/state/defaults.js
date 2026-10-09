@@ -1241,7 +1241,6 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapArchitectMaxTokens: 25000,
 
-        mapArchitectOpener: "tool",
 
         mapArchitectSystemPrompt: DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT,
 

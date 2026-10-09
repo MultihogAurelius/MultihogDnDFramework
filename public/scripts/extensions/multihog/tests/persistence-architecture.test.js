@@ -198,7 +198,7 @@ describe('SQLite-only persistence architecture', () => {
     it('persists map-agent controls by owning field and awaits manual-run selections', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const mapControls = source.slice(
-            source.indexOf("$('input[name=\"rpg_map_architect_opener\"]"),
+            source.indexOf("$('#rpg_map_architect_lookback')"),
             source.indexOf('function hasPendingPromptDefaultsUpdate'),
         );
         expect(mapControls).not.toContain('saveSettings(');

@@ -659,17 +659,6 @@
                                 <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_resting" /><span>💤 Resting Restrictions (=&gt;9h between rests)</span></label>
                                 <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_party_bench" /><span>⛺ Benched Party</span></label>
                                 <label class="checkbox_label" title="Alpha: builds district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them. Expect sharp edges."><input type="checkbox" id="rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping" /><span>🗺️ Persistent Maps (Alpha)</span></label>
-                                <div id="rpg_map_architect_opener_components" class="flex-container flexFlowColumn gap-1" style="padding-left: 20px; display: none;">
-                                    <small style="display:block; font-weight:bold; opacity:0.65; text-transform:uppercase; font-size:0.7em; letter-spacing:0.4px;">Map Architect opener</small>
-                                    <label class="checkbox_label" title="Default. The narrator calls CreateAreaMap; SillyTavern pauses the turn until the map is ready.">
-                                        <input type="radio" name="rpg_map_architect_opener_components" value="tool" id="rpg_map_architect_opener_components_tool" />
-                                        <span>Tool call (CreateAreaMap) — requires function calling</span>
-                                    </label>
-                                    <label class="checkbox_label" title="For models or presets without function calling. The narrator emits a [CREATE_AREA_MAP] block and stops; Map Architect runs, then narration continues.">
-                                        <input type="radio" name="rpg_map_architect_opener_components" value="text" id="rpg_map_architect_opener_components_text" />
-                                        <span>Text command — no function calling</span>
-                                    </label>
-                                </div>
                                 <div style="display:flex;align-items:center;gap:4px;">
                                 <label class="checkbox_label" style="flex:1;" title="Injects CYOA choice instructions (and active pacing tags) into the user-message context every turn, just above the RNG queue — not into Main system prompt. Prior CYOA/pacing copies are stripped first."><input type="checkbox" id="rpg_sysprompt_mod_cyoa_mode" /><span>🧭 CYOA Mode (action choices every turn)</span></label>
                                 <button id="rpg_cyoa_settings_btn" class="menu_button interactable" style="padding:1px 7px;font-size:11px;flex-shrink:0;" title="CYOA Settings"><i class="fa-solid fa-gear"></i></button>
@@ -1314,18 +1303,7 @@
                                     <div style="font-size: 0.8em; opacity: 0.72; line-height: 1.4;">
                                         When the narrator first enters an unmapped site, Map Architect first generates and locks its room/district topology, then runs a separate content-placement pass against those exact area IDs. Nothing is stored until both passes validate.
                                     </div>
-                                    <small style="display:block; font-weight:bold; opacity:0.65; text-transform:uppercase; font-size:0.7em; letter-spacing:0.4px;">Opener</small>
-                                    <label class="checkbox_label" title="Default. The narrator calls CreateAreaMap; SillyTavern pauses the turn until the map is ready.">
-                                        <input type="radio" name="rpg_map_architect_opener" value="tool" id="rpg_map_architect_opener_tool" />
-                                        <span>Tool call (CreateAreaMap) — requires function calling</span>
-                                    </label>
-                                    <label class="checkbox_label" title="For models or presets without function calling. The narrator emits a [CREATE_AREA_MAP] block and stops; Map Architect runs, then narration continues.">
-                                        <input type="radio" name="rpg_map_architect_opener" value="text" id="rpg_map_architect_opener_text" />
-                                        <span>Text command — no function calling</span>
-                                    </label>
-                                    <div style="font-size: 0.78em; opacity: 0.65; line-height: 1.35; margin: 0 0 8px;">
-                                        Text command: the GM must output only a <code>[CREATE_AREA_MAP]...[/CREATE_AREA_MAP]</code> block and stop. Map Architect then runs and the narrator continues from the entrance. Does not replace the tool path — pick one opener.
-                                    </div>
+                                    <p>New maps use the server-owned CreateAreaMap tool. Choose a Narrator model and preset with function calling enabled.</p>
                                     <div class="flex-container gap-1" style="align-items:end; flex-wrap:wrap;">
                                         <label style="flex:1; min-width:140px;">Story Lookback
                                             <input id="rpg_map_architect_lookback" type="text" inputmode="numeric" pattern="[0-9]*" min="0" max="100" class="text_pole" title="Recent chat messages supplied to Map Architect as established context." />

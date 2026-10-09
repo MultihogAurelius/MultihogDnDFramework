@@ -22,8 +22,6 @@ import {
 } from './src/app/runtime-bridge.js';
 import { renderMemoAsCards } from './renderer.js';
 import { moveDisplayGroupInOrder, normalizeDisplayGroups } from './src/features/display-groups.js';
-import { applyMapArchitectOpenerToUi, syncMapArchitectOpenerNestedVisibility } from './map-architect-opener.js';
-import { LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
 
 const CUSTOM_MODULE_FIELDS = [
     'customFields', 'modulePageSizes', 'blockOrder', 'displayGroups', 'categoryRenderOptions',
@@ -1223,8 +1221,6 @@ export async function syncSettingsAndUI(updateFn, fields = []) {
                 : (fresh.syspromptModules?.[key] ?? true);
         }
     }
-    applyMapArchitectOpenerToUi(fresh.mapArchitectOpener);
-    syncMapArchitectOpenerNestedVisibility(fresh.syspromptModules?.[LOCATION_MAPPING_SECTION_TAG] ?? true);
 
     const relBarsCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_npc_rel_bars'));
     if (relBarsCb) relBarsCb.checked = !!fresh.npcRelationshipBars;

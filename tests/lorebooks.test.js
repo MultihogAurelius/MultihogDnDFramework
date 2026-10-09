@@ -76,6 +76,36 @@ describe('SQLite lorebook repository', () => {
         expect(repository.replaceBook('One', { entries: {} }, { expectedRevision: 1 }).revision).toBe(2);
     });
 
+    test('catalog roles follow explicit entry metadata through rename, move and direct SQL edits', () => {
+        const book = repository.replaceBook('Ordinary_Skeleton', { entries: {
+            0: { comment: 'Canon', content: 'Body not returned in catalog.', extensions: { rpgCategory: 'WORLD' } },
+            1: { comment: 'Hidden seed', content: 'Secret seed.', extensions: { rpgCategory: 'LOC', rpgSkeleton: true } },
+            2: { comment: 'Report', content: 'History.', extensions: { rpgCategory: 'WORLD', rpgWorldProgression: {} } },
+            3: { comment: 'Malformed role', content: 'Ordinary lore.', extensions: { rpgCategory: 'WORLD', rpgSkeleton: 'true', rpgWorldProgression: [] } },
+        } }, { scopeId: 'roles' });
+        const ids = Object.values(book.data.entries).map(stableId);
+        const roles = () => repository.catalog({ scopeId: 'roles' }).map(row =>
+            ({ id: row.id, isSkeleton: row.isSkeleton, isWorldReport: row.isWorldReport }));
+        const expected = [
+            { id: ids[0], isSkeleton: false, isWorldReport: false },
+            { id: ids[1], isSkeleton: true, isWorldReport: false },
+            { id: ids[2], isSkeleton: false, isWorldReport: true },
+            { id: ids[3], isSkeleton: false, isWorldReport: false },
+        ];
+        expect(roles()).toEqual(expect.arrayContaining(expected));
+        repository.database.prepare('UPDATE lorebooks SET name = ? WHERE name = ?').run('Renamed mixed canon', 'Ordinary_Skeleton');
+        expect(roles()).toEqual(expect.arrayContaining(expected));
+        repository.moveEntry({ id: ids[1], targetBook: 'Moved premises', scopeId: 'roles' });
+        expect(roles()).toEqual(expect.arrayContaining(expected));
+        repository.database.prepare(`UPDATE entries SET extra_json = json_set(extra_json, '$.extensions.rpgSkeleton', json('true'))
+            WHERE public_id = ?`).run(ids[2]);
+        expect(roles()).toContainEqual({ id: ids[2], isSkeleton: true, isWorldReport: false });
+        for (const row of repository.catalog({ scopeId: 'roles' })) {
+            expect(row).not.toHaveProperty('content');
+            expect(row).not.toHaveProperty('extensions');
+        }
+    });
+
     test('moves without changing identity and copies with a new identity', () => {
         const source = repository.replaceBook('Source', {
             entries: { 0: { uid: 0, key: ['Gate'], keysecondary: [], comment: 'Gate', content: 'Stone.', extensions: { rpgCategory: 'LOC' } } },

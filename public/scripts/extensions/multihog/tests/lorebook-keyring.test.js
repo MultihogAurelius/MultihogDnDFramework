@@ -4,7 +4,6 @@ import {
     buildKeyringText,
     grepLoreInBooks,
     isConcatenatedNameDump,
-    resolveBooksToScan,
 } from '../src/state/lorebook-keyring.js';
 
 const books = {
@@ -20,12 +19,21 @@ const books = {
     },
     Campaign_Skeleton: {
         entries: {
-            1: { comment: 'Hidden seed', key: ['seed'], content: 'Should never appear.' },
+            1: { comment: 'Hidden seed', key: ['seed'], content: 'Should never appear.', extensions: { rpgSkeleton: true } },
         },
     },
 };
 
 describe('lorebook keyring', () => {
+    it('filters entry roles, not mutable book names, in catalogs and body search', () => {
+        const mixed = { Renamed: books.Campaign_Skeleton, Ordinary_Skeleton: books.Campaign_NPCs };
+        expect(buildKeyringText(mixed)).toContain('NPC:104 | Odran');
+        expect(buildKeyringText(mixed)).not.toContain('Hidden seed');
+        expect(grepLoreInBooks(mixed, 'chaplain')).toHaveLength(1);
+        expect(grepLoreInBooks(mixed, 'seed')).toEqual([]);
+        expect(buildKeyringText([{ id: 'LOC:8', category: 'LOC', label: 'Seed', isSkeleton: true, book: 'Renamed' },
+            { id: 'NPC:9', category: 'NPC', label: 'Canon', book: 'Misleading_Skeleton' }])).toBe('[NPC]\nNPC:9 | Canon |');
+    });
     it('lists every inactive compact ID and skips active plus skeleton books', () => {
         const text = buildKeyringText(books, ['NPC:104']);
         expect(text).toContain('[LOC]');
@@ -53,29 +61,6 @@ describe('lorebook keyring', () => {
     });
 });
 
-describe('resolveBooksToScan', () => {
-    it('unions campaignBooks with in-memory registry names for the prefix', () => {
-        const scanned = resolveBooksToScan(
-            ['Camp_Locations'],
-            ['Camp_Locations', 'Camp_NPCs', 'OtherChat_NPCs'],
-            'Camp',
-        );
-        expect(scanned).toEqual(expect.arrayContaining(['Camp_Locations', 'Camp_NPCs']));
-        expect(scanned).not.toContain('OtherChat_NPCs');
-    });
-
-    it('drops skeleton books and names that do not belong to the prefix', () => {
-        const scanned = resolveBooksToScan(
-            ['Camp_Skeleton', 'Camp_NPCs'],
-            ['Unrelated', 'Camp_Events'],
-            'Camp',
-            ['Camp_NPCs'],
-        );
-        expect(scanned).toEqual(expect.arrayContaining(['Camp_NPCs', 'Camp_Events']));
-        expect(scanned).not.toContain('Camp_Skeleton');
-        expect(scanned).not.toContain('Unrelated');
-    });
-});
 
 describe('Lorebook Agent existence catalog wiring', () => {
     it('has no competing browser Agent loop or name-based write parser', () => {

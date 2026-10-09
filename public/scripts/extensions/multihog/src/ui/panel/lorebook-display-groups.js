@@ -1,3 +1,5 @@
+import { isSkeletonEntry } from '../../state/lore-entry-role.js';
+
 const STOCK_CATEGORIES = new Map([
     ['npc', 'NPCs'], ['npcs', 'NPCs'],
     ['location', 'Locations'], ['locations', 'Locations'],
@@ -18,7 +20,7 @@ export function groupLorebookManifest(manifest, options = {}) {
     const groups = new Map();
     const prefix = String(options.prefix || '').trim();
     for (const item of manifest || []) {
-        if (!item?.book || item.book.endsWith('_Skeleton')) continue;
+        if (!item?.book || isSkeletonEntry(item)) continue;
         const category = stockLorebookCategory(item.book);
         const key = category ? `stock:${category}` : `book:${item.book}`;
         const displayName = category || (prefix && item.book.startsWith(`${prefix}_`)

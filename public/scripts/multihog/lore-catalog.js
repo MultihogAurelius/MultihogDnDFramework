@@ -3,6 +3,7 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { MULTIHOG_COMPONENTS } from './schema-registry.js';
 import { getDungeonMapAttachment } from '../extensions/multihog/dungeon-reality.js';
+import { isSkeletonEntry } from '../extensions/multihog/src/state/lore-entry-role.js';
 
 /** Read acknowledged ownership. Names and pending editor values are not scope selectors. */
 export function readCampaignLoreContext() {
@@ -14,11 +15,10 @@ export function readCampaignLoreContext() {
         signal: getChatViewSignal() };
 }
 
-/** Manifest inspection is read-only, including pinned-entry display. */
-export async function readCampaignLoreManifest({ getContext = readCampaignLoreContext,
+function campaignLoreReader({ getContext = readCampaignLoreContext,
     request = fetch, headers = getRequestHeaders } = {}) {
     const context = getContext();
-    if (!context) return [];
+    if (!context) return null;
     const assertCurrent = () => {
         const current = getContext();
         if (context.signal?.aborted || current?.chatId !== context.chatId || current?.scopeId !== context.scopeId) {
@@ -32,7 +32,24 @@ export async function readCampaignLoreManifest({ getContext = readCampaignLoreCo
         assertCurrent();
         return result;
     };
-    const catalog = await post('/api/worldinfo/catalog', { scopeId: context.scopeId, includeScopeState: true });
+    return { post, scopeId: context.scopeId };
+}
+
+/** Counts and selectors inspect labels/roles without downloading inactive bodies. */
+export async function readCampaignLoreCatalog(options = {}) {
+    const reader = campaignLoreReader(options);
+    if (!reader) return { books: [], entries: [] };
+    const catalog = await reader.post('/api/worldinfo/catalog', { scopeId: reader.scopeId });
+    if (!Array.isArray(catalog.entries) || !Array.isArray(catalog.books)) throw new Error('Incomplete lore catalog.');
+    return catalog;
+}
+
+/** Manifest inspection is read-only, including pinned-entry display. */
+export async function readCampaignLoreManifest(options = {}) {
+    const reader = campaignLoreReader(options);
+    if (!reader) return [];
+    const { post } = reader;
+    const catalog = await post('/api/worldinfo/catalog', { scopeId: reader.scopeId, includeScopeState: true });
     if (!Array.isArray(catalog.entries) || !catalog.scopeState?.value) throw new Error('Incomplete lore catalog.');
     const ids = catalog.entries.map(row => row.id);
     if (new Set(ids).size !== ids.length) throw new Error('Duplicate lore catalog IDs.');
@@ -47,7 +64,8 @@ export async function readCampaignLoreManifest({ getContext = readCampaignLoreCo
     const active = new Set([...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []), ...pinned]);
     return ids.map(id => {
         const row = rows.get(id);
-        return { id, book: row.book, uid: String(row.entry.uid),
+        return { id, book: row.book, uid: String(row.entry.uid), category: row.category,
+            isSkeleton: isSkeletonEntry(row.entry),
             label: row.entry.comment || row.entry.key?.[0] || id,
             keys: row.entry.key || [], content: row.entry.content,
             is_active: active.has(id), is_pinned: pinned.has(id),

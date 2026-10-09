@@ -33,10 +33,13 @@ describe('World Skeleton lorebook source context', () => {
         expect(result).toContain('established world canon');
     });
 
-    it('excludes skeleton books and tolerates unavailable selected books', async () => {
+    it('excludes tagged seeds in renamed mixed books and tolerates unavailable selected books', async () => {
         const loadWorldInfo = vi.fn(async name => {
             if (name === 'Missing') throw new Error('not found');
-            return { entries: { 0: { comment: 'Canon', content: 'Kept.' } } };
+            return { entries: {
+                0: { comment: 'Canon', content: 'Kept.' },
+                1: { comment: 'Unrealized premise', content: 'Hidden seed.', extensions: { rpgSkeleton: true } },
+            } };
         });
 
         const result = await buildSkeletonLorebookSourceContext(
@@ -45,8 +48,9 @@ describe('World Skeleton lorebook source context', () => {
         );
 
         expect(result).toContain('### LOREBOOK: Canon Book');
-        expect(result).not.toContain('Campaign_Skeleton');
-        expect(loadWorldInfo).toHaveBeenCalledTimes(2);
+        expect(result).toContain('Campaign_Skeleton');
+        expect(result).not.toContain('Hidden seed.');
+        expect(loadWorldInfo).toHaveBeenCalledTimes(3);
     });
 
     it('can prohibit extrapolation and ignore requested counts', async () => {

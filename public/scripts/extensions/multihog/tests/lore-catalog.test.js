@@ -6,7 +6,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: vi.fn(), getC
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
 import { getChatIdentity, getChatViewSignal } from '../../../chat-state-client.js';
 import { readStateComponent } from '../src/state/sqlite-state-store.js';
-import { readCampaignLoreContext, readCampaignLoreManifest } from '../../../multihog/lore-catalog.js';
+import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog } from '../../../multihog/lore-catalog.js';
 
 function fixture() {
     let context = { chatId: 'chat-a', scopeId: 'scope-a', signal: new AbortController().signal };
@@ -16,7 +16,7 @@ function fixture() {
         { id: 'LOC:2', book: 'Unrelated name', entry: { uid: 4, comment: 'Ward', key: [], content: 'Place' } },
     ];
     const request = vi.fn(async endpoint => ({ ok: true, json: async () => endpoint.endsWith('/catalog')
-        ? { entries: rows.map(row => ({ id: row.id })), scopeState: { revision: 8, value: state } }
+        ? { books: [...new Set(rows.map(row => row.book))], entries: rows.map(row => ({ id: row.id })), scopeState: { revision: 8, value: state } }
         : { entries: rows } }));
     return { request, state, rows, options: { getContext: () => context, request, headers: () => ({}) },
         navigate(value) { context = value; } };
@@ -55,6 +55,24 @@ describe('read-only immutable campaign lore catalog', () => {
         const f = fixture(); f.navigate(null);
         expect(await readCampaignLoreManifest(f.options)).toEqual([]);
         expect(f.request).not.toHaveBeenCalled();
+    });
+
+    it('counts role metadata without reading bodies or writing scope state', async () => {
+        const f = fixture();
+        const catalog = await readCampaignLoreCatalog(f.options);
+        expect(catalog.entries).toHaveLength(2);
+        expect(f.request).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(f.request.mock.calls[0][1].body)).toEqual({ scopeId: 'scope-a' });
+        f.navigate(null);
+        expect(await readCampaignLoreCatalog(f.options)).toEqual({ entries: [], books: [] });
+        expect(f.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('retains tagged-seed identity in mixed-book display rows', async () => {
+        const f = fixture(); f.rows[1].entry.extensions = { rpgSkeleton: true };
+        const rows = await readCampaignLoreManifest(f.options);
+        expect(rows[0].isSkeleton).toBe(false);
+        expect(rows[1].isSkeleton).toBe(true);
     });
 
     it('does not read bodies for an empty scope', async () => {

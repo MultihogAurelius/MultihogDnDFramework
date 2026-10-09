@@ -15,7 +15,7 @@ import {
 import { isLorebookAgentRuntimeActive } from './src/state/section-enabled.js';
 import { buildSkeletonLorebookSourceContext } from './src/features/world-progression/skeleton-lorebooks.js';
 import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocuments, resolveScopedActiveMap, selectScopedMapBook } from './src/state/scoped-map-context.js';
-import { isSkeletonBookName } from './src/state/lorebook-keyring.js';
+import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { getEntryReference, isCompactLorebookId, resolveLorebookEntry } from './src/state/lorebook-identifiers.js';
 import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks } from './src/state/present-now.js';
 import { applyDungeonMapTransaction, attachDungeonMapToLocationEntry, applyMappedSiteLocationCore, dungeonLabelsMatch, dungeonSiteRootsMatch, normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, mappedSiteBoilerplateCore, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument, DUNGEON_MAP_OPERATION_IDS_KEY } from './dungeon-reality.js';
@@ -54,11 +54,6 @@ export function stopRouterPass() {
 function getLivePrefix() {
     const ctx = SillyTavern.getContext();
     return getEffectiveRouterCampaignPrefix(ctx.chatId || '');
-}
-
-function isSkeletonEntryId(entryId) {
-    if (!entryId || typeof entryId !== 'string' || !entryId.includes('::')) return false;
-    return isSkeletonBookName(entryId.split('::')[0]);
 }
 
 /**
@@ -1085,9 +1080,11 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
     const chat = ctx.chat || [];
     const recentMessages = chat.filter(m => !m.is_system); // exclude system messages
 
-    const currentActive = new Set((settings.activeRouterKeys || []).filter(id => !isSkeletonEntryId(id)));
-    const currentKeyword = new Set(settings.keywordActivatedKeys || []);
-    const pinnedSet = new Set((settings.pinnedRouterKeys || []).filter(id => !isSkeletonEntryId(id)));
+    const visibleIds = new Set(scopedRows.filter(row => !isSkeletonEntry(row.entry))
+        .map(row => getEntryReference(row.book, row.entry.uid, row.entry)));
+    const currentActive = new Set((settings.activeRouterKeys || []).filter(id => visibleIds.has(id)));
+    const currentKeyword = new Set((settings.keywordActivatedKeys || []).filter(id => visibleIds.has(id)));
+    const pinnedSet = new Set((settings.pinnedRouterKeys || []).filter(id => visibleIds.has(id)));
     // Ensure pinned entries stay in the active pool for the duration of this scan
     for (const id of pinnedSet) currentActive.add(id);
     const newlyTriggered = [];
@@ -1102,7 +1099,7 @@ export async function scanAssistantOutputForKeywords(narrativeText, opts = {}) {
     for (const row of scopedRows) {
         const bookName = row.book;
         const entry = row.entry;
-        if (isSkeletonBookName(bookName)) continue;
+        if (isSkeletonEntry(entry)) continue;
         if (!bookCache.has(bookName)) bookCache.set(bookName, { entries: {}, scan_depth: 4 });
         const book = bookCache.get(bookName);
         const uid = entry.uid;

@@ -42,8 +42,9 @@ export function composeManualLorebookPlan(database, chatId, intent) {
     const scopeId = String(settings.lorebookScopeId || chatId);
     if (intent.mode === 'cleanup') {
         const rows = database.prepare(`SELECT e.public_id AS id, e.revision, e.content FROM entries e
-            JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN lorebooks b ON b.id = e.lorebook_id
-            WHERE s.scope_id = ? AND upper(e.category) != 'WORLD' AND lower(b.name) NOT LIKE '%\\_skeleton' ESCAPE '\\'
+            JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+            WHERE s.scope_id = ? AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') != 'true'
+            AND coalesce(json_type(e.extra_json, '$.extensions.rpgWorldProgression'), '') != 'object'
             ORDER BY e.id`).all(scopeId);
         return { ...intent, scopeId, candidates: selectLorebookCleanupCandidates(rows, settings, intent.entryIds),
             narrative: '', messageIds: [], messageCount: 0 };
@@ -82,8 +83,9 @@ function composeLorebookAudit(database, settings, chatId, scopeId, intent, messa
     const activeIds = [...active];
     const rows = database.prepare(`SELECT e.id, e.public_id, e.label,
         CASE WHEN e.public_id IN (${activeIds.length ? activeIds.map(() => '?').join(',') : 'NULL'}) THEN e.content ELSE '' END AS content
-        FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN lorebooks b ON b.id = e.lorebook_id
-        WHERE s.scope_id = ? AND lower(b.name) NOT LIKE '%\\_skeleton' ESCAPE '\\' ORDER BY e.id`).all(...activeIds, scopeId);
+        FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+        WHERE s.scope_id = ? AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') != 'true'
+        ORDER BY e.id`).all(...activeIds, scopeId);
     const keys = database.prepare('SELECT value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
     const catalogContext = rows.map(row => active.has(row.public_id) ? `${row.public_id} ${row.label}\n${lorebookVisibleContent(row.content)}`
         : `${row.public_id} | ${row.label} | ${keys.all(row.id).map(key => key.value).join('; ')}`).join('\n');

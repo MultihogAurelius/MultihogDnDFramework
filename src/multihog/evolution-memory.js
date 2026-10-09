@@ -5,19 +5,15 @@ import {
 } from '../../public/scripts/extensions/multihog/map-evolution-lib.js';
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/map-evolution-compress-prompt.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
-import { normalizeWorldReportMetadata, selectPendingWorldReportsForLocation, WORLD_REPORT_METADATA_KEY }
+import { normalizeWorldReportMetadata, selectPendingWorldReportsForLocation }
     from '../../public/scripts/extensions/multihog/world-progression-lib.js';
 import { MultihogStateError } from './errors.js';
+import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 
 export function scopedEvolutionReports(lore, scopeId) {
-    const reports = [];
-    for (const name of lore.listScopeBooks(scopeId)) {
-        for (const [uid, entry] of Object.entries(lore.getBook(name)?.entries || {})) {
-            if (!entry.extensions?.[WORLD_REPORT_METADATA_KEY]) continue;
-            reports.push({ ...normalizeWorldReportMetadata(entry, name, uid), content: String(entry.content || '') });
-        }
-    }
-    return reports;
+    const ids = lore.catalog({ scopeId }).filter(isWorldReportEntry).map(row => row.id);
+    return lore.readEntries(ids).map(row => ({ ...normalizeWorldReportMetadata(row.entry, row.book, row.entry.uid),
+        content: String(row.entry.content || '') }));
 }
 
 export function pendingEvolutionReports(reports, settings, site) {

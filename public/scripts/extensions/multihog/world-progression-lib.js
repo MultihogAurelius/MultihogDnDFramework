@@ -7,28 +7,12 @@
  */
 import { normalizeDungeonLabel, stripDungeonMapSection } from './dungeon-reality.js';
 import { parseInWorldTime } from './memo-processor.js';
+import { isSkeletonEntry, isWorldReportEntry } from './src/state/lore-entry-role.js';
 
 export const WORLD_REPORT_METADATA_KEY = 'rpgWorldProgression';
 
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
-}
-
-function bookCategory(bookName, prefix = '') {
-    let clean = String(bookName || '');
-    if (prefix && clean.toLowerCase().startsWith(`${String(prefix).toLowerCase()}_`)) {
-        clean = clean.slice(String(prefix).length + 1);
-    }
-    return clean.toUpperCase();
-}
-
-function isWorldBookName(bookName) {
-    const lower = String(bookName || '').toLowerCase();
-    return lower === 'world' || lower.endsWith('_world');
-}
-
-function isSkeletonBookName(bookName) {
-    return String(bookName || '').toLowerCase().endsWith('_skeleton');
 }
 
 function entryLabel(entry) {
@@ -40,39 +24,6 @@ function entryKeys(entry) {
         ...(Array.isArray(entry?.key) ? entry.key : []),
         ...(Array.isArray(entry?.keysecondary) ? entry.keysecondary : []),
     ].map(value => String(value || '').trim()).filter(Boolean);
-}
-
-function isLocationRecord(bookName, entry, prefix) {
-    if (isSkeletonBookName(bookName)) return entry?.extensions?.rpgCategory === 'LOC';
-    const category = bookCategory(bookName, prefix);
-    const lower = String(bookName || '').toLowerCase();
-    return category === 'LOC'
-        || category === 'LOCATION'
-        || category === 'LOCATIONS'
-        || category === 'PLACE'
-        || category === 'PLACES'
-        || lower.includes('location')
-        || lower.includes('place');
-}
-
-function isNpcRecord(bookName, entry, prefix) {
-    if (isSkeletonBookName(bookName)) return false;
-    const category = bookCategory(bookName, prefix);
-    return category === 'NPC' || category === 'NPCS' || String(bookName || '').toLowerCase().includes('npc');
-}
-
-function isGlobalContextRecord(bookName, entry, prefix) {
-    if (isNpcRecord(bookName, entry, prefix)) return false;
-    if (isSkeletonBookName(bookName)) {
-        return ['FAC', 'EVENT'].includes(String(entry?.extensions?.rpgCategory || '').toUpperCase());
-    }
-    const category = bookCategory(bookName, prefix);
-    const lower = String(bookName || '').toLowerCase();
-    return ['FAC', 'FACTION', 'FACTIONS', 'EVENT', 'EVENTS'].includes(category)
-        || lower.includes('faction')
-        || lower.includes('guild')
-        || lower.includes('event')
-        || lower.includes('conflict');
 }
 
 /** Root of a readable Location hierarchy such as "Morrowfen :: Docks". */
@@ -110,7 +61,6 @@ function renderRecord(record) {
  * @returns {{ dossiers: Array<{name:string, aliases:string[], text:string, hasNarrativeLore:boolean}>, globalContext:string }}
  */
 export function buildWorldProgressionLocationDossiers(archiveBooks, {
-    prefix = '',
     exclusionList = '',
 } = {}) {
     const excludedTerms = String(exclusionList || '')
@@ -121,12 +71,14 @@ export function buildWorldProgressionLocationDossiers(archiveBooks, {
     const contextualRecords = [];
 
     for (const [bookName, book] of Object.entries(archiveBooks || {})) {
-        if (isWorldBookName(bookName) || !book?.entries) continue;
-        const skeleton = isSkeletonBookName(bookName);
+        if (!book?.entries) continue;
         for (const [uid, entry] of Object.entries(book.entries)) {
+            if (isWorldReportEntry(entry)) continue;
+            const skeleton = isSkeletonEntry(entry);
+            const category = String(entry?.extensions?.rpgCategory || '').toUpperCase();
             // Legacy named-individual seeds belong to the retired entity-level
             // skeleton design. Preserve them on disk, but never expose them to WP.
-            if (skeleton && String(entry?.extensions?.rpgCategory || '').toUpperCase() === 'NPC') continue;
+            if (skeleton && category === 'NPC') continue;
             const label = entryLabel(entry);
             const content = stripDungeonMapSection(String(entry?.content || '')).trim();
             if (!label || !content) continue;
@@ -138,10 +90,10 @@ export function buildWorldProgressionLocationDossiers(archiveBooks, {
                 keys,
                 content,
                 skeleton,
-                npc: isNpcRecord(bookName, entry, prefix),
-                global: isGlobalContextRecord(bookName, entry, prefix),
+                npc: !skeleton && category === 'NPC',
+                global: ['FAC', 'EVENT'].includes(category),
             };
-            if (isLocationRecord(bookName, entry, prefix)) locationRecords.push(record);
+            if (category === 'LOC') locationRecords.push(record);
             else contextualRecords.push(record);
         }
     }

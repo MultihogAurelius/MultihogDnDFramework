@@ -8,6 +8,7 @@ import { selectWorldProgressionLocations, stampLocationAdvancement } from '../..
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
+import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 
 export const WORLD_PROGRESSION_JOB_KINDS = Object.freeze(['world-progression', 'world-progression-recheck']);
 export const WORLD_PROGRESSION_LEASE_MS = 3 * 60 * 1000;
@@ -99,7 +100,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         randomize: settings.worldProgressionLocationRandomize !== false,
     });
     const locations = selected.map(row => row.name);
-    const worldRows = catalog.filter(row => String(row.category).toUpperCase() === 'WORLD');
+    const worldRows = catalog.filter(isWorldReportEntry);
     const historical = lore.readEntries(worldRows.map(row => row.id))
         .slice(-(Number(settings.worldProgressionHistoryLookback) || worldRows.length || 1))
         .map(row => `### ${row.entry.comment || row.id}\n${row.entry.content || ''}`).join('\n\n');
@@ -121,7 +122,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
             error.status || 502, redactSecrets(error.details, secrets));
     }
     if (!report.trim()) throw new MultihogStateError('World Progression returned no report.', 'WORLD_PROGRESSION_EMPTY', 502);
-    const existingBook = catalog.find(row => String(row.category).toUpperCase() === 'WORLD')?.book;
+    const existingBook = worldRows[0]?.book;
     const book = existingBook || `${settings.routerCampaignPrefix || 'Campaign'}_World`;
     const scope = lore.getScopeState(scopeId);
     const keep = Math.max(1, Number(settings.worldProgressionKeepActive) || 1);

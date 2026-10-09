@@ -1,6 +1,8 @@
+import { isSkeletonEntry } from '../../state/lore-entry-role.js';
+
 /**
  * Builds a prompt section from user-selected lorebooks for World Skeleton generation.
- * Skeleton books are deliberately excluded so generated seed data cannot recursively
+ * Skeleton entries are deliberately excluded so generated seed data cannot recursively
  * become source canon for a new skeleton.
  *
  * @param {string[]} bookNames
@@ -11,7 +13,7 @@
 export async function buildSkeletonLorebookSourceContext(bookNames, loadWorldInfo, options = {}) {
     const names = [...new Set((bookNames || [])
         .map(name => String(name || '').trim())
-        .filter(name => name && !name.toLowerCase().endsWith('_skeleton')))]
+        .filter(Boolean))]
         .sort((a, b) => a.localeCompare(b));
 
     const books = [];
@@ -28,6 +30,7 @@ export async function buildSkeletonLorebookSourceContext(bookNames, loadWorldInf
         const entries = Object.entries(book.entries || {})
             .sort(([uidA], [uidB]) => Number(uidA) - Number(uidB))
             .map(([uid, entry]) => {
+                if (isSkeletonEntry(entry)) return '';
                 const content = String(entry?.content || '').trim();
                 if (!content) return '';
                 const firstKey = Array.isArray(entry?.key) ? entry.key.find(Boolean) : '';

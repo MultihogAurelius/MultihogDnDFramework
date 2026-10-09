@@ -6,7 +6,7 @@ import {
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
 import { shouldProcessRegexRelationshipUpdates } from '../../public/scripts/extensions/multihog/src/state/relationship-prompts.js';
 import { buildRelationshipEffects, extractNarratorRelationshipCommands } from './relationship-effects.js';
-import { isSkeletonBookName } from '../../public/scripts/extensions/multihog/src/state/lorebook-keyring.js';
+import { isSkeletonEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 
 export const DETERMINISTIC_POST_TURN_KINDS = Object.freeze([
     'map-and-relationships',
@@ -106,7 +106,7 @@ function executeKeywordActivation({ lore, chats, run }) {
     const catalog = lore.catalog({ scopeId }) || [];
     const matched = [];
     for (const entry of catalog) {
-        if (isSkeletonBookName(entry.book)) continue;
+        if (isSkeletonEntry(entry)) continue;
         if ((entry.keys || []).some(key => keywordHits(haystack, key))) matched.push(entry.id);
     }
     if (!matched.length) return { output: { matched: [], scopeId } };

@@ -27,6 +27,8 @@ import { appStateClient } from '../../app-state-client.js';
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { captureWorldHistoryPurge } from '../../multihog/world-history-actions.js';
+import { readCampaignLoreCatalog } from '../../multihog/lore-catalog.js';
+import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
@@ -687,20 +689,7 @@ function sleepMs(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function fetchAssociatedLorebookCatalog(scopeId = getSettings().lorebookScopeId || runtimeState.currentChatId) {
-    if (!scopeId) return { books: [], entries: [] };
-    const response = await fetch('/api/worldinfo/catalog', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ scopeId }),
-    });
-    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
-    const payload = await response.json();
-    return {
-        books: Array.isArray(payload?.books) ? payload.books : [],
-        entries: Array.isArray(payload?.entries) ? payload.entries : [],
-    };
-}
+const fetchAssociatedLorebookCatalog = () => readCampaignLoreCatalog();
 
 /**
  * Centralized save helper that handles both global settings and
@@ -7916,14 +7905,16 @@ RULES:
             $wpSkeletonLorebookList.empty();
             let worldNames = [];
             try {
-                worldNames = (await fetchAssociatedLorebookCatalog()).books;
+                const catalog = await readCampaignLoreCatalog();
+                worldNames = catalog.entries.filter(entry => !isSkeletonEntry(entry)).map(entry => entry.book);
             } catch (error) {
+                if (error.code === 'CAMPAIGN_CHANGED') return;
                 console.warn('[RPG Tracker] Failed to refresh World Skeleton source lorebooks:', error);
             }
 
             if (!Array.isArray(worldNames)) worldNames = [];
             const sourceBooks = [...new Set(worldNames)]
-                .filter(name => name && !String(name).toLowerCase().endsWith('_skeleton'))
+                .filter(Boolean)
                 .sort((a, b) => String(a).localeCompare(String(b)));
             if (!sourceBooks.length) {
                 $wpSkeletonLorebookList.append($('<i>').css('opacity', '0.6').text('No lorebooks found.'));
@@ -7950,31 +7941,21 @@ RULES:
             }
         }
 
-        /** Refreshes the skeleton entry count label from the _Skeleton lorebook. */
+        /** Inspect tagged seeds in this immutable scope, without loading any bodies. */
         async function updateSkeletonStatus() {
-            const prefix = getEffectiveRouterCampaignPrefix(runtimeState.currentChatId || '');
-            const skeletonBookName = prefix ? `${prefix}_Skeleton` : 'World_Skeleton';
             try {
-                const response = await fetch('/api/worldinfo/get', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ name: skeletonBookName }),
-                });
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                const book = await response.json();
-                const entries = book?.entries ? Object.values(book.entries) : [];
-                // Legacy NPC seeds remain on disk but are intentionally inert
-                // and absent from the macro-skeleton status.
-                const locCount = entries.filter(e => e.extensions?.rpgCategory === 'LOC').length;
-                const facCount = entries.filter(e => e.extensions?.rpgCategory === 'FAC').length;
-                const conflictCount = entries.filter(e => e.extensions?.rpgCategory === 'EVENT').length;
+                const catalog = await readCampaignLoreCatalog();
+                const entries = catalog.entries.filter(isSkeletonEntry);
+                const locCount = entries.filter(entry => entry.category === 'LOC').length;
+                const facCount = entries.filter(entry => entry.category === 'FAC').length;
+                const conflictCount = entries.filter(entry => entry.category === 'EVENT').length;
                 const count = locCount + facCount + conflictCount;
-
                 $wpSkeletonStatus.text(count > 0
-                    ? `${count} macro skeleton entries in "${skeletonBookName}" (LOC: ${locCount}, FAC: ${facCount}, CONFLICT: ${conflictCount})`
+                    ? `${count} macro skeleton entries in this campaign (LOC: ${locCount}, FAC: ${facCount}, CONFLICT: ${conflictCount})`
                     : 'No skeleton generated.');
-            } catch (_) {
-                $wpSkeletonStatus.text('No skeleton generated.');
+            } catch (error) {
+                if (error.code === 'CAMPAIGN_CHANGED') return;
+                $wpSkeletonStatus.text('Skeleton status unavailable.');
             }
         }
 

@@ -589,7 +589,9 @@ export class LorebookRepository {
         const bookIds = this.#resolveBookIds(scopeId, names);
         if (!bookIds.length) return [];
         const placeholders = bookIds.map(() => '?').join(',');
-        const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.label, e.lorebook_id, b.name AS book
+        const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.label, e.lorebook_id, b.name AS book,
+            json_type(e.extra_json, '$.extensions.rpgSkeleton') = 'true' AS is_skeleton,
+            json_type(e.extra_json, '$.extensions.rpgWorldProgression') = 'object' AS is_world_report
             FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
             WHERE e.lorebook_id IN (${placeholders}) ORDER BY e.category, e.id`).all(...bookIds);
         const keywordStatement = this.database.prepare(`SELECT kind, ordinal, value FROM entry_keywords
@@ -599,6 +601,8 @@ export class LorebookRepository {
             category: row.category,
             label: row.label,
             book: row.book,
+            isSkeleton: Boolean(row.is_skeleton),
+            isWorldReport: !row.is_skeleton && Boolean(row.is_world_report),
             keys: keywordStatement.all(row.id).filter(item => Number(item.kind) === 0).map(item => item.value),
         }));
     }

@@ -7,6 +7,7 @@ import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex } from '../../p
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
+import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { prepareLorebookRewrite, validateLorebookAppend, validateLorebookConsolidation, validateLorebookRecord } from './lorebook-mutation-policy.js';
 import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
 import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
@@ -338,7 +339,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued lore scope is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
     const catalog = visibleLorebookCatalog(lore.catalog({ scopeId }));
     const cleanup = manual?.mode === 'cleanup' ? manual : scheduledCleanup ? {
-        candidates: selectLorebookCleanupCandidates(lore.readEntries(catalog.filter(row => String(row.category).toUpperCase() !== 'WORLD')
+        candidates: selectLorebookCleanupCandidates(lore.readEntries(catalog.filter(row => !isWorldReportEntry(row))
             .map(row => row.id)).map(row => ({ id: row.id, revision: row.revision, content: row.entry.content })), settings),
     } : null;
     if (cleanup) {

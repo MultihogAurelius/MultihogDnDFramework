@@ -1,37 +1,5 @@
-import { bookBelongsToCampaignPrefix } from './lorebook-history.js';
+import { isSkeletonEntry } from './lore-entry-role.js';
 import { getEntryReference } from './lorebook-identifiers.js';
-
-/** World Skeleton lorebooks are hidden from Lorebook Agent tools and the keyring. */
-export function isSkeletonBookName(bookName) {
-    return String(bookName || '').toLowerCase().endsWith('_skeleton');
-}
-
-/**
- * Books the keyword / Present-Now scanners should open.
- * `campaignBooks` is the fast ownership list, but it can lag behind a newly
- * created NPCs book until the next Lorebook Agent pass. Union it with
- * in-memory prefix-scoped names so a book that already exists in ST's
- * registry is not skipped.
- *
- * @param {string[]} knownBooks campaignBooks for the active chat
- * @param {string[]} registryNames in-memory (or probed) world-info names
- * @param {string} prefix campaign prefix
- * @param {string[]} [extraNames] e.g. books mentioned in routerLog
- * @returns {string[]}
- */
-export function resolveBooksToScan(knownBooks, registryNames, prefix, extraNames = []) {
-    const books = new Set();
-    const consider = (name) => {
-        if (!name) return;
-        if (!bookBelongsToCampaignPrefix(name, prefix)) return;
-        if (isSkeletonBookName(name)) return;
-        books.add(name);
-    };
-    for (const n of knownBooks || []) consider(n);
-    for (const n of registryNames || []) consider(n);
-    for (const n of extraNames || []) consider(n);
-    return [...books];
-}
 
 /**
  * True when the query is a dumped list of names rather than one keyword/phrase.
@@ -69,12 +37,13 @@ export function buildKeyringText(source, activeKeys = []) {
     };
     if (Array.isArray(source)) {
         for (const row of source) {
-            if (!isSkeletonBookName(row.book)) add(row.category, row.id, row.label, row.keys);
+            if (!isSkeletonEntry(row)) add(row.category, row.id, row.label, row.keys);
         }
     } else {
         for (const [bookName, bookData] of Object.entries(source || {})) {
-            if (isSkeletonBookName(bookName) || !bookData?.entries) continue;
+            if (!bookData?.entries) continue;
             for (const [uid, entry] of Object.entries(bookData.entries)) {
+                if (isSkeletonEntry(entry)) continue;
                 const id = getEntryReference(bookName, uid, entry);
                 add(id.split(':')[0], id, entry.comment || entry.key?.[0], entry.key || []);
             }
@@ -98,8 +67,8 @@ export function grepLoreInBooks(allBooks, query) {
     if (!q) return [];
     const hits = [];
     for (const [name, book] of Object.entries(allBooks || {})) {
-        if (isSkeletonBookName(name)) continue;
         for (const [uid, entry] of Object.entries(book.entries || {})) {
+            if (isSkeletonEntry(entry)) continue;
             const keys = Array.isArray(entry.key) ? entry.key.join(' ') : '';
             const haystack = `${entry.content || ''} ${entry.comment || ''} ${keys}`.toLowerCase();
             if (haystack.includes(q)) {

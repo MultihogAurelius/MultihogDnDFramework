@@ -144,10 +144,25 @@ describe('durable manual Lorebook Agent foundation', () => {
     test('cleanup never guesses foreign or protected world targets', () => {
         expect(() => chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: ['NPC:99999'] })))
             .toThrow(expect.objectContaining({ code: 'LORE_SCOPE_CONFLICT' }));
-        lore.replaceBook('Seed_Skeleton', { entries: { 0: { uid: 0, content: 'Secret seed.', extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
-        const seedId = lore.catalog({ scopeId: chat.chatId }).find(row => row.book === 'Seed_Skeleton').id;
+        lore.replaceBook('Unrevealed premises', { entries: { 0: { uid: 0, content: 'Secret seed.', extensions: { rpgCategory: 'LOC', rpgSkeleton: true } } } }, { scopeId: chat.chatId });
+        const seedId = lore.catalog({ scopeId: chat.chatId }).find(row => row.book === 'Unrevealed premises').id;
         expect(() => chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: [seedId] })))
             .toThrow(expect.objectContaining({ code: 'LORE_SCOPE_CONFLICT' }));
+    });
+
+    test('cleanup protects tagged reports but accepts ordinary WORLD canon in a misleadingly named book', () => {
+        lore.replaceBook('Ordinary_Skeleton', { entries: {
+            0: { uid: 0, comment: 'Cosmology', content: 'Ordinary canon.', extensions: { rpgCategory: 'WORLD' } },
+            1: { uid: 1, comment: 'History', content: 'Report.', extensions: { rpgCategory: 'EVENT', rpgWorldProgression: {} } },
+        } }, { scopeId: chat.chatId });
+        const rows = lore.catalog({ scopeId: chat.chatId });
+        const ordinary = rows.find(row => row.label === 'Cosmology').id;
+        const report = rows.find(row => row.label === 'History').id;
+        expect(() => chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: [report] })))
+            .toThrow(expect.objectContaining({ code: 'LORE_SCOPE_CONFLICT' }));
+        const queued = chats.queueLorebookTask(request({ mode: 'cleanup', entryIds: [ordinary] }));
+        expect(state.getGenerationRun(queued.runId).promptSnapshot.manualLorebook.candidates)
+            .toEqual([{ id: ordinary, revision: expect.any(Number) }]);
     });
 
     test('cleanup failure before the atomic commit leaves lore, history and scheduler untouched', async () => {

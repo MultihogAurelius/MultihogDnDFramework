@@ -16,6 +16,7 @@ const books = {
         entries: {
             1: {
                 comment: 'Morrowfen',
+                extensions: { rpgCategory: 'LOC' },
                 key: ['morrowfen'],
                 content: `A tidal trade town governed by competing ward councils.
 [MAP]
@@ -24,11 +25,13 @@ const books = {
             },
             2: {
                 comment: 'Morrowfen :: Docks',
+                extensions: { rpgCategory: 'LOC' },
                 key: ['docks'],
                 content: 'Warehouses and fish markets line the flood-prone quay.',
             },
             3: {
                 comment: 'Glassmere',
+                extensions: { rpgCategory: 'LOC' },
                 key: ['glassmere'],
                 content: 'A lake settlement supported by reed farms.',
             },
@@ -36,32 +39,42 @@ const books = {
     },
     Campaign_NPC: {
         entries: {
-            1: { comment: 'Captain Ilyra', key: ['ilyra'], content: 'Commands the Morrowfen harbor watch from the Docks.' },
-            2: { comment: 'Remote Hermit', key: ['hermit'], content: 'Lives alone beyond the northern glaciers.' },
+            1: { comment: 'Captain Ilyra', key: ['ilyra'], content: 'Commands the Morrowfen harbor watch from the Docks.', extensions: { rpgCategory: 'NPC' } },
+            2: { comment: 'Remote Hermit', key: ['hermit'], content: 'Lives alone beyond the northern glaciers.', extensions: { rpgCategory: 'NPC' } },
         },
     },
     Campaign_FAC: {
         entries: {
-            1: { comment: 'Salt Compact', key: ['salt compact'], content: 'Controls Morrowfen shipping contracts.' },
-            2: { comment: 'Sun Court', key: ['sun court'], content: 'A regional power contesting trade routes.' },
+            1: { comment: 'Salt Compact', key: ['salt compact'], content: 'Controls Morrowfen shipping contracts.', extensions: { rpgCategory: 'FAC' } },
+            2: { comment: 'Sun Court', key: ['sun court'], content: 'A regional power contesting trade routes.', extensions: { rpgCategory: 'FAC' } },
         },
     },
     Campaign_Skeleton: {
         entries: {
-            1: { comment: 'Morrowfen', content: 'An obsolete Day 0 seed.', extensions: { rpgCategory: 'LOC' } },
-            2: { comment: 'Old Barrow', content: 'An isolated burial hill.', extensions: { rpgCategory: 'LOC' } },
-            3: { comment: 'Captain Ilyra', content: 'An obsolete NPC seed in Morrowfen.', extensions: { rpgCategory: 'NPC' } },
-            4: { comment: 'Unrealized Envoy', content: 'A legacy named seed assigned to Morrowfen.', extensions: { rpgCategory: 'NPC' } },
+            1: { comment: 'Morrowfen', content: 'An obsolete Day 0 seed.', extensions: { rpgCategory: 'LOC', rpgSkeleton: true } },
+            2: { comment: 'Old Barrow', content: 'An isolated burial hill.', extensions: { rpgCategory: 'LOC', rpgSkeleton: true } },
+            3: { comment: 'Captain Ilyra', content: 'An obsolete NPC seed in Morrowfen.', extensions: { rpgCategory: 'NPC', rpgSkeleton: true } },
+            4: { comment: 'Unrealized Envoy', content: 'A legacy named seed assigned to Morrowfen.', extensions: { rpgCategory: 'NPC', rpgSkeleton: true } },
         },
     },
     Campaign_World: {
         entries: {
-            1: { comment: 'Day 1', content: 'Historical report.' },
+            1: { comment: 'Day 1', content: 'Historical report.', extensions: { rpgWorldProgression: {} } },
         },
     },
 };
 
 describe('location-centric World Progression', () => {
+    it('keeps roles and categories after books are renamed or mixed', () => {
+        const entries = Object.values(books).flatMap(book => Object.values(book.entries));
+        const renamed = { Misleading_World: { entries: Object.fromEntries(entries.map((entry, index) => [index, entry])) } };
+        const result = buildWorldProgressionLocationDossiers(renamed);
+        expect(result.dossiers.map(row => row.name)).toEqual(['Glassmere', 'Morrowfen', 'Old Barrow']);
+        expect(result.dossiers.find(row => row.name === 'Morrowfen').text).toContain('Captain Ilyra');
+        expect(result.globalContext).toContain('Sun Court');
+        expect(JSON.stringify(result)).not.toContain('Historical report.');
+        expect(JSON.stringify(result)).not.toContain('obsolete Day 0 seed');
+    });
     it('builds complete location dossiers while stripping maps and treating entities as constraints', () => {
         const result = buildWorldProgressionLocationDossiers(books, { prefix: 'Campaign' });
         const morrowfen = result.dossiers.find(dossier => dossier.name === 'Morrowfen');

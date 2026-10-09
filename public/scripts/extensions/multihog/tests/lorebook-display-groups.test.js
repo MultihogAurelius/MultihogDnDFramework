@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { groupLorebookManifest, stockLorebookCategory } from '../src/ui/panel/lorebook-display-groups.js';
 
 describe('Lorebook Agent display groups', () => {
+    it('hides tagged seeds but retains ordinary records in misleadingly named books', () => {
+        const ordinary = { id: 'NPC:1', book: 'Ordinary_Skeleton' };
+        const groups = groupLorebookManifest([ordinary, { id: 'LOC:2', book: 'Renamed', isSkeleton: true }]);
+        expect(groups).toHaveLength(1);
+        expect(groups[0].items).toEqual([ordinary]);
+    });
     it.each([
         ['Game_Master_2026_09_03_04h13m43s820ms_NPCs', 'NPCs'],
         ['Game_Master_2026_09_03_04h13m43s820ms_Locations', 'Locations'],

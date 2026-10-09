@@ -436,8 +436,8 @@ describe('complete server-owned modeled-agent pipeline', () => {
         const archived = lore.replaceBook('Renamable places', { entries: { 0: { uid: 0, key: ['Northern ward'],
             comment: 'Old Ward', content: 'Inactive body must not be included.', extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
         const archiveId = archived.data.entries[0].extensions.multihogStableId;
-        const seed = lore.replaceBook('World_Skeleton', { entries: { 0: { uid: 0, key: ['Sera'],
-            comment: 'Hidden seed', content: 'Hidden seed body.', extensions: { rpgCategory: 'WORLD' } } } }, { scopeId: chat.chatId });
+        const seed = lore.replaceBook('Renamed hidden premises', { entries: { 0: { uid: 0, key: ['Sera'],
+            comment: 'Hidden seed', content: 'Hidden seed body.', extensions: { rpgCategory: 'WORLD', rpgSkeleton: true } } } }, { scopeId: chat.chatId });
         const seedId = seed.data.entries[0].extensions.multihogStableId;
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
             { type: 'set', path: 'routerRunEvery', value: 1 },

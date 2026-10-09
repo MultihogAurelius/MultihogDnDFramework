@@ -7,7 +7,7 @@ const catalog = [
     { id: 'NPC:1', category: 'NPC', label: 'Sera', keys: ['Captain Venn'], book: 'People' },
     { id: 'LOC:2', category: 'LOC', label: 'Old Ward', keys: ['Ward'], book: 'Places' },
     { id: 'NPC:3', category: 'NPC', label: 'Ivo', keys: ['Pilot'], book: 'People' },
-    { id: 'WORLD:4', category: 'WORLD', label: 'Hidden seed', keys: ['Secret'], book: 'World_Skeleton' },
+    { id: 'WORLD:4', category: 'WORLD', label: 'Hidden seed', keys: ['Secret'], book: 'Renamed seed archive', isSkeleton: true },
 ];
 function repository(content = {}) {
     return { readEntries: jest.fn(ids => ids.map(id => {
@@ -18,6 +18,14 @@ function repository(content = {}) {
 }
 
 describe('committed Lorebook Agent context', () => {
+    test('mixed books and misleading suffixes never hide ordinary canon or reveal seeds', () => {
+        const ordinary = { id: 'NPC:5', book: 'World_Skeleton', label: 'Real captain', category: 'NPC', keys: ['Captain'] };
+        const visible = visibleLorebookCatalog([...catalog, ordinary]);
+        expect(visible.map(row => row.id)).toContain('NPC:5');
+        expect(visible.map(row => row.id)).not.toContain('WORLD:4');
+        expect(buildKeyringText([...catalog, ordinary])).toContain('NPC:5 | Real captain | Captain');
+        expect(buildKeyringText([...catalog, ordinary])).not.toContain('Hidden seed');
+    });
     test('active, keyword and pinned IDs form one scoped pool; every inactive entry stays in the catalog', () => {
         const visible = visibleLorebookCatalog(catalog);
         const scope = { activeRouterKeys: ['NPC:1', 'NPC:1', 'NPC:999'], keywordActivatedKeys: ['NPC:1'],

@@ -1,4 +1,4 @@
-import { isSkeletonBookName } from '../../public/scripts/extensions/multihog/src/state/lorebook-keyring.js';
+import { isSkeletonEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { extractCharacterBlock } from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
 import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
@@ -6,7 +6,7 @@ import { findLatestDungeonLocation, listMappedSiteDocuments, normalizeDungeonLab
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { MultihogStateError } from './errors.js';
 
-export const visibleLorebookCatalog = catalog => catalog.filter(row => !isSkeletonBookName(row.book));
+export const visibleLorebookCatalog = catalog => catalog.filter(row => !isSkeletonEntry(row));
 
 /** All private blocks, including an interrupted trailing block, stay out of model-facing copies. */
 export function lorebookVisibleContent(content) {

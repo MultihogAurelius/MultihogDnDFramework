@@ -105,6 +105,47 @@ describe('World Progression inspected completion', () => {
         expect(active).not.toContain(oldReportId);
     });
 
+    test('groups location breadcrumbs, includes constraints and wider currents, and removes private trailing map blocks', async () => {
+        const book = lore.getBook(bookName);
+        book.entries[0].content += '\n[MAP]private report coordinates';
+        book.entries[3].content += '\n[MAP]private trailing location data';
+        book.entries[4] = { comment: 'Old Ward :: Docks', content: 'The docks border the ward.', extensions: { rpgCategory: 'LOC' } };
+        book.entries[5] = { comment: 'Captain Venn', content: 'Captain Venn lives in Old Ward.\n[MAP]private NPC data', extensions: { rpgCategory: 'NPC' } };
+        book.entries[6] = { comment: 'Trade League', content: 'The league sets regional tariffs.', extensions: { rpgCategory: 'FAC' } };
+        book.entries[7] = { comment: 'Flood season', content: 'The region enters flood season.', extensions: { rpgCategory: 'EVENT' } };
+        book.entries[8] = { comment: 'Captain Seed', content: 'An obsolete individual seed lives in Old Ward.',
+            extensions: { rpgCategory: 'NPC', rpgSkeleton: true } };
+        lore.replaceBook(bookName, book, { expectedRevision: lore.getBookRevision(bookName) });
+        await execute(provider(request => {
+            const system = request.messages[0].content;
+            const prompt = request.messages[1].content;
+            expect(system).toContain('Queued world policy');
+            expect(system).toContain('RUNTIME CONTRACT (AUTHORITATIVE)');
+            expect(system).toContain('READ-ONLY CONSTRAINTS');
+            expect(prompt).toContain('Old Ward :: Docks');
+            expect(prompt).toContain('Captain Venn lives in Old Ward');
+            expect(prompt).toContain('regional tariffs');
+            expect(prompt).toContain('flood season');
+            expect(prompt).not.toContain('private');
+            expect(prompt).not.toContain('obsolete individual seed');
+        }));
+        expect(state.getGenerationRun(queued.runId).jobs.find(row => row.id === job.id).output.selectedLocations).toEqual(['Old Ward']);
+        expect(lore.getBook(bookName).entries[5].content).toContain('[MAP]private NPC data');
+    });
+
+    test('exclusion rules apply to scoped location roots instead of book display names', async () => {
+        field('worldProgressionExclusionList', 'old ward');
+        // Queue-time configuration remains authoritative for an already queued run.
+        const snapshot = state.getGenerationRun(queued.runId).promptSnapshot;
+        snapshot.components['campaign-config'].value.worldProgressionExclusionList = 'old ward';
+        state.database.prepare('UPDATE multihog_generation_runs SET prompt_snapshot_json = ? WHERE id = ?')
+            .run(JSON.stringify(snapshot), queued.runId);
+        await execute(provider(request => {
+            expect(request.messages[1].content).toContain('(none; write Wider Currents only)');
+            expect(request.messages[1].content).not.toContain('canal-side ward');
+        }));
+    });
+
     test('four failed reports hold the turn barrier and leave timer, lore and history unchanged', async () => {
         const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
         state.database.prepare("UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0 WHERE id = ?").run(job.id);

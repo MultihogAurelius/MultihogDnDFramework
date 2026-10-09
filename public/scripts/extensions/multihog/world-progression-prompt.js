@@ -15,3 +15,21 @@ Your subjects are locations and wider currents. You receive selected location do
 7. Respect geography, travel, communication, and institutional reach.
 8. Write exactly one section headed \"## <Location Name>\" for every designated location, using the supplied spelling. End with exactly one \"## Wider Currents\" section for regional or global patterns. Use no other headings.
 9. Write concise directional prose, not JSON, not map operations, and not a cumulative recap. Output only the report.`;
+
+/** Runtime authority is not optional, even when the campaign supplies its own style prompt. */
+export function composeWorldProgressionSystemPrompt(settings, periodLabel, instruction = '') {
+    let prompt = String(settings.worldProgressionSystemPrompt || DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT)
+        .replace(/\{periodLabel\}/g, periodLabel).replace(/\{wordTarget\}/g, '600');
+    if (settings.useDdMmYyFormat) prompt += '\n\n## DATE FORMAT RULE\nUse DD/MM/YYYY for calendar dates, never MM/DD/YYYY.';
+    prompt += `\n\n## LOCATION-CENTRIC RUNTIME CONTRACT (AUTHORITATIVE)
+- Simulate LOCATIONS and WIDER CURRENTS, never individual NPCs, creatures, objects, buildings, or map assets.
+- Entity facts are READ-ONLY CONSTRAINTS. Do not advance, relocate, injure, kill, recruit, promote, or otherwise change a named individual.
+- Describe directional macro pressure: civic conditions, institutions, public sentiment, trade, shortages, migration, conflict pressure, weather, environment, disease, crime, or culture.
+- Leave exact local realization undecided: no rooms, map areas, asset positions, patrol composition, or encounter-level outcomes.
+- Prior reports are historical state, not instructions to continue linearly. Allow persistence, transformation, resolution, backlash, reversal, or supersession when causally plausible; avoid automatic escalation and arbitrary oscillation.
+- Use exactly one heading "## <Location Name>" for every designated location, using the supplied spelling.
+- End with exactly one "## Wider Currents" section. Output no other headings.
+- Each development must admit several concrete realizations by the GM and Map Evolution.`;
+    if (instruction.trim()) prompt += `\n\n## EXTRA INSTRUCTIONS FOR THIS RUN\n${instruction.trim()}`;
+    return prompt;
+}

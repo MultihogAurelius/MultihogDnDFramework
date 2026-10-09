@@ -7973,19 +7973,13 @@ RULES:
         if (settings.worldProgressionSkeletonUseLorebooks) void refreshSkeletonLorebookList();
 
         $wpGenerateAtmosphere.on('click', async function () {
-            const ctx = SillyTavern.getContext();
-            if (!ctx.chat || ctx.chat.length === 0) {
-                toastr['warning']('No chat history available. Please type some messages first.', 'World Skeleton');
-                return;
-            }
-            const lookback = parseInt(String($wpSkeletonAtmosphereLookback.val() || '')) || 30;
+            const task = captureWorldTask();
+            const lookback = Number($wpSkeletonAtmosphereLookback.val());
             $wpGenerateAtmosphere.prop('disabled', true).html('<i class="fa-solid fa-spinner fa-spin"></i> Generating…');
             try {
-                const { runAtmosphereGenerationPass } = await import('./router.js');
-                const summary = await runAtmosphereGenerationPass(lookback);
-                getSettings().worldProgressionSkeletonAtmosphereSummary = summary;
-                $wpSkeletonAtmosphere.val(summary);
-                if (!await persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'])) return;
+                const result = await task.run({ mode: 'source', lookback });
+                if (!result.success) return;
+                $wpSkeletonAtmosphere.val(result.summary);
                 toastr['success']('Skeleton Source auto-generated successfully.', 'World Skeleton');
             } catch (e) {
                 toastr['error'](`Failed to generate Skeleton Source: ${e.message}`, 'World Skeleton');

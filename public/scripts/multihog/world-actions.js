@@ -10,7 +10,7 @@ export function captureWorldTask(options = {}) {
             if (!result.success) return result;
             const job = result.jobs?.find(job => job.kind === 'world-progression');
             if (job?.status !== 'succeeded' || job.output?.ok !== true
-                || (intent.mode === 'consolidate' && job.output.mode !== 'consolidate')) return { ...result, success: false,
+                || (['consolidate', 'source'].includes(intent.mode) && job.output.mode !== intent.mode)) return { ...result, success: false,
                 message: 'World Progression has no acknowledged report.' };
             return { ...result, ...job.output };
         },

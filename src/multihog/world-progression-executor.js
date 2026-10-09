@@ -11,6 +11,7 @@ import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src
 import { lorebookVisibleContent } from './lorebook-agent-context.js';
 import { consolidatedWorldScope, prepareWorldConsolidation, rawWorldReports } from './world-consolidation.js';
 import { requestWorldText } from './world-model-request.js';
+import { executeWorldSource } from './world-source.js';
 
 export const WORLD_PROGRESSION_JOB_KINDS = Object.freeze(['world-progression', 'world-progression-recheck']);
 export const WORLD_PROGRESSION_LEASE_MS = 3 * 60 * 1000;
@@ -77,6 +78,12 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const consolidating = manual?.mode === 'consolidate';
     if (run.mode === 'manual' && !manual) throw new MultihogStateError(
         'The manual World Progression intent is missing.', 'MANUAL_WORLD_PLAN_REQUIRED', 409);
+    if (manual?.mode === 'source') {
+        const profile = generationProfileFor(run, 'world-progression');
+        resolveProviderEndpoint(profile);
+        const secrets = resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
+        return executeWorldSource({ repository, job, run, provider, profile, secrets });
+    }
     const settings = settingsFor(repository, run);
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     if (!manual && (!settings.worldProgressionEnabled || settings.routerEnabled === false)) {

@@ -36,4 +36,10 @@ describe('manual World actions', () => {
         expect(await compressed.task.run({ mode: 'consolidate', count: 7 })).toMatchObject({ success: true, count: 7, periodLabel: 'Days 1–7' });
         expect(compressed.submit).toHaveBeenCalledWith({ mode: 'consolidate', count: 7 });
     });
+    it('accepts a source only after its map-field write is acknowledged', async () => {
+        expect(await fixture().task.run({ mode: 'source', lookback: 30 })).toMatchObject({ success: false });
+        const source = fixture({ status: 'finalized', jobs: [{ kind: 'world-progression', status: 'succeeded',
+            output: { ok: true, mode: 'source', summary: 'Civic tensions.' } }] });
+        expect(await source.task.run({ mode: 'source', lookback: 30 })).toMatchObject({ success: true, summary: 'Civic tensions.' });
+    });
 });

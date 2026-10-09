@@ -14,6 +14,8 @@ describe('World Progression request transport', () => {
         expect(routerSource).not.toContain("callerId: 'world-progression-report'");
         expect(routerSource).not.toContain("callerId: 'world-progression-consolidate-inline'");
         expect(routerSource).not.toContain('runWorldProgressionConsolidationPass');
+        expect(routerSource).not.toContain('runAtmosphereGenerationPass');
+        expect(routerSource).not.toContain("callerId: 'world-skeleton-source'");
         const server = readFileSync(new URL('../../../../../src/multihog/world-progression-executor.js', import.meta.url), 'utf8');
         expect(server).toContain('requestWorldText');
         expect(server).toContain('prepareWorldConsolidation');

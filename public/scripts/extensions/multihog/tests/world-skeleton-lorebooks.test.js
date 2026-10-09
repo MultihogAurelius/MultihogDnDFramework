@@ -116,9 +116,10 @@ Generate exactly {factionCount} factions and {npcCount} NPCs.`,
     });
 
     it('keeps chat-based Skeleton Source generation free of named story entities', () => {
-        expect(routerSource).toContain('Generalize from the setting rather than copying story entities verbatim.');
-        expect(routerSource).toContain('Do NOT name or identify player characters, party members, NPCs, factions, institutions, locations, quests, or conflicts');
-        expect(routerSource).toContain('Never turn a party member or current story participant into Skeleton Source material.');
-        expect(routerSource).toContain('Output ONLY the single-paragraph Skeleton Source.');
+        const source = readFileSync(new URL('../../../../../src/multihog/world-source.js', import.meta.url), 'utf8');
+        expect(source).toContain('Generalize from the setting rather than copying story entities verbatim.');
+        expect(source).toContain('Do NOT name or identify player characters, party members, NPCs, factions, institutions, locations, quests, or conflicts');
+        expect(source).toContain('Never turn a party member or current story participant into Skeleton Source material.');
+        expect(source).toContain('Output ONLY the single-paragraph Skeleton Source.');
     });
 });

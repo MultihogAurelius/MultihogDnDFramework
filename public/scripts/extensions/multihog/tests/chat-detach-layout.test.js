@@ -21,7 +21,9 @@ describe('Adventure Companion layout', () => {
         expect(source).toContain('id="rt-chat-tutorial-mode"');
         expect(source).toContain('id="rt-chat-tutorial-info-btn"');
         expect(source).toContain('documentation Markdown file into every Adventure Companion request');
-        expect(source).toContain("const doc = _prefs.tutorialMode ? await loadDocumentation() : ''");
+        expect(source).not.toContain('loadDocumentation');
+        const context = await readFile(new URL('../../../../../src/multihog/companion-context.js', import.meta.url), 'utf8');
+        expect(context).toContain('if (preferences.tutorialMode)');
         expect(source).not.toContain(['Tutorial', 'Bot'].join(' '));
         expect(source).not.toContain("mode === 'companion'");
         expect(markup).toContain('id="rt-adventure-companion-header"');

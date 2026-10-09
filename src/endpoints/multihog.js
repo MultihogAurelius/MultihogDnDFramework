@@ -6,6 +6,7 @@ import express from 'express';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from '../multihog/errors.js';
+import { companionRunStatus } from '../multihog/companion-run.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 import { abortImageGeneration, abortUtilityGeneration, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
@@ -184,11 +185,18 @@ router.post('/utility/start', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.get('/companion/active', (request, response) => {
+    try {
+        response.set('Cache-Control', 'no-store');
+        response.json({ run: companionRunStatus(repositoryFor(request).getActiveCompanionRun(String(request.query.chatId || ''))) });
+    } catch (error) { sendError(response, error); }
+});
+
 router.get('/utility/:runId', (request, response) => {
     try {
         response.set('Cache-Control', 'no-store');
         response.set('ETag', false);
-        response.json(repositoryFor(request).getUtilityRun(String(request.params.runId || '')));
+        response.json(companionRunStatus(repositoryFor(request).getUtilityRun(String(request.params.runId || ''))));
     } catch (error) { sendError(response, error); }
 });
 

@@ -6,7 +6,7 @@ import { COMPANION_PERSONA, COMPANION_ACTION_TOOLS } from '../../public/scripts/
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { GENERATION_AGENT_KINDS } from './generation-profile-selection.js';
 import { COMPANION_CONTRACT } from './companion-run.js';
-import { isCyoaEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
+import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { cleanToolCallMessage, memoForGmContext } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { extractDungeonMapSection, findLatestDungeonLocation, formatDungeonMapForPlayer,
     locationContainsSiteRoot, normalizeDungeonLabel, parseDungeonMapDocument,
@@ -123,5 +123,8 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
     return { messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: intent.text.trim() }],
         tools: structuredClone(COMPANION_ACTION_TOOLS), policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
             resultContract: COMPANION_CONTRACT, companionRevision: components.companion.revision + 1, profiles,
+            allowedActions: { command_state_tracker: settings.enabled && !settings.paused,
+                command_lorebook_agent: isLorebookAgentRuntimeActive(settings) && !settings.paused,
+                command_map_updater: isLocationMappingEnabled(settings) && !settings.paused, act_for_user: true },
             choiceSnapshot, playerName: components.tracker.value.playerCharacter?.name || 'Player' } };
 }

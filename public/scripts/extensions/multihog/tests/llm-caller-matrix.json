@@ -1,18 +1,1 @@
-{
-  "callers": [
-    {
-      "id": "companion-agent-turn",
-      "feature": "Adventure Companion agent turn",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "runCompanionAgentLoop",
-      "callee": "sendAgentTurn",
-      "sourceMatch": "sendAgentTurn(settings, messages, COMPANION_ACTION_TOOLS, signal, { callerId: 'companion-agent-turn', scope: 'campaign' })",
-      "promptType": "companion-tool-turn",
-      "streaming": "required",
-      "structuredOutput": "none",
-      "cancellation": "AbortSignal from companion loop",
-      "connectionSettings": "adventure-companion-overlay",
-      "scope": "campaign"
-    }
-  ]
-}
+{ "callers": [] }

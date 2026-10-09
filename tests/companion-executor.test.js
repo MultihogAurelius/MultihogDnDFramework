@@ -11,6 +11,7 @@ import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js
 import { executeUtilityGeneration } from '../src/multihog/utility-generation-executor.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import { companionRunStatus } from '../src/multihog/companion-run.js';
 
 describe('durable server Companion loop', () => {
     let directories, app, chats, lore, state, chat, profile, npc;
@@ -74,10 +75,23 @@ describe('durable server Companion loop', () => {
     }
     test('read-only conversation commits user and assistant exactly once without a browser transcript save', async () => {
         const queued = queue('What do you think?');
+        expect(state.getActiveCompanionRun(chat.chatId).id).toBe(queued.runId);
+        expect(state.getActiveCompanionRun('another-chat')).toBeNull();
+        const status = companionRunStatus(state.getUtilityRun(queued.runId));
+        expect(status.messages).toBeUndefined(); expect(status.policy).toBeUndefined();
+        expect(status.profile).toBeUndefined(); expect(status.output).toBeNull();
         expect(history()).toEqual([{ role: 'user', content: 'What do you think?' }]);
         await worker(model(null)).waitForIdle();
         expect(state.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { content: 'The requested work is complete.', companionRevision: 2 } });
         expect(history()).toHaveLength(2);
+        expect(state.getActiveCompanionRun(chat.chatId)).toBeNull();
+        expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
+    });
+    test('disabled Lorebook commands produce an unavailable receipt without creating a child', async () => {
+        field('global-config', 'routerEnabled', false);
+        const queued = queue();
+        await worker(model({ name: 'command_lorebook_agent', args: { instruction: 'Record this.' } })).waitForIdle();
+        expect(state.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { actions: [{ success: false, status: 'unavailable' }] } });
         expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
     });
     test.each(['command_state_tracker', 'command_lorebook_agent'])('%s yields to a durable child and resumes with its authoritative receipt', async name => {

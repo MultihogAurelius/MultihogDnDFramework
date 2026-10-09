@@ -1192,6 +1192,14 @@ export class MultihogRepository {
         });
     }
 
+    getActiveCompanionRun(chatId) {
+        const row = this.database.prepare(`SELECT id FROM multihog_utility_runs
+            WHERE chat_id = ? AND caller_id = 'companion-turn'
+              AND status IN ('queued', 'running', 'waiting_retry', 'failed')
+            ORDER BY created_at DESC, id DESC LIMIT 1`).get(String(chatId || ''));
+        return row ? this.getUtilityRun(row.id) : null;
+    }
+
     getUtilityRun(runId) {
         const row = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?')
             .get(String(runId || ''));

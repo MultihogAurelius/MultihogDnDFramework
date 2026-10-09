@@ -81,6 +81,11 @@ export function getUtilityGeneration(runId, options = {}) {
     return requestJson(`/api/multihog/utility/${encodeURIComponent(runId)}`, options);
 }
 
+export async function getActiveCompanionGeneration(chatId, options = {}) {
+    const result = await requestJson(`/api/multihog/companion/active?chatId=${encodeURIComponent(chatId)}`, options);
+    return result.run;
+}
+
 export function abortUtilityGeneration(runId, options = {}) {
     return requestJson(`/api/multihog/utility/${encodeURIComponent(runId)}/abort`, {
         ...options,

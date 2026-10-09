@@ -149,3 +149,15 @@ export async function submitUserMessage(text, { source = 'first-party' } = {}) {
     if (!submitter) throw new Error('The chat controller is not ready.');
     return submitter({ text: value, source: String(source || 'first-party') });
 }
+
+let queuedGenerationObserver = null;
+export function registerQueuedGenerationObserver(handler) {
+    queuedGenerationObserver = handler;
+    return () => { if (queuedGenerationObserver === handler) queuedGenerationObserver = null; };
+}
+
+/** Attach the core viewer to an already committed turn; never queue a second turn. */
+export function observeQueuedGeneration(runId, chatId) {
+    if (!queuedGenerationObserver) throw new Error('The generation viewer is not ready.');
+    return queuedGenerationObserver({ runId, chatId });
+}

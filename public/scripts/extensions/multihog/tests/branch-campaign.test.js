@@ -6,7 +6,7 @@ describe('database-owned campaign branching', () => {
         const source = readFileSync(new URL('../src/features/chat/branch-campaign.js', import.meta.url), 'utf8');
         expect(source).not.toMatch(/cloneCampaignDocument|remapBookKeyed|pendingBranchSeeds|setTimeout/);
         expect(existsSync(new URL('../src/features/chat/branch-campaign-utils.js', import.meta.url))).toBe(false);
-        expect(source).toContain('await flushAdventureCompanionForChat(sourceChatId)');
+        expect(source).not.toContain('flushAdventureCompanionForChat');
         expect(source).toContain('await flushStateSaves()');
         expect(source).toContain('createBranch(context.chat.length - 1, { sourceChatId })');
     });

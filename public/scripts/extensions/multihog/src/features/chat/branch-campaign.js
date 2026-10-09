@@ -1,7 +1,6 @@
 import { createBranch } from '../../../../../bookmarks.js';
 import { saveItemizedPrompts } from '../../../../../itemized-prompts.js';
 import { runtimeState } from '../../app/runtime-state.js';
-import { flushAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { flushStateSaves } from '../../state/sqlite-state-store.js';
 /** Create a transcript branch plus an independent SQLite campaign and lore scope. */
 export async function branchCampaignChat() {
@@ -34,7 +33,6 @@ export async function branchCampaignChat() {
     if (!confirmed) return null;
 
     runtimeState.flushRawMemoChanges();
-    await flushAdventureCompanionForChat(sourceChatId);
     await flushStateSaves();
 
     let targetChatId = null;

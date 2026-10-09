@@ -302,7 +302,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController, registerArchitectTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerQueuedGenerationObserver, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController, registerArchitectTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -1982,6 +1982,13 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
 
 registerUserMessageSubmitter(async ({ text, source }) => {
     return submitThroughServerGeneration({ text, source });
+});
+
+registerQueuedGenerationObserver(async ({ chatId }) => {
+    if (getChatIdentity().state !== 'loaded' || getChatIdentity().chatId !== chatId) return;
+    // Reload acknowledged user/Companion state, then attach the normal foreground viewer.
+    // The Companion already queued the Narrator transactionally; do not submit again.
+    await reloadCurrentChat();
 });
 
 registerTrackerTaskController(createTrackerTaskController({

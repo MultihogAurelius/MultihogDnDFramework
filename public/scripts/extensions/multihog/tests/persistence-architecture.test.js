@@ -134,11 +134,12 @@ describe('SQLite-only persistence architecture', () => {
 
     it('commits companion history through the companion component', () => {
         const companion = readFileSync(new URL('../adventure-companion.js', import.meta.url), 'utf8');
-        const start = companion.indexOf('function persistCompanionSnapshot');
-        const persistence = companion.slice(start, companion.indexOf('function loadCompanionForChat'));
-        expect(persistence).toContain('persistCompanionState(chatId)');
-        expect(persistence).not.toContain('saveSettings');
-        expect(companion).toContain('persistCompanionState(chatId)');
+        expect(companion).not.toContain('persistCompanionState');
+        expect(companion).not.toContain('flushAdventureCompanionForChat');
+        expect(companion).not.toContain('sendAgentTurn');
+        expect(companion).not.toContain('buildSystemPrompt');
+        expect(companion).toContain('capture: captureCompanionRequest');
+        expect(companion).toContain("component: 'companion', expectedRevision: component.revision");
     });
 
     it('declares utility cleanup without browser macro shielding or reasoning fallback', () => {

@@ -3,20 +3,15 @@
  * One Adventure Companion, with optional Tutorial Mode documentation injection.
  * Morphs the State Tracker body into a multi-turn chat with its own LLM connection.
  */
-import { sendAgentTurn } from './llm-client.js';
-import { getSettings, persistCompanionState } from './state-manager.js';
-import { cleanToolCallMessage, memoForGmContext } from './memo-processor.js';
+import { getSettings } from './state-manager.js';
 import { runtimeState } from './src/app/runtime-state.js';
-import { sendDirectPrompt } from './src/app/runtime-bridge.js';
-import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
-import { captureUpdaterTask } from '../../multihog/updater-actions.js';
-import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
-import { formatDungeonMapForPlayer, stripDungeonMapSection } from './dungeon-reality.js';
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
-import { isLorebookTaskRunning, submitUserMessage } from '../../chat-submission-service.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { getChatIdentity } from '../../chat-state-client.js';
+import { observeQueuedGeneration } from '../../chat-submission-service.js';
+import { createCompanionSession } from '../../multihog/companion-session.js';
+import { captureCompanionRequest } from '../../multihog/companion-request.js';
+import { readStateComponent, commitGlobalValues, commitCampaignValues, refreshDatabaseCampaign } from './src/state/sqlite-state-store.js';
 
-const DOC_URL = new URL('./docs/multihogDnDdoc.md', import.meta.url).pathname;
 const MAX_TRANSCRIPT_MESSAGES = 100;
 const MAX_TRANSCRIPT_BYTES = 512 * 1024;
 
@@ -27,12 +22,8 @@ const CHAT_OPEN_KEY = 'rpg_tracker_adventure_companion_open';
 const CHAT_COLLAPSED_KEY = 'rpg_tracker_adventure_companion_collapsed';
 const COMPANION_HEADER_TITLE = 'Adventure Companion';
 
-import { COMPANION_PERSONA, COMPANION_ACTION_TOOLS, parseCompanionFallbackActions, normalizeCompanionAction,
-    companionActionArgs, formatCompanionActionReceipt, formatPlayerTurnCommentary } from '../../multihog/companion-contract.js';
-export { COMPANION_PERSONA, COMPANION_ACTION_TOOLS, parseCompanionFallbackActions, formatCompanionActionReceipt, formatPlayerTurnCommentary };
-
-const MAX_COMPANION_ACTIONS = 4;
-const MAX_COMPANION_AGENT_TURNS = 6;
+export { COMPANION_PERSONA, COMPANION_ACTION_TOOLS, parseCompanionFallbackActions,
+    formatCompanionActionReceipt, formatPlayerTurnCommentary } from '../../multihog/companion-contract.js';
 
 /**
  * @typedef {{ lookback: number, lookbackAll: boolean, history: Array<{role:'user'|'assistant', content:string}> }} ModePrefs
@@ -85,25 +76,19 @@ function mergeModePrefs(base, parsed) {
 }
 
 /** @param {ChatPrefs} prefs */
-function savePrefs(prefs, { transcript = true } = {}) {
-    const settings = getSettings();
-    settings.adventureCompanionPreferences = {
-        tutorialMode: !!prefs.tutorialMode,
-        injectLore: !!prefs.injectLore,
-        injectMemo: !!prefs.injectMemo,
-        injectMap: !!prefs.injectMap,
-        lookback: prefs.companion.lookback,
-        lookbackAll: prefs.companion.lookbackAll,
+function savePrefs(prefs) {
+    const preferences = {
+        tutorialMode: !!prefs.tutorialMode, injectLore: !!prefs.injectLore,
+        injectMemo: !!prefs.injectMemo, injectMap: !!prefs.injectMap,
+        lookback: prefs.companion.lookback, lookbackAll: !!prefs.companion.lookbackAll,
     };
-    const write = Promise.all([
-        saveGlobalFields(['adventureCompanionPreferences']),
-        transcript ? persistCompanionSnapshot(prefs.companion) : undefined,
-    ]);
-    // DOM event callers need a visible error, while navigation callers still
-    // receive the rejected promise and cannot continue after a failed flush.
+    const global = readStateComponent('global-config', { fields: [] });
+    const write = commitGlobalValues({ adventureCompanionPreferences: preferences }, { expectedRevision: global.revision });
     void write.then(() => syncCompanionSettingsDrawerUi(prefs), error => {
+        loadCompanionForChat(resolveActiveChatId());
+        syncChromeFromPrefs();
         console.error('[CHAT] SQLite save failed', error);
-        toastr.error('Companion changes were not saved. Reload before continuing.', 'CHAT');
+        toastr.error('Companion preferences were not saved.', 'CHAT');
     });
     return write;
 }
@@ -112,10 +97,8 @@ function savePrefs(prefs, { transcript = true } = {}) {
  * @returns {string|null}
  */
 function resolveActiveChatId() {
-    return runtimeState.currentChatId
-        || SillyTavern.getContext()?.chatId
-        || SillyTavern.getContext()?.getCurrentChatId?.()
-        || null;
+    const identity = getChatIdentity();
+    return identity.state === 'loaded' ? identity.chatId : null;
 }
 
 /**
@@ -169,68 +152,23 @@ export function applyAdventureCompanionSnapshot(snap, opts = {}) {
     } else if (opts.resetIfMissing) {
         _prefs.companion = companionWithPreservedLookback([]);
     }
-    getSettings().adventureCompanion = snapshotCompanion(_prefs.companion);
     if (_chatOpen) {
         syncChromeFromPrefs();
         renderTranscript();
     }
 }
 
-/**
- * @param {ModePrefs} companion
- */
-function persistCompanionSnapshot(companion) {
-    const chatId = resolveActiveChatId();
-    if (!chatId) return;
-    const snap = snapshotCompanion(companion);
-    const s = getSettings();
-    s.adventureCompanion = snap;
-    return persistCompanionState(chatId);
-}
-
-/**
- * Load Adventure Companion state from the already-active SQLite campaign.
- * @param {string|null|undefined} chatId
- */
+/** Read acknowledged transcript and global preferences. No navigation flush exists. */
 function loadCompanionForChat(chatId) {
-    if (!chatId) {
-        _prefs.companion = companionWithPreservedLookback([]);
-        return;
-    }
-    const s = getSettings();
-    const preferences = s.adventureCompanionPreferences;
-    if (preferences && typeof preferences === 'object') {
-        _prefs.tutorialMode = !!preferences.tutorialMode;
-        _prefs.injectLore = !!preferences.injectLore;
-        _prefs.injectMemo = !!preferences.injectMemo;
-        _prefs.injectMap = !!preferences.injectMap;
-        _prefs.companion.lookback = Math.max(0, Math.min(100, Number(preferences.lookback) || 0));
-        _prefs.companion.lookbackAll = !!preferences.lookbackAll;
-    }
-    const fromLink = s.adventureCompanion;
-    if (fromLink && typeof fromLink === 'object') {
-        const merged = mergeModePrefs(defaultCompanionPrefs(), fromLink);
-        _prefs.companion = companionWithPreservedLookback(merged.history);
-        return;
-    }
-    // An unseen chat must always begin clean. At this point `_prefs.companion`
-    // still holds the departing chat's live session, so using it as a "legacy"
-    // seed here would copy that conversation into every newly visited ChatID.
-    // Lookback prefs are global and preserved; history always starts empty.
-    _prefs.companion = companionWithPreservedLookback([]);
-}
-
-/**
- * Flush the in-memory Adventure Companion session under an explicit chat id.
- * Must run before the live companion is swapped on chat switch (currentChatId may already have flipped).
- * @param {string|null|undefined} chatId
- */
-export function flushAdventureCompanionForChat(chatId) {
-    if (!chatId) return;
-    const snap = snapshotCompanion(_prefs.companion);
-    const s = getSettings();
-    s.adventureCompanion = snap;
-    return persistCompanionState(chatId);
+    const preferences = readStateComponent('global-config', { fields: ['adventureCompanionPreferences'] }).value.adventureCompanionPreferences || {};
+    Object.assign(_prefs, {
+        tutorialMode: !!preferences.tutorialMode, injectLore: !!preferences.injectLore,
+        injectMemo: !!preferences.injectMemo, injectMap: !!preferences.injectMap,
+    });
+    _prefs.companion.lookback = Math.max(0, Math.min(100, Number(preferences.lookback ?? 5) || 0));
+    _prefs.companion.lookbackAll = !!preferences.lookbackAll;
+    const transcript = chatId ? readStateComponent('companion', { chatId, fields: ['adventureCompanion'] }).value.adventureCompanion : null;
+    _prefs.companion = companionWithPreservedLookback(transcript?.history || []);
 }
 
 /**
@@ -238,10 +176,13 @@ export function flushAdventureCompanionForChat(chatId) {
  * @param {string|null|undefined} chatId
  */
 export function loadAdventureCompanionForChat(chatId) {
+    companionSession?.detach();
+    setBusy(false);
     loadCompanionForChat(chatId || null);
     if (_chatOpen) {
         syncChromeFromPrefs();
         renderTranscript();
+        void session().open();
     }
 }
 
@@ -252,16 +193,10 @@ try {
     loadCompanionForChat(resolveActiveChatId());
 } catch (_) { /* boot may not have settings yet */ }
 
-/** @type {string|null} */
-let _docCache = null;
-/** @type {Promise<string>|null} */
-let _docPromise = null;
 
 /** Panel morph open (CHAT view showing) */
 let _chatOpen = false;
 let _busy = false;
-/** @type {AbortController|null} */
-let _abort = null;
 /** @type {HTMLElement|null} */
 let _panel = null;
 /** @type {HTMLElement|null} */
@@ -271,24 +206,6 @@ let _destroyChatDraggable = null;
 let _chatResizeBound = false;
 let _mobileForcedDetach = false;
 
-/**
- * Maps Adventure Companion connection preferences onto the request shape used
- * by llm-client without mutating the shared State Tracker settings.
- *
- * @param {Record<string, any>} [baseSettings]
- * @returns {Record<string, any>}
- */
-export function getAdventureCompanionRequestSettings(baseSettings = getSettings()) {
-    const settings = baseSettings || {};
-    return {
-        ...settings,
-        connectionSource: settings.adventureCompanionConnectionSource || 'default',
-        connectionProfileId: settings.adventureCompanionConnectionProfileId || '',
-        completionPresetId: settings.adventureCompanionCompletionPresetId || '',
-
-        maxTokens: Number(settings.adventureCompanionMaxTokens) || 0,
-    };
-}
 
 /** @returns {{tutorialMode:boolean, injectLore:boolean, injectMemo:boolean, injectMap:boolean, lookback:number, lookbackAll:boolean}} */
 export function getAdventureCompanionPreferences() {
@@ -319,10 +236,9 @@ export function updateAdventureCompanionPreferences(patch = {}) {
         if (!Number.isFinite(lookback) || lookback < 0) lookback = 0;
         _prefs.companion.lookback = Math.min(100, lookback);
     }
-    const write = savePrefs(_prefs, { transcript: false });
+    const write = savePrefs(_prefs);
     void write.then(() => {
         syncChromeFromPrefs();
-        if (_prefs.tutorialMode) void loadDocumentation();
     }, () => {});
     return write;
 }
@@ -479,523 +395,6 @@ function formatBotHtml(text) {
     return formatBotHtmlFallback(text);
 }
 
-async function loadDocumentation() {
-    if (_docCache != null) return _docCache;
-    if (_docPromise) return _docPromise;
-    _docPromise = (async () => {
-        try {
-            const res = await fetch(DOC_URL, { cache: 'no-cache' });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            _docCache = await res.text();
-        } catch (err) {
-            console.warn('[CHAT] Failed to load docs:', err);
-            _docCache = '(Documentation file could not be loaded. Answer from general Multihog knowledge and admit uncertainty.)';
-        }
-        return _docCache;
-    })();
-    return _docPromise;
-}
-
-/**
- * @param {boolean} lookbackAll
- * @param {number} n
- * @returns {string}
- */
-function buildNarrativeContext(lookbackAll, n) {
-    const chat = SillyTavern.getContext()?.chat;
-    if (!Array.isArray(chat) || chat.length === 0) return '';
-
-    let recent;
-    if (lookbackAll) {
-        recent = chat;
-    } else {
-        if (!(n > 0)) return '';
-        recent = chat.slice(-n);
-    }
-
-    const lines = recent
-        .map((m) => {
-            const name = m.is_user ? 'Player' : (m.name || 'Narrator');
-            const content = cleanToolCallMessage(m.mes || m.content || '');
-            if (content === null) return null;
-            const text = String(content).trim();
-            if (!text) return null;
-            return `${name}: ${text}`;
-        })
-        .filter(Boolean);
-
-    if (!lines.length) return '';
-    const scope = lookbackAll
-        ? `All ${lines.length} messages`
-        : `Last ${lines.length} of ${recent.length} requested messages`;
-    return `## NARRATIVE HISTORY (${scope})\n${lines.join('\n\n')}`;
-}
-
-/**
- * @returns {string}
- */
-function buildMemoContext() {
-    const memo = getSettings()?.currentMemo || '';
-    const cleaned = memoForGmContext(memo).trim();
-    if (!cleaned) return '';
-    return `## STATE MEMO (State Tracker)\n${cleaned}`;
-}
-
-/**
- * Active Lorebook Agent entries (and related active keys).
- * @returns {Promise<string>}
- */
-async function buildLoreContext() {
-    const settings = getSettings();
-    const ids = [...new Set([
-        ...(settings.activeRouterKeys || []),
-        ...(settings.keywordActivatedKeys || []),
-        ...(settings.activeWorldKeys || []),
-    ])];
-    if (!ids.length) return '';
-
-    const { readLorebookEntryMap } = await import('./src/state/lorebook-api.js');
-    const rows = await readLorebookEntryMap(ids);
-    const blocks = [];
-    for (const id of ids) {
-        const entry = rows.get(id)?.entry;
-        if (!entry?.content) continue;
-        const title = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').trim() || id;
-        const visible = stripDungeonMapSection(String(entry.content).trim());
-        if (!visible) continue;
-        blocks.push(`### ${title}\n${visible}`);
-    }
-    if (!blocks.length) return '';
-    return `## ACTIVE LORE (Lorebook Agent)\n${blocks.join('\n\n')}`;
-}
-
-/**
- * Player-facing current site map (same knowledge fog as Visuals/Map).
- * @returns {Promise<string>}
- */
-async function buildMapContext() {
-    try {
-        const { loadActiveDungeonMapContext } = await import('./router.js');
-        const loaded = await loadActiveDungeonMapContext();
-        const document = loaded?.context?.document;
-        if (!document) {
-            return '## ACTIVE SITE MAP\nThe party is not inside a mapped site right now.';
-        }
-        const currentLocation = loaded.currentLocation || loaded.context.currentLocation || '';
-        const body = formatDungeonMapForPlayer(document, currentLocation);
-        return `## ACTIVE SITE MAP (player-facing, same knowledge as Visuals/Map with Reveal all off)
-Use this to discuss exploration and possible actions. You only know visited interiors and discovered names. Unexplored neighbors are unknown — do not invent hidden rooms, traps, or occupants.
-
-${body}`;
-    } catch (err) {
-        console.warn('[CHAT] Failed to load active map:', err);
-        return '## ACTIVE SITE MAP\nThe active map could not be loaded.';
-    }
-}
-
-/**
- * Returns the currently actionable CYOA choices from the latest main-chat
- * message that contains bound choice buttons.
- *
- * @param {ParentNode} [root=document]
- * @returns {Array<{index:number, text:string, button:HTMLButtonElement}>}
- */
-export function getCurrentCyoaChoices(root = document) {
-    const blocks = Array.from(root.querySelectorAll('#chat .mes_text')).reverse();
-    for (const block of blocks) {
-        const buttons = Array.from(block.querySelectorAll('button[data-cyoa-bound="true"]'))
-            .filter((button) => button instanceof HTMLButtonElement
-                && !button.disabled
-                && String(button.dataset.cyoaRaw || button.textContent || '').trim());
-        if (!buttons.length) continue;
-        return buttons.map((button, index) => ({
-            index: index + 1,
-            text: String(button.dataset.cyoaRaw || button.textContent || '').trim(),
-            button,
-        }));
-    }
-    return [];
-}
-
-/**
- * @returns {string}
- */
-function buildActForUserContext() {
-    const settings = getSettings();
-    const cyoaActive = isCyoaEnabled(settings);
-    if (!cyoaActive) {
-        return `## ACT FOR USER MODE
-CYOA is inactive. If the player clearly asks you to take their turn, call act_for_user with action_text containing the concise player message to submit. Include brief, organic commentary reacting to your move without repeating it or inventing the outcome.`;
-    }
-
-    const choices = getCurrentCyoaChoices();
-    if (!choices.length) {
-        return `## ACT FOR USER MODE
-CYOA is active, but there are no current actionable CYOA buttons. If the player clearly asks you to take their turn, use action_text to submit a concise player message through the normal chat input. Include brief, organic commentary reacting to your move without repeating it or inventing the outcome.`;
-    }
-
-    return `## ACT FOR USER MODE
-CYOA is active. If the player clearly asks you to take their turn, you may either select one CURRENT AVAILABLE CYOA CHOICE with its one-based choice_index or submit a concise free-form player message with action_text. Use action_text when the player asks you to type an action rather than choose a listed option. Include brief, organic commentary reacting to your move without repeating it or inventing the outcome.
-
-### CURRENT AVAILABLE CYOA CHOICES
-${choices.map((choice) => `${choice.index}. ${choice.text}`).join('\n')}`;
-}
-
-/**
- * @param {object} opts
- * @param {string} [opts.doc]
- * @param {string} [opts.narrative]
- * @param {string} [opts.memo]
- * @param {string} [opts.lore]
- * @param {string} [opts.map]
- * @param {string} [opts.playerAction]
- */
-function buildSystemPrompt({ doc = '', narrative = '', memo = '', lore = '', map = '', playerAction = '' } = {}) {
-    let prompt = COMPANION_PERSONA;
-
-    if (doc) {
-        prompt += `\n\n--- DOCUMENTATION ---\n${doc}\n--- END DOCUMENTATION ---`;
-    }
-    if (narrative) {
-        prompt += `\n\n--- CURRENT STORY CONTEXT ---\n${narrative}\n--- END STORY CONTEXT ---`;
-    }
-    if (memo) {
-        prompt += `\n\n--- STATE TRACKER ---\n${memo}\n--- END STATE TRACKER ---`;
-    }
-    if (lore) {
-        prompt += `\n\n--- LOREBOOK ---\n${lore}\n--- END LOREBOOK ---`;
-    }
-    if (map) {
-        prompt += `\n\n--- ACTIVE SITE MAP ---\n${map}\n--- END ACTIVE SITE MAP ---`;
-    }
-    if (playerAction) {
-        prompt += `\n\n--- PLAYER ACTION CAPABILITY ---\n${playerAction}\n--- END PLAYER ACTION CAPABILITY ---`;
-    }
-    return prompt;
-}
-
-/**
- * Parses the text action format used when the active connection cannot return
- * native tool calls. The action tags are removed from the player-visible text.
- *
- * @param {string} text
- * @returns {{ actions: Array<any>, visibleText:string }}
- */
-
-/** @param {any} result */
-function summarizeMapUpdaterCompanionResult(result) {
-    const skipped = result?.skipped;
-    if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') {
-        return { success: false, status: 'unavailable', message: 'Persistent Maps is off.' };
-    }
-    if (skipped === 'no_active_map') {
-        return { success: false, status: 'unavailable', message: 'No active dungeon or settlement map.' };
-    }
-    if (skipped === 'no_such_map') {
-        return { success: false, status: 'unavailable', message: 'That mapped site could not be loaded.' };
-    }
-    if (skipped === 'disabled') {
-        return { success: false, status: 'disabled', message: 'Map Updater is disabled.' };
-    }
-    if (skipped === 'busy') {
-        return { success: false, status: 'busy', message: 'Another agent is already running.' };
-    }
-    if (skipped === 'stopped') {
-        return { success: true, status: 'stopped', message: 'Stopped.' };
-    }
-    if (result?.ok && result?.noop) {
-        return { success: true, status: 'noop', message: 'Nothing durable changed on the map.' };
-    }
-    if (result?.ok) {
-        return { success: true, status: 'completed', message: 'Map occupancy update applied.' };
-    }
-    return { success: false, status: 'failed', message: 'Could not apply a valid map occupancy update.' };
-}
-
-/**
- * @param {any} action
- * @returns {Promise<{action:string, success:boolean, status:string, message:string, terminal?:boolean}>}
- */
-async function executeCompanionAction(action, lorebookTask, updaterTask) {
-    if (!lorebookTask.isCurrent()) return { action: 'Companion command', success: false, status: 'detached',
-        message: 'The chat view changed; no command was sent to the new campaign.' };
-    try {
-        if (action.name === 'act_for_user') {
-            const settings = getSettings();
-            const cyoaActive = isCyoaEnabled(settings);
-            const actionText = String(action.action_text || '').trim();
-            // A free-form player message deliberately remains available in
-            // CYOA mode. When present, it takes precedence over a choice.
-            if (cyoaActive && !actionText) {
-                const choices = getCurrentCyoaChoices();
-                if (!choices.length) {
-                    return {
-                        action: 'Player Turn',
-                        success: false,
-                        status: 'unavailable',
-                        message: 'CYOA is active, but no current choice buttons are available.',
-                    };
-                }
-                const choiceIndex = Number(action.choice_index);
-                if (!Number.isInteger(choiceIndex) || choiceIndex < 1 || choiceIndex > choices.length) {
-                    return {
-                        action: 'Player Turn',
-                        success: false,
-                        status: 'invalid_choice',
-                        message: `Choose a CYOA choice_index from 1 to ${choices.length}.`,
-                    };
-                }
-                const selected = choices[choiceIndex - 1];
-                await submitUserMessage(selected.text, { source: 'multihog:companion-cyoa' });
-                return {
-                    action: 'Player Turn',
-                    success: true,
-                    status: 'submitted',
-                    message: `Submitted CYOA choice: ${selected.text}`,
-                    terminal: true,
-                };
-            }
-
-            if (!actionText) {
-                return {
-                    action: 'Player Turn',
-                    success: false,
-                    status: 'missing_action',
-                    message: cyoaActive
-                        ? 'Provide action_text or a valid CYOA choice_index for the player turn.'
-                        : 'Provide action_text for the player turn.',
-                };
-            }
-            await submitUserMessage(actionText, { source: 'multihog:companion' });
-            return {
-                action: 'Player Turn',
-                success: true,
-                status: 'submitted',
-                message: `Submitted player action: ${actionText}`,
-                terminal: true,
-            };
-        }
-
-        if (action.name === 'command_state_tracker') {
-            const result = await sendDirectPrompt(action.instruction);
-            if (result && typeof result === 'object') {
-                return {
-                    action: 'State Tracker',
-                    success: !!result.success,
-                    status: String(result.status || (result.success ? 'completed' : 'failed')),
-                    message: String(result.message || (result.success ? 'State Tracker command completed.' : 'State Tracker command failed.')),
-                };
-            }
-            return {
-                action: 'State Tracker',
-                success: false,
-                status: 'failed',
-                message: 'State Tracker did not report a result.',
-            };
-        }
-
-        if (action.name === 'command_map_updater') {
-            const settings = getSettings();
-            if (!isLocationMappingEnabled(settings)) {
-                return {
-                    action: 'Map Updater',
-                    success: false,
-                    status: 'unavailable',
-                    message: 'Persistent Maps is off.',
-                };
-            }
-            if (settings.mapUpdaterEnabled === false) {
-                return {
-                    action: 'Map Updater',
-                    success: false,
-                    status: 'disabled',
-                    message: 'Map Updater is disabled.',
-                };
-            }
-            if (typeof runtimeState.isLoreOrMapAgentBusyRef === 'function' && runtimeState.isLoreOrMapAgentBusyRef()) {
-                return {
-                    action: 'Map Updater',
-                    success: false,
-                    status: 'busy',
-                    message: 'Another agent is already running.',
-                };
-            }
-            const lookback = settings.mapUpdaterDirectLookback ?? settings.routerLookback ?? 10;
-            const result = await updaterTask.run({ lookback: Math.min(100, lookback), instruction: action.instruction });
-            if (!updaterTask.isCurrent() || result.detached) return { action: 'Map Updater', success: false, status: 'detached',
-                message: 'The chat view changed; this command cannot refresh another campaign.' };
-            const summary = summarizeMapUpdaterCompanionResult(result);
-            return {
-                action: 'Map Updater',
-                ...summary,
-            };
-        }
-
-        const settings = getSettings();
-        if (!isLorebookAgentRuntimeActive(settings)) {
-            return {
-                action: 'Lorebook Agent',
-                success: false,
-                status: 'disabled',
-                message: 'Lorebook Agent is disabled.',
-            };
-        }
-        if (isLorebookTaskRunning()) {
-            return {
-                action: 'Lorebook Agent',
-                success: false,
-                status: 'busy',
-                message: 'Lorebook Agent is already running.',
-            };
-        }
-        const completed = await lorebookTask.run({ mode: 'direct', instruction: action.instruction });
-        return completed.success
-            ? {
-                action: 'Lorebook Agent',
-                success: true,
-                status: 'completed',
-                message: 'Lorebook Agent command completed.',
-            }
-            : {
-                action: 'Lorebook Agent',
-                success: false,
-                status: completed.status,
-                message: completed.message || 'Lorebook Agent command did not complete.',
-            };
-    } catch (err) {
-        const actionLabel = action.name === 'command_state_tracker'
-            ? 'State Tracker'
-            : action.name === 'command_map_updater'
-                ? 'Map Updater'
-            : action.name === 'act_for_user'
-                ? 'Player Turn'
-                : 'Lorebook Agent';
-        return {
-            action: actionLabel,
-            success: false,
-            status: 'failed',
-            message: err?.message || 'The command failed.',
-        };
-    }
-}
-
-/**
- * Produces an authoritative local receipt when a post-action conversational
- * summary cannot be generated.
- *
- * @param {Array<{action:string, success:boolean, status:string, message:string, terminal?:boolean}>} results
- * @param {{ summaryFailed?: boolean }} [options]
- * @returns {string}
- */
-
-/**
- * Player actions are already visible in SillyTavern's main chat. Return the
- * Companion's table-side reaction instead of echoing a mechanical receipt.
- *
- * @param {any} action
- * @param {string} modelText
- * @param {Array<{action:string, success:boolean, status:string, message:string, terminal?:boolean}>} completedActions
- */
-
-/**
- * Runs a Companion response, executing explicitly requested State Tracker or
- * Lorebook Agent commands and returning only the final player-facing reply.
- *
- * @param {Array<any>} messages
- * @param {AbortSignal} signal
- * @returns {Promise<string>}
- */
-export async function runCompanionAgentLoop(messages, signal) {
-    const lorebookTask = captureLorebookTask({ notifyError: () => {} });
-    const updaterTask = captureUpdaterTask({ notifyError: () => {} });
-    const settings = getAdventureCompanionRequestSettings(getSettings());
-    let actionCount = 0;
-    const completedActions = [];
-
-    for (let turn = 0; turn < MAX_COMPANION_AGENT_TURNS; turn++) {
-        let result;
-        try {
-            result = await sendAgentTurn(settings, messages, COMPANION_ACTION_TOOLS, signal, { callerId: 'companion-agent-turn', scope: 'campaign' });
-        } catch (err) {
-            // A command may already have succeeded before the follow-up summary
-            // request fails. Never discard that authoritative local result or
-            // let sendMessage misreport the whole operation as a failure.
-            if (completedActions.length > 0 && err?.name !== 'AbortError') {
-                console.warn('[CHAT] Companion follow-up summary failed after action completion:', err);
-                return formatCompanionActionReceipt(completedActions, { summaryFailed: true });
-            }
-            throw err;
-        }
-        if (!lorebookTask.isCurrent()) return 'The chat view changed; no command was sent to the new campaign.';
-        const nativeAction = result?.toolCall
-            ? normalizeCompanionAction(result.toolCall.name, result.toolCall.args)
-            : null;
-        const fallback = nativeAction
-            ? { actions: [], visibleText: String(result?.content || '').trim() }
-            : parseCompanionFallbackActions(result?.content || '');
-        const requestedActions = nativeAction ? [nativeAction] : fallback.actions;
-
-        if (!requestedActions.length) {
-            return fallback.visibleText || String(result?.content || '').trim() || '(No response from the model.)';
-        }
-
-        if (actionCount + requestedActions.length > MAX_COMPANION_ACTIONS) {
-            return 'I stopped before running more commands because this request exceeded the Companion action limit. Please split it into smaller requests.';
-        }
-
-        if (nativeAction) {
-            const toolCallId = result.toolCall.id || `companion_action_${turn}`;
-            messages.push({
-                role: 'assistant',
-                content: result.content || null,
-                tool_calls: [{
-                    id: toolCallId,
-                    type: 'function',
-                    function: {
-                        name: nativeAction.name,
-                        arguments: JSON.stringify(companionActionArgs(nativeAction)),
-                    },
-                }],
-            });
-            const actionResult = await executeCompanionAction(nativeAction, lorebookTask, updaterTask);
-            actionCount++;
-            completedActions.push(actionResult);
-            if (actionResult.success && actionResult.terminal) {
-                return formatPlayerTurnCommentary(nativeAction, result.content, completedActions);
-            }
-            messages.push({
-                role: 'tool',
-                tool_call_id: toolCallId,
-                content: JSON.stringify(actionResult),
-            });
-            continue;
-        }
-
-        messages.push({ role: 'assistant', content: result.content || '' });
-        const batchResults = [];
-        for (const action of requestedActions) {
-            const actionResult = await executeCompanionAction(action, lorebookTask, updaterTask);
-            actionCount++;
-            completedActions.push(actionResult);
-            batchResults.push(actionResult);
-            if (actionResult.success && actionResult.terminal) {
-                return formatPlayerTurnCommentary(action, fallback.visibleText, completedActions);
-            }
-        }
-        // Connection Manager profiles may reject a system message inserted
-        // after an assistant turn. A user-role observation preserves a valid
-        // alternating conversation shape across profile backends.
-        messages.push({
-            role: 'user',
-            content: `[EXTENSION ACTION RESULTS — authoritative; already executed; do not repeat]\n${JSON.stringify(batchResults, null, 2)}\nIf all clearly intended work is complete, give the player a concise, accurate summary without emitting more action tags.`,
-        });
-    }
-
-    if (!completedActions.length) {
-        return 'I could not complete that request.';
-    }
-    return formatCompanionActionReceipt(completedActions);
-}
 
 /** @returns {boolean} whether the CHAT panel morph is open */
 export function isAdventureCompanionOpen() {
@@ -1206,6 +605,7 @@ function shouldAutoFocusChatInput() {
 function setBusy(busy) {
     _busy = busy;
     const root = chatUiRoot();
+    if (!root) return;
     const send = root?.querySelector('#rt-tutorial-send');
     const input = root?.querySelector('#rt-tutorial-input');
     if (send instanceof HTMLButtonElement) {
@@ -1529,10 +929,7 @@ export function closeAdventureCompanion() {
         if (_detachedChatPanel) reattachAdventureCompanion({ refresh: false, force: true });
         return;
     }
-    if (_abort) {
-        try { _abort.abort(); } catch (_) { /* ignore */ }
-        _abort = null;
-    }
+    companionSession?.detach();
     setBusy(false);
     if (_detachedChatPanel) reattachAdventureCompanion({ refresh: false, force: true });
     _chatOpen = false;
@@ -1574,7 +971,7 @@ export function showAdventureCompanion() {
     else applyMorph(true);
     syncChromeFromPrefs();
     renderTranscript();
-    if (_prefs.tutorialMode) void loadDocumentation();
+    void session().open();
     const input = chatUiRoot()?.querySelector('#rt-tutorial-input');
     if (input instanceof HTMLTextAreaElement && shouldAutoFocusChatInput()) {
         setTimeout(() => input.focus(), 50);
@@ -1614,90 +1011,72 @@ function readLookbackFromUi() {
         lookbackInp.value = String(n);
         mp.lookback = n;
     }
-    const write = savePrefs(_prefs, { transcript: false });
+    const write = savePrefs(_prefs);
     void write.then(() => syncLookbackUi(), () => {});
     return write;
 }
 
+let companionSession = null;
+function session() {
+    companionSession ||= createCompanionSession({
+        capture: captureCompanionRequest,
+        options: () => ({ headers: SillyTavern.getContext().getRequestHeaders() }),
+        refresh: async chatId => {
+            await refreshDatabaseCampaign(chatId, { force: true });
+            if (resolveActiveChatId() !== chatId) return;
+            loadCompanionForChat(chatId);
+            renderTranscript();
+        },
+        adoptGeneration: observeQueuedGeneration,
+        view: { onStatus(run, error) {
+            const pending = run && !['succeeded', 'cancelled'].includes(run.status);
+            setBusy(!!pending || !!error);
+            const box = getMessageEl();
+            if (!box) return;
+            box.querySelector('#rt-companion-run-status')?.remove();
+            if (!pending && !error) return;
+            const status = document.createElement('div');
+            status.id = 'rt-companion-run-status';
+            status.textContent = error?.message || (run.status === 'failed' ? run.error?.message || 'Companion work failed.' : 'Companion is working…');
+            const actions = error ? ['reconnect'] : run.status === 'failed' ? ['retry', 'cancel'] : ['cancel'];
+            for (const action of actions) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = { retry: 'Retry', cancel: 'Cancel', reconnect: 'Reconnect' }[action];
+                button.addEventListener('click', () => { void session().act(action); });
+                status.appendChild(button);
+            }
+            box.appendChild(status);
+        } },
+    });
+    return companionSession;
+}
+
 async function sendMessage() {
     if (!_panel || _busy) return;
-    const root = chatUiRoot();
-    const input = /** @type {HTMLTextAreaElement|null} */ (root?.querySelector('#rt-tutorial-input'));
+    const input = chatUiRoot()?.querySelector('#rt-tutorial-input');
     const text = (input?.value || '').trim();
     if (!text) return;
-
-    if (input) input.value = '';
-    const mp = activeModePrefs();
-    mp.history.push({ role: 'user', content: text });
-    renderTranscript();
-
-    const box = getMessageEl();
-    if (box) {
-        const pending = document.createElement('div');
-        pending.className = 'rt-tutorial-msg rt-tutorial-msg-bot rt-tutorial-pending';
-        pending.id = 'rt-tutorial-pending';
-        pending.innerHTML = `<div class="rt-tutorial-msg-label">${escapeHtml(botLabel())}</div><div class="rt-tutorial-msg-body">Thinking…</div>`;
-        box.appendChild(pending);
-        box.scrollTop = box.scrollHeight;
-    }
-
     setBusy(true);
-    _abort = new AbortController();
-
     try {
-        // Do not contact the model before the user transcript is acknowledged.
-        await savePrefs(_prefs);
-        await readLookbackFromUi();
-        const loreChk = /** @type {HTMLInputElement|null} */ (root?.querySelector('#rt-chat-inject-lore'));
-        const memoChk = /** @type {HTMLInputElement|null} */ (root?.querySelector('#rt-chat-inject-memo'));
-        const mapChk = /** @type {HTMLInputElement|null} */ (root?.querySelector('#rt-chat-inject-map'));
-        _prefs.injectLore = !!loreChk?.checked;
-        _prefs.injectMemo = !!memoChk?.checked;
-        _prefs.injectMap = !!mapChk?.checked;
-        await savePrefs(_prefs);
-
-        const narrative = (mp.lookbackAll || mp.lookback > 0)
-            ? buildNarrativeContext(mp.lookbackAll, mp.lookback)
-            : '';
-        const memo = _prefs.injectMemo ? buildMemoContext() : '';
-        const lore = _prefs.injectLore ? await buildLoreContext() : '';
-        const map = _prefs.injectMap ? await buildMapContext() : '';
-        const doc = _prefs.tutorialMode ? await loadDocumentation() : '';
-        const playerAction = buildActForUserContext();
-
-        const systemPrompt = buildSystemPrompt({ doc, narrative, memo, lore, map, playerAction });
-        const messages = [
-            { role: 'system', content: systemPrompt },
-            ...mp.history.map((m) => ({ role: m.role, content: m.content })),
-        ];
-        const reply = await runCompanionAgentLoop(messages, _abort.signal);
-        mp.history.push({ role: 'assistant', content: reply });
-    } catch (err) {
-        if (err?.name === 'AbortError') {
-            mp.history.push({ role: 'assistant', content: '(Cancelled.)' });
-        } else {
-            console.error('[CHAT]', err);
-            const msg = err?.message || String(err);
-            mp.history.push({
-                role: 'assistant',
-                content: `I could not reach the model. Check Adventure Companion connection settings.\n\n${msg}`,
-            });
-            toastr['error']('CHAT request failed — see conversation.', 'CHAT');
-        }
-    } finally {
-        _abort = null;
-        try { await savePrefs(_prefs); } catch { /* savePrefs reports and the store blocks unsafe writes. */ }
-        setBusy(false);
-        chatUiRoot()?.querySelector('#rt-tutorial-pending')?.remove();
-        renderTranscript();
+        await session().submit(text);
+        if (input) input.value = '';
+    } catch (error) {
+        console.error('[CHAT]', error);
+        toastr.error(error.message || 'Companion could not be started.', 'CHAT');
+        if (!session().run) setBusy(false);
     }
 }
 
 async function clearChat() {
     if (_busy) return;
-    activeModePrefs().history = [];
-    await savePrefs(_prefs);
-    renderTranscript();
+    const chatId = resolveActiveChatId();
+    const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
+    try {
+        await commitCampaignValues({ adventureCompanion: { ...component.value.adventureCompanion, history: [] } },
+            { chatId, component: 'companion', expectedRevision: component.revision });
+        if (resolveActiveChatId() === chatId) { loadCompanionForChat(chatId); renderTranscript(); }
+    } catch (error) { toastr.error(error.message || 'Companion transcript was not cleared.', 'CHAT'); }
 }
 
 export function bindAdventureCompanion(panel) {

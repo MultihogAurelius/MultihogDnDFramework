@@ -41,7 +41,7 @@ import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenera
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 import { bindCharacterCreationConnectionSettings } from './character-creation-connection.js';
 import { bindQuickStartEvents } from './quickstart.js';
-import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion, flushAdventureCompanionForChat } from './adventure-companion.js';
+import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, isSectionUnlocked } from './game-systems.js';
@@ -3679,7 +3679,7 @@ export const multihogReady = (async function init() {
             chatId: ctx.chatId || ctx.getCurrentChatId?.() || null,
             onStatus: syncPersistenceSafetyWarning,
         });
-        installDatabaseChatChangeGuard(flushAdventureCompanionForChat);
+        installDatabaseChatChangeGuard();
     } catch (error) {
         console.error('[RPG Tracker] SQLite state initialization failed:', error);
         syncPersistenceSafetyWarning({ unsafe: true });

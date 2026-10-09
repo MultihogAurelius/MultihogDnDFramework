@@ -1,5 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
-import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../../../adventure-companion.js';
+import { loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { applyChatSetup } from '../../state/chat-setup.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 
@@ -187,8 +187,7 @@ export function createChatStateLoader({
     hydrateImmersionSceneArtPath(chatId);
 
     // Adventure Companion transcript belongs to this campaign document.
-    if (s.adventureCompanion != null) applyAdventureCompanionSnapshot(s.adventureCompanion);
-    else loadAdventureCompanionForChat(chatId);
+    loadAdventureCompanionForChat(chatId);
 
     return true;
 

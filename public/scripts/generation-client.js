@@ -31,7 +31,7 @@ const CONNECTION_PROVIDERS = Object.freeze({
     siliconflow: { provider: 'siliconflow', secretKey: 'api_key_siliconflow' },
     custom: { provider: 'custom', secretKey: 'api_key_custom' },
 });
-const AGENT_CONNECTION_BINDINGS = Object.freeze({
+export const AGENT_CONNECTION_BINDINGS = Object.freeze({
     'state-tracker': ['connectionSource', 'connectionProfileId', 'completionPresetId'],
     'lorebook-agent': ['routerConnectionSource', 'routerConnectionProfileId', 'routerCompletionPresetId'],
     'map-architect': ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId', 'mapArchitectCompletionPresetId'],

@@ -83,7 +83,8 @@ describe('master framework power button', () => {
         expect(routerSource).toContain('return isLorebookTaskRunning()');
         expect(routerSource).not.toContain('_routerRunning');
         expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings)) return []');
-        expect(companionSource).toContain('if (!isLorebookAgentRuntimeActive(settings))');
+        expect(companionSource).not.toContain('executeCompanionAction');
+        expect(companionSource).toContain('capture: captureCompanionRequest');
         expect(chatLoaderSource).not.toContain('disableManagedEntries');
     });
 

@@ -3,6 +3,15 @@ import { MultihogStateError } from './errors.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 
 export const COMPANION_CONTRACT = 'companion-v1';
+
+/** A subscriber needs status and acknowledged results, never frozen prompts or provider policy. */
+export function companionRunStatus(run) {
+    if (!run || run.callerId !== 'companion-turn') return run;
+    return { id: run.id, chatId: run.chatId, callerId: run.callerId, status: run.status,
+        attempts: run.attempts, nextAttemptAt: run.nextAttemptAt, error: run.error,
+        createdAt: run.createdAt, updatedAt: run.updatedAt, completedAt: run.completedAt,
+        output: ['succeeded', 'cancelled'].includes(run.status) ? run.output : null };
+}
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 
 export function assertNoCompanionRun(database, chatId, ownerId = null) {

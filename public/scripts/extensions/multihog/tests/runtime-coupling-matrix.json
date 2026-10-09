@@ -157,30 +157,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:adventure-companion-js:module:sendDirectPrompt:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "(module)",
-      "symbol": "sendDirectPrompt",
-      "role": "import",
-      "feature": "Adventure Companion: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:adventure-companion-js:executecompanionaction:sendDirectPrompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "sendDirectPrompt",
-      "role": "reader",
-      "feature": "Adventure Companion: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(action.instruction)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:character-creator-js:module:refreshAgentManifestNow:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
@@ -2358,42 +2334,6 @@
       "occurrenceIndex": 0,
       "feature": "State Tracker committed job activity display",
       "owningController": "state-tracker"
-    },
-    {
-      "id": "runtime-state:adventure-companion-js:resolveactivechatid:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "resolveActiveChatId",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Adventure Companion: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:adventure-companion-js:executecompanionaction:isLoreOrMapAgentBusyRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "isLoreOrMapAgentBusyRef",
-      "role": "reader",
-      "feature": "Adventure Companion: Busy probe for lore/map agents",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef === 'function' && runtimeState.isLoreOrMapAgentBusyRef()) {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:adventure-companion-js:executecompanionaction:isLoreOrMapAgentBusyRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "executeCompanionAction",
-      "symbol": "isLoreOrMapAgentBusyRef",
-      "role": "reader",
-      "feature": "Adventure Companion: Busy probe for lore/map agents",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:adventure-companion-js:applymorph:renderedViewActive:reader:0",

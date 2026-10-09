@@ -125,7 +125,8 @@ describe('SQLite-only persistence architecture', () => {
             portraits.indexOf('function migratePortraitMapKey'),
         );
         expect(persistence).toContain('export function persistVisualState');
-        expect(applyPortrait).toContain('await persistVisualState()');
+        expect(applyPortrait).toContain('capturePortraitReferenceEditor(entityName).apply(src)');
+        expect(applyPortrait).not.toContain('persistVisualState()');
         expect(applyPortrait).not.toContain('saveSettings');
         expect(immersion).toContain('persistVisualState(chatId)');
         expect(immersion).not.toContain('saveChatState');

@@ -10,7 +10,7 @@ import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { sendStateRequest, isCombatActive } from './llm-client.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
-import { captureImageContext } from './portraits.js';
+import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
@@ -2316,6 +2316,8 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
     const refresh = onRefresh || refreshRenderedView;
     const s = getSettings();
     const imageContext = captureImageContext();
+    const imageViewSignal = getChatViewSignal();
+    const referenceEditor = typeof options.applyPortrait === 'function' ? null : capturePortraitReferenceEditor(entityName);
     const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName) || '');
     const zoomWrapperId = `rt-portrait-zoom-wrap-${Date.now()}`;
     const zoomImgId     = `rt-portrait-zoom-img-${Date.now()}`;
@@ -2352,9 +2354,10 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
 
     const persistPortrait = typeof options.applyPortrait === 'function'
         ? options.applyPortrait
-        : (src) => applyPortraitData(entityName, src);
+        : (src) => referenceEditor.apply(src);
     const localApply = async (src) => {
-        if (String(getActiveChatId() || '') !== String(imageContext.chatId || '')) throw new Error('Reopen the original campaign before applying this image.');
+        if (imageViewSignal.aborted || getChatIdentity().chatId !== imageContext.chatId
+            || getChatIdentity().revision !== imageContext.expectedChatRevision) throw new Error('Reopen the original campaign before applying this image.');
         await persistPortrait(src);
         refresh();
         if (typeof options.applyPortrait !== 'function') {
@@ -2736,7 +2739,9 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
     const refresh = onRefresh || refreshRenderedView;
     const s = getSettings();
     const imageContext = captureImageContext();
+    const imageViewSignal = getChatViewSignal();
     const normPath = normalizeLocationPath(locationPath);
+    const referenceEditor = captureLocationReferenceEditor(normPath);
     const imageMeta = resolveLocationImageWithMeta(normPath);
     const currentSrc = imageMeta.src;
     const previewHtml = currentSrc
@@ -2771,12 +2776,13 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
     }
 
     const localApply = async (src) => {
-        if (String(getActiveChatId() || '') !== String(imageContext.chatId || '')) throw new Error('Reopen the original campaign before applying this image.');
+        if (imageViewSignal.aborted || getChatIdentity().chatId !== imageContext.chatId
+            || getChatIdentity().revision !== imageContext.expectedChatRevision) throw new Error('Reopen the original campaign before applying this image.');
         let finalSrc = src;
         if (src && typeof src === 'string' && src.startsWith('data:image/')) {
             finalSrc = await scaleImageToLandscape(src);
         }
-        await applyLocationImageData(normPath, finalSrc);
+        await referenceEditor.apply(finalSrc);
         refresh();
         void runtimeState.refreshNpcManifest().catch(() => { });
     };

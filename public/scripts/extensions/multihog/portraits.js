@@ -3,13 +3,13 @@ import { getCampaignComponentRevision, refreshDatabaseCampaign, saveGlobalFields
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
+import { createVisualReferenceEditor } from '../../multihog/visual-reference-editor.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { sendStateRequest } from './llm-client.js';
 import { parseMemoBlocks } from './renderer.js';
 import { escapeHtml, memoForGmContext } from './memo-processor.js';
 import { getLorebookManifest, scanRecentOutputForPresentNpcs } from './router.js';
 import {
-    persistPortraitSrc,
     deletePortraitFile,
     isManagedPortraitPath,
     purgeAllPortraitData,
@@ -60,27 +60,12 @@ export function scaleImageTo512Square(dataUrl) {
 // Re-export portrait key helpers (single source of truth in portrait-storage.js)
 export { normalizeEntityName, lookupCustomPortraitSrc } from './portrait-storage.js';
 
+export function capturePortraitReferenceEditor(entityName) {
+    return createVisualReferenceEditor({ field: 'customPortraits', key: normalizeEntityName(entityName) });
+}
+
 export async function applyPortraitData(entityName, src) {
-    const s = getSettings();
-    if (!s.customPortraits) s.customPortraits = {};
-    const normName = normalizeEntityName(entityName);
-    const chatId = getActiveChatId();
-    const previous = s.customPortraits[normName];
-
-    if (!src) {
-        delete s.customPortraits[normName];
-        if (previous && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
-            await deletePortraitFile(previous);
-        }
-    } else {
-        const stored = await persistPortraitSrc(src, chatId, normName);
-        s.customPortraits[normName] = stored;
-
-        if (previous && previous !== stored && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
-            await deletePortraitFile(previous);
-        }
-    }
-    await persistVisualState();
+    return capturePortraitReferenceEditor(entityName).apply(src);
 }
 
 /**
@@ -1464,28 +1449,12 @@ export function hasLocationImage(path) {
  * @param {string} locationPath Full hierarchical path
  * @param {string|null} src Image URL, data URL, managed path, or null to clear
  */
+export function captureLocationReferenceEditor(locationPath) {
+    return createVisualReferenceEditor({ field: 'customLocationImages', key: normalizeLocationPath(locationPath) });
+}
+
 export async function applyLocationImageData(locationPath, src) {
-    const s = getSettings();
-    if (!s.customLocationImages) s.customLocationImages = {};
-    const normPath = normalizeLocationPath(locationPath);
-    const chatId = getActiveChatId();
-    const previous = s.customLocationImages[normPath];
-    const storageKey = `loc__${normPath}`;
-
-    if (!src) {
-        delete s.customLocationImages[normPath];
-        if (previous && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
-            await deletePortraitFile(previous);
-        }
-    } else {
-        const stored = await persistPortraitSrc(src, chatId, storageKey);
-        s.customLocationImages[normPath] = stored;
-
-        if (previous && previous !== stored && isManagedPortraitPath(previous) && countPortraitPathRefs(s, previous) === 0) {
-            await deletePortraitFile(previous);
-        }
-    }
-    await persistVisualState();
+    return captureLocationReferenceEditor(locationPath).apply(src);
 }
 
 /**

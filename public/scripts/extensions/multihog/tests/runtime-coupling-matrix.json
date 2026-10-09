@@ -2336,18 +2336,6 @@
       "owningController": "state-tracker"
     },
     {
-      "id": "runtime-state:adventure-companion-js:applymorph:renderedViewActive:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/adventure-companion.js",
-      "enclosingName": "applyMorph",
-      "symbol": "renderedViewActive",
-      "role": "reader",
-      "feature": "Adventure Companion: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:game-cartridges-js:loadcartridge:syncSettingsUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",

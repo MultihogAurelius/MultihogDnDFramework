@@ -94,6 +94,12 @@ describe('durable server Companion loop', () => {
         expect(state.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { actions: [{ success: false, status: 'unavailable' }] } });
         expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
     });
+    test('rejects cached browser-owned Companion requests before any transcript or job write', () => {
+        expect(() => queue('Old client', { callerId: 'companion-agent-turn', messages: [{ role: 'user', content: 'Do something' }] }))
+            .toThrow('Browser-owned Companion requests are retired');
+        expect(state.getComponent('campaign', chat.chatId, 'companion').value).toEqual({});
+        expect(state.getActiveCompanionRun(chat.chatId)).toBeNull();
+    });
     test.each(['command_state_tracker', 'command_lorebook_agent'])('%s yields to a durable child and resumes with its authoritative receipt', async name => {
         const queued = queue(), captures = [];
         await worker(model({ name, args: { instruction: 'Apply the requested correction.' } }, captures)).waitForIdle();

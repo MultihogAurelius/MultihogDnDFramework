@@ -7,7 +7,7 @@ import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-template
 import { removeChatSetupCatalogEntries } from './src/state/chat-setup.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
-import { sendStateRequest, isCombatActive } from './llm-client.js';
+import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
@@ -3210,7 +3210,6 @@ function createPanel() {
         scaleImageTo512Square,
         scaleImageToLandscape,
         sendDirectPrompt,
-        sendStateRequest,
         setLorebookEntryPinned,
         setNpcRelationshipMaxForCurrentChat,
         setupDeltaResize,

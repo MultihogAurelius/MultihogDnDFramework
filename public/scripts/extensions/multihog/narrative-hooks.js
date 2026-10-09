@@ -8,7 +8,7 @@
  */
 
 import { getSettings } from './state-manager.js';
-import { isCombatActive } from './llm-client.js';
+import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
 import { cleanMessageContent } from './memo-processor.js';
 import { saveSceneToLorebook, isRouterRunning } from './router.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';

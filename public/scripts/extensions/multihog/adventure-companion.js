@@ -3,8 +3,6 @@
  * One Adventure Companion, with optional Tutorial Mode documentation injection.
  * Morphs the State Tracker body into a multi-turn chat with its own LLM connection.
  */
-import { getSettings } from './state-manager.js';
-import { runtimeState } from './src/app/runtime-state.js';
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { observeQueuedGeneration } from '../../chat-submission-service.js';
@@ -53,27 +51,6 @@ function loadPrefs() {
     return defaultPrefs();
 }
 
-/**
- * @param {ModePrefs} base
- * @param {any} parsed
- * @returns {ModePrefs}
- */
-function mergeModePrefs(base, parsed) {
-    if (!parsed || typeof parsed !== 'object') return { ...base, history: [...base.history] };
-    let lookback = parseInt(String(parsed.lookback), 10);
-    if (!Number.isFinite(lookback) || lookback < 0) lookback = base.lookback;
-    lookback = Math.min(100, lookback);
-    const history = Array.isArray(parsed.history)
-        ? parsed.history
-            .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-            .map((m) => ({ role: m.role, content: m.content }))
-        : [...base.history];
-    return {
-        lookback,
-        lookbackAll: !!parsed.lookbackAll,
-        history,
-    };
-}
 
 /** @param {ChatPrefs} prefs */
 function savePrefs(prefs) {
@@ -140,23 +117,6 @@ export function getAdventureCompanionSnapshot() {
     return snapshotCompanion(_prefs.companion);
 }
 
-/**
- * @param {any} snap
- * @param {{ resetIfMissing?: boolean }} [opts]
- */
-export function applyAdventureCompanionSnapshot(snap, opts = {}) {
-    if (snap && typeof snap === 'object') {
-        // Lookback is global configuration. Campaign documents restore only history.
-        const merged = mergeModePrefs(defaultCompanionPrefs(), snap);
-        _prefs.companion = companionWithPreservedLookback(merged.history);
-    } else if (opts.resetIfMissing) {
-        _prefs.companion = companionWithPreservedLookback([]);
-    }
-    if (_chatOpen) {
-        syncChromeFromPrefs();
-        renderTranscript();
-    }
-}
 
 /** Read acknowledged transcript and global preferences. No navigation flush exists. */
 function loadCompanionForChat(chatId) {
@@ -707,7 +667,7 @@ function applyMorph(on) {
         closeTutorialInfo();
         restoreAfterDockedChat(delta);
         restoreAfterDockedChat(promptBar);
-        const wantRender = !!runtimeState.renderedViewActive;
+        const wantRender = localStorage.getItem('rpg_tracker_rendered_view_active') !== 'false';
         if (memo instanceof HTMLElement) memo.style.display = wantRender ? 'none' : '';
         if (render instanceof HTMLElement) render.style.display = wantRender ? 'block' : 'none';
     }
@@ -842,7 +802,7 @@ export function detachAdventureCompanion({ persist = true } = {}) {
 
     const floating = document.createElement('div');
     floating.id = 'rpg-tracker-adventure-companion';
-    floating.className = `rpg-tracker-panel rt-detached-panel rt-adventure-companion-detached ${isDetachedChatCollapsed() ? 'rt-panel-collapsed ' : ''}${getSettings().trackerTheme || 'rt-theme-native'}`;
+    floating.className = `rpg-tracker-panel rt-detached-panel rt-adventure-companion-detached ${isDetachedChatCollapsed() ? 'rt-panel-collapsed ' : ''}${readStateComponent('global-config', { fields: ['trackerTheme'] }).value.trackerTheme || 'rt-theme-native'}`;
     floating.innerHTML = `
         <div class="rpg-tracker-header rt-chat-detached-header" id="rt-chat-detached-header">
             <div class="rpg-tracker-header-left">
@@ -949,7 +909,7 @@ export function showAdventureCompanion() {
     ensureChatShell(_panel);
     bindAdventureCompanionControls(_panel);
 
-    const agentMode = getSettings().trackerContentMode === 'agent'
+    const agentMode = localStorage.getItem('rpg_tracker_content_mode') === 'agent'
         && localStorage.getItem('rpg_tracker_agent_detached') !== 'true';
     if (agentMode) {
         const trackerTab = _panel.querySelector('#rt-panel-mode-tracker');

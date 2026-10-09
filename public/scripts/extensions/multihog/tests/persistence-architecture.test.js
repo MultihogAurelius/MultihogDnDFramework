@@ -143,11 +143,12 @@ describe('SQLite-only persistence architecture', () => {
     });
 
     it('declares utility cleanup without browser macro shielding or reasoning fallback', () => {
-        const source = readFileSync(new URL('../llm-client.js', import.meta.url), 'utf8');
+        const source = readFileSync(new URL('../../../../../src/multihog/utility-model-output.js', import.meta.url), 'utf8');
         expect(source).not.toMatch(/RT_USER_MACRO_SENTINEL|restoreUserMacro|preserveUserMacro|shieldUserMacro/);
-        expect(source).not.toContain('run.output?.content || run.output?.reasoning');
-        expect(source).toContain("macroExpansion: 'literal'");
-        expect(source).toContain("outputCleanup: options.outputCleanup || 'none'");
+        expect(source).not.toContain('output.content || output.reasoning');
+        const context = readFileSync(new URL('../../../../../src/multihog/companion-context.js', import.meta.url), 'utf8');
+        expect(context).toContain("macroExpansion: 'literal'");
+        expect(context).toContain("outputCleanup: 'none'");
     });
 
     it('saves game-system catalog edits by owning field without rewriting wizard connection secrets', () => {

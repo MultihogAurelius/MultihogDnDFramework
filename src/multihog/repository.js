@@ -1077,6 +1077,9 @@ export class MultihogRepository {
         mutationId,
     }) {
         const cleanCallerId = String(callerId || '').trim();
+        if (cleanCallerId === 'companion-agent-turn') {
+            throw new MultihogStateError('Browser-owned Companion requests are retired. Reload the current client.', 'LEGACY_COMPANION_REQUEST', 410);
+        }
         const cleanPurpose = String(purpose || '').trim();
         const cleanProfileId = String(profileId || '').trim();
         const cleanChatId = scope === CAMPAIGN_SCOPE ? String(chatId || '').trim() : null;

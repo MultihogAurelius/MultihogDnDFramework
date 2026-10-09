@@ -1,9 +1,10 @@
 import { getSettings, getNpcRelationshipMaxDefault, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, removeChatSetupCatalogEntries, getChatSetupItemScope, setChatSetupItemScope, setChatSetupItemEnabled } from './state-manager.js';
-import { sendStateRequest } from './llm-client.js';
+import { generateModuleRevision } from '../../multihog/module-generation-client.js';
+import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced } from './src/state/sqlite-state-store.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { 
     refreshRenderedView, 
     setUse24hTime, 
@@ -19,7 +20,7 @@ import {
     rebuildNpcInstructionIfNeeded,
     autoApplySysprompt
 } from './src/app/runtime-bridge.js';
-import { renderMemoAsCards, MARKER_TYPE_MAP, getMarkerLibraryKeys } from './renderer.js';
+import { renderMemoAsCards } from './renderer.js';
 import { moveDisplayGroupInOrder, normalizeDisplayGroups } from './src/features/display-groups.js';
 import { applyMapArchitectOpenerToUi, syncMapArchitectOpenerNestedVisibility } from './map-architect-opener.js';
 import { LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
@@ -268,17 +269,6 @@ export function handleCategorySettings(tag, targetEl) {
     setTimeout(() => document.addEventListener('mouseup', onOutside), 50);
 }
 
-function buildExistingFieldsContextForAi(settings) {
-    const stock = ['COMBAT', 'CHARACTER', 'PARTY', 'INVENTORY', 'ABILITIES', 'SPELLS', 'XP', 'TIME'].map(t => `[${t}]`);
-    const custom = (settings.customFields || []).map(f => `[${f.tag.toUpperCase()}] (${f.label})`);
-    return `Currently configured modules/sections:\n- Built-in (Stock):\n  ${stock.join('\n  ')}\n- Custom Modules:\n  ${custom.length ? custom.join('\n  ') : '(none yet)'}`;
-}
-
-function parseAiJsonResponse(result) {
-    const match = result.match(/\{[\s\S]*\}/);
-    if (!match) throw new Error('AI response did not contain a JSON block');
-    return JSON.parse(match[0]);
-}
 
 async function showAiCustomModulePreviewPopup(parsed, settings) {
     const { Popup } = SillyTavern.getContext();
@@ -355,84 +345,16 @@ async function showAiStockPromptPreviewPopup(displayTag, promptText) {
     return choice === 1 ? promptText : null;
 }
 
-function buildAiCustomModuleRules(existingTags, editingTag = null) {
-    const filter = editingTag ? existingTags.filter(t => t.toUpperCase() !== editingTag.toUpperCase()) : existingTags;
-    const list = filter.map(t => `[${t.toUpperCase()}]`).join(', ');
-
-    const markerExamples = getMarkerLibraryKeys().map(key => {
-        const rule = MARKER_TYPE_MAP[key];
-        const example = rule.example || 'Example text';
-        return `  - ((${key})) ${example}`;
-    }).join('\n');
-
-    return `Instructions:
-- Output ONLY the JSON block. Do NOT include markdown fences, preambles, or postscripts.
-- The tag name must be short, alpha-numeric, uppercase, and UNIQUE. Avoid clashes with existing custom tags: ${list || '(none)'} or stock tags: [COMBAT], [CHARACTER], [PARTY], [INVENTORY], [ABILITIES], [SPELLS], [XP], [TIME].
-- Choose a beautiful, fitting single emoji icon.
-- Write precise, concise instructions for the tracking model. Explain what state properties/values to increment, decrement, or add.
-- Define a realistic, matching sample block template in the "template" key matching your instructions. Use inline rendering tags for visuals:
-${markerExamples}`;
+async function runAiEditCustomModule(context, field, description) {
+    const parsed = await generateModuleRevision({ kind: 'custom-module-edit', target: field.tag, draft: field, description, context });
+    assertUtilityEditorContext(context);
+    return showAiCustomModulePreviewPopup(parsed, context.globalView.value);
 }
 
-async function runAiEditCustomModule(settings, field, description) {
-    const existingTags = (settings.customFields || []).map(f => f.tag.toUpperCase());
-    const rules = buildAiCustomModuleRules(existingTags, field.tag);
-    const existingFieldsContext = buildExistingFieldsContextForAi(settings);
-
-    const systemPrompt = `You are a custom plugin/module creator for a state tracking framework. Based on the user's description, write a JSON definition for a custom tracking module.
-
-Output ONLY a single valid JSON block with these exact keys:
-{
-  "icon": "<single emoji icon>",
-  "tag": "<short uppercase alpha-numeric tag, e.g. FACTION>",
-  "label": "<display name label, e.g. Faction Standing>",
-  "prompt": "<detailed prompt instructions explaining what variables the AI should track, how to update them, and their formatting layout>",
-  "template": "<sample output rendering using inline rendering tags>"
-}
-
-${rules}`;
-
-    const context = `${existingFieldsContext}
-
-CURRENT STATE:
-Icon:  ${field.icon || '📄'}
-Tag:   ${field.tag.toUpperCase()}
-Label: ${field.label || field.tag}
-Prompt:
-${field.prompt}
-Template:
-${field.template}
-
-USER REQUESTED CHANGES:
-${description}`;
-
-    const raw = await sendStateRequest(settings, systemPrompt, context, null, { callerId: 'ui-custom-module-ai', scope: 'global' });
-    const parsed = parseAiJsonResponse(raw);
-    return await showAiCustomModulePreviewPopup(parsed, settings);
-}
-
-async function runAiEditStockModulePrompt(settings, modKey, blockTag, displayTag, currentPrompt, description) {
-    const existingFieldsContext = buildExistingFieldsContextForAi(settings);
-    const systemPrompt = `You are an expert system-prompt designer for a RPG tracking system. Your task is to revise the instruction prompt for the stock module [${displayTag}].
-
-Your revision must:
-1. Explain what variables to track, when to increment/decrement them, and how to format their values.
-2. Rely heavily on the user's requested changes to shape the rules.
-3. Keep instructions concise, direct, and authoritative (written for an AI system).
-4. Do NOT output any markdown fences, HTML wrapper tags, or code blocks. Output the raw text of the revised instructions ONLY.`;
-
-    const context = `${existingFieldsContext}
-
-CURRENT PROMPT FOR [${displayTag}]:
-${currentPrompt}
-
-USER REQUESTED REVISIONS:
-${description}`;
-
-    const raw = await sendStateRequest(settings, systemPrompt, context, null, { callerId: 'ui-stock-module-ai', scope: 'global' });
-    const parsedText = (raw || '').replace(/```[\s\S]*?```/g, '').trim();
-    if (!parsedText) return null;
-    return await showAiStockPromptPreviewPopup(displayTag, parsedText);
+async function runAiEditStockModulePrompt(context, modKey, displayTag, currentPrompt, description) {
+    const prompt = await generateModuleRevision({ kind: 'stock-module-edit', target: modKey, draft: currentPrompt, description, context });
+    assertUtilityEditorContext(context);
+    return showAiStockPromptPreviewPopup(displayTag, prompt);
 }
 
 function buildRowTypeSelect(selectedVal) {
@@ -755,19 +677,27 @@ export function openCustomFieldEditor(index) {
         }]);
     };
     document.getElementById('rt_cfe_edit_ai').onclick = async () => {
-        const { live, liveField } = resolveLiveField();
-        const contextField = liveField || {
-            tag: tagEl.value.trim().toUpperCase() || openedTag,
-            label: labelEl.value.trim(),
-            icon: iconEl.value.trim() || '📄',
-            prompt: promptEl.value,
-            template: templateEl.value,
-        };
-        const description = await promptForAiModuleEditDescription(`[${contextField.tag}] ${contextField.label || contextField.tag}`);
-        if (!description) return;
+        const button = document.getElementById('rt_cfe_edit_ai');
+        if (button.disabled) return;
+        button.disabled = true;
         try {
-            const parsed = await runAiEditCustomModule(live, contextField, description);
+            const context = captureUtilityEditorContext();
+            const draft = { tag: tagEl.value.trim().toUpperCase() || openedTag, label: labelEl.value.trim(),
+                icon: iconEl.value.trim() || '📄', prompt: promptEl.value, template: templateEl.value };
+            const original = [iconEl, tagEl, labelEl, promptEl, templateEl].map(el => el.value);
+            const guard = () => {
+                assertUtilityEditorContext(context);
+                if (!overlay.isConnected || [iconEl, tagEl, labelEl, promptEl, templateEl].some((el, i) => el.value !== original[i])) {
+                    throw new Error('The editor draft changed. The AI revision was not applied.');
+                }
+            };
+            if (draft.tag !== openedTag) throw new Error('Save the manual tag rename before asking AI to revise this module.');
+            const description = await promptForAiModuleEditDescription(`[${draft.tag}] ${draft.label || draft.tag}`);
+            if (!description) return;
+            guard();
+            const parsed = await runAiEditCustomModule(context, draft, description);
             if (!parsed) return;
+            guard();
             iconEl.value = parsed.icon;
             tagEl.value = parsed.tag;
             labelEl.value = parsed.label;
@@ -778,6 +708,8 @@ export function openCustomFieldEditor(index) {
         } catch (err) {
             console.error('[RPG Tracker] AI Module Editor error:', err);
             toastr['error'](`Failed to edit module: ${err.message}`, 'AI Module Editor');
+        } finally {
+            if (button.isConnected) button.disabled = false;
         }
     };
 }
@@ -857,9 +789,16 @@ function getInitialStockModulePreviewContent(settings, blockTag, promptText) {
         || 'Example preview content';
 }
 
-export function openPromptEditor(blockTag, title, currentText, defaultText, onSave, promptModKey) {
+let closeActivePromptEditor = null;
+
+export function openPromptEditor(blockTag, title, currentText, defaultText, promptModKey) {
+    let editView;
+    try { editView = readStateComponent('campaign-config', { fields: ['stockPrompts', 'modulePageSizes'] }); }
+    catch (error) { reportEditorSaveError('Module prompt', error); return; }
     const isSmallScreen = window.innerWidth <= 700;
-    let overlay = document.getElementById('rt_pe_overlay');
+    // Each editor owns its DOM lifetime; a late AI result cannot enter a reopened editor.
+    closeActivePromptEditor?.();
+    let overlay = null;
 
     if (!overlay) {
         overlay = document.createElement('div');
@@ -929,14 +868,10 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, onSa
     titleEl.textContent = title;
     textEl.value = currentText;
     overlay.style.display = 'flex';
-    pageSizeEl.value = String(s.modulePageSizes?.[blockTag.toUpperCase()] ?? (blockTag.toUpperCase() === 'SPELLS' ? 5 : PAGE_SIZE));
+    pageSizeEl.value = String(editView.value.modulePageSizes?.[blockTag.toUpperCase()] ?? (blockTag.toUpperCase() === 'SPELLS' ? 5 : PAGE_SIZE));
     pageSizeEl.oninput = () => {
-        if (!s.modulePageSizes) s.modulePageSizes = {};
         const val = parseInt(String(pageSizeEl.value), 10);
         if (!isNaN(val) && val >= 1) {
-            s.modulePageSizes[blockTag.toUpperCase()] = val;
-            persistEditorFieldsDebounced(['modulePageSizes'], 'Module page size');
-            refreshRenderedView();
             schedulePreview();
         }
     };
@@ -981,19 +916,30 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, onSa
         if (destroyPreviewDraggable) destroyPreviewDraggable();
         destroyPreviewDraggable = null;
         overlay.remove();
+        if (closeActivePromptEditor === close) closeActivePromptEditor = null;
     };
+    closeActivePromptEditor = close;
 
     renderPreview();
 
-    const saveHandler = () => {
-        if (!s.modulePageSizes) s.modulePageSizes = {};
-        const ps = parseInt(String(pageSizeEl.value), 10);
-        if (!isNaN(ps) && ps >= 1) {
-            s.modulePageSizes[blockTag.toUpperCase()] = ps;
+    const saveHandler = async () => {
+        if (saveBtn.disabled) return;
+        saveBtn.disabled = true;
+        try {
+            const ps = parseInt(String(pageSizeEl.value), 10);
+            if (!Number.isInteger(ps) || ps < 1 || ps > 99) throw new Error('Pagination must be between 1 and 99 entries.');
+            await commitCampaignValues({
+                stockPrompts: { ...editView.value.stockPrompts, [modKey]: textEl.value },
+                modulePageSizes: { ...editView.value.modulePageSizes, [blockTag.toUpperCase()]: ps },
+            }, { chatId: editView.scopeId, expectedRevision: editView.revision });
+            refreshRenderedView();
+            toastr['success'](`[${blockTag}] prompt updated.`, 'Multihog');
+            close();
+        } catch (error) {
+            reportEditorSaveError('Module prompt', error);
+        } finally {
+            if (saveBtn.isConnected) saveBtn.disabled = false;
         }
-        // Apply text first, then persist the completed edit as one campaign revision.
-        onSave(textEl.value);
-        close();
     };
 
     const resetHandler = () => {
@@ -1005,17 +951,30 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, onSa
     };
 
     const editAiHandler = async () => {
-        const displayTag = blockTag === 'TIME' ? resolveTimePromptDisplayTag(modKey) : blockTag;
-        const description = await promptForAiModuleEditDescription(`[${displayTag}]`);
-        if (!description) return;
+        const button = document.getElementById('rt_pe_edit_ai');
+        if (button.disabled) return;
+        button.disabled = true;
         try {
-            const revisedPrompt = await runAiEditStockModulePrompt(s, modKey, blockTag, displayTag, textEl.value, description);
+            const context = captureUtilityEditorContext();
+            const displayTag = blockTag === 'TIME' ? resolveTimePromptDisplayTag(modKey) : blockTag;
+            const draft = textEl.value;
+            const guard = () => {
+                assertUtilityEditorContext(context);
+                if (!overlay.isConnected || textEl.value !== draft) throw new Error('The editor draft changed. The AI revision was not applied.');
+            };
+            const description = await promptForAiModuleEditDescription(`[${displayTag}]`);
+            if (!description) return;
+            guard();
+            const revisedPrompt = await runAiEditStockModulePrompt(context, modKey, displayTag, draft, description);
             if (!revisedPrompt) return;
+            guard();
             textEl.value = revisedPrompt;
             toastr['success'](`[${displayTag}] prompt revised. Review and click Save Changes.`, 'AI Module Editor');
         } catch (err) {
             console.error('[RPG Tracker] AI Module Editor error:', err);
             toastr['error'](`Failed to edit prompt: ${err.message}`, 'AI Module Editor');
+        } finally {
+            if (button.isConnected) button.disabled = false;
         }
     };
 
@@ -1505,11 +1464,6 @@ export function refreshOrderList() {
                     `Edit Default [${displayTag}] Prompt`,
                     s.stockPrompts[mod] || DEFAULT_STOCK_PROMPTS[mod],
                     DEFAULT_STOCK_PROMPTS[mod],
-                    async (newVal) => {
-                        s.stockPrompts[mod] = newVal;
-                        const saved = await persistEditorFields(['stockPrompts'], 'Module prompt');
-                        if (saved) toastr['success'](`[${displayTag}] prompt updated.`, 'RPG Tracker');
-                    },
                     mod
                 );
             } else {
@@ -1739,11 +1693,6 @@ function buildBenchedPartySubRow(s) {
             'Edit Default [BENCHED PARTY] Prompt',
             s.stockPrompts[modKey] || DEFAULT_STOCK_PROMPTS[modKey],
             DEFAULT_STOCK_PROMPTS[modKey],
-            async (newVal) => {
-                s.stockPrompts[modKey] = newVal;
-                const saved = await persistEditorFields(['stockPrompts'], 'Benched party prompt');
-                if (saved) toastr['success'](`[BENCHED PARTY] prompt updated.`, 'RPG Tracker');
-            },
             modKey
         );
     };

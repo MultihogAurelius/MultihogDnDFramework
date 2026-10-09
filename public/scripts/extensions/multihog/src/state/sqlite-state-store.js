@@ -309,11 +309,15 @@ function enqueueGlobalFieldOperations(snapshot, expectedRevision) {
     return globalQueue;
 }
 
-function enqueueCampaignFieldOperations(chatId, component, snapshot) {
+function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision) {
     const queueKey = `${chatId}\u0000${component}`;
     const prior = campaignQueues.get(queueKey) || Promise.resolve();
     const queued = prior.catch(() => {}).then(async () => {
         if (!chatId) return;
+        if (chatId !== activeCampaignId) throw Object.assign(new Error('The campaign changed before its queued write.'), { code: 'CAMPAIGN_NOT_LOADED' });
+        if (expectedRevision !== undefined && expectedRevision !== Number(campaignRevisions.get(component) || 0)) {
+            throw Object.assign(new Error('Campaign configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });
+        }
         const stored = campaignValues[component] || {};
         const operations = [];
         for (const [key, field] of Object.entries(snapshot)) {
@@ -714,6 +718,30 @@ export async function commitGlobalValues(values, { expectedRevision } = {}) {
     // The old facade is a compatibility projection only. Do not overwrite an
     // unrelated legacy editor's pending field while adopting acknowledged values.
     const acknowledged = readStateComponent(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, { fields });
+    for (const key of fields) {
+        if (JSON.stringify(runtimeSettings[key]) === JSON.stringify(before[key])) runtimeSettings[key] = clone(acknowledged.value[key]);
+    }
+    return acknowledged;
+}
+
+/** Detached, revision-bound values; never capture a mutable whole settings facade. */
+export async function commitCampaignValues(values, { chatId = activeCampaignId, component = MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, expectedRevision } = {}) {
+    if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length) throw new TypeError('Campaign values are required.');
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('An inspected campaign component revision is required.');
+    const fields = Object.keys(values);
+    const view = readStateComponent(component, { chatId, fields });
+    if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG) throw new TypeError('Global values require the global writer.');
+    if (view.revision !== expectedRevision) throw Object.assign(new Error('Campaign configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });
+    const defaults = buildDefaultSettings();
+    const before = Object.fromEntries(fields.map(key => [key, clone(runtimeSettings[key])]));
+    const snapshot = Object.fromEntries(fields.map(key => {
+        const value = key === 'cyoaConfig' ? campaignCyoaConfig(values[key]) : values[key];
+        const baseline = key === 'cyoaConfig' ? campaignCyoaConfig(defaults[key]) : defaults[key];
+        return [key, value === undefined || JSON.stringify(value) === JSON.stringify(baseline)
+            ? { present: false } : { present: true, value: clone(value) }];
+    }));
+    await enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision);
+    const acknowledged = readStateComponent(component, { chatId, fields });
     for (const key of fields) {
         if (JSON.stringify(runtimeSettings[key]) === JSON.stringify(before[key])) runtimeSettings[key] = clone(acknowledged.value[key]);
     }

@@ -38,7 +38,7 @@ describe('first-party Custom Field Creator', () => {
     it('approval persists only the captured field list and revision, without timers or settings mutation', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const handler = source.slice(source.indexOf("$('#rpg_tracker_add_custom_field_ai').on"), source.indexOf("$('#rpg_tracker_export_all_modules')"));
-        expect(handler).toContain('generateCustomField({ description, view })');
+        expect(handler).toContain('generateCustomField({ description, view, context: editorContext })');
         expect(handler).toContain('expectedRevision: view.revision');
         expect(handler).toContain('commitGlobalValues({ customFields:');
         const closingBody = handler.match(/onClosing: popup => \{([\s\S]*?)\n\s*\},/)?.[1];

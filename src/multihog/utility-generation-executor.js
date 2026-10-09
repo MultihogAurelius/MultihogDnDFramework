@@ -4,6 +4,7 @@ import { normalizeTemplateOutput } from '../../public/scripts/multihog/template-
 import { parseGeneratedTheme } from './theme-generation.js';
 import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedCustomField } from './custom-field-generation.js';
+import { parseGeneratedStockPrompt } from './module-generation.js';
 
 export const UTILITY_GENERATION_LEASE_MS = 3 * 60 * 1_000;
 
@@ -72,8 +73,12 @@ export async function executeUtilityGeneration({
             output.content = JSON.stringify(output.theme);
         }
         if (policy.resultContract === 'custom-field-v1') {
-            output.field = parseGeneratedCustomField(output.content, policy.reservedTags);
+            output.field = parseGeneratedCustomField(output.content, policy.reservedTags, { editingTag: policy.targetTag || null });
             output.content = JSON.stringify(output.field);
+        }
+        if (policy.resultContract === 'stock-module-v1') {
+            output.prompt = parseGeneratedStockPrompt(output.content);
+            output.content = output.prompt;
         }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {

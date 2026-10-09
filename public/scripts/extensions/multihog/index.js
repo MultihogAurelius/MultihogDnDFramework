@@ -67,7 +67,6 @@ import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerTheme
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
     commitGlobalValues,
-    readStateComponent,
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
@@ -89,6 +88,7 @@ import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lif
 import { runtimeState } from './src/app/runtime-state.js';
 import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
 import { renderCustomFieldPreview } from './renderer.js';
+import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 import {
     getDungeonMapHistoryEntry,
 } from './src/state/dungeon-map-history.js';
@@ -5357,9 +5357,8 @@ export const multihogReady = (async function init() {
         // ── AI Custom Field Creator ──
         $('#rpg_tracker_add_custom_field_ai').on('click', async function () {
             const { Popup } = SillyTavern.getContext();
-            const view = readStateComponent('global-config', { fields: [
-                'customFields', 'connectionSource', 'connectionProfileId', 'completionPresetId', 'maxTokens',
-            ] });
+            const editorContext = captureUtilityEditorContext();
+            const view = editorContext.globalView;
 
             const inputContent = `
                     <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box;">
@@ -5390,7 +5389,9 @@ export const multihogReady = (async function init() {
 
             toastr['info']('Generating custom field with AI...', 'AI Field Creator', { timeOut: 3000 });
             try {
-                const parsed = await generateCustomField({ description, view });
+                assertUtilityEditorContext(editorContext);
+                const parsed = await generateCustomField({ description, view, context: editorContext });
+                assertUtilityEditorContext(editorContext);
 
                 // Show preview for approval
                 const previewContent = `
@@ -5420,6 +5421,7 @@ export const multihogReady = (async function init() {
                     return;
                 }
 
+                assertUtilityEditorContext(editorContext);
                 await commitGlobalValues({ customFields: [...(view.value.customFields || []),
                     { ...parsed, enabled: true, scope: 'chat' }] }, { expectedRevision: view.revision });
                 refreshOrderList();

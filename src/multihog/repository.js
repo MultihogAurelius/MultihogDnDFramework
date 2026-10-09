@@ -25,8 +25,7 @@ import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
-import { buildThemeGenerationPayload, validateThemeIntent } from './theme-generation.js';
-import { buildCustomFieldGenerationPayload, validateCustomFieldIntent } from './custom-field-generation.js';
+import { validateUtilityIntentRequest } from './utility-intents.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
@@ -941,6 +940,7 @@ export class MultihogRepository {
         policy = {},
         intent,
         expectedGlobalRevision,
+        expectedCampaignRevision,
         mutationId,
     }) {
         const cleanCallerId = String(callerId || '').trim();
@@ -955,30 +955,16 @@ export class MultihogRepository {
                 'INVALID_UTILITY_REQUEST', 400);
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
-        const fieldIntent = cleanCallerId === 'custom-field-ai';
-        if (intent !== undefined) {
-            if (fieldIntent) validateCustomFieldIntent(intent);
-            else validateThemeIntent(intent);
-            if (scope !== GLOBAL_SCOPE || (!fieldIntent && cleanCallerId !== 'theme-wizard')
-                || cleanPurpose !== (fieldIntent ? 'Custom Field Creator' : 'Theme Wizard')
-                || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
-                || messages !== undefined || !Array.isArray(tools) || tools.length
-                || !policy || typeof policy !== 'object' || Array.isArray(policy) || Object.keys(policy).length) {
-                throw new MultihogStateError('Intent jobs require an inspected global revision and server-owned prompt policy.',
-                    fieldIntent ? 'INVALID_CUSTOM_FIELD_INTENT' : 'INVALID_THEME_INTENT', 400);
-            }
-        } else {
-            if (cleanCallerId === 'theme-wizard') throw new MultihogStateError('Theme Wizard requires a server-owned intent.', 'INVALID_THEME_INTENT', 400);
-            if (fieldIntent) throw new MultihogStateError('Custom Field Creator requires a server-owned intent.', 'INVALID_CUSTOM_FIELD_INTENT', 400);
-            validateUtilityPayload(messages, tools, policy);
-        }
+        const intentSpec = validateUtilityIntentRequest({ callerId: cleanCallerId, purpose: cleanPurpose, scope,
+            intent, expectedGlobalRevision, expectedCampaignRevision, messages, tools, policy });
+        if (!intentSpec) validateUtilityPayload(messages, tools, policy);
         const now = Date.now();
         return commitGenerationMutation(this, {
             mutationId,
             request: {
                 action: 'utility.queue', callerId: cleanCallerId, purpose: cleanPurpose, scope,
                 chatId: cleanChatId, expectedChatRevision, profileId: cleanProfileId,
-                expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision,
+                expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision,
             },
             apply: () => {
                 let payload = { messages, tools, policy };
@@ -1008,17 +994,28 @@ export class MultihogRepository {
                         WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`)
                         .get()?.revision || 0);
                     inputRevisions.globalConfig = globalRevision;
-                    if (intent !== undefined) {
-                        if (globalRevision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, globalRevision);
-                        const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
-                        if (fieldIntent) {
-                            const sources = loadPromptSources({ userRoot: this.userRoot, database: this.database,
-                                components: { [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: global } });
-                            inputRevisions.nativeSettings = sources.nativeSettingsRevision;
-                            payload = buildCustomFieldGenerationPayload(intent, global.value, sources.managedMain ?? sources.promptManager.main);
-                        } else payload = buildThemeGenerationPayload(intent, global.value);
-                        validateUtilityPayload(payload.messages, payload.tools, payload.policy);
+                }
+                if (intentSpec) {
+                    const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+                    if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
+                    const components = { [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: global };
+                    let values = global.value;
+                    inputRevisions.globalConfig = global.revision;
+                    if (scope === CAMPAIGN_SCOPE) {
+                        const campaign = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+                        if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
+                        components[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG] = campaign;
+                        inputRevisions.campaignConfig = campaign.revision;
+                        values = { ...values, ...campaign.value };
                     }
+                    let main = null;
+                    if (intentSpec.kind !== 'tracker-theme') {
+                        const sources = loadPromptSources({ userRoot: this.userRoot, database: this.database, components });
+                        inputRevisions.nativeSettings = sources.nativeSettingsRevision;
+                        main = sources.managedMain ?? sources.promptManager.main;
+                    }
+                    payload = intentSpec.build(intent, values, main);
+                    validateUtilityPayload(payload.messages, payload.tools, payload.policy);
                 }
                 const profileSnapshot = profileRow(profile);
                 const runId = crypto.randomUUID();

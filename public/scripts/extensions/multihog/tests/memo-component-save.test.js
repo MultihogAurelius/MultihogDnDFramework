@@ -10,6 +10,7 @@ import {
     saveDirectPromptDraft,
     saveGlobalFields,
     commitGlobalValues,
+    commitCampaignValues,
     readStateComponent,
     getStateStoreStatus,
     saveMemoDocument,
@@ -42,11 +43,22 @@ describe('tracker-only memo persistence', () => {
                     campaign: {
                         tracker: { revision: 3, value: { currentMemo: 'Before' } },
                         scheduler: { revision: 7, value: { routerLastRunAt: 10, routerLastRunChatLength: 2 } },
+                        'campaign-config': { revision: 2, value: { stockPrompts: { stats: 'Existing' } } },
                     },
                     history: {}, summary: { campaignCount: 1 },
                 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
             }
             if (url === '/api/multihog/campaign/commit') {
+                if (body.component === 'campaign-config') {
+                    const value = { stockPrompts: { stats: 'Existing' } };
+                    for (const operation of body.operations) {
+                        if (operation.type === 'set') value[operation.path] = operation.value;
+                        else delete value[operation.path];
+                    }
+                    return new Response(JSON.stringify({ revision: body.expectedRevision + 1, value }), {
+                        status: 200, headers: { 'Content-Type': 'application/json' },
+                    });
+                }
                 if (body.component === 'scheduler') {
                     return new Response(JSON.stringify({
                         revision: 8,
@@ -78,6 +90,33 @@ describe('tracker-only memo persistence', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it('commits detached campaign editor fields without serializing tracker or global data', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const values = { stockPrompts: { stats: 'Revised' }, modulePageSizes: { STATS: 9 } };
+        const saving = commitCampaignValues(values, { chatId: 'chat-uuid', expectedRevision: 2 });
+        values.stockPrompts.stats = 'Later mutation';
+        const acknowledged = await saving;
+        expect(acknowledged.value.stockPrompts.stats).toBe('Revised');
+        expect(getRuntimeSettings().stockPrompts.stats).toBe('Revised');
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toEqual([{
+            url: '/api/multihog/campaign/commit', body: expect.objectContaining({
+                chatId: 'chat-uuid', component: 'campaign-config', expectedRevision: 2,
+                operations: [{ type: 'set', path: 'stockPrompts', value: { stats: 'Revised' } },
+                    { type: 'set', path: 'modulePageSizes', value: { STATS: 9 } }],
+            }),
+        }]);
+    });
+
+    it('checks campaign editor revisions inside the queue and rejects foreign fields', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const first = commitCampaignValues({ stockPrompts: { stats: 'First' } }, { expectedRevision: 2 });
+        const second = commitCampaignValues({ stockPrompts: { stats: 'Stale' } }, { expectedRevision: 2 });
+        await first;
+        await expect(second).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        await expect(commitCampaignValues({ customFields: [] }, { expectedRevision: 3 })).rejects.toThrow('Read fields must belong');
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(1);
+    });
 
     it('commits detached global values without publishing pending edits', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });

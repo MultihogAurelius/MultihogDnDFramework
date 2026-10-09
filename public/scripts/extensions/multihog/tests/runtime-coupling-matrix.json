@@ -2250,10 +2250,10 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "bridge-call:ui-editors-js:pagesizeel:refreshRenderedView:reader:0",
+      "id": "bridge-call:ui-editors-js:savehandler:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "pageSizeEl",
+      "enclosingName": "saveHandler",
       "symbol": "refreshRenderedView",
       "role": "reader",
       "feature": "Module and prompt editors: Refresh tracker card view",

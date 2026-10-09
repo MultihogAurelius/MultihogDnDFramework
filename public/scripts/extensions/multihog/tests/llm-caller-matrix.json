@@ -209,34 +209,6 @@
       "cancellation": "none",
       "connectionSettings": "lorebook-agent-overlay",
       "scope": "campaign"
-    },
-    {
-      "id": "ui-custom-module-ai",
-      "feature": "Custom module AI editor",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "runAiEditCustomModule",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(settings, systemPrompt, context, null, { callerId: 'ui-custom-module-ai', scope: 'global' })",
-      "promptType": "custom-field-json",
-      "streaming": "off",
-      "structuredOutput": "prompt-json",
-      "cancellation": "none",
-      "connectionSettings": "tracker-settings",
-      "scope": "global"
-    },
-    {
-      "id": "ui-stock-module-ai",
-      "feature": "Stock module prompt AI editor",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "runAiEditStockModulePrompt",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(settings, systemPrompt, context, null, { callerId: 'ui-stock-module-ai', scope: 'global' })",
-      "promptType": "module-prompt-edit",
-      "streaming": "off",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "tracker-settings",
-      "scope": "global"
     }
   ]
 }

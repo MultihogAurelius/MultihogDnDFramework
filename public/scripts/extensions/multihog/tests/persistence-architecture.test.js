@@ -184,7 +184,8 @@ describe('SQLite-only persistence architecture', () => {
         expect(panel.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
         expect(editors.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
         expect(editors).toContain("persistEditorFieldsDebounced(['categoryRenderOptions'], 'Category appearance')");
-        expect(editors).toContain("persistEditorFieldsDebounced(['modulePageSizes'], 'Module page size')");
+        expect(editors).toContain('await commitCampaignValues({');
+        expect(editors).toContain('expectedRevision: editView.revision');
         expect(editors).toContain('CUSTOM_MODULE_FIELDS');
         expect(editors).toContain("persistEditorFields([presetsKey, _activeKey], 'Section preset')");
         expect(editors).toContain("persistEditorFields([settingsKey, 'routerModules']");

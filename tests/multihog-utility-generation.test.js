@@ -69,6 +69,69 @@ describe('server-owned utility generation', () => {
             mutationId: 'theme-start', ...overrides };
     }
 
+    function moduleRequest(overrides = {}) {
+        return { ...themeRequest(), callerId: 'ui-stock-module-ai', purpose: 'Stock Module Editor', scope: 'campaign',
+            chatId: chat.chatId, expectedChatRevision: chat.revision, expectedCampaignRevision: 0,
+            intent: { kind: 'stock-module-edit', target: 'time_24h', description: 'Clarify time.' }, ...overrides };
+    }
+
+    test('stock intent freezes campaign context and explicit draft across restart and later changes', async () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'campaign-stock', operations: [{ type: 'set', path: 'stockPrompts', value: { time_24h: 'Committed campaign time.' } }] });
+        const input = moduleRequest({ expectedCampaignRevision: 1,
+            intent: { kind: 'stock-module-edit', target: 'time_24h', description: 'Clarify time.', draft: 'Unsaved editor time {{user}}.' } });
+        const queued = multihog.queueUtilityRun(input);
+        const frozen = multihog.getUtilityRun(queued.runId);
+        expect(frozen.messages[1].content).toContain('Unsaved editor time {{user}}.');
+        expect(frozen.inputRevisions).toMatchObject({ campaignConfig: 1, globalConfig: 0 });
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config', expectedRevision: 1,
+            mutationId: 'new-campaign-stock', operations: [{ type: 'set', path: 'stockPrompts', value: { time_24h: 'Changed later.' } }] });
+        expect(multihog.queueUtilityRun(input)).toEqual(queued);
+        expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'stale-stock' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        multihog.close(); multihog = new MultihogRepository(directories.root);
+        expect(multihog.getUtilityRun(queued.runId).messages).toEqual(frozen.messages);
+        const provider = { async *dispatch() { yield { type: 'delta', text: 'Revised time {{user}}.' }; yield { type: 'done' }; } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ chatId: chat.chatId, status: 'succeeded', output: { prompt: 'Revised time {{user}}.' } });
+        expect(multihog.getComponent('campaign', chat.chatId, 'campaign-config').value.stockPrompts.time_24h).toBe('Changed later.');
+    });
+
+    test('custom edit validates the global target and permits only a revision of the same tag', async () => {
+        const field = { tag: 'TRUST', label: 'Trust', icon: '🤝', prompt: 'Track signed trust.', template: 'Trust: ((BARREL)) -20/100', enabled: false, extension: { keep: true } };
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
+            mutationId: 'custom-field-base', operations: [{ type: 'set', path: 'customFields', value: [field] }] });
+        const input = moduleRequest({ callerId: 'ui-custom-module-ai', purpose: 'Custom Module Editor', expectedGlobalRevision: 1,
+            intent: { kind: 'custom-module-edit', target: 'TRUST', description: 'Improve label.', draft: { label: 'User draft' } } });
+        const queued = multihog.queueUtilityRun(input);
+        expect(multihog.getUtilityRun(queued.runId).messages[1].content).toContain('User draft');
+        const provider = { async *dispatch() {
+            yield { type: 'delta', text: JSON.stringify({ tag: 'OTHER', label: 'Trust', icon: '🤝', prompt: 'Track trust.', template: 'Trust: ((BARREL)) -20/100' }) };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry', output: null, error: { code: 'INVALID_CUSTOM_FIELD_OUTPUT' } });
+        expect(multihog.bootstrap().global).toMatchObject({ revision: 1, value: { customFields: [field] } });
+    });
+
+    test('field creation in a campaign reads that campaign module context, not factory/global guesses', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'campaign-module-context', operations: [{ type: 'set', path: 'stockPrompts', value: { character: 'Campaign-specific character mechanics.' } }] });
+        const queued = multihog.queueUtilityRun({ ...themeRequest(), scope: 'campaign', chatId: chat.chatId,
+            expectedChatRevision: chat.revision, expectedCampaignRevision: 1, callerId: 'custom-field-ai', purpose: 'Custom Field Creator',
+            intent: { kind: 'custom-field', description: 'Track courage.' } });
+        expect(multihog.getUtilityRun(queued.runId).messages[1].content).toContain('Campaign-specific character mechanics.');
+    });
+
+    test.each([{ scope: 'global' }, { expectedCampaignRevision: undefined }, { expectedGlobalRevision: undefined },
+        { messages: [{ role: 'system', content: 'forged' }] }, { policy: { resultContract: 'other' } }])('module intent rejects an unbound contract %j', override => {
+        expect(() => multihog.queueUtilityRun(moduleRequest(override))).toThrow(expect.objectContaining({ code: 'INVALID_MODULE_EDIT_INTENT' }));
+        expect(multihog.getStatus().utilityRuns).toBe(0);
+    });
+
     test('custom field intent freezes server Main and existing IDs, validates output and never writes configuration', async () => {
         const field = { tag: 'COURAGE', label: 'Courage', icon: '🦁',
             prompt: 'Track courage.\nFORMAT:\nCourage: ((BAR)) value/100\nEXAMPLE:\nCourage: ((BAR)) 20/100',

@@ -1,5 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { saveSettingsFields } from '../../state/sqlite-state-store.js';
+import { captureWorldTask } from '../../../../../multihog/world-actions.js';
 
 /** Wires the Lorebook Agent's World Progression controls and status readout. */
 export function wireAgentWorldProgression({
@@ -115,26 +116,16 @@ export function wireAgentWorldProgression({
         const worldFireNowBtn = agentPanel.querySelector('#rt-agent-world-fire-now');
         if (worldFireNowBtn) {
             worldFireNowBtn.addEventListener('click', async () => {
-                const { parseInWorldMinutes: piw, runWorldProgressionPass: rwp } = await import('../../../router.js');
-                const s = getSettings();
-                const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-                const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-                const currentMinutes = piw(timeStr);
-                if (currentMinutes < 0) {
-                    toastr['warning']('Cannot parse in-world time from State Memo. Make sure the State Tracker has run at least once.', 'World Progression');
-                    return;
-                }
-                const savedLast = s.worldProgressionLastFiredAtMinutes;
-                s.worldProgressionLastFiredAtMinutes = -1;
+                const task = captureWorldTask();
                 /** @type {HTMLButtonElement} */ (worldFireNowBtn).disabled = true;
                 worldFireNowBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Generating…';
                 try {
-                    await rwp(timeStr, currentMinutes);
+                    const result = await task.run();
+                    if (!result.success) return;
                     updateAgentWorldStatus();
                     toastr['success']('World Progression report generated.', 'World Progression');
                 } catch (e) {
                     toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
-                    s.worldProgressionLastFiredAtMinutes = savedLast;
                 } finally {
                     /** @type {HTMLButtonElement} */ (worldFireNowBtn).disabled = false;
                     worldFireNowBtn.innerHTML = '<i class="fa-solid fa-globe"></i> Fire Now';
@@ -146,15 +137,7 @@ export function wireAgentWorldProgression({
         const worldFireExtraBtn = agentPanel.querySelector('#rt-agent-world-fire-extra');
         if (worldFireExtraBtn) {
             worldFireExtraBtn.addEventListener('click', async () => {
-                const { parseInWorldMinutes: piw, runWorldProgressionPass: rwp } = await import('../../../router.js');
-                const s = getSettings();
-                const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-                const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-                const currentMinutes = piw(timeStr);
-                if (currentMinutes < 0) {
-                    toastr['warning']('Cannot parse in-world time from State Memo. Make sure the State Tracker has run at least once.', 'World Progression');
-                    return;
-                }
+                const task = captureWorldTask();
 
                 const popupBody = `
                     <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box;">
@@ -178,19 +161,16 @@ export function wireAgentWorldProgression({
 
                 const { Popup } = SillyTavern.getContext();
                 const choice = await Popup.show.confirm('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
-                if (!choice) return;
-
-                const savedLast = s.worldProgressionLastFiredAtMinutes;
-                s.worldProgressionLastFiredAtMinutes = -1;
+                if (!choice || !task.isCurrent()) return;
                 /** @type {HTMLButtonElement} */ (worldFireExtraBtn).disabled = true;
                 worldFireExtraBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Generating…';
                 try {
-                    await rwp(timeStr, currentMinutes, extraInstructions);
+                    const result = await task.run({ instruction: extraInstructions });
+                    if (!result.success) return;
                     updateAgentWorldStatus();
                     toastr['success']('World Progression report generated.', 'World Progression');
                 } catch (e) {
                     toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
-                    s.worldProgressionLastFiredAtMinutes = savedLast;
                 } finally {
                     /** @type {HTMLButtonElement} */ (worldFireExtraBtn).disabled = false;
                     worldFireExtraBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Fire with Extra Instructions';

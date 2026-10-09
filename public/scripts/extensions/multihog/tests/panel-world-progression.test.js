@@ -3,11 +3,14 @@ import { readFileSync } from 'node:fs';
 import { wireAgentWorldProgression } from '../src/ui/panel/panel-world-progression.js';
 
 describe('World Progression panel controls', () => {
-    it('loads the extension-root router for on-demand report generation', () => {
+    it('queues captured durable tasks instead of loading a browser-owned report loop', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-world-progression.js', import.meta.url), 'utf8');
 
-        expect(source.match(/import\('\.\.\/\.\.\/\.\.\/router\.js'\)/g)).toHaveLength(2);
-        expect(source).not.toContain("import('./router.js')");
+        expect(source.match(/const task = captureWorldTask\(\)/g)).toHaveLength(2);
+        expect(source).not.toContain('runWorldProgressionPass');
+        expect(source).not.toContain('savedLast');
+        expect(source).toContain('if (!result.success) return;');
+        expect(source).toContain('if (!choice || !task.isCurrent()) return;');
     });
 
     it('exposes a status updater that reflects the current tracker setting', () => {

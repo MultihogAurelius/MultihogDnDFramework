@@ -76,24 +76,30 @@ function recentNarrative(chats, run, lookback) {
 /** Generate one due location-centric macro report and persist it as WORLD lore. */
 export async function executeWorldProgressionJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
+    const manual = run.mode === 'manual' ? run.promptSnapshot?.manualWorld : null;
+    if (run.mode === 'manual' && !manual) throw new MultihogStateError(
+        'The manual World Progression intent is missing.', 'MANUAL_WORLD_PLAN_REQUIRED', 409);
     const settings = settingsFor(repository, run);
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
-    if (!settings.worldProgressionEnabled || settings.routerEnabled === false) {
+    if (!manual && (!settings.worldProgressionEnabled || settings.routerEnabled === false)) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }
     const time = currentTime(settings);
     const nowMinutes = parseInWorldTime(time);
+    if (manual && repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).revision !== manual.trackerRevision) {
+        throw new MultihogStateError('The State Memo changed after the world report was queued.', 'REVISION_CONFLICT', 409);
+    }
     if (!time || !Number.isFinite(nowMinutes) || nowMinutes < 0) {
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
     const lastLabel = String(settings.worldProgressionLastFiredPeriodLabel || '').trim();
-    if (!lastLabel) {
+    if (!manual && !lastLabel) {
         return complete(repository, job, { changed: false, skipped: 'baseline' },
             [watermarkWrite(scheduler, formatInWorldTime(nowMinutes), [])]);
     }
     const lastMinutes = parseInWorldTime(lastLabel);
     const interval = Math.max(1, Number(settings.worldProgressionIntervalHours) || 24) * 60;
-    if (!Number.isFinite(lastMinutes) || nowMinutes - lastMinutes < interval) {
+    if (!manual && (!Number.isFinite(lastMinutes) || nowMinutes - lastMinutes < interval)) {
         return complete(repository, job, { changed: false, skipped: 'not_due' });
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
@@ -124,7 +130,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const historical = lore.readEntries(worldRows.map(row => row.id))
         .slice(-(Number(settings.worldProgressionHistoryLookback) || worldRows.length || 1))
         .map(row => `### ${row.entry.comment || row.id}\n${lorebookVisibleContent(row.entry.content)}`).join('\n\n');
-    const periodLabel = formatInWorldTime(nowMinutes);
+    const periodLabel = manual?.periodLabel || formatInWorldTime(nowMinutes);
     const existingBook = worldRows[0]?.book;
     const preferredName = `${settings.routerCampaignPrefix || 'Campaign'}_World`;
     // A creation label does not grant ownership of a pre-existing book.
@@ -139,7 +145,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         throw new MultihogStateError('World Progression cannot write a foreign or shared report book.', 'WORLD_REPORT_SCOPE_CONFLICT', 409);
     }
     const writeBookRevisions = { ...expectedBookRevisions, [book]: existingTarget ? lore.getBookRevision(book) : 0 };
-    const system = composeWorldProgressionSystemPrompt(settings, periodLabel);
+    const system = composeWorldProgressionSystemPrompt(settings, periodLabel, manual?.instruction || '');
     const user = `## DESIGNATED LOCATIONS\n${locations.map(name => `- ${name}`).join('\n') || '(none; write Wider Currents only)'}\n\n## LOCATION DOSSIERS\nNamed entities are read-only constraints, not simulation subjects.\n${selected.map(row => `# ${row.name}\n${row.text}`).join('\n\n') || '(none)'}\n\n## WIDER-WORLD CONTEXT\nUse only for regional or global pressures; do not advance named individuals.\n${context.globalContext}\n\n## HISTORICAL WORLD REPORTS\n${historical || 'None.'}\n\n## RECENT NARRATIVE\n${recentNarrative(chats, run, settings.worldProgressionLookback) || 'None.'}\n\nWrite the report for ${periodLabel}.`;
     let report = '', bytes = 0;
     try {
@@ -182,5 +188,5 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
         loreWrite, loreRepository: lore, componentWrites: [watermarkWrite(scheduler, periodLabel, locations)],
         componentChecks, loreChecks: { expectedScopeRevision: scope.revision, expectedBookRevisions, expectedScopeBookIds },
-        output: { periodLabel, selectedLocations: locations } });
+        output: { ok: true, periodLabel, selectedLocations: locations } });
 }

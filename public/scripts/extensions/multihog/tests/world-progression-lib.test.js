@@ -169,8 +169,11 @@ A colder trade wind reverses the prior season's migration pattern.`;
     it('removes eager fan-out and entity pools from runtime wiring', () => {
         const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
         const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
-        expect(router).toContain('buildWorldProgressionLocationDossiers');
-        expect(router).toContain('LOCATION-CENTRIC RUNTIME CONTRACT');
+        const server = readFileSync(new URL('../../../../../src/multihog/world-progression-executor.js', import.meta.url), 'utf8');
+        const prompt = readFileSync(new URL('../world-progression-prompt.js', import.meta.url), 'utf8');
+        expect(server).toContain('buildWorldProgressionLocationDossiers');
+        expect(prompt).toContain('LOCATION-CENTRIC RUNTIME CONTRACT');
+        expect(router).not.toContain('runWorldProgressionPass');
         expect(router).not.toContain('DESIGNATED ENTITIES FOR THIS PERIOD');
         expect(router).not.toContain('skeletonNpcNames');
         expect(hooks).not.toContain('groundMapsAfterWorldProgression');

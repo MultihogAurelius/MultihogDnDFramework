@@ -727,6 +727,10 @@ export function startServerUpdaterTask(options = {}) {
     return startServerManualTask('/api/generation/updater/start', options);
 }
 
+export function startServerWorldTask(options = {}) {
+    return startServerManualTask('/api/generation/world/start', options);
+}
+
 async function startServerManualTask(queueUrl, { profileId, expectedProfileRevision, options = {},
     mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,

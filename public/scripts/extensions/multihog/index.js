@@ -25,6 +25,7 @@ import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionInterv
 import { getRequestHeaders } from '../../../script.js';
 import { appStateClient } from '../../app-state-client.js';
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
+import { captureWorldTask } from '../../multihog/world-actions.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { captureWorldHistoryPurge } from '../../multihog/world-history-actions.js';
 import { readCampaignLoreCatalog } from '../../multihog/lore-catalog.js';
@@ -7753,26 +7754,15 @@ RULES:
         });
 
         $wpGenerateNow.on('click', async function () {
-            const { parseInWorldMinutes: piw, runWorldProgressionPass: rwp } = await import('./router.js');
-            const s = getSettings();
-            const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-            const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-            const currentMinutes = piw(timeStr);
-            if (currentMinutes < 0) {
-                toastr['warning']('Cannot parse in-world time from State Memo. Make sure the State Tracker has run at least once.', 'World Progression');
-                return;
-            }
-            // Force fire by temporarily clearing lastFiredAtMinutes so it picks up the current period
-            const savedLast = s.worldProgressionLastFiredAtMinutes;
-            s.worldProgressionLastFiredAtMinutes = -1;
+            const task = captureWorldTask();
             $wpGenerateNow.prop('disabled', true).text('Generating…');
             try {
-                await rwp(timeStr, currentMinutes);
+                const result = await task.run();
+                if (!result.success) return;
                 updateWorldProgressionLastFiredDisplay();
                 toastr['success']('World Progression report generated.', 'World Progression');
             } catch (e) {
                 toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
-                s.worldProgressionLastFiredAtMinutes = savedLast;
             } finally {
                 $wpGenerateNow.prop('disabled', false).html('<i class="fa-solid fa-globe"></i> Generate Now (current period)');
             }
@@ -7780,15 +7770,7 @@ RULES:
 
         const $wpFireWithInstructions = $('#rpg_world_progression_fire_with_instructions');
         $wpFireWithInstructions.on('click', async function () {
-            const { parseInWorldMinutes: piw, runWorldProgressionPass: rwp } = await import('./router.js');
-            const s = getSettings();
-            const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-            const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-            const currentMinutes = piw(timeStr);
-            if (currentMinutes < 0) {
-                toastr['warning']('Cannot parse in-world time from State Memo. Make sure the State Tracker has run at least once.', 'World Progression');
-                return;
-            }
+            const task = captureWorldTask();
 
             const popupBody = `
                 <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box;">
@@ -7812,19 +7794,15 @@ RULES:
 
             const { Popup } = SillyTavern.getContext();
             const choice = await Popup.show.confirm('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
-            if (!choice) return;
-
-            // Force fire by temporarily clearing lastFiredAtMinutes so it picks up the current period
-            const savedLast = s.worldProgressionLastFiredAtMinutes;
-            s.worldProgressionLastFiredAtMinutes = -1;
+            if (!choice || !task.isCurrent()) return;
             $wpFireWithInstructions.prop('disabled', true).text('Generating…');
             try {
-                await rwp(timeStr, currentMinutes, extraInstructions);
+                const result = await task.run({ instruction: extraInstructions });
+                if (!result.success) return;
                 updateWorldProgressionLastFiredDisplay();
                 toastr['success']('World Progression report generated.', 'World Progression');
             } catch (e) {
                 toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
-                s.worldProgressionLastFiredAtMinutes = savedLast;
             } finally {
                 $wpFireWithInstructions.prop('disabled', false).html('<i class="fa-solid fa-wand-magic-sparkles"></i> Fire with Extra Instructions');
             }

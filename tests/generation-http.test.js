@@ -37,6 +37,11 @@ describe('generation HTTP restart and reconnect acceptance', () => {
                     return;
                 }
                 if (request.purpose !== 'narrator') {
+                    if (request.purpose === 'world-progression') {
+                        yield { type: 'delta', text: '## Wider Currents\nRegional trade slows.' };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
                     yield { type: 'delta', text: ['map-evolution', 'map-updater'].includes(request.purpose) ? '{"noop":true}' : 'NO_CHANGES_DETECTED' };
                     yield { type: 'done' };
                     return;
@@ -139,6 +144,25 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(JSON.stringify(result)).not.toMatch(/fixture-secret|Inspect the complete catalog/);
         expect(chats.getChat(chat.chatId).messages).toEqual([]);
         expect(captures.map(capture => capture.purpose)).toEqual(['lorebook-agent']);
+    });
+
+    test('manual World HTTP runs expose only acknowledged status, not private instructions or profile secrets', async () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'world-time', operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]' }] });
+        const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            profileId: 'http-profile', expectedProfileRevision: 1, mutationId: 'manual-world-http', options: { instruction: 'Private tariff instruction' } };
+        expect((await post('/world/start', { ...request, loadToken: null })).status).toBe(428);
+        expect((await post('/world/start', { ...request, expectedProfileRevision: 99 })).status).toBe(409);
+        expect((await post('/world/start', { ...request, options: { transcript: 'Forged' } })).status).toBe(400);
+        const queued = await post('/world/start', request); expect(queued.status).toBe(202);
+        expect((await post('/world/start', request)).body).toEqual(queued.body);
+        for (let i = 0; i < 100 && multihog.getGenerationRun(queued.body.runId).status !== 'finalized'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        const result = await (await fetch(`${url}/${queued.body.runId}`)).json();
+        expect(result).toMatchObject({ mode: 'manual', agentKind: 'world-progression', status: 'finalized',
+            assistantMessageId: null, draft: null, jobs: [expect.objectContaining({ output: expect.objectContaining({ ok: true }) })] });
+        expect(JSON.stringify(result)).not.toMatch(/fixture-secret|Private tariff instruction/);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(captures.map(row => row.purpose)).toEqual(['world-progression']);
     });
 
     test('manual Tracker route uses revisioned committed inputs and never adds chat messages', async () => {

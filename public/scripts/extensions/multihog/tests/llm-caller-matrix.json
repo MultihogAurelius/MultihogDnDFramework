@@ -183,34 +183,6 @@
       "scope": "campaign"
     },
     {
-      "id": "world-progression-consolidate-inline",
-      "feature": "World Progression inline consolidation",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "runWorldProgressionPass",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(routerSettings, consolidationSystemPrompt, consolidationUserPrompt, null, { stream: true, debugSource: 'World Progression', callerId: 'world-progression-consolidate-inline', scope: 'campaign' })",
-      "promptType": "world-progression-consolidation",
-      "streaming": "required",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "world-progression-overlay",
-      "scope": "campaign"
-    },
-    {
-      "id": "world-progression-report",
-      "feature": "World Progression report",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "runWorldProgressionPass",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { stream: true, debugSource: 'World Progression', callerId: 'world-progression-report', scope: 'campaign' })",
-      "promptType": "world-progression-prose",
-      "streaming": "required",
-      "structuredOutput": "none",
-      "cancellation": "none",
-      "connectionSettings": "world-progression-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "world-skeleton",
       "feature": "World Skeleton generation",
       "sourceFile": "public/scripts/extensions/multihog/router.js",

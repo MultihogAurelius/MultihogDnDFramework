@@ -4244,30 +4244,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:router-js:runworldprogressionpass:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "runWorldProgressionPass",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Lorebook Agent: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:router-js:runworldprogressionpass:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "runWorldProgressionPass",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Lorebook Agent: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:router-js:runskeletongenerationpass:currentChatId:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/router.js",

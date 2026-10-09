@@ -302,7 +302,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { applyStreamFadeIn } from './scripts/util/stream-fadein.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -2034,6 +2034,22 @@ registerUpdaterTaskController(createManualTaskController({
             maxTokens: Math.max(1000, Number(settings.mapUpdaterMaxTokens) || 25000) };
     },
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-updater',
+        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
+            getChatCompletionModel, getPresetManager } }),
+    refresh: refreshFirstPartyCampaign,
+}));
+
+registerWorldTaskController(createManualTaskController({
+    session: generationSession, submitTask: options => generationSession.submitWorld(options), label: 'World Progression', kind: 'world-progression',
+    flush: flushFirstPartyMultihogState,
+    getSettings: async () => {
+        const settings = await getFirstPartyMultihogSettings();
+        return { connectionSource: settings.worldConnectionSource || 'default',
+            connectionProfileId: settings.worldConnectionProfileId || '',
+            completionPresetId: settings.worldCompletionPresetId || '',
+            maxTokens: Math.max(0, Number(settings.routerMaxTokens) || 0) };
+    },
+    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-world-progression',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
     refresh: refreshFirstPartyCampaign,

@@ -28,6 +28,7 @@ import { captureBranchBaseline, cloneBranchState } from '../multihog/branch-stat
 import { composeManualEvolutionPlan, validateManualEvolutionOptions } from '../multihog/manual-evolution-plan.js';
 import { composeManualLorebookPlan, validateManualLorebookOptions } from '../multihog/manual-lorebook-plan.js';
 import { composeManualUpdaterPlan, validateManualUpdaterOptions } from '../multihog/manual-updater-plan.js';
+import { composeManualWorldPlan, validateManualWorldOptions } from '../multihog/manual-world-plan.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1281,6 +1282,11 @@ export class ChatStateRepository {
             kind: 'map-updater', intent: validateManualUpdaterOptions(options) });
     }
 
+    queueWorldTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, options = {} }) {
+        return this.#queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision,
+            kind: 'world-progression', intent: validateManualWorldOptions(options) });
+    }
+
     #queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, kind, intent }) {
         const id = String(chatId || '');
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !profileId
@@ -1305,9 +1311,11 @@ export class ChatStateRepository {
                 const plan = kind === 'state-tracker' ? composeManualTrackerPlan(this.database, id, intent)
                     : kind === 'map-evolution' ? composeManualEvolutionPlan(this.database, id, intent)
                         : kind === 'map-updater' ? composeManualUpdaterPlan(this.database, id, intent)
+                        : kind === 'world-progression' ? composeManualWorldPlan(this.database, id, intent)
                         : composeManualLorebookPlan(this.database, id, intent);
                 const planKey = kind === 'state-tracker' ? 'manualPlan'
-                    : kind === 'map-evolution' ? 'manualEvolution' : kind === 'map-updater' ? 'manualUpdater' : 'manualLorebook';
+                    : kind === 'map-evolution' ? 'manualEvolution' : kind === 'map-updater' ? 'manualUpdater'
+                    : kind === 'world-progression' ? 'manualWorld' : 'manualLorebook';
                 const chunks = kind === 'state-tracker' || (kind === 'lorebook-agent' && intent.mode === 'audit') ? plan.chunks.length : 1;
                 const components = Object.fromEntries(this.database.prepare(`SELECT component_name, revision, payload FROM multihog_components
                     WHERE (scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config')

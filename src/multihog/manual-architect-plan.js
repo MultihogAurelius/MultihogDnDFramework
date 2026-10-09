@@ -1,7 +1,8 @@
 import { ChatStateError } from '../chat-state/errors.js';
+import { snapshotArchitectCharacters } from './map-architect-character-references.js';
 
 const fields = ['site', 'entrance', 'kind', 'scale', 'threat', 'prompt', 'brief_description', 'attachTo', 'include'];
-const referenceFields = ['referenceBookIds', 'lookback'];
+const referenceFields = ['referenceBookIds', 'referenceCharacterIds', 'lookback'];
 /** A manual creation intent contains guidance, never a map, transcript or provider request. */
 export function validateManualArchitectOptions(value = {}) {
     const invalid = () => { throw new ChatStateError('Invalid manual Map Architect creation intent.', 'INVALID_AGENT_OPTIONS', 400); };
@@ -11,7 +12,10 @@ export function validateManualArchitectOptions(value = {}) {
     if (!['create', 'infer'].includes(mode)
         || (value.lookback !== undefined && (!Number.isSafeInteger(value.lookback) || value.lookback < 0 || value.lookback > 100))
         || (value.referenceBookIds !== undefined && (!Array.isArray(value.referenceBookIds) || value.referenceBookIds.length > 32
-            || value.referenceBookIds.some(id => !Number.isSafeInteger(id) || id < 1)))) invalid();
+            || value.referenceBookIds.some(id => !Number.isSafeInteger(id) || id < 1)))
+        || (value.referenceCharacterIds !== undefined && (!Array.isArray(value.referenceCharacterIds) || value.referenceCharacterIds.length > 32
+            || value.referenceCharacterIds.some(id => typeof id !== 'string'
+                || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))))) invalid();
     if (mode === 'infer') {
         if (Object.keys(value).some(key => !['mode', 'site', 'siteId', 'instruction', 'kind', ...referenceFields].includes(key))
             || (value.siteId !== undefined && (typeof value.siteId !== 'string' || !/^LOC:[1-9]\d*$/.test(value.siteId)))
@@ -38,7 +42,7 @@ export function validateManualArchitectOptions(value = {}) {
     return structuredClone(value);
 }
 
-export function composeManualArchitectPlan(database, chatId, intent) {
+export function composeManualArchitectPlan(database, chatId, intent, directories) {
     const config = database.prepare(`SELECT payload FROM multihog_components
         WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
     const scopeId = String((config ? JSON.parse(config.payload).lorebookScopeId : '') || chatId);
@@ -52,7 +56,9 @@ export function composeManualArchitectPlan(database, chatId, intent) {
     const target = intent.siteId ? database.prepare(`SELECT e.label FROM entries e JOIN scope_books s
         ON s.lorebook_id = e.lorebook_id WHERE e.public_id = ? AND s.scope_id = ?`).get(intent.siteId, scopeId) : null;
     if (intent.siteId && !target) throw new ChatStateError('The selected location is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
-    return { args: { ...intent, ...(target ? { site: target.label } : {}), referenceBookIds }, scopeId, bookIds: books.map(row => Number(row.id)),
+    return { args: { ...intent, ...(target ? { site: target.label } : {}), referenceBookIds },
+        characterReferences: snapshotArchitectCharacters(database, directories, intent.referenceCharacterIds),
+        scopeId, bookIds: books.map(row => Number(row.id)),
         bookRevisions: Object.fromEntries(books.map(row => [row.name, Number(row.revision)])),
         scopeRevision: Number(database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0),
         trackerRevision: Number(database.prepare(`SELECT revision FROM multihog_components

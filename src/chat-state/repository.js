@@ -30,6 +30,7 @@ import { composeManualLorebookPlan, validateManualLorebookOptions } from '../mul
 import { composeManualUpdaterPlan, validateManualUpdaterOptions } from '../multihog/manual-updater-plan.js';
 import { composeManualWorldPlan, validateManualWorldOptions } from '../multihog/manual-world-plan.js';
 import { composeManualArchitectPlan, validateManualArchitectOptions } from '../multihog/manual-architect-plan.js';
+import { listArchitectCharacterCards } from '../multihog/map-architect-character-references.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -1293,6 +1294,44 @@ export class ChatStateRepository {
             kind: 'map-architect', intent: validateManualArchitectOptions(options) });
     }
 
+    architectReferenceCatalog({ chatId, expectedRevision, mutationId, loadToken }) {
+        const id = String(chatId || '');
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new ChatStateError(
+            'A loaded chat revision is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        // Catalog bodies are reads, not retry snapshots. Receipts retain only registration acknowledgement.
+        this.#verifyLoadToken(loadToken, id, expectedRevision);
+        const current = this.#chatRow(id);
+        if (Number(current.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(current.revision));
+        let native;
+        this.#mutation({ mutationId, chatId: id, payload: { action: 'architect.references', chatId: id, expectedRevision },
+            apply: () => {
+                this.#verifyLoadToken(loadToken, id, expectedRevision);
+                const chat = this.#chatRow(id);
+                if (Number(chat.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
+                native = listArchitectCharacterCards(this.directories);
+                for (const card of native.cards) {
+                    const owners = this.database.prepare("SELECT * FROM chat_owners WHERE kind = 'character' AND external_key IN (?, ?)")
+                        .all(card.externalKey, `${card.externalKey}.png`);
+                    if (owners.length > 1) throw new ChatStateError('Character owner aliases are ambiguous.', 'MAP_ARCHITECT_CHARACTER_OWNER_AMBIGUOUS', 409);
+                    if (!owners[0]) this.#getOrCreateOwner('character', card.externalKey);
+                }
+                return { registered: true };
+            } });
+        const config = this.database.prepare(`SELECT payload FROM multihog_components WHERE scope_type = 'campaign'
+            AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
+        const scopeId = String((config ? parse(config.payload, {}).lorebookScopeId : '') || id);
+        const books = this.database.prepare(`SELECT b.id, b.name, b.revision FROM lorebooks b JOIN scope_books s
+            ON s.lorebook_id = b.id WHERE s.scope_id = ? ORDER BY b.name COLLATE NOCASE`).all(scopeId);
+        native ||= listArchitectCharacterCards(this.directories);
+        const characters = native.cards.flatMap(card => {
+            const owners = this.database.prepare("SELECT id FROM chat_owners WHERE kind = 'character' AND external_key IN (?, ?)")
+                .all(card.externalKey, `${card.externalKey}.png`);
+            if (owners.length !== 1) throw new ChatStateError('Refresh the character reference catalog.', 'MAP_ARCHITECT_CHARACTER_CATALOG_CHANGED', 409);
+            return [{ id: owners[0].id, name: card.name, checksum: card.checksum }];
+        });
+        return { chatId: id, scopeId, revision: expectedRevision, books, characters, issues: native.issues };
+    }
+
     #queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, kind, intent }) {
         const id = String(chatId || '');
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !profileId
@@ -1318,7 +1357,7 @@ export class ChatStateRepository {
                     : kind === 'map-evolution' ? composeManualEvolutionPlan(this.database, id, intent)
                         : kind === 'map-updater' ? composeManualUpdaterPlan(this.database, id, intent)
                         : kind === 'world-progression' ? composeManualWorldPlan(this.database, id, intent)
-                        : kind === 'map-architect' ? composeManualArchitectPlan(this.database, id, intent)
+                        : kind === 'map-architect' ? composeManualArchitectPlan(this.database, id, intent, this.directories)
                         : composeManualLorebookPlan(this.database, id, intent);
                 const planKey = kind === 'state-tracker' ? 'manualPlan'
                     : kind === 'map-evolution' ? 'manualEvolution' : kind === 'map-updater' ? 'manualUpdater'

@@ -158,6 +158,17 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(chats.getChat(chat.chatId).messages).toEqual([]);
     });
 
+    test('Architect reference catalog is revisioned and idempotent without changing chat or starting a provider', async () => {
+        const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'catalog-http' };
+        expect((await post('/architect/references', { ...request, loadToken: null })).status).toBe(428);
+        const response = await post('/architect/references', request);
+        expect(response.status).toBe(200);
+        expect(response.body).toMatchObject({ chatId: chat.chatId, scopeId: chat.chatId, books: [], characters: [], issues: [] });
+        expect((await post('/architect/references', request)).body).toEqual(response.body);
+        expect(captures).toEqual([]);
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
+    });
+
     test('manual World HTTP runs expose only acknowledged status, not private instructions or profile secrets', async () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
             mutationId: 'world-time', operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]' }] });

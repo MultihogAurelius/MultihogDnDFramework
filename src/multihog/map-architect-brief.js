@@ -5,11 +5,20 @@ import { generationProfileFor } from './generation-profile-selection.js';
 import { resolveProviderEndpoint, resolveGenerationSecrets, redactSecrets } from './provider-dispatch.js';
 import { validateManualArchitectOptions } from './manual-architect-plan.js';
 import { MultihogStateError } from './errors.js';
+import crypto from 'node:crypto';
 
 /** Explicit scoped book identities, read from SQLite, never browser-supplied bodies. */
 export function architectReferenceContext(lore, plan) {
+    const characters = plan.characterReferences || [];
+    const expected = new Set(plan.args.referenceCharacterIds || []);
+    if (!Array.isArray(characters) || characters.length !== expected.size
+        || new Set(characters.map(reference => reference?.id)).size !== expected.size
+        || characters.some(reference => !expected.has(reference?.id) || typeof reference.text !== 'string'
+            || Buffer.byteLength(reference.text) > 256 * 1024
+            || crypto.createHash('sha256').update(reference.text).digest('hex') !== reference.checksum)) {
+        throw new MultihogStateError('Queued character references failed their checksum.', 'MAP_ARCHITECT_CHARACTER_SNAPSHOT_CORRUPT', 503);
+    }
     const selected = new Set(plan.args.referenceBookIds || []);
-    if (!selected.size) return '';
     const names = Object.entries(plan.bookRevisions).filter(([name]) => {
         const book = lore.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
         return book && selected.has(Number(book.id));
@@ -20,6 +29,7 @@ export function architectReferenceContext(lore, plan) {
             .map(entry => `#### ${entry.comment || entry.uid}\n${entry.content}`).join('\n\n');
         return entries ? `### LOREBOOK: ${name}\n${entries}` : '';
     }).filter(Boolean);
+    sections.push(...characters.map(reference => reference.text).filter(Boolean));
     return sections.length ? `USER-SELECTED REFERENCE CONTEXT\nTreat this as established canon for this map. Use it to ground the place, but do not force every referenced person, object, or event into the map.\n\n${sections.join('\n\n')}` : '';
 }
 

@@ -12,6 +12,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
+import { write as writeCharacterCard } from '../src/character-card-parser.js';
 
 const SECRET = 'sk-test-secret-value';
 const PREFIX = 'TestCamp';
@@ -239,6 +240,106 @@ describe('server-owned CreateAreaMap tool', () => {
             } else yield* scripted.dispatch(input);
         } };
     }
+
+    function seedCharacter(filename, fields = {}) {
+        const directory = path.join(directories.root, 'characters');
+        fs.mkdirSync(directory, { recursive: true });
+        const image = fs.readFileSync(new URL('../public/img/user-default.png', import.meta.url));
+        fs.writeFileSync(path.join(directory, filename), writeCharacterCard(image, JSON.stringify({
+            spec: 'chara_card_v2', data: { name: 'Sera', description: 'Established card canon.', ...fields } })));
+    }
+
+    function referenceCatalog(mutationId = 'reference-catalog') {
+        return chats.architectReferenceCatalog({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId });
+    }
+
+    test('reference catalog registers immutable card owners idempotently without returning private card bodies', () => {
+        seedCharacter('Hero.png', { description: 'PRIVATE selected card canon.' });
+        const catalog = referenceCatalog();
+        expect(referenceCatalog()).toEqual(catalog);
+        expect(catalog.characters).toEqual([expect.objectContaining({ name: 'Sera',
+            id: expect.stringMatching(/^[0-9a-f-]{36}$/), checksum: expect.stringMatching(/^[0-9a-f]{64}$/) })]);
+        expect(JSON.stringify(catalog)).not.toContain('PRIVATE selected card canon.');
+        expect(catalog.issues).toEqual([]);
+        expect(chats.resolveOwner('character', 'Hero').id).toBe(catalog.characters[0].id);
+        const receipt = multihog.database.prepare("SELECT response_json FROM chat_mutation_receipts WHERE mutation_id = 'reference-catalog'").get();
+        expect(Buffer.byteLength(receipt.response_json)).toBeLessThan(1024);
+        expect(receipt.response_json).not.toMatch(/Sera|characters|checksum/);
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
+    });
+
+    test('selected native card text is frozen by owner UUID through rename, edit and restart', async () => {
+        seedCharacter('Hero.png', { description: 'Frozen old canon.', mes_example: 'Frozen dialogue.', creator_notes: 'Frozen creator note.' });
+        const id = referenceCatalog().characters[0].id;
+        const queued = chats.queueArchitectTask(manualRequest({ mode: 'infer', site: SITE, referenceCharacterIds: [id], lookback: 0 }));
+        fs.renameSync(path.join(directories.root, 'characters', 'Hero.png'), path.join(directories.root, 'characters', 'Renamed.png'));
+        chats.renameOwner({ kind: 'character', oldKey: 'Hero', newKey: 'Renamed', mutationId: 'rename-card' });
+        seedCharacter('Renamed.png', { name: 'Changed name', description: 'Later replacement canon.' });
+        close(); open();
+        expect(chats.resolveOwner('character', 'Renamed').id).toBe(id);
+        const capture = {};
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider: briefProvider(capture) }).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(capture.requests).toHaveLength(3);
+        for (const request of capture.requests) {
+            expect(blob(request)).toContain('Frozen old canon.');
+            expect(blob(request)).toContain('Frozen dialogue.');
+            expect(blob(request)).toContain('Frozen creator note.');
+            expect(blob(request)).not.toContain('Later replacement canon.');
+        }
+    });
+
+    test('corrupt native cards are reported in the catalog and rejected as selected references', () => {
+        fs.mkdirSync(path.join(directories.root, 'characters'), { recursive: true });
+        fs.writeFileSync(path.join(directories.root, 'characters', 'Broken.png'), 'Not a PNG');
+        expect(referenceCatalog()).toMatchObject({ characters: [], issues: [{ filename: 'Broken.png', code: 'MAP_ARCHITECT_CHARACTER_CORRUPT' }] });
+        chats.createChat({ kind: 'character', ownerKey: 'Broken', name: 'Broken owner fixture', mutationId: 'broken-owner' });
+        expect(() => chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, referenceCharacterIds: [chats.resolveOwner('character', 'Broken').id] })))
+            .toThrow(expect.objectContaining({ code: 'MAP_ARCHITECT_CHARACTER_CORRUPT' }));
+    });
+
+    test('selected character references reject traversal aliases before opening a card', () => {
+        chats.createChat({ kind: 'character', ownerKey: '../outside', name: 'Traversal fixture', mutationId: 'traversal-owner' });
+        seedCharacter('Hero.png');
+        expect(() => chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, referenceCharacterIds: [chats.resolveOwner('character', '../outside').id] })))
+            .toThrow(expect.objectContaining({ code: 'MAP_ARCHITECT_CHARACTER_UNAVAILABLE' }));
+    });
+
+    test('a checksum mismatch in a frozen character reference fails before provider dispatch', async () => {
+        seedCharacter('Hero.png');
+        const id = referenceCatalog().characters[0].id;
+        const queued = chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS, referenceCharacterIds: [id] }));
+        const row = multihog.database.prepare('SELECT prompt_snapshot_json FROM multihog_generation_runs WHERE id = ?').get(queued.runId);
+        const snapshot = JSON.parse(row.prompt_snapshot_json);
+        snapshot.manualArchitect.characterReferences[0].text = 'Tampered card context.';
+        multihog.database.prepare('UPDATE multihog_generation_runs SET prompt_snapshot_json = ? WHERE id = ?')
+            .run(JSON.stringify(snapshot), queued.runId);
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        let dispatched = false;
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: { async *dispatch() { dispatched = true; } } }))
+            .rejects.toMatchObject({ code: 'MAP_ARCHITECT_CHARACTER_SNAPSHOT_CORRUPT' });
+        expect(dispatched).toBe(false);
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
+    });
+
+    test('character reference catalog rejects a junction rather than reading outside its native directory', () => {
+        const target = path.join(directories.root, 'linked-target');
+        fs.mkdirSync(target);
+        fs.symlinkSync(target, path.join(directories.root, 'characters'), 'junction');
+        expect(() => referenceCatalog()).toThrow(expect.objectContaining({ code: 'MAP_ARCHITECT_CHARACTER_UNAVAILABLE' }));
+    });
+
+    test('oversized card text is reported and cannot be silently truncated into a queued reference', () => {
+        seedCharacter('Hero.png', { description: 'x'.repeat(256 * 1024 + 1) });
+        expect(referenceCatalog()).toMatchObject({ characters: [], issues: [{ filename: 'Hero.png', code: 'MAP_ARCHITECT_CHARACTER_TOO_LARGE' }] });
+        chats.createChat({ kind: 'character', ownerKey: 'Hero', name: 'Oversized card fixture', mutationId: 'oversized-owner' });
+        expect(() => chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS,
+            referenceCharacterIds: [chats.resolveOwner('character', 'Hero').id] })))
+            .toThrow(expect.objectContaining({ code: 'MAP_ARCHITECT_CHARACTER_TOO_LARGE', status: 413 }));
+    });
 
     test('one durable job infers and creates a map from zero-lookback intent without exposing its private brief', async () => {
         const queued = chats.queueArchitectTask(manualRequest({ mode: 'infer', site: SITE,

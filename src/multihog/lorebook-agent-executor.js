@@ -15,6 +15,7 @@ import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 import { LOREBOOK_CLEANUP_INSTRUCTIONS, prepareLorebookCleanup, selectLorebookCleanupCandidates } from './lorebook-cleanup.js';
 import { LOREBOOK_FULL_AUDIT_INSTRUCTION } from '../../public/scripts/extensions/multihog/src/state/module-instructions.js';
 import { measurePromptText } from './prompt-accounting.js';
+import { executeSceneArchive } from './scene-archive.js';
 import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds, searchLorebookVisibleBodies, visibleLorebookCatalog }
     from './lorebook-agent-context.js';
 
@@ -327,7 +328,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
             output: { skipped: 'not_due', turns: cadence.userTurns } });
     }
-    if (settings.routerBasicMode) {
+    if (settings.routerBasicMode && manual?.mode !== 'scene') {
         throw new MultihogStateError('Legacy tag-based Lorebook mode is retired. Turn off Basic Mode to use the first-party Agent.',
             'LEGACY_LOREBOOK_MODE_UNSUPPORTED', 409);
     }
@@ -337,6 +338,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued lore scope is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
+    if (manual?.mode === 'scene') return executeSceneArchive({ repository, lore, job, run, plan: manual, provider,
+        profile: generationProfile, secrets });
     const catalog = visibleLorebookCatalog(lore.catalog({ scopeId }));
     const cleanup = manual?.mode === 'cleanup' ? manual : scheduledCleanup ? {
         candidates: selectLorebookCleanupCandidates(lore.readEntries(catalog.filter(row => !isWorldReportEntry(row))

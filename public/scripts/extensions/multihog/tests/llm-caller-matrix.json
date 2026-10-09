@@ -113,20 +113,6 @@
       "scope": "campaign"
     },
     {
-      "id": "scene-archive",
-      "feature": "Scene archiver",
-      "sourceFile": "public/scripts/extensions/multihog/router.js",
-      "enclosingName": "saveSceneToLorebook",
-      "callee": "sendStateRequest",
-      "sourceMatch": "sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { callerId: 'scene-archive', scope: 'campaign' })",
-      "promptType": "scene-archive-json",
-      "streaming": "off",
-      "structuredOutput": "prompt-json",
-      "cancellation": "none",
-      "connectionSettings": "lorebook-agent-overlay",
-      "scope": "campaign"
-    },
-    {
       "id": "panel-pc-ai-edit",
       "feature": "PC Manager AI edit",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

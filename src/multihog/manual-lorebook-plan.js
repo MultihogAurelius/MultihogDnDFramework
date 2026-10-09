@@ -6,6 +6,7 @@ import { measurePromptText } from './prompt-accounting.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 import { lorebookVisibleContent } from './lorebook-agent-context.js';
 import { selectLorebookCleanupCandidates } from './lorebook-cleanup.js';
+import { composeSceneArchivePlan } from './scene-archive.js';
 
 export function validateManualLorebookOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -13,10 +14,11 @@ export function validateManualLorebookOptions(value = {}) {
         throw new ChatStateError('Invalid manual Lorebook Agent options.', 'INVALID_AGENT_OPTIONS', 400);
     }
     const { mode = 'update', instruction = '', lookback = null, entryIds = null } = value;
-    if (!['update', 'direct', 'cleanup', 'audit'].includes(mode) || typeof instruction !== 'string'
+    if (!['update', 'direct', 'cleanup', 'audit', 'scene'].includes(mode) || typeof instruction !== 'string'
         || Buffer.byteLength(instruction) > 64 * 1024 || (mode === 'direct' && !instruction.trim())
         || (lookback !== null && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))
         || (mode === 'audit' && lookback !== null)
+        || (mode === 'scene' && (lookback !== null || instruction.length > 8_000))
         || (entryIds !== null && (mode !== 'cleanup' || !Array.isArray(entryIds) || !entryIds.length || entryIds.length > 256
             || entryIds.some(id => typeof id !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id))
             || new Set(entryIds).size !== entryIds.length))) {
@@ -35,7 +37,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
         Object.assign(settings, JSON.parse(row.payload));
     }
     hydrateRuntimeView(settings);
-    if (settings.routerBasicMode) {
+    if (settings.routerBasicMode && intent.mode !== 'scene') {
         throw new ChatStateError('Legacy tag-based Lorebook mode is retired. Turn off Basic Mode to use the first-party Agent.',
             'LEGACY_LOREBOOK_MODE_UNSUPPORTED', 409);
     }
@@ -51,6 +53,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
     }
     const messages = database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
         .all(chatId).map(row => ({ ...JSON.parse(row.payload_json), message_id: row.message_id }));
+    if (intent.mode === 'scene') return composeSceneArchivePlan(database, chatId, scopeId, intent, messages);
     if (intent.mode === 'audit') return composeLorebookAudit(database, settings, chatId, scopeId, intent, messages);
     let start;
     let sinceLastRun = false;

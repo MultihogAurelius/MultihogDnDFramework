@@ -51,6 +51,127 @@ describe('durable manual Lorebook Agent foundation', () => {
     function request(options = {}) { return { chatId: chat.chatId, expectedRevision: chat.revision,
         loadToken: chat.loadToken, profileId: profile.id, expectedProfileRevision: profile.revision,
         mutationId: 'manual-lore', options }; }
+
+    function sceneProvider(content, inspect = () => {}) { return { async *dispatch(input) {
+        inspect(input);
+        yield { type: 'delta', text: content };
+        yield { type: 'done', finishReason: 'stop' };
+    } }; }
+    const sceneJson = JSON.stringify({ id: 'Market alliance', desc: 'Sera joins the expedition.',
+        content: 'Sera agreed to guide the party through the northern gate.', keys: ['Sera', 'Market alliance'] });
+
+    test('scene archive freezes committed messages, survives restart and creates/activates one scoped entry atomically', async () => {
+        field('scheduler', 'routerLastRunChatLength', 2);
+        lore.replaceBook('World Chronicle', { entries: {} }, { scopeId: 'unrelated-scope' });
+        const scopeBefore = lore.getScopeState(chat.chatId);
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const input = request({ mode: 'scene', instruction: 'Focus on the alliance.' });
+        const queued = chats.queueLorebookTask(input);
+        const plan = state.getGenerationRun(queued.runId).promptSnapshot.manualLorebook;
+        expect(plan.destination.name).toBe('World Chronicle (2)');
+        expect(plan.messageIds).toHaveLength(4);
+        expect(plan.narrative).toContain('Recent answer.');
+        chat.messages = [];
+        close(); open();
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const result = await executeLorebookAgentJob({ repository: state, chats, lore, job, directories,
+            readSecret: () => 'fixture-secret', provider: sceneProvider(sceneJson, input => {
+                expect(input.messages[1].content).toContain(plan.narrative);
+                expect(input.messages[1].content).toContain('Focus on the alliance.');
+                expect(input.tools).toEqual([]);
+            }) });
+        expect(result.status).toBe('finalized');
+        expect(result.jobs[0].output).toMatchObject({ sceneArchived: true, undoAvailable: true, created: [{ id: expect.stringMatching(/^EVENT:/) }] });
+        const created = result.jobs[0].output.created[0].id;
+        expect(lore.readEntries([created])[0].entry.comment).toBe('Market alliance');
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(created);
+        expect(lore.getScopeState(chat.chatId).revision).toBe(scopeBefore.revision + 1);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(4);
+        expect(chats.queueLorebookTask(input).runId).toBe(queued.runId);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(2);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        lore.undoHistory(chat.chatId);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys || []).not.toContain(created);
+        lore.redoHistory(chat.chatId);
+        expect(lore.readEntries([created])[0].entry.content).toContain('northern gate');
+        expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(created);
+    });
+
+    test('scene completion failure rolls back entry, activation, history and acknowledgement together', async () => {
+        const queued = chats.queueLorebookTask(request({ mode: 'scene' }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        const before = lore.getScopeState(chat.chatId);
+        const args = { repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret', provider: sceneProvider(sceneJson) };
+        state.testHooks.beforeCommit = () => { throw new Error('Scene atomic failure'); };
+        await expect(executeLorebookAgentJob(args)).rejects.toThrow('Scene atomic failure');
+        delete state.testHooks.beforeCommit;
+        expect(lore.getScopeState(chat.chatId)).toEqual(before);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        expect(state.getGenerationRun(queued.runId).jobs[0].status).toBe('running');
+        await executeLorebookAgentJob(args);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(2);
+    });
+
+    test.each(['not JSON', JSON.stringify({ id: 'Scene', desc: 'x', content: '[MAP]false map[/MAP]', keys: ['x'] }),
+        JSON.stringify({ id: 'Scene', desc: 'x', content: 'Summary', keys: [], activate: [id] })])('invalid scene output cannot change lore: %s', async content => {
+        chats.queueLorebookTask(request({ mode: 'scene' }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await expect(executeLorebookAgentJob({ repository: state, chats, lore, job, directories,
+            readSecret: () => 'fixture-secret', provider: sceneProvider(content) })).rejects.toMatchObject({ code: 'SCENE_ARCHIVE_INVALID_OUTPUT' });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+    });
+
+    test('scene intent rejects browser transcripts and configurable lookback', () => {
+        expect(() => chats.queueLorebookTask(request({ mode: 'scene', narrative: 'Forged story' }))).toThrow('Invalid manual');
+        expect(() => chats.queueLorebookTask(request({ mode: 'scene', lookback: 1 }))).toThrow('Invalid manual');
+    });
+
+    test('scene window contains exactly five committed non-system messages, and empty chats cannot queue it', () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'window', name: 'Scene window', mutationId: 'window-chat',
+            messages: [...Array.from({ length: 8 }, (_, index) => ({ is_user: index % 2 === 0, mes: `Scene message ${index}.` })),
+                { is_system: true, mes: 'Hidden system record.' }] });
+        const queued = chats.queueLorebookTask(request({ mode: 'scene' }));
+        const plan = state.getGenerationRun(queued.runId).promptSnapshot.manualLorebook;
+        expect(plan.messageIds).toHaveLength(5);
+        expect(plan.narrative).toContain('Scene message 3.');
+        expect(plan.narrative).not.toContain('Scene message 2.');
+        expect(plan.narrative).not.toContain('Hidden system record.');
+        chat = chats.createChat({ kind: 'character', ownerKey: 'empty', name: 'Empty scene', mutationId: 'empty-chat', messages: [] });
+        expect(() => chats.queueLorebookTask({ ...request({ mode: 'scene' }), mutationId: 'empty-scene' })).toThrow('no committed narrative');
+    });
+
+    test('truncated scene response is never committed', async () => {
+        chats.queueLorebookTask(request({ mode: 'scene' }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await expect(executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch() { yield { type: 'delta', text: sceneJson }; yield { type: 'done', finishReason: 'length' }; } } }))
+            .rejects.toMatchObject({ code: 'UTILITY_OUTPUT_INCOMPLETE' });
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+    });
+
+    test('concurrent scope edits prevent scene creation without overwriting the edit', async () => {
+        chats.queueLorebookTask(request({ mode: 'scene' }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await expect(executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: sceneProvider(sceneJson, () => {
+                const scope = lore.getScopeState(chat.chatId);
+                lore.saveScopeState({ scopeId: chat.chatId, mutationId: 'concurrent-scene-scope', expectedRevision: scope.revision,
+                    state: { ...scope.value, pinnedRouterKeys: [id] } });
+            }) })).rejects.toMatchObject({ code: 'LORE_SCOPE_CONFLICT' });
+        expect(lore.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual([id]);
+        expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
+    });
+
+    test('a shared scene archive book is rejected before provider dispatch', () => {
+        lore.replaceBook('Archive', { extensions: { multihog: { sceneArchive: true } }, entries: {} }, { scopeId: chat.chatId });
+        lore.replaceBook('Archive', { extensions: { multihog: { sceneArchive: true } }, entries: {} }, { scopeId: 'other-scope' });
+        expect(() => chats.queueLorebookTask(request({ mode: 'scene' }))).toThrow('ambiguous or shared');
+    });
     function worker(captures = []) { return new GenerationCoordinator(state, { chats, lore, directories,
         readSecret: () => 'fixture-secret', provider: { async *dispatch(input) {
             captures.push(input);

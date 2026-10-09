@@ -1,5 +1,4 @@
 import { getSettings, getEffectiveRouterCampaignPrefix } from './state-manager.js';
-import { sendStateRequest } from './llm-client.js';
 import { getRequestHeaders } from '../../../script.js';
 import { cleanMessageContent, sanitizeLorebookRecordContent } from './memo-processor.js';
 import { runtimeState } from './src/app/runtime-state.js';
@@ -19,6 +18,7 @@ import { getEntryReference, isCompactLorebookId, resolveLorebookEntry } from './
 import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks } from './src/state/present-now.js';
 import { applyDungeonMapTransaction, dungeonLabelsMatch, dungeonSiteRootsMatch, normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument, DUNGEON_MAP_OPERATION_IDS_KEY } from './dungeon-reality.js';
 import { isLorebookTaskRunning, stopLorebookTask } from '../../chat-submission-service.js';
+export { archiveCurrentScene as saveSceneToLorebook } from '../../multihog/scene-archive-client.js';
 
 const lorebookSnapshotTargets = new WeakMap();
 
@@ -643,69 +643,6 @@ async function addLorebookEntry(lorebookName, entryData) {
     rememberCampaignBook(lorebookName);
     
     return getEntryReference(lorebookName, nextUid, savedBook.entries[nextUid]);
-}
-
-/**
- * Manual scene archiving tool.
- */
-export async function saveSceneToLorebook(hint = "") {
-    const settings = getSettings();
-    const ctx = SillyTavern.getContext();
-
-    try {
-        (/** @type {any} */ (toastr)).info("Saving scene...", "Lorebook Agent");
-        
-        const { chat } = ctx;
-        const filteredChat = (chat || []).filter(m => !m.is_system && m.mes && m.mes.trim());
-        const recentChat = filteredChat.slice(-5).map(m => `${(/** @type {any} */ (m)).is_user ? 'Player' : ((/** @type {any} */ (m)).name || 'Narrator')}: ${cleanMessageContent(m)}`).join('\n\n');
-
-        const systemPrompt = `You are the Scene Archiver. Based on the recent narrative, generate a Lorebook entry for this scene.
-Output a JSON object:
-{
-  "id": "scene_unique_name",
-  "desc": "Short description",
-  "content": "Full summary of the event",
-  "keys": ["Keyword1", "Keyword2"]
-}`;
-
-        const userPrompt = `## RECENT CHAT\n${recentChat}\n\n${hint ? `## USER HINT\n${hint}\n\n` : ""}Generate the JSON scene save.`;
-
-        const routerSettings = {
-            ...settings,
-            connectionSource: settings.routerConnectionSource || "default",
-            maxTokens: (settings.routerMaxTokens !== undefined && settings.routerMaxTokens !== null && settings.routerMaxTokens !== '') ? Number(settings.routerMaxTokens) : 1000,
-        };
-
-        const result = await sendStateRequest(routerSettings, systemPrompt, userPrompt, null, { callerId: 'scene-archive', scope: 'campaign' });
-        const match = result.match(/\{[\s\S]*\}/);
-        if (match) {
-            const data = JSON.parse(match[0]);
-            
-            const prefix = getLivePrefix();
-            const lorebookName = prefix ? `${prefix}World_Chronicle` : 'World Chronicle';
-            const newId = await addLorebookEntry(lorebookName, {
-                id: data.id,
-                keys: data.keys,
-                content: data.content,
-                comment: 'LORE_SCENE'
-            });
-            
-            const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            settings.routerLog.unshift({
-                time: timestamp,
-                activate: [newId], deactivate: [],
-                reason: `Saved scene: ${data.desc} -> ${lorebookName} (${data.id})`
-            });
-            settings.activeRouterKeys.push(newId);
-            await persistLorebookScopeState();
-            document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-            
-            (/** @type {any} */ (toastr)).success(`Saved scene: ${data.desc}`, 'Lorebook Agent');
-        }
-    } catch (e) {
-        console.error("[Lorebook Agent] Save scene failed:", e);
-        (/** @type {any} */ (toastr)).error('Failed to save scene.', 'Lorebook Agent');
-    }
 }
 
 /** Read the current immutable campaign scope without reconciliation writes. */

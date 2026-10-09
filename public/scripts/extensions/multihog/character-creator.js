@@ -1,10 +1,11 @@
 import { getSettings, DEFAULT_PC_SECTIONS } from './state-manager.js';
 import { generateCharacterBiography } from '../../multihog/biography-generation-client.js';
+import { captureCharacterSetupSession, runCharacterSetupInstruction } from '../../multihog/character-setup-client.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { getRequestHeaders, saveSettings as saveNativeSettings } from '../../../script.js';
-import { sendDirectPrompt, refreshAgentManifestNow, refreshRenderedView, syncTimeFormatSettingsUi } from './src/app/runtime-bridge.js';
-import { saveCampaignFields, saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
+import { refreshAgentManifestNow, refreshRenderedView, syncTimeFormatSettingsUi } from './src/app/runtime-bridge.js';
+import { saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { openPcSectionEditor } from './ui-editors.js';
 import {
     buildNameOnlyPersonaIdentity,
@@ -276,7 +277,7 @@ export async function generateQuickStartCharacter(opts) {
         instantActionInstructions: opts.instantActionInstructions,
     });
 
-    await sendDirectPrompt(prompt, {
+    await runCharacterSetupInstruction(prompt, {
         systemPromptMode: 'modules_only',
         connectionSettings: getCharacterCreationConnectionSettings(),
     });
@@ -706,6 +707,7 @@ export function showCharacterRollPanel(el) {
 
 
 async function handleCharRollGenerate(el, panel) {
+    const setupSession = captureCharacterSetupSession();
     saveCharacterCreatorDraft(panel);
 
     const s = getSettings();
@@ -761,7 +763,8 @@ async function handleCharRollGenerate(el, panel) {
     if (genBtn) { genBtn.disabled = true; genBtn.textContent = '🎲 Generating...'; }
 
     try {
-        await sendDirectPrompt(prompt, {
+        const setup = await runCharacterSetupInstruction(prompt, {
+            session: setupSession,
             systemPromptMode: 'modules_only',
             connectionSettings: getCharacterCreationConnectionSettings(),
         });
@@ -772,10 +775,12 @@ async function handleCharRollGenerate(el, panel) {
             const charName = extractedName || nameVal || 'My Character';
             if (wantStPersona) {
                 await activateSillyTavernPersona(charName);
+                setup.assertCurrent();
             }
             if (!wantPlayerCard) return;
             const finalExtraHints = extraHints + (cardSnippet ? `\n\n--- CHARACTER CARD CONTEXT ---${cardSnippet}` : '');
             const bio = await generatePersonaBio(charName, wordCount, finalExtraHints);
+            setup.assertCurrent();
             if (bio) showPersonaConfirmOverlay(bio, charName, wordCount, extraHints);
         }
     } finally {
@@ -1184,7 +1189,7 @@ export function showPcImportPanel(el) {
 
 /**
  * Imports a character card as a Player Character.
- * Step 1: Sends a state memo prompt via sendDirectPrompt to populate tracker blocks.
+ * Step 1: Requires an acknowledged campaign-bound Tracker task to populate blocks.
  * Step 2: Generates a persona bio via generatePcImportBio and shows the confirm overlay.
  * @param {object} charCard
  * @param {'minimal'|'full'} mode
@@ -1192,6 +1197,7 @@ export function showPcImportPanel(el) {
  */
 async function importPcFromCard(charCard, mode, el) {
     const s = getSettings();
+    const portraitView = readStateComponent('visual', { fields: ['customPortraits'] });
     const ctx = SillyTavern.getContext();
     const name = charCard.name || 'Unnamed';
 
@@ -1263,30 +1269,33 @@ ${worldCtx}`;
     toastr['info'](`Importing "${name}" as PC… generating state memo.`, 'PC Import');
     el.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = true; });
 
-    await sendDirectPrompt(memoPrompt, {
+    try {
+    const setup = await runCharacterSetupInstruction(memoPrompt, {
         systemPromptMode: 'modules_only',
         connectionSettings: getCharacterCreationConnectionSettings(),
     });
 
-    // Sync the card's avatar as the PC portrait globally so both the State Tracker
+    // Commit only the original campaign's inspected visual field after Tracker acknowledgement.
+    // Sync the card's avatar as the PC portrait so both the State Tracker
     // and Campaign Records immediately reflect the newly imported character's image.
     if (charCard.avatar && charCard.avatar !== 'none') {
-        if (!s.customPortraits) s.customPortraits = {};
+        const customPortraits = { ...portraitView.value.customPortraits };
         const avatarUrl = `/characters/${encodeURIComponent(charCard.avatar)}`;
         const safeName = name.replace(/['"\\]/g, '').trim() || 'My Character';
-        s.customPortraits['CHARACTER'] = avatarUrl;
-        s.customPortraits['PC'] = avatarUrl;
-        s.customPortraits[safeName] = avatarUrl;
+        customPortraits['CHARACTER'] = avatarUrl;
+        customPortraits['PC'] = avatarUrl;
+        customPortraits[safeName] = avatarUrl;
         
         // Also map the AI-generated clean name (if any) from the new state memo,
         // so the State Tracker can match the portrait even if the AI changed the name.
-        const extractedName = extractCharNameFromMemo(s.currentMemo);
+        const extractedName = extractCharNameFromMemo(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo);
         if (extractedName && extractedName !== safeName) {
-            s.customPortraits[extractedName] = avatarUrl;
+            customPortraits[extractedName] = avatarUrl;
         }
         
-        const currentChatId = SillyTavern.getContext().chatId;
-        if (currentChatId) await saveCampaignFields(['customPortraits'], { chatId: currentChatId });
+        setup.assertCurrent();
+        await commitCampaignValues({ customPortraits }, { component: 'visual', chatId: setup.chatId, expectedRevision: portraitView.revision });
+        setup.assertCurrent();
         
         // Force an immediate synchronous re-render of the State Tracker 
         // now that the customPortraits object has the PC avatar.
@@ -1296,11 +1305,10 @@ ${worldCtx}`;
         document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     }
 
-    el.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = false; });
-
     // --- Step 2: Optional name-only ST persona ---
     if (s.onboardingCreateSillyTavernPersona !== false) {
         try {
+            setup.assertCurrent();
             await activateSillyTavernPersona(name);
         } catch (error) {
             console.error('[PC Import] Could not create name-only ST persona:', error);
@@ -1310,13 +1318,18 @@ ${worldCtx}`;
 
     // --- Step 3: Optional Lorebook Agent Player Card ---
     if (!s.onboardingCreatePersona) return;
+    setup.assertCurrent();
     toastr['info'](`Generating Lorebook Agent Player Card for "${name}"…`, 'PC Import');
     
     const bio = await generatePcImportBio(charCard, mode, wordCountStr);
+    setup.assertCurrent();
     if (bio) {
         showPersonaConfirmOverlay(bio, name, wordCountStr === 'same' ? 150 : parseInt(wordCountStr, 10), '');
     } else {
         toastr['warning']('State memo sent, but Player Card generation failed. You can add the Player Card manually.', 'PC Import');
+    }
+    } finally {
+        el.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = false; });
     }
 }
 

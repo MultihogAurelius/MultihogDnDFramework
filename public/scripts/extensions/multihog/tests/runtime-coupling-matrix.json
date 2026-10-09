@@ -49,18 +49,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:character-creator-js:module:sendDirectPrompt:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "(module)",
-      "symbol": "sendDirectPrompt",
-      "role": "import",
-      "feature": "Character Creator: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:character-creator-js:module:syncTimeFormatSettingsUi:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
@@ -70,18 +58,6 @@
       "feature": "Character Creator: Sync time-format settings UI",
       "owningController": "settings-ui",
       "sourceMatch": "syncTimeFormatSettingsUi",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:generatequickstartcharacter:sendDirectPrompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "generateQuickStartCharacter",
-      "symbol": "sendDirectPrompt",
-      "role": "reader",
-      "feature": "Character Creator: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(prompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 0
     },
     {
@@ -106,30 +82,6 @@
       "feature": "Character Creator: Sync time-format settings UI",
       "owningController": "settings-ui",
       "sourceMatch": "syncTimeFormatSettingsUi(getSettings())",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:handlecharrollgenerate:sendDirectPrompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "handleCharRollGenerate",
-      "symbol": "sendDirectPrompt",
-      "role": "reader",
-      "feature": "Character Creator: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(prompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:importpcfromcard:sendDirectPrompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "importPcFromCard",
-      "symbol": "sendDirectPrompt",
-      "role": "reader",
-      "feature": "Character Creator: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(memoPrompt, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
       "occurrenceIndex": 0
     },
     {

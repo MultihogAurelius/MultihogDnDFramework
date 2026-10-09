@@ -121,12 +121,13 @@ describe('tracker-only memo persistence', () => {
     it('does not publish campaign editor values when the server rejects the write', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const before = readStateComponent('campaign-config', { fields: ['stockPrompts'] });
+        const runtimeBefore = structuredClone(getRuntimeSettings().stockPrompts);
         vi.spyOn(appStateClient, 'post').mockResolvedValue(new Response(JSON.stringify({ error: 'Rejected', code: 'REVISION_CONFLICT' }), {
             status: 409, headers: { 'Content-Type': 'application/json' },
         }));
         await expect(commitCampaignValues({ stockPrompts: { stats: 'Not stored' } }, { expectedRevision: before.revision })).rejects.toThrow('another tab');
         expect(readStateComponent('campaign-config', { fields: ['stockPrompts'] })).toEqual(before);
-        expect(getRuntimeSettings().stockPrompts).toEqual(before.value.stockPrompts);
+        expect(getRuntimeSettings().stockPrompts).toEqual(runtimeBefore);
     });
 
     it('commits detached global values without publishing pending edits', async () => {

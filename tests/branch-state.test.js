@@ -97,7 +97,9 @@ describe('historical isolated campaign branches', () => {
         const subject = chats.resolveVisualSubject({ chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken,
             selector: { kind: 'npc', entryId: npcId }, mutationId: 'source-visual-subject' }).subject;
         const imageReference = 'https://example.invalid/retained-image.png';
-        field('visual', 'customPortraits', { [subject.id]: imageReference }, firstVariant, 'visual-baseline');
+        multihog.commitVisualReference({ chatId: source.chatId, expectedChatRevision: source.revision,
+            expectedVisualRevision: 0, mutationId: 'visual-baseline', variantId: firstVariant,
+            target: { subjectId: subject.id, subjectChecksum: subject.checksum }, reference: imageReference });
         const before = sourcePicture();
         const contract = request();
         await maintainRecoveryBases(chats);
@@ -112,7 +114,7 @@ describe('historical isolated campaign branches', () => {
         expect(clonedId).not.toBe(subject.id);
         expect(readVisualSubject(multihog.database, result.chatId, clonedId)).toMatchObject({ id: clonedId, entryId: result.entryIdMap[npcId], content: 'First biography.' });
         expect(() => readVisualSubject(multihog.database, result.chatId, subject.id)).toThrow();
-        const references = multihog.getStoredComponent('campaign', result.chatId, 'visual').value.customPortraits;
+        const references = multihog.getStoredComponent('campaign', result.chatId, 'visual').value.visualReferences;
         expect(references).toEqual({ [clonedId]: imageReference });
         const display = projectVisualReferences(multihog.database, result.chatId, references);
         expect(display.byEntryId[result.entryIdMap[npcId]]).toMatchObject({ subjectId: clonedId, reference: imageReference });
@@ -130,9 +132,9 @@ describe('historical isolated campaign branches', () => {
         recoverUserStateDatabase(directories);
         open();
         expect(readVisualSubject(multihog.database, result.chatId, clonedId).entryId).toBe(result.entryIdMap[npcId]);
-        expect(multihog.getStoredComponent('campaign', result.chatId, 'visual').value.customPortraits).toEqual({ [clonedId]: imageReference });
+        expect(multihog.getStoredComponent('campaign', result.chatId, 'visual').value.visualReferences).toEqual({ [clonedId]: imageReference });
         expect(projectVisualReferences(multihog.database, result.chatId,
-            multihog.getStoredComponent('campaign', result.chatId, 'visual').value.customPortraits).bySubjectId[clonedId].reference).toBe(imageReference);
+            multihog.getStoredComponent('campaign', result.chatId, 'visual').value.visualReferences).bySubjectId[clonedId].reference).toBe(imageReference);
         expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 

@@ -122,12 +122,13 @@ describe('SQLite-only persistence architecture', () => {
         const immersion = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
         const applyPortrait = portraits.slice(
             portraits.indexOf('export async function applyPortraitData'),
-            portraits.indexOf('export async function renamePortraitEntity'),
+            portraits.indexOf('export const POLLINATIONS_IMAGE_MODELS'),
         );
         expect(persistence).toContain('export function persistVisualState');
         expect(applyPortrait).toContain('capturePortraitReferenceEditor(entityName, selector).apply(src)');
         expect(applyPortrait).not.toContain('persistVisualState()');
         expect(applyPortrait).not.toContain('saveSettings');
+        expect(portraits).not.toContain('renamePortraitEntity');
         expect(immersion).toContain('persistVisualState(chatId)');
         expect(immersion).not.toContain('saveChatState');
     });

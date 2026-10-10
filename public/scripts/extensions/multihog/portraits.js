@@ -1,6 +1,6 @@
 import { readVisualState, readVisualChatId as getActiveChatId } from '../../multihog/visual-state.js';
 import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
-import { refreshDatabaseCampaign, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
+import { refreshDatabaseCampaign } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
@@ -63,25 +63,6 @@ export function capturePortraitReferenceEditor(entityName, selector = null) {
 export async function applyPortraitData(entityName, src, selector = null) {
     return capturePortraitReferenceEditor(entityName, selector).apply(src);
 }
-
-/** Explicit visual rename: detached revisioned references, never a render-time guess. */
-export async function renamePortraitEntity(oldName, newName) {
-    const oldKey = normalizeEntityName(oldName), newKey = normalizeEntityName(newName);
-    if (!oldKey || !newKey || oldKey === newKey) return false;
-    const view = readStateComponent("visual", { fields: ["customPortraits"] });
-    const references = { ...(view.value.customPortraits || {}) };
-    const storedKey = Object.keys(references).find(key => key.toLowerCase() === oldKey.toLowerCase());
-    if (!storedKey) return false;
-    if (Object.keys(references).some(key => key !== storedKey && key.toLowerCase() === newKey.toLowerCase())) {
-        throw new Error("The destination already has a portrait. Clear it explicitly before renaming.");
-    }
-    const reference = references[storedKey];
-    delete references[storedKey];
-    references[newKey] = reference;
-    await commitCampaignValues({ customPortraits: references }, { component: "visual", chatId: view.scopeId, expectedRevision: view.revision });
-    return true;
-}
-
 
 // ── Pollinations.ai model list (image-only, sorted cheapest → most expensive) ──
 export const POLLINATIONS_IMAGE_MODELS = [
@@ -956,14 +937,17 @@ export function buildLocationPath(parts) {
  * @param {string} fullPath
  * @returns {{ src: string, resolvedPath: string }}
  */
-export function resolveLocationImageWithMeta(fullPath) {
+export function resolveLocationImageWithMeta(fullPath, entryId = null) {
     const s = readVisualState();
     const norm = normalizeLocationPath(fullPath);
+    if (entryId !== null) {
+        const record = s.visualReferencesByEntryId?.[entryId];
+        return { src: record?.available && record.category === 'LOC' ? resolvePortraitDisplaySrc(record.reference) : '',
+            resolvedPath: norm };
+    }
     const map = s.customLocationImages || {};
     const src = map[norm] || Object.entries(map).find(([storedPath]) =>
         normalizeLocationPath(storedPath) === norm
-        || storedPath.replace(/_/g, ' ') === norm
-        || storedPath.replace(/_/g, ' :: ') === norm
     )?.[1];
     return {
         src: src ? resolvePortraitDisplaySrc(src) : '',

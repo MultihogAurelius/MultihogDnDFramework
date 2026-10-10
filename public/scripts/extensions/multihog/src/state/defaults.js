@@ -1492,6 +1492,10 @@ export function applyFactoryReset(stateRoot) {
     s.customPortraits = {};
 
     s.customLocationImages = {};
+    s.visualReferences = {};
+    s.unassignedVisualReferences = {};
+    s.visualReferencesByEntryId = {};
+    s.visualReferencesBySubjectId = {};
 
     const current = stateRoot[MODULE_NAME] && typeof stateRoot[MODULE_NAME] === 'object'
         ? stateRoot[MODULE_NAME] : {};

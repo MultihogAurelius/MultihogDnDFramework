@@ -125,6 +125,8 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         usedNames.add(next.toLowerCase()); usedFiles.add(sanitize(`${next}.json`).toLowerCase()); bookMap[original] = next;
     }
     const subjectMap = Object.fromEntries((baseline.subjects || []).map(subject => [subject.id, crypto.randomUUID()]));
+    const visualPathMap = Object.fromEntries(Object.entries(subjectMap).map(([source, target]) =>
+        [`visualReferences.${source}`, `visualReferences.${target}`]));
     for (const subject of baseline.subjects || []) {
         database.prepare('INSERT INTO multihog_visual_subjects(id, chat_id, source_kind, source_key, created_at) VALUES (?, ?, ?, ?, ?)')
             .run(subjectMap[subject.id], targetChatId, subject.source_kind, entryMap[subject.source_key] || subject.source_key, now);
@@ -133,7 +135,7 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         if (typeof value === 'string') return entryMap[value] || bookMap[value] || messageMap[value] || subjectMap[value]
             || ([baseline.scopeId, baseline.chatId].includes(value) ? targetChatId : value.replace(/\b[A-Z][A-Z0-9_]{0,31}:[1-9]\d*\b/g, id => entryMap[id] || id));
         if (Array.isArray(value)) return value.map(remap);
-        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || subjectMap[key] || key, remap(item)]));
+        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || subjectMap[key] || visualPathMap[key] || key, remap(item)]));
         return value;
     };
     for (const book of baseline.books) {

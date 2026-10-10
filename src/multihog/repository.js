@@ -29,6 +29,7 @@ import { ImageJobRepository } from './image-jobs.js';
 import { externalizeVisualImports, externalizeLibraryImports } from './managed-media.js';
 import { prepareNpcLibraryOperations } from './npc-library.js';
 import { readVisualSubject } from './visual-subjects.js';
+import { applyVisualReference, projectVisualReferences, validateVisualReferences } from './visual-references.js';
 import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
@@ -308,7 +309,20 @@ export class MultihogRepository {
 
     getComponent(scope, scopeId, component) {
         const stored = this.getStoredComponent(scope, scopeId, component);
-        const value = stripRetiredConnections(stored.value);
+        return this.#componentView(stored);
+    }
+
+    #componentView(stored) {
+        let value = stripRetiredConnections(stored.value);
+        if (stored.component === MULTIHOG_COMPONENTS.VISUAL) {
+            if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {
+                throw new MultihogStateError('Visual references require verified conversion before this runtime can write them.',
+                    'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);
+            }
+            const display = projectVisualReferences(this.database, stored.scopeId, value.visualReferences || {});
+            value = { ...value, customPortraits: display.customPortraits, customLocationImages: display.customLocationImages,
+                visualReferencesByEntryId: display.byEntryId, visualReferencesBySubjectId: display.bySubjectId };
+        }
         return { ...stored, value, checksum: checksum(value) };
     }
 
@@ -791,12 +805,23 @@ export class MultihogRepository {
         }
         for (const operation of operations) {
             const key = pathParts(operation.path)[0];
+            if (component === MULTIHOG_COMPONENTS.VISUAL
+                && ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId'].includes(key)) {
+                throw new MultihogStateError('Visual display maps are generated read-only views.', 'VISUAL_REFERENCE_INTENT_REQUIRED', 410);
+            }
             if (stateAuthorityForKey(key) !== component) {
                 throw new MultihogStateError(`The ${component} component does not own ${key}.`,
                     'FIELD_AUTHORITY_MISMATCH', 400, { component, field: key });
             }
         }
-        if (component === MULTIHOG_COMPONENTS.VISUAL) externalizeVisualImports(this.database, value);
+        if (component === MULTIHOG_COMPONENTS.VISUAL) {
+            if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {
+                throw new MultihogStateError('Existing visual references require verified conversion.', 'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);
+            }
+            for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) delete value[field];
+            validateVisualReferences(this.database, scopeId, value.visualReferences || {});
+            externalizeVisualImports(this.database, value);
+        }
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && operations.some(operation => pathParts(operation.path)[0] === 'npcLibrary')) {
             externalizeLibraryImports(this.database, value);
         }
@@ -842,7 +867,7 @@ export class MultihogRepository {
         }
         const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false,
             ...(component === MULTIHOG_COMPONENTS.TRACKER ? { undoAvailable } : {}) };
-        return response;
+        return component === MULTIHOG_COMPONENTS.VISUAL ? this.#componentView(response) : response;
     }
 
     commitNpcLibrary({ expectedRevision, mutationId, operations }) {
@@ -863,7 +888,7 @@ export class MultihogRepository {
     }
 
     /** Manual approvals resolve the persisted subject, not browser-supplied names or maps. */
-    commitVisualReference({ chatId, expectedChatRevision, expectedVisualRevision, target, reference, mutationId }) {
+    commitVisualReference({ chatId, expectedChatRevision, expectedVisualRevision, target, reference, mutationId, variantId = null }) {
         if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200
             || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1
             || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0) {
@@ -876,7 +901,7 @@ export class MultihogRepository {
                 || !/^(?:data:image\/|https?:\/\/|\/?user\/images\/|\/api\/multihog\/images\/media\/)/.test(reference)))) {
             throw new MultihogStateError('An immutable subject and image reference or explicit clear are required.', 'INVALID_VISUAL_REFERENCE', 400);
         }
-        const request = { action: 'visual.reference.commit', chatId, expectedChatRevision, expectedVisualRevision, target, reference };
+        const request = { action: 'visual.reference.commit', chatId, expectedChatRevision, expectedVisualRevision, target, reference, variantId };
         return commitGenerationMutation(this, { mutationId, request, apply: () => {
             this.#assertTarget(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
             this.#assertCampaignIdle(chatId);
@@ -888,14 +913,12 @@ export class MultihogRepository {
             }
             if (reference?.startsWith('/api/multihog/images/media/')) this.images.media(reference.slice('/api/multihog/images/media/'.length));
             const visual = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
-            const references = { ...(visual.value[subject.field] || {}) };
-            // Display keys are compatibility metadata. Only the server resolves them.
-            for (const key of Object.keys(references)) if (key.toLowerCase() === subject.key.toLowerCase()) delete references[key];
-            if (reference !== null) references[subject.key] = reference;
+            const references = applyVisualReference(this.database, chatId, visual.value.visualReferences || {}, target, reference);
             const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
-                component: MULTIHOG_COMPONENTS.VISUAL, expectedRevision: expectedVisualRevision, mutationId,
-                operations: [{ type: 'set', path: subject.field, value: references }] }, Date.now());
-            return { ...result, subjectId: subject.id, reference: result.value[subject.field]?.[subject.key] || null };
+                component: MULTIHOG_COMPONENTS.VISUAL, expectedRevision: expectedVisualRevision, mutationId, variantId,
+                operations: [{ type: reference === null ? 'delete' : 'set', path: `visualReferences.${subject.id}`,
+                    ...(reference === null ? {} : { value: references[subject.id] }) }] }, Date.now());
+            return { ...result, subjectId: subject.id, reference: result.value.visualReferences?.[subject.id] || null };
         } });
     }
 
@@ -918,16 +941,30 @@ export class MultihogRepository {
             const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(chatId);
             if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
             const visual = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
-            const clearedReferences = fields.reduce((count, field) => count + Object.keys(visual.value[field] || {}).length, 0);
+            const references = visual.value.visualReferences || {};
+            const display = projectVisualReferences(this.database, chatId, references);
+            const all = fields.length === 2;
+            const ids = Object.keys(references).filter(id => all || (display.bySubjectId[id].available
+                && fields.includes(display.bySubjectId[id].category === 'LOC' ? 'customLocationImages' : 'customPortraits')));
+            const unassigned = Object.entries(visual.value.unassignedVisualReferences || {}).filter(([, record]) => all || fields.includes(record.field));
+            const clearedReferences = ids.length + unassigned.length;
+            const operations = [...ids.map(id => ({ type: 'delete', path: `visualReferences.${id}` })),
+                ...unassigned.map(([id]) => ({ type: 'delete', path: `unassignedVisualReferences.${id}` }))];
+            if (!operations.length) operations.push({ type: 'set', path: 'visualReferences', value: references });
             const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
                 component: MULTIHOG_COMPONENTS.VISUAL, expectedRevision: expectedVisualRevision, mutationId,
-                operations: fields.map(path => ({ type: 'set', path, value: {} })) }, Date.now());
+                operations }, Date.now());
             return { ...result, clearedReferences, clearedFields: fields };
         } });
     }
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
+        if (component === MULTIHOG_COMPONENTS.VISUAL && Array.isArray(operations)
+            && operations.some(operation => ['visualReferences', 'unassignedVisualReferences', 'customPortraits', 'customLocationImages',
+                'visualReferencesByEntryId', 'visualReferencesBySubjectId'].includes(pathParts(operation.path)[0]))) {
+            throw new MultihogStateError('Visual references require inspected subject or clear intents.', 'VISUAL_REFERENCE_INTENT_REQUIRED', 410);
+        }
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
             && operations.some(operation => pathParts(operation.path)[0] === 'npcLibrary')) {
             throw new MultihogStateError('NPC library writes require immutable record intents.', 'NPC_LIBRARY_INTENT_REQUIRED', 410);

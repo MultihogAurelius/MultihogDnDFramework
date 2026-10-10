@@ -7,33 +7,40 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { ImageJobRepository } from '../src/multihog/image-jobs.js';
 import { decodeImageImport } from '../src/multihog/managed-media.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
 describe('SQLite managed image imports', () => {
-    let root, directories, app, chats, repo, chat;
+    let root, directories, app, chats, repo, chat, subject, lore;
     const dataUrl = 'data:image/png;base64,AQID';
     beforeEach(() => {
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'managed-media-'));
         directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
         Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
         app = new AppStateRepository(root);
+        lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
         repo = new MultihogRepository(root);
         chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Images', mutationId: 'create' });
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'player', operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Sera', bio: 'Captain' } }] });
+        subject = chats.resolveVisualSubject({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            selector: { kind: 'player' }, mutationId: 'subject' }).subject;
     });
-    afterEach(() => { repo?.close(); chats?.close(); app?.close(); fs.rmSync(root, { recursive: true, force: true }); });
+    afterEach(() => { repo?.close(); chats?.close(); lore?.close(); app?.close(); fs.rmSync(root, { recursive: true, force: true }); });
     const count = () => repo.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n;
     function attach(mutationId = 'attach', expectedRevision = 0, reference = dataUrl) {
-        return repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision, mutationId,
-            operations: [{ type: 'set', path: 'customPortraits', value: { Sera: reference, Other: 'retained' } }] });
+        return repo.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedVisualRevision: expectedRevision, mutationId, reference,
+            target: { subjectId: subject.id, subjectChecksum: subject.checksum } });
     }
     test('bytes and reference commit atomically, deduplicate and retry idempotently', () => {
         const result = attach();
-        expect(result.value.customPortraits.Sera).toMatch(/^\/api\/multihog\/images\/media\/[a-f0-9]{64}$/);
-        expect(result.value.customPortraits.Other).toBe('retained');
-        expect([...repo.images.media(result.value.customPortraits.Sera.split('/').pop()).content]).toEqual([1, 2, 3]);
-        expect(attach()).toMatchObject({ revision: 1, idempotent: true });
+        expect(result.value.customPortraits.sera).toMatch(/^\/api\/multihog\/images\/media\/[a-f0-9]{64}$/);
+        expect(result.value.visualReferences).toEqual({ [subject.id]: result.reference });
+        expect([...repo.images.media(result.reference.split('/').pop()).content]).toEqual([1, 2, 3]);
+        expect(attach()).toEqual(result);
         attach('attach-again', 1);
         expect(count()).toBe(1);
     });
@@ -51,7 +58,7 @@ describe('SQLite managed image imports', () => {
         repo.testHooks.afterCommit = () => { throw new Error('lost acknowledgement'); };
         expect(() => attach()).toThrow('lost acknowledgement');
         delete repo.testHooks.afterCommit;
-        expect(attach()).toMatchObject({ revision: 1, idempotent: true });
+        expect(attach()).toMatchObject({ revision: 1 });
         expect(count()).toBe(1);
     });
     test('standalone imports require mutation IDs, enforce quota and reject reused IDs', () => {
@@ -71,8 +78,7 @@ describe('SQLite managed image imports', () => {
     });
     test('clearing a reference preserves shared authoritative media', () => {
         attach();
-        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 1, mutationId: 'clear',
-            operations: [{ type: 'set', path: 'customPortraits', value: {} }] });
+        attach('clear', 1, null);
         expect(count()).toBe(1);
     });
     function clear(overrides = {}) {
@@ -84,7 +90,7 @@ describe('SQLite managed image imports', () => {
         repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 1, mutationId: 'scene',
             operations: [{ type: 'set', path: 'lastImmersionSceneArtPath', value: 'scene-retained' }] });
         const result = clear({ expectedVisualRevision: 2 });
-        expect(result).toMatchObject({ revision: 3, clearedReferences: 2,
+        expect(result).toMatchObject({ revision: 3, clearedReferences: 1,
             value: { customPortraits: {}, customLocationImages: {}, lastImmersionSceneArtPath: 'scene-retained' } });
         expect(clear({ expectedVisualRevision: 2 })).toEqual(result);
         expect(count()).toBe(1);
@@ -98,7 +104,7 @@ describe('SQLite managed image imports', () => {
         repo.testHooks.beforeCommit = () => { throw new Error('clear failure'); };
         expect(() => clear()).toThrow('clear failure');
         delete repo.testHooks.beforeCommit;
-        expect(repo.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.Sera).toBeTruthy();
+        expect(repo.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.sera).toBeTruthy();
         expect(count()).toBe(1);
         expect(clear().revision).toBe(2);
     });
@@ -184,10 +190,11 @@ describe('SQLite managed image imports', () => {
         attach();
         await maintainRecoveryBases(chats);
         const result = clear();
-        repo.close(); chats.close(); app.close(); repo = null; chats = null; app = null;
+        repo.close(); chats.close(); lore.close(); app.close(); repo = null; chats = null; lore = null; app = null;
         fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'deliberately damaged');
         recoverUserStateDatabase(directories);
         app = new AppStateRepository(root);
+        lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
         repo = new MultihogRepository(root);
         expect(repo.getComponent('campaign', chat.chatId, 'visual').value).toEqual(result.value);
@@ -197,16 +204,17 @@ describe('SQLite managed image imports', () => {
     test.each(['visual', 'library'])('corruption recovery replays acknowledged %s media and its reference together', async kind => {
         await maintainRecoveryBases(chats);
         const result = kind === 'visual' ? attach() : library([npc]);
-        repo.close(); chats.close(); app.close(); repo = null; chats = null; app = null;
+        repo.close(); chats.close(); lore.close(); app.close(); repo = null; chats = null; lore = null; app = null;
         fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'deliberately damaged');
         recoverUserStateDatabase(directories);
         app = new AppStateRepository(root);
+        lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
         repo = new MultihogRepository(root);
         const component = kind === 'visual' ? repo.getComponent('campaign', chat.chatId, 'visual') : repo.getComponent('global', 'current', 'global-config');
         expect(component.value).toEqual(result.value);
         expect(count()).toBe(1);
-        const reference = kind === 'visual' ? result.value.customPortraits.Sera : result.records[0].portraitPath;
+        const reference = kind === 'visual' ? result.reference : result.records[0].portraitPath;
         expect([...repo.images.media(reference.split('/').pop()).content]).toEqual([1, 2, 3]);
     });
 });

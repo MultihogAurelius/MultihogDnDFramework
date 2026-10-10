@@ -24,7 +24,7 @@ const MAP_EVOLUTION_FIELDS = Object.freeze([
 ]);
 const RELATIONSHIP_FIELDS = Object.freeze(['npcRelationshipValues', 'npcRelationshipLog']);
 const VISUAL_FIELDS = Object.freeze([
-    'customPortraits', 'customLocationImages', 'lastImmersionSceneArtPath', 'lastImmersionSceneArtChatLen',
+    'lastImmersionSceneArtPath', 'lastImmersionSceneArtChatLen',
 ]);
 const MAP_UPDATER_DIRECT_FIELDS = Object.freeze([
     'mapUpdaterDirectPrompt', 'mapUpdaterDirectLookback', 'mapUpdaterDirectPromptOpen',

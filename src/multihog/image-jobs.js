@@ -7,6 +7,7 @@ import { isSelectedVariantForChat, recordComponentEffect } from './variant-effec
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { readVisualSubject } from './visual-subjects.js';
 import { decodeImageImport, storeManagedMedia } from './managed-media.js';
+import { applyVisualReference, validateVisualReferences, visualReferenceBase } from './visual-references.js';
 
 const ACTIVE_LIMIT = 32;
 const HISTORY_LIMIT = 128;
@@ -16,7 +17,6 @@ const RETRY_DELAYS = [1000, 5000, 30_000];
 export const IMAGE_LEASE_MS = 4 * 60 * 1000;
 const json = value => JSON.stringify(value);
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
 function publicRow(row, includeInput = false) {
     const input = JSON.parse(row.request_json);
@@ -102,12 +102,16 @@ export class ImageJobRepository {
                 if (boundSubject) {
                     const subject = readVisualSubject(this.database, chatId, target.subjectId);
                     if (subject.checksum !== target.subjectChecksum) invalid('The visual subject changed after inspection.', 'IMAGE_SUBJECT_CONFLICT', 409);
-                    request.target = { ...request.target, field: subject.field, key: subject.key };
                 }
                 const visual = this.repository.getStoredComponent('campaign', chatId, 'visual');
                 if (visual.revision !== expectedVisualRevision) throw new MultihogRevisionConflictError(expectedVisualRevision, visual.revision);
-                const map = visual.value[request.target.field] || {};
-                request.targetBase = { present: own(map, request.target.key), value: map[request.target.key] ?? null };
+                const map = visual.value.visualReferences || {};
+                if (['customPortraits', 'customLocationImages'].some(field => Object.keys(visual.value[field] || {}).length)) {
+                    invalid('Stored visual references require verified conversion.', 'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);
+                }
+                validateVisualReferences(this.database, chatId, map);
+                request.referenceSchema = 2;
+                request.targetBase = visualReferenceBase(map, request.target.subjectId);
                 request.variantId = this.database.prepare(`SELECT s.variant_id FROM chat_messages m
                     JOIN multihog_variant_selection s ON s.message_id = m.message_id
                     WHERE m.chat_id = ? ORDER BY m.ordinal DESC LIMIT 1`).get(chatId)?.variant_id || null;
@@ -191,8 +195,8 @@ export class ImageJobRepository {
                     }
                 }
                 if (request.target) {
-                    let target = request.target;
-                    if (!target.subjectId) {
+                    const target = request.target;
+                    if (!target.subjectId || request.referenceSchema !== 2) {
                         this.database.prepare('UPDATE multihog_image_jobs SET output_json = ? WHERE id = ?').run(json(output), jobId);
                         this.#failure(row, { code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED', message: 'The retired display-name target cannot receive this image; it remains available for review.' }, now, false);
                         return { jobId };
@@ -209,20 +213,25 @@ export class ImageJobRepository {
                             this.#failure(row, { code: 'IMAGE_SUBJECT_CONFLICT', message: 'The original visual source changed; the image remains available for review.' }, now, false);
                             return { jobId };
                         }
-                        target = { ...target, field: subject.field, key: subject.key };
                     }
                     const visual = this.repository.getStoredComponent('campaign', row.chat_id, 'visual');
-                    const map = visual.value[target.field] || {};
-                    const base = { present: own(map, target.key), value: map[target.key] ?? null };
+                    const map = visual.value.visualReferences || {};
+                    if (['customPortraits', 'customLocationImages'].some(field => Object.keys(visual.value[field] || {}).length)) {
+                        invalid('Stored visual references require verified conversion.', 'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);
+                    }
+                    validateVisualReferences(this.database, row.chat_id, map);
+                    const base = visualReferenceBase(map, target.subjectId);
                     if (json(base) !== json(request.targetBase)
                         || (request.variantId && !isSelectedVariantForChat(this.database, request.variantId, row.chat_id))) {
                         this.database.prepare('UPDATE multihog_image_jobs SET output_json = ? WHERE id = ?').run(json(output), jobId);
                         this.#failure(row, { code: 'IMAGE_TARGET_CONFLICT', message: 'The original image target changed; the generated image remains available for review.' }, now, false);
                         return { jobId };
                     }
-                    const value = { ...visual.value, [target.field]: { ...map, [target.key]: output.reference } };
+                    const references = applyVisualReference(this.database, row.chat_id, map, target, output.reference);
+                    const value = { ...visual.value, visualReferences: references };
+                    for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) delete value[field];
                     recordComponentEffect(this.database, { variantId: request.variantId, chatId: row.chat_id,
-                        component: 'visual', before: visual.value, after: value, paths: [target.field], now });
+                        component: 'visual', before: visual.value, after: value, paths: [`visualReferences.${target.subjectId}`], now });
                     const payload = json(value), revision = visual.revision + 1;
                     this.database.prepare(`INSERT INTO multihog_components VALUES ('campaign', ?, 'visual', ?, ?, ?, ?, ?)
                         ON CONFLICT(scope_type, scope_id, component_name) DO UPDATE SET revision = excluded.revision,

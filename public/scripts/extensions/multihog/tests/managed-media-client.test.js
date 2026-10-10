@@ -5,7 +5,7 @@ vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-T
 vi.mock('../memo-processor.js', () => ({ decodeHtml: value => value }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: services.read, commitCampaignValues: services.commit }));
 vi.mock('../../../multihog/visual-reference-clear.js', () => ({ clearCampaignVisualReferences: services.commit }));
-import { purgeAllPortraitData } from '../portrait-storage.js';
+import { purgeAllPortraitData, lookupCustomPortraitSrc } from '../portrait-storage.js';
 
 describe('managed media and explicit reference cleanup', () => {
     beforeEach(() => {
@@ -34,6 +34,23 @@ describe('managed media and explicit reference cleanup', () => {
             expect(index).not.toContain(symbol);
         }
         expect(portraits).not.toContain('deletePortraitFile');
-        expect(portraits).toContain('expectedRevision: view.revision');
+        expect(portraits).not.toContain('renamePortraitEntity');
+        expect(portraits).not.toContain('commitCampaignValues');
+        expect(portraits).toContain('capturePortraitReferenceEditor(entityName, selector).apply(src)');
+    });
+    it('explicit NPC identities select their own image even when labels collide', () => {
+        const view = { customPortraits: { sera: 'wrong-label-image' }, visualReferencesByEntryId: {
+            'NPC:1': { available: true, category: 'NPC', reference: 'first-image' },
+            'NPC:2': { available: true, category: 'NPC', reference: 'second-image' },
+            'NPC:3': { available: false, reference: 'unavailable-image' },
+        } };
+        expect(lookupCustomPortraitSrc(view, 'Sera', undefined, 'NPC:1')).toBe('first-image');
+        expect(lookupCustomPortraitSrc(view, 'Sera', undefined, 'NPC:2')).toBe('second-image');
+        expect(lookupCustomPortraitSrc(view, 'Sera', undefined, 'NPC:3')).toBe('');
+        expect(lookupCustomPortraitSrc(view, 'Sera', undefined, 'NPC:4')).toBe('');
+    });
+    it('display aliases cannot borrow an image by guessing a filename-shaped label', () => {
+        expect(lookupCustomPortraitSrc({ customPortraits: { 'Sera-Venn': 'other-image' } }, 'Sera Venn')).toBe('');
+        expect(lookupCustomPortraitSrc({ customPortraits: { 'Sera Venn': 'own-image' } }, 'SERA VENN')).toBe('own-image');
     });
 });

@@ -70,12 +70,37 @@ describe('durable non-blocking image jobs', () => {
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).jobs).toEqual([]);
         expect(multihog.database.prepare('SELECT count(*) AS n FROM multihog_image_jobs').get().n).toBe(1);
     });
+    test('an old UUID-target job with name-keyed base semantics cannot apply its bytes', () => {
+        const queued = queue();
+        const row = multihog.database.prepare('SELECT request_json FROM multihog_image_jobs WHERE id = ?').get(queued.jobId);
+        const request = JSON.parse(row.request_json);
+        delete request.referenceSchema;
+        request.target.field = 'customPortraits';
+        request.target.key = 'sera';
+        multihog.database.prepare('UPDATE multihog_image_jobs SET request_json = ? WHERE id = ?').run(JSON.stringify(request), queued.jobId);
+        const result = finish(multihog.images.claim());
+        expect(result).toMatchObject({ status: 'failed', error: { code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED' }, output: { applied: false } });
+        expect(Buffer.from(multihog.images.media(result.output.checksum).content)).toEqual(image.content);
+        expect(multihog.getStoredComponent('campaign', chat.chatId, 'visual').revision).toBe(0);
+    });
+    test('a committed player rename changes only generated display views, not image identity or visual revision', () => {
+        queue(); const result = finish(multihog.images.claim());
+        const stored = multihog.getStoredComponent('campaign', chat.chatId, 'visual');
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 1,
+            mutationId: 'rename-player', operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Serena', bio: 'Captain' } }] });
+        expect(multihog.getStoredComponent('campaign', chat.chatId, 'visual')).toEqual(stored);
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits).toEqual({ serena: result.output.reference });
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.visualReferencesBySubjectId[subject.id])
+            .toMatchObject({ subjectId: subject.id, label: 'Serena', reference: result.output.reference });
+    });
     test('completion atomically stores media, applies the original target and emits its revision', () => {
         queue(); const job = multihog.images.claim();
         const result = finish(job);
         expect(result).toMatchObject({ status: 'succeeded', output: { applied: true, bytes: 3 } });
         const visual = multihog.getComponent('campaign', chat.chatId, 'visual');
         expect(visual.value.customPortraits.sera).toBe(result.output.reference);
+        expect(multihog.getStoredComponent('campaign', chat.chatId, 'visual').value)
+            .toEqual({ visualReferences: { [subject.id]: result.output.reference } });
         expect(Buffer.from(multihog.images.media(result.output.checksum).content)).toEqual(image.content);
         expect(finish(job)).toEqual(result);
         const event = multihog.listEvents({ chatId: chat.chatId }).find(e => e.type === 'campaign:changed' && e.componentRevisions.visual);
@@ -84,15 +109,17 @@ describe('durable non-blocking image jobs', () => {
     test('preserves unrelated visual edits, but never overwrites a changed target', () => {
         queue(); const job = multihog.images.claim();
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 0,
-            mutationId: 'hand-edit', operations: [{ type: 'set', path: 'customPortraits.Other', value: 'other-image' }] });
+            mutationId: 'hand-edit', operations: [{ type: 'set', path: 'lastImmersionSceneArtPath', value: 'other-image' }] });
         const result = finish(job);
         expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits)
-            .toEqual({ Other: 'other-image', sera: result.output.reference });
+            .toEqual({ sera: result.output.reference });
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.lastImmersionSceneArtPath).toBe('other-image');
         queue({ expectedVisualRevision: 2, mutationId: 'image-two' }); const next = multihog.images.claim();
-        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 2,
-            mutationId: 'replace-target', operations: [{ type: 'set', path: 'customPortraits.sera', value: 'chosen-image' }] });
+        multihog.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 2,
+            mutationId: 'replace-target', target: { subjectId: subject.id, subjectChecksum: subject.checksum },
+            reference: 'https://example.invalid/chosen.png' });
         expect(finish(next)).toMatchObject({ status: 'failed', error: { code: 'IMAGE_TARGET_CONFLICT' }, output: { applied: false } });
-        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.sera).toBe('chosen-image');
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.sera).toBe('https://example.invalid/chosen.png');
     });
     test('preview jobs never mutate visual state and identical bytes deduplicate', () => {
         queue({ target: null }); const a = finish(multihog.images.claim());

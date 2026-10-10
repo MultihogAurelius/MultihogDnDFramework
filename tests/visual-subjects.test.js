@@ -280,8 +280,11 @@ describe('immutable campaign visual subjects', () => {
     test('manual clear preserves other images and shared bytes; malformed references do not commit', () => {
         const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
         const result = manual(subject);
-        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 1, mutationId: 'other-image',
-            operations: [{ type: 'set', path: 'customLocationImages', value: { Ward: result.reference } }] });
+        const locationId = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'ward-entry', operations: [
+            { op: 'create', book: 'Locations', category: 'LOC', label: 'Ward', content: 'A ward', keys: ['Ward'] },
+        ] }).created[0].id;
+        const location = resolve({ kind: 'location', entryId: locationId }, 'ward-subject').subject;
+        manual(location, { expectedVisualRevision: 1, reference: result.reference, mutationId: 'other-image' });
         const clear = manual(subject, { expectedVisualRevision: 2, reference: null, mutationId: 'manual-clear' });
         expect(clear.value.customPortraits).toEqual({});
         expect(clear.value.customLocationImages.Ward).toBe(result.reference);

@@ -798,7 +798,8 @@ async function enqueueVisualIntent(route, request, mutationId) {
             const previous = campaignValues[component] || {};
             campaignValues[component] = clone(result.value);
             campaignRevisions.set(component, result.revision);
-            for (const field of ['customPortraits', 'customLocationImages']) {
+            for (const field of ['visualReferences', 'unassignedVisualReferences', 'visualReferencesByEntryId',
+                'visualReferencesBySubjectId', 'customPortraits', 'customLocationImages']) {
                 if (JSON.stringify(runtimeSettings[field] || {}) === JSON.stringify(previous[field] || {})) runtimeSettings[field] = clone(result.value[field] || {});
             }
             notifyManagedMainChanged();
@@ -1194,6 +1195,18 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     const globalChanged = includeGlobal && (force ? incomingGlobalRevision !== globalRevision : incomingGlobalRevision > globalRevision);
     const changed = Object.entries(data.campaign || {}).filter(([component, document]) => force
         || Number(document?.revision || 0) > Number(campaignRevisions.get(component) || 0));
+    // Lore/player labels can change without a visual write. Refresh only generated
+    // identity/name views at the same acknowledged revision, never the stored payload.
+    const visualDocument = data.campaign?.[MULTIHOG_COMPONENTS.VISUAL];
+    if (visualDocument && Number(visualDocument.revision || 0) === Number(campaignRevisions.get(MULTIHOG_COMPONENTS.VISUAL) || 0)) {
+        const visualValue = campaignValues[MULTIHOG_COMPONENTS.VISUAL] || {};
+        for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) {
+            const projected = clone(visualDocument.value?.[field] || {});
+            visualValue[field] = projected;
+            runtimeSettings[field] = clone(projected);
+        }
+        campaignValues[MULTIHOG_COMPONENTS.VISUAL] = visualValue;
+    }
     const overlaps = changed.some(([component]) => componentKeys(component).some(key => pending.has(key)))
         || (globalChanged && [...pending].some(key => !campaignComponentForKey(key)));
     if (overlaps && (changed.length || globalChanged)) {

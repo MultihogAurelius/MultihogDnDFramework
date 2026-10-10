@@ -19,9 +19,11 @@ export function readVisualState() {
     const configuration = readStateComponent('global-config', { fields: VISUAL_CONFIGURATION_FIELDS }).value;
     const chatId = readVisualChatId();
     if (!chatId) return Object.freeze({ ...configuration, currentMemo: '', playerCharacter: null,
-        customPortraits: Object.freeze({}), customLocationImages: Object.freeze({}) });
+        customPortraits: Object.freeze({}), customLocationImages: Object.freeze({}),
+        visualReferencesByEntryId: Object.freeze({}), visualReferencesBySubjectId: Object.freeze({}) });
     const tracker = readStateComponent('tracker', { chatId, fields: ['currentMemo', 'playerCharacter'] });
-    const visual = readStateComponent('visual', { chatId, fields: ['customPortraits', 'customLocationImages'] });
+    const visual = readStateComponent('visual', { chatId, fields: ['customPortraits', 'customLocationImages',
+        'visualReferencesByEntryId', 'visualReferencesBySubjectId'] });
     if (tracker.scopeId !== chatId || visual.scopeId !== chatId) {
         throw Object.assign(new Error('The visual campaign is not loaded.'), { code: 'CAMPAIGN_NOT_LOADED' });
     }

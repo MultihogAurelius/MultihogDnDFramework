@@ -8,6 +8,8 @@ import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 import { getChatIdentity } from '../../../../../chat-state-client.js';
+import { refreshDatabaseCampaign } from '../../state/sqlite-state-store.js';
+import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -598,7 +600,6 @@ export function createPanel(dependencies) {
         refreshRenderedView,
         relationshipBarPct,
         removeAllPortraits,
-        renamePortraitEntity,
         renderImmersionViewHtml,
         renderLorebookTerminal,
         renderRelTierDetailed,
@@ -1258,8 +1259,8 @@ export function createPanel(dependencies) {
                 }
                 saveBtn.disabled = true;
                 saveBtn.textContent = '…';
-                const oldLabel = item.label;
                 const newLabel = titleInp.value;
+                const editedChatId = getChatIdentity().chatId;
                 const rawKeys = keysInp.value.split(',').map(k => k.trim()).filter(Boolean);
                 const ok = await updateLorebookEntry(item.id, {
                     content: contentArea.value,
@@ -1267,9 +1268,8 @@ export function createPanel(dependencies) {
                     comment: newLabel,
                 });
                 if (ok) {
-                    if (oldLabel !== newLabel) {
-                        await renamePortraitEntity(oldLabel, newLabel);
-                    }
+                    // Images follow immutable entry identity; labels are read-only projections.
+                    await refreshDatabaseCampaign(editedChatId);
                     _dirtyEntries.delete(item.id);
                     staleBadge.style.display = 'none';
                     saveBtn.textContent = 'Save';
@@ -2523,7 +2523,7 @@ export function createPanel(dependencies) {
                                 ${makeBigBar(rel.affection, 'Affection', '#f472b6', '#a855f7', '💗', 'affection')}
                             `;
 
-                                    const portraitSrc = lookupCustomPortraitSrc(s, item.label);
+                                    const portraitSrc = lookupCustomPortraitSrc(readVisualState(), item.label, undefined, item.id);
                                     const hidePortrait = s.npcPortraits === false;
 
                                     // Full-size portrait at native stored resolution, with the same
@@ -2660,7 +2660,7 @@ export function createPanel(dependencies) {
                                         popupPortraitWrap.addEventListener('click', async (e) => {
                                             e.stopPropagation();
                                             const refreshPopupPortrait = () => {
-                                                const newSrc = lookupCustomPortraitSrc(getSettings(), item.label);
+                                                const newSrc = lookupCustomPortraitSrc(readVisualState(), item.label, undefined, item.id);
                                                 popupPortraitWrap.innerHTML = renderNpcPopupPortraitInner(newSrc);
                                                 if (typeof refreshManifest === 'function') refreshManifest();
                                                 if (typeof refreshRenderedView === 'function') refreshRenderedView();
@@ -2979,7 +2979,7 @@ export function createPanel(dependencies) {
                                     if (!ctx.callGenericPopup) return;
 
                                     const normPath = normalizeLocationPath(fullPath || item.label);
-                                    const imageMeta = resolveLocationImageWithMeta(normPath);
+                                    const imageMeta = resolveLocationImageWithMeta(normPath, item.id);
                                     const portraitSrc = imageMeta.src;
                                     const hideImage = !s.locationImages;
 
@@ -3039,7 +3039,7 @@ export function createPanel(dependencies) {
                                         heroWrap.addEventListener('click', async (e) => {
                                             e.stopPropagation();
                                             const refreshPopupHero = () => {
-                                                const meta = resolveLocationImageWithMeta(normPath);
+                                                const meta = resolveLocationImageWithMeta(normPath, item.id);
                                                 heroWrap.innerHTML = renderLocPopupHeroInner(meta.src);
                                                 if (typeof refreshManifest === 'function') refreshManifest();
                                             };
@@ -3104,7 +3104,7 @@ export function createPanel(dependencies) {
                                 for (const item of items) {
                                     const rel = parseRelationship ? parseRelationship(item.id) : { friendship: 0, affection: 0 };
                                     const desc = getNpcDescription ? getNpcDescription(item.content) : '';
-                                    const portraitSrc = lookupCustomPortraitSrc(s, item.label);
+                                    const portraitSrc = lookupCustomPortraitSrc(readVisualState(), item.label, undefined, item.id);
                                     const isDirty = _dirtyEntries.has(item.id);
 
                                     const card = document.createElement('div');
@@ -3543,7 +3543,7 @@ export function createPanel(dependencies) {
                                         }
                                         if (useLocImageView && getLocationPathFromNode) {
                                             locFullPath = getLocationPathFromNode(node);
-                                            const imageMeta = resolveLocationImageWithMeta(locFullPath);
+                                            const imageMeta = resolveLocationImageWithMeta(locFullPath, node.item.id);
                                             const thumbInner = imageMeta.src
                                                 ? `<img src="${escapeHtml(imageMeta.src)}" alt="">`
                                                 : `<span class="rt-loc-thumb-placeholder">🗺️</span>`;

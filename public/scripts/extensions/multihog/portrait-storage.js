@@ -15,7 +15,12 @@ function normalizeEntityName(name) {
 export { normalizeEntityName };
 
 /** Resolve a stored portrait ref for an entity label (handles HTML entities + class suffix). */
-export function lookupCustomPortraitSrc(settings, entityName, portraitsMap) {
+export function lookupCustomPortraitSrc(settings, entityName, portraitsMap, entryId = null) {
+    // An explicit lore identity never falls back to a same-named entity's image.
+    if (entryId !== null) {
+        const record = settings?.visualReferencesByEntryId?.[entryId];
+        return record?.available && record.category === 'NPC' ? resolvePortraitDisplaySrc(record.reference) : '';
+    }
     const key = normalizeEntityName(entityName);
     if (!key) return '';
     const map = portraitsMap ?? settings?.customPortraits;
@@ -24,8 +29,7 @@ export function lookupCustomPortraitSrc(settings, entityName, portraitsMap) {
     // resilient to normal narrator formatting differences ("ALICE" vs "Alice").
     const raw = map?.[key] || Object.entries(map || {}).find(([storedName]) => {
         const stored = normalizeEntityName(storedName);
-        return stored.localeCompare(key, undefined, { sensitivity: 'accent' }) === 0
-            || sanitizeStorageSegment(stored, '') === sanitizeStorageSegment(key, '');
+        return stored.localeCompare(key, undefined, { sensitivity: 'accent' }) === 0;
     })?.[1];
     return raw ? resolvePortraitDisplaySrc(raw) : '';
 }

@@ -37,7 +37,7 @@ export function storeManagedMedia(database, image, { limit = MANAGED_MEDIA_LIMIT
 
 /** Resolve only explicit visual maps, preserving all unrelated extension fields. */
 export function externalizeVisualImports(database, value) {
-    for (const field of ['customPortraits', 'customLocationImages']) {
+    for (const field of ['visualReferences']) {
         for (const [key, reference] of Object.entries(value[field] || {})) {
             if (typeof reference === 'string' && reference.startsWith('data:image/')) {
                 value[field][key] = storeManagedMedia(database, decodeImageImport(reference)).reference;

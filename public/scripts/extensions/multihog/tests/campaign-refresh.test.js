@@ -7,6 +7,7 @@ import {
     ensureDatabaseCampaignLoaded,
     installDatabaseChatChangeGuard,
     refreshDatabaseCampaign,
+    readStateComponent,
     saveCampaignFields,
     saveMemoDocument,
 } from '../src/state/sqlite-state-store.js';
@@ -61,6 +62,24 @@ describe('server-committed campaign refresh', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it('refreshes generated visual labels at the same revision without issuing a visual write', async () => {
+        server.campaign.visual = { revision: 2, value: { visualReferences: { subject: 'retained-image' },
+            customPortraits: { sera: 'retained-image' }, visualReferencesByEntryId: {
+                'NPC:1': { subjectId: 'subject', reference: 'retained-image', available: true, label: 'Sera', category: 'NPC' },
+            } } };
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        server.campaign.visual.value.customPortraits = { serena: 'retained-image' };
+        server.campaign.visual.value.visualReferencesByEntryId['NPC:1'].label = 'Serena';
+        await refreshDatabaseCampaign('chat-1');
+        const view = readStateComponent('visual', { chatId: 'chat-1', fields: ['visualReferences', 'customPortraits', 'visualReferencesByEntryId'] });
+        expect(view.revision).toBe(2);
+        expect(view.value.visualReferences).toEqual({ subject: 'retained-image' });
+        expect(view.value.customPortraits).toEqual({ serena: 'retained-image' });
+        expect(view.value.visualReferencesByEntryId['NPC:1'].label).toBe('Serena');
+        expect(getRuntimeSettings().customPortraits).toEqual({ serena: 'retained-image' });
+        expect(requests.some(request => request.url.endsWith('/commit'))).toBe(false);
+    });
 
     it('adopts the tracker memo, delta, history, and revision written by a server job', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-1' });

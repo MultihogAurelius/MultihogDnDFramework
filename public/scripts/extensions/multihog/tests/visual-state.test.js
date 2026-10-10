@@ -22,7 +22,8 @@ describe('acknowledged visual component reads', () => {
         expect(services.read.mock.calls).toEqual([
             ['global-config', { fields: VISUAL_CONFIGURATION_FIELDS }],
             ['tracker', { chatId: 'original', fields: ['currentMemo', 'playerCharacter'] }],
-            ['visual', { chatId: 'original', fields: ['customPortraits', 'customLocationImages'] }],
+            ['visual', { chatId: 'original', fields: ['customPortraits', 'customLocationImages',
+                'visualReferencesByEntryId', 'visualReferencesBySubjectId'] }],
         ]);
         expect(Object.isFrozen(view)).toBe(true);
         expect(Object.isFrozen(view.customPortraits)).toBe(true);

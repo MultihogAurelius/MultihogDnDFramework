@@ -1,6 +1,7 @@
 import { getSettings, DEFAULT_PC_SECTIONS } from './state-manager.js';
 import { generateCharacterBiography } from '../../multihog/biography-generation-client.js';
 import { captureCharacterSetupSession, runCharacterSetupInstruction } from '../../multihog/character-setup-client.js';
+import { importPlayerAvatar } from '../../multihog/player-avatar-import.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { getRequestHeaders, saveSettings as saveNativeSettings } from '../../../script.js';
@@ -1197,7 +1198,6 @@ export function showPcImportPanel(el) {
  */
 async function importPcFromCard(charCard, mode, el) {
     const s = getSettings();
-    const portraitView = readStateComponent('visual', { fields: ['customPortraits'] });
     const ctx = SillyTavern.getContext();
     const name = charCard.name || 'Unnamed';
 
@@ -1275,30 +1275,11 @@ ${worldCtx}`;
         connectionSettings: getCharacterCreationConnectionSettings(),
     });
 
-    // Commit only the original campaign's inspected visual field after Tracker acknowledgement.
-    // Sync the card's avatar as the PC portrait so both the State Tracker
-    // and Campaign Records immediately reflect the newly imported character's image.
+    // Attach the native avatar to the committed player identity after Tracker acknowledgement.
     if (charCard.avatar && charCard.avatar !== 'none') {
-        const customPortraits = { ...portraitView.value.customPortraits };
-        const avatarUrl = `/characters/${encodeURIComponent(charCard.avatar)}`;
-        const safeName = name.replace(/['"\\]/g, '').trim() || 'My Character';
-        customPortraits['CHARACTER'] = avatarUrl;
-        customPortraits['PC'] = avatarUrl;
-        customPortraits[safeName] = avatarUrl;
-        
-        // Also map the AI-generated clean name (if any) from the new state memo,
-        // so the State Tracker can match the portrait even if the AI changed the name.
-        const extractedName = extractCharNameFromMemo(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo);
-        if (extractedName && extractedName !== safeName) {
-            customPortraits[extractedName] = avatarUrl;
-        }
-        
-        setup.assertCurrent();
-        await commitCampaignValues({ customPortraits }, { component: 'visual', chatId: setup.chatId, expectedRevision: portraitView.revision });
-        setup.assertCurrent();
-        
-        // Force an immediate synchronous re-render of the State Tracker 
-        // now that the customPortraits object has the PC avatar.
+        await importPlayerAvatar(charCard.avatar, setup);
+
+        // Render only after the owned reference transaction acknowledges.
         if (typeof refreshRenderedView === 'function') {
             refreshRenderedView();
         }

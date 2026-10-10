@@ -10,7 +10,8 @@ vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn
 vi.mock('../../../multihog/portrait-generation-client.js', () => ({ generateVisualPrompt: vi.fn() }));
 vi.mock('../../../multihog/visual-reference-editor.js', () => ({ createVisualReferenceEditor: vi.fn() }));
 vi.mock('../../../secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {}, writeSecret: vi.fn() }));
-import { checkAndTriggerAutoGenerations, forceCheckAutoGenerations, resetAutoGenerationTracking } from '../portraits.js';
+import { checkAndTriggerAutoGenerations, forceCheckAutoGenerations, resetAutoGenerationTracking,
+    triggerBackgroundLocationGeneration, isLocationImageGenerating } from '../portraits.js';
 
 describe('automatic art scheduling from scoped catalog identities', () => {
     let sequence = 0;
@@ -57,5 +58,23 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         await expect(checkAndTriggerAutoGenerations(vi.fn())).rejects.toThrow('Read failed');
         await checkAndTriggerAutoGenerations(vi.fn());
         expect(services.resolve).not.toHaveBeenCalled();
+    });
+    it('shows ID-owned location work without exposing another campaign status', async () => {
+        let fail;
+        services.resolve.mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject; }));
+        const path = 'City :: Ward';
+        triggerBackgroundLocationGeneration(path, vi.fn(), { selector: { kind: 'location', entryId: 'LOC:77' } });
+        expect(isLocationImageGenerating(path)).toBe(true);
+        // The same compact ID deduplicates even if its displayed label has changed.
+        triggerBackgroundLocationGeneration('Renamed Ward', vi.fn(), { selector: { kind: 'location', entryId: 'LOC:77' } });
+        expect(services.resolve).toHaveBeenCalledTimes(1);
+        const original = services.chatId;
+        services.chatId = 'other-campaign';
+        expect(isLocationImageGenerating(path)).toBe(false);
+        services.chatId = original;
+        fail(new Error('Fixture interrupted job'));
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(isLocationImageGenerating(path)).toBe(false);
     });
 });

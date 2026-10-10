@@ -1050,7 +1050,8 @@ export async function generateLocationImagePrompt(locationPath, context) {
     return generateVisualPrompt('location', locationPath, context);
 }
 
-const activeLocationGenerations = new Set();
+// Immutable IDs own deduplication; labels are presentation-only status metadata.
+const activeLocationGenerations = new Map();
 let realtimeLocationGenerationFailed = false;
 let activeRealtimeLocationAbortController = null;
 
@@ -1085,14 +1086,15 @@ async function disableRealtimeLocationGenerationAfterFailure(err) {
 /** @param {string} locationPath */
 export function isLocationImageGenerating(locationPath) {
     const normPath = normalizeLocationPath(locationPath);
-    return normPath ? activeLocationGenerations.has(`${getActiveChatId()}:${normPath}`) : false;
+    const chatId = getActiveChatId();
+    return !!(chatId && normPath && [...activeLocationGenerations.values()]
+        .some(active => active.chatId === chatId && active.path === normPath));
 }
 
 /**
  * @param {string} locationPath
  * @param {function} refresh
- * @param {string} [locContent]
- * @param {{ forceReplace?: boolean, realtimeArrival?: boolean }} [opts]
+ * @param {{ forceReplace?: boolean, realtimeArrival?: boolean, selector?: object }} [opts]
  */
 export function triggerBackgroundLocationGeneration(locationPath, refresh, opts = {}) {
     const s = readVisualState();
@@ -1105,12 +1107,14 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
 
     const normPath = normalizeLocationPath(locationPath);
     if (!normPath) return;
-    const generationKey = `${getChatIdentity().chatId}:${opts.selector?.entryId || normPath}`;
+    const chatId = getActiveChatId();
+    if (!chatId) return;
+    const generationKey = `${chatId}:${opts.selector?.entryId || normPath}`;
     const forceReplace = !!opts.forceReplace;
     if (hasLocationImage(normPath) && !forceReplace) return;
     if (activeLocationGenerations.has(generationKey)) return;
 
-    activeLocationGenerations.add(generationKey);
+    activeLocationGenerations.set(generationKey, { chatId, path: normPath });
     const leaf = normPath.split(' :: ').pop() || normPath;
     if (!isRealtimeArrival) {
         imageGenToast('info', `${forceReplace ? 'Regenerating' : 'Auto-generating'} location image for ${leaf}...`, 'RPG Tracker');

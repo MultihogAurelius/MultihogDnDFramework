@@ -2,16 +2,24 @@ import { describe, expect, jest, test } from '@jest/globals';
 import { controlImageJob, listImageJobs, runImageGeneration } from '../public/scripts/multihog/image-generation-client.js';
 
 const reply = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+const target = { subjectId: '8a74441a-900f-4a74-8cce-035f8e07e2f4', subjectChecksum: 'a'.repeat(64) };
 describe('first-party image job client', () => {
     test('sends only its captured target and returns a managed reference', async () => {
         const fetchImpl = jest.fn()
             .mockResolvedValueOnce(reply({ jobId: 'job', revision: 1 }))
             .mockResolvedValueOnce(reply({ id: 'job', revision: 2, status: 'succeeded', output: { reference: '/api/multihog/images/media/hash' } }));
         const result = await runImageGeneration({ prompt: 'Portrait', chatId: 'original', expectedChatRevision: 8,
-            expectedVisualRevision: 2, target: { field: 'customPortraits', key: 'Sera' }, mutationId: 'queue', fetchImpl });
+            expectedVisualRevision: 2, target, mutationId: 'queue', fetchImpl });
         expect(result.output.reference).toBe('/api/multihog/images/media/hash');
         expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ chatId: 'original', expectedChatRevision: 8,
-            expectedVisualRevision: 2, target: { field: 'customPortraits', key: 'Sera' }, mutationId: 'queue' });
+            expectedVisualRevision: 2, target, mutationId: 'queue' });
+    });
+    test('rejects name-only or forged targets before making any request', async () => {
+        const fetchImpl = jest.fn();
+        for (const invalid of [{ field: 'customPortraits', key: 'Sera' }, { ...target, key: 'Sera' }, { ...target, subjectId: 'Sera' }]) {
+            await expect(runImageGeneration({ target: invalid, fetchImpl })).rejects.toMatchObject({ code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED' });
+        }
+        expect(fetchImpl).not.toHaveBeenCalled();
     });
     test('cancelled before queueing sends no request', async () => {
         const controller = new AbortController(); controller.abort();

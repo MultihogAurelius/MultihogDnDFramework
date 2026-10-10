@@ -92,7 +92,8 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
         try { profile = rebuildProfile(database, chatId); }
         catch (error) { if (error.code !== 'REBUILD_PROFILE_REQUIRED') throw error; }
         if (needsRebuild && !profile) throw new ChatStateError('This branch needs a saved generation profile to rebuild its selected swipe.', 'REBUILD_PROFILE_REQUIRED', 409);
-        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, profile, needsRebuild };
+        const subjects = database.prepare('SELECT id, source_kind, source_key FROM multihog_visual_subjects WHERE chat_id = ? ORDER BY id').all(chatId);
+        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, subjects, profile, needsRebuild };
     } finally {
         database.exec('ROLLBACK TO branch_baseline');
         database.exec('RELEASE branch_baseline');
@@ -123,11 +124,16 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         while (usedNames.has(next.toLowerCase()) || usedFiles.has(sanitize(`${next}.json`).toLowerCase())) next = `${base} ${suffix++}`;
         usedNames.add(next.toLowerCase()); usedFiles.add(sanitize(`${next}.json`).toLowerCase()); bookMap[original] = next;
     }
+    const subjectMap = Object.fromEntries((baseline.subjects || []).map(subject => [subject.id, crypto.randomUUID()]));
+    for (const subject of baseline.subjects || []) {
+        database.prepare('INSERT INTO multihog_visual_subjects(id, chat_id, source_kind, source_key, created_at) VALUES (?, ?, ?, ?, ?)')
+            .run(subjectMap[subject.id], targetChatId, subject.source_kind, entryMap[subject.source_key] || subject.source_key, now);
+    }
     const remap = value => {
-        if (typeof value === 'string') return entryMap[value] || bookMap[value] || messageMap[value]
+        if (typeof value === 'string') return entryMap[value] || bookMap[value] || messageMap[value] || subjectMap[value]
             || ([baseline.scopeId, baseline.chatId].includes(value) ? targetChatId : value.replace(/\b[A-Z][A-Z0-9_]{0,31}:[1-9]\d*\b/g, id => entryMap[id] || id));
         if (Array.isArray(value)) return value.map(remap);
-        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || key, remap(item)]));
+        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || subjectMap[key] || key, remap(item)]));
         return value;
     };
     for (const book of baseline.books) {
@@ -187,5 +193,5 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
             .run(targetChatId, profile, hash(profile), now);
     }
     pruneVariantEffectData(database);
-    return { scopeId: targetChatId, bookMap, entryMap };
+    return { scopeId: targetChatId, bookMap, entryMap, subjectMap };
 }

@@ -11,6 +11,7 @@ import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { readVariantEffect, inheritVariantEffect, writeBranchVariantEffect } from '../src/multihog/variant-effects.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import { readVisualSubject } from '../src/multihog/visual-subjects.js';
 
 describe('historical isolated campaign branches', () => {
     let directories, app, chats, lore, multihog, source, first, second, firstVariant, secondVariant, npcId, futureId;
@@ -90,6 +91,42 @@ describe('historical isolated campaign branches', () => {
         lore.commitEntries({ scopeId: result.chatId, mutationId: 'branch-edit', operations: [{ op: 'replace', id: targetNpc, content: 'Branch-only edit.' }] });
         expect(lore.readEntries([npcId])[0].entry.content).toBe('Future biography.');
         expect(lore.verifySearchIndex()).toBe(true);
+    });
+    test('branches clone immutable visual subjects and remap UUID-keyed references and effects together', async () => {
+        const subject = chats.resolveVisualSubject({ chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken,
+            selector: { kind: 'npc', entryId: npcId }, mutationId: 'source-visual-subject' }).subject;
+        field('visual', 'customPortraits', { [subject.id]: 'retained-image-reference' }, firstVariant, 'visual-baseline');
+        const before = sourcePicture();
+        const contract = request();
+        await maintainRecoveryBases(chats);
+        chats.testHooks.beforeCommit = () => { throw new Error('visual-branch-fault'); };
+        expect(() => chats.branchChat(contract)).toThrow('visual-branch-fault');
+        delete chats.testHooks.beforeCommit;
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_visual_subjects WHERE chat_id = ?').get(contract.targetChatId).n).toBe(0);
+        expect(sourcePicture()).toEqual(before);
+        const result = chats.branchChat(contract);
+        const clonedId = result.visualSubjectIdMap[subject.id];
+        expect(clonedId).toMatch(/^[a-f0-9-]{36}$/);
+        expect(clonedId).not.toBe(subject.id);
+        expect(readVisualSubject(multihog.database, result.chatId, clonedId)).toMatchObject({ id: clonedId, entryId: result.entryIdMap[npcId], content: 'First biography.' });
+        expect(() => readVisualSubject(multihog.database, result.chatId, subject.id)).toThrow();
+        expect(multihog.getComponent('campaign', result.chatId, 'visual').value.customPortraits).toEqual({ [clonedId]: 'retained-image-reference' });
+        const message = chats.getChat(result.chatId).messages[0];
+        const variant = chats.listMessageVariants({ chatId: result.chatId, messageId: message.message_id }).selectedVariantId;
+        expect(JSON.stringify(readVariantEffect(multihog.database, variant))).toContain(clonedId);
+        expect(JSON.stringify(readVariantEffect(multihog.database, variant))).not.toContain(subject.id);
+        expect(sourcePicture()).toEqual(before);
+        expect(chats.branchChat(contract).visualSubjectIdMap).toEqual(result.visualSubjectIdMap);
+        close(); open();
+        expect(readVisualSubject(multihog.database, result.chatId, clonedId).entryId).toBe(result.entryIdMap[npcId]);
+        expect(multihog.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'damaged disposable visual branch');
+        recoverUserStateDatabase(directories);
+        open();
+        expect(readVisualSubject(multihog.database, result.chatId, clonedId).entryId).toBe(result.entryIdMap[npcId]);
+        expect(multihog.getComponent('campaign', result.chatId, 'visual').value.customPortraits).toEqual({ [clonedId]: 'retained-image-reference' });
+        expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 
     test('injected failure leaves no partial branch, lore, component or identity reservation', () => {

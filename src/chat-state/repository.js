@@ -1216,7 +1216,7 @@ export class ChatStateRepository {
                         affectedCount: Object.keys(clonedLore.entryMap).length, reason: 'branch' }, now });
                 return { chatId: targetId, revision: 1, parentChatId: source.id,
                     lorebookScopeId: clonedLore.scopeId, bookIdMap: clonedLore.bookMap,
-                    entryIdMap: clonedLore.entryMap, rebuild, projection: { pending: true } };
+                    entryIdMap: clonedLore.entryMap, visualSubjectIdMap: clonedLore.subjectMap, rebuild, projection: { pending: true } };
             } });
         this.#projectSafely(targetId);
         return { ...response, ...this.#loadResponseIdentity(targetId, 1) };

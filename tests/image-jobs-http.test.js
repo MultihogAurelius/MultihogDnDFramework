@@ -48,8 +48,13 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
         const importedMedia = await fetch(`http://127.0.0.1:${server.address().port}${imported.body.reference}`);
         expect([...new Uint8Array(await importedMedia.arrayBuffer())]).toEqual([4, 5, 6]);
         expect(fs.readdirSync(root)).not.toContain('files');
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'player', operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Sera', bio: 'Captain' } }] });
+        const imageSubject = chats.resolveVisualSubject({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            selector: { kind: 'player' }, mutationId: 'image-subject' }).subject;
         const request = { chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
-            target: { field: 'customPortraits', key: 'Sera' }, prompt: 'Private prompt', mutationId: 'image' };
+            target: { subjectId: imageSubject.id, subjectChecksum: imageSubject.checksum }, prompt: 'Private prompt', mutationId: 'image' };
+        expect((await post('/images/start', { ...request, target: { field: 'customPortraits', key: 'Sera' }, mutationId: 'retired-target' })).status).toBe(410);
         expect((await post('/images/start', { ...request, mutationId: null })).status).toBe(428);
         const queued = await post('/images/start', request);
         expect(queued.status).toBe(202);

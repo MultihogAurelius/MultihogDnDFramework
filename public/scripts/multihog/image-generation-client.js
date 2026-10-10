@@ -43,6 +43,11 @@ export async function runImageGeneration({ prompt, model = 'flux', allowFallback
     mutationId = crypto.randomUUID(), signal, pollIntervalMs = 500, headers = {}, fetchImpl = globalThis.fetch,
     onQueued = () => {} } = {}) {
     signal?.throwIfAborted();
+    if (target && (Object.keys(target).some(key => !['subjectId', 'subjectChecksum'].includes(key))
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target.subjectId || '')
+        || !/^[a-f0-9]{64}$/.test(target.subjectChecksum || ''))) {
+        throw Object.assign(new Error('Campaign image targets require an inspected immutable subject.'), { code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED' });
+    }
     // Do not abort this short POST on navigation: losing its response must not strand an unknown job.
     const started = await request('/api/multihog/images/start', { method: 'POST', headers, fetchImpl,
         body: { prompt, model, allowFallback, chatId, expectedChatRevision, expectedVisualRevision, target, mutationId } });

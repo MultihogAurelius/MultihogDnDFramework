@@ -1,5 +1,5 @@
 import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix } from './state-manager.js';
-import { getCampaignComponentRevision, refreshDatabaseCampaign, saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
+import { refreshDatabaseCampaign, saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
@@ -228,13 +228,13 @@ export async function generatePortraitDirect(prompt, entityName, opts = {}) {
 }
 
 /** Capture the original campaign before any prompt/image await or UI navigation. */
-export function captureImageContext(field = null, key = null) {
+export function captureImageContext() {
+    if (arguments.length) throw new TypeError('Campaign image targets require an inspected immutable subject.');
     const identity = getChatIdentity();
     const chatId = identity.state === 'loaded' ? identity.chatId : null;
-    if (field && !chatId) throw new Error('A loaded chat is required for automatic campaign images.');
     return Object.freeze({ chatId, expectedChatRevision: chatId ? identity.revision : null,
-        expectedVisualRevision: field ? getCampaignComponentRevision(chatId, 'visual') : null,
-        target: field ? Object.freeze({ field, key }) : null,
+        expectedVisualRevision: null,
+        target: null,
         model: getSettings().pollinationsModel || 'flux', source: getSettings().portraitGeneratorSource || 'pollinations' });
 }
 

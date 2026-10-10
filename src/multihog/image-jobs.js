@@ -84,15 +84,14 @@ export class ImageJobRepository {
             invalid('Campaign image jobs require chatId and expectedChatRevision.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         const boundSubject = target?.subjectId !== undefined;
+        if (target && !boundSubject) invalid('Display-name image targets are retired. Inspect an immutable subject first.', 'IMMUTABLE_IMAGE_TARGET_REQUIRED', 410);
         if (boundSubject && (!chatId || Object.keys(target).some(key => !['subjectId', 'subjectChecksum'].includes(key))
             || typeof target.subjectId !== 'string' || !/^[0-9a-f-]{36}$/i.test(target.subjectId)
             || typeof target.subjectChecksum !== 'string' || !/^[0-9a-f]{64}$/.test(target.subjectChecksum))) invalid('Invalid immutable image subject.');
-        if (target && (!chatId || (!boundSubject && (!['customPortraits', 'customLocationImages'].includes(target.field)
-            || typeof target.key !== 'string' || !target.key.trim() || target.key.length > 500
-            || ['__proto__', 'prototype', 'constructor'].includes(target.key)))
+        if (target && (!chatId
             || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0)) invalid('Invalid campaign image target.');
         const request = { chatId, expectedChatRevision, expectedVisualRevision, prompt, model, allowFallback,
-            target: target ? boundSubject ? { subjectId: target.subjectId, subjectChecksum: target.subjectChecksum } : { field: target.field, key: target.key } : null };
+            target: target ? { subjectId: target.subjectId, subjectChecksum: target.subjectChecksum } : null };
         return this.#mutate(mutationId, { action: 'image.queue', ...request }, () => {
             if (chatId) {
                 const chat = this.database.prepare('SELECT revision, deleted_at FROM chats WHERE id = ?').get(chatId);
@@ -193,6 +192,11 @@ export class ImageJobRepository {
                 }
                 if (request.target) {
                     let target = request.target;
+                    if (!target.subjectId) {
+                        this.database.prepare('UPDATE multihog_image_jobs SET output_json = ? WHERE id = ?').run(json(output), jobId);
+                        this.#failure(row, { code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED', message: 'The retired display-name target cannot receive this image; it remains available for review.' }, now, false);
+                        return { jobId };
+                    }
                     if (target.subjectId) {
                         let subject;
                         try { subject = readVisualSubject(this.database, row.chat_id, target.subjectId); } catch {

@@ -9,9 +9,10 @@ import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { ImageJobRepository } from '../src/multihog/image-jobs.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
 
 describe('durable non-blocking image jobs', () => {
-    let directories, app, chats, multihog, chat, coordinator;
+    let directories, app, chats, multihog, chat, coordinator, subject, lore;
     const image = { content: Buffer.from([1, 2, 3]), contentType: 'image/png', model: 'flux' };
     beforeEach(() => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'image-jobs-'));
@@ -19,24 +20,47 @@ describe('durable non-blocking image jobs', () => {
             groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
         for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
         app = new AppStateRepository(root);
+        lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
         multihog = new MultihogRepository(root);
         chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Images', mutationId: 'create' });
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'player', operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Sera', bio: 'Captain' } }] });
+        subject = chats.resolveVisualSubject({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            selector: { kind: 'player' }, mutationId: 'image-subject' }).subject;
     });
     afterEach(() => {
         coordinator?.stop(); coordinator = null;
-        multihog?.close(); chats?.close(); app?.close();
+        multihog?.close(); chats?.close(); lore?.close(); app?.close();
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
     function queue(overrides = {}) {
         return multihog.images.queue({ chatId: chat.chatId, expectedChatRevision: chat.revision,
-            expectedVisualRevision: 0, target: { field: 'customPortraits', key: 'Sera' },
+            expectedVisualRevision: 0, target: { subjectId: subject.id, subjectChecksum: subject.checksum },
             prompt: 'A private portrait description', model: 'flux', allowFallback: false,
             mutationId: 'image-queue', ...overrides });
     }
     function finish(job, overrides = {}) {
         return multihog.images.complete({ jobId: job.id, leaseToken: job.leaseToken, image, ...overrides });
     }
+    test('retired display-name targets cannot queue a job or change campaign state', () => {
+        expect(() => queue({ target: { field: 'customPortraits', key: 'Sera' } }))
+            .toThrow(expect.objectContaining({ code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED', status: 410 }));
+        expect(multihog.images.list({ chatId: chat.chatId })).toEqual([]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(0);
+    });
+    test('an already persisted legacy target retains its completed bytes but cannot apply by name', () => {
+        const queued = queue({ target: null });
+        const row = multihog.database.prepare('SELECT request_json FROM multihog_image_jobs WHERE id = ?').get(queued.jobId);
+        const request = JSON.parse(row.request_json);
+        request.target = { field: 'customPortraits', key: 'Sera' };
+        request.targetBase = { present: false, value: null };
+        multihog.database.prepare('UPDATE multihog_image_jobs SET request_json = ? WHERE id = ?').run(JSON.stringify(request), queued.jobId);
+        const result = finish(multihog.images.claim());
+        expect(result).toMatchObject({ status: 'failed', error: { code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED' }, output: { applied: false } });
+        expect(Buffer.from(multihog.images.media(result.output.checksum).content)).toEqual(image.content);
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(0);
+    });
     test('queues idempotently, enforces revisions, and records no barrier', () => {
         const queued = queue();
         expect(queue()).toEqual(queued);
@@ -51,10 +75,10 @@ describe('durable non-blocking image jobs', () => {
         const result = finish(job);
         expect(result).toMatchObject({ status: 'succeeded', output: { applied: true, bytes: 3 } });
         const visual = multihog.getComponent('campaign', chat.chatId, 'visual');
-        expect(visual.value.customPortraits.Sera).toBe(result.output.reference);
+        expect(visual.value.customPortraits.sera).toBe(result.output.reference);
         expect(Buffer.from(multihog.images.media(result.output.checksum).content)).toEqual(image.content);
         expect(finish(job)).toEqual(result);
-        const event = multihog.listEvents({ chatId: chat.chatId }).find(e => e.type === 'campaign:changed');
+        const event = multihog.listEvents({ chatId: chat.chatId }).find(e => e.type === 'campaign:changed' && e.componentRevisions.visual);
         expect(event).toMatchObject({ chatId: chat.chatId, componentRevisions: { visual: 1 } });
     });
     test('preserves unrelated visual edits, but never overwrites a changed target', () => {
@@ -63,12 +87,12 @@ describe('durable non-blocking image jobs', () => {
             mutationId: 'hand-edit', operations: [{ type: 'set', path: 'customPortraits.Other', value: 'other-image' }] });
         const result = finish(job);
         expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits)
-            .toEqual({ Other: 'other-image', Sera: result.output.reference });
+            .toEqual({ Other: 'other-image', sera: result.output.reference });
         queue({ expectedVisualRevision: 2, mutationId: 'image-two' }); const next = multihog.images.claim();
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 2,
-            mutationId: 'replace-target', operations: [{ type: 'set', path: 'customPortraits.Sera', value: 'chosen-image' }] });
+            mutationId: 'replace-target', operations: [{ type: 'set', path: 'customPortraits.sera', value: 'chosen-image' }] });
         expect(finish(next)).toMatchObject({ status: 'failed', error: { code: 'IMAGE_TARGET_CONFLICT' }, output: { applied: false } });
-        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.Sera).toBe('chosen-image');
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.sera).toBe('chosen-image');
     });
     test('preview jobs never mutate visual state and identical bytes deduplicate', () => {
         queue({ target: null }); const a = finish(multihog.images.claim());
@@ -95,7 +119,8 @@ describe('durable non-blocking image jobs', () => {
         queue(); const job = multihog.images.claim();
         chats.deleteChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'delete' });
         expect(finish(job)).toMatchObject({ status: 'failed', error: { code: 'IMAGE_CHAT_DELETED' } });
-        expect(multihog.database.prepare('SELECT 1 FROM multihog_components WHERE scope_id = ?').get(chat.chatId)).toBeUndefined();
+        expect(multihog.database.prepare("SELECT 1 FROM multihog_components WHERE scope_id = ? AND component_name = 'visual'").get(chat.chatId)).toBeUndefined();
+        expect(multihog.database.prepare("SELECT 1 FROM multihog_components WHERE scope_id = ? AND component_name = 'tracker'").get(chat.chatId)).toBeDefined();
     });
     test('a verified base plus redo recovers both acknowledged image bytes and its campaign reference', async () => {
         await maintainRecoveryBases(chats);
@@ -107,15 +132,17 @@ describe('durable non-blocking image jobs', () => {
         const result = multihog.images.get(queued.jobId);
         multihog.close(); multihog = null;
         chats.close(); chats = null;
+        lore.close(); lore = null;
         app.close(); app = null;
         fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable database');
         recoverUserStateDatabase(directories);
         app = new AppStateRepository(directories.root);
+        lore = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds });
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
         multihog = new MultihogRepository(directories.root);
         expect(multihog.images.get(result.id).status).toBe('succeeded');
         expect(Buffer.from(multihog.images.media(result.output.checksum).content)).toEqual(image.content);
-        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.Sera).toBe(result.output.reference);
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.sera).toBe(result.output.reference);
         expect(multihog.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
     test('a failure before commit rolls back media, visual state and job promotion together', () => {

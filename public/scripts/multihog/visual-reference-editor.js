@@ -1,5 +1,5 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
-import { readStateComponent, commitVisualReferenceValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { readStateComponent, commitVisualReferenceValue, reassignVisualReferenceValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { resolveImageSubjectContext } from './visual-subject-client.js';
 
 const conflict = () => Object.assign(new Error('The image editor context changed. Reopen it before applying.'), { code: 'REVISION_CONFLICT' });
@@ -11,7 +11,7 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
     const identity = { ...getChatIdentity() };
     const signal = getChatViewSignal();
     if (identity.state !== 'loaded' || !identity.chatId) throw conflict();
-    let view = readStateComponent('visual', { fields: [field] });
+    let view = readStateComponent('visual', { fields: [field, 'unassignedVisualReferences'] });
     const assertCurrent = () => {
         const current = getChatIdentity();
         const live = readStateComponent('visual', { fields: [] });
@@ -26,6 +26,11 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
     let applying = false;
     let pending = null;
     return { assertCurrent,
+        get retainedImages() {
+            return Object.freeze(Object.entries(view.value?.unassignedVisualReferences || {})
+                .filter(([, record]) => record.field === field)
+                .map(([id, record]) => Object.freeze({ id, label: String(record.label || 'Unnamed retained image') })));
+        },
         async apply(src) {
             if (applying) throw new Error('An image change is already being saved.');
             if (src !== null && src !== undefined && typeof src !== 'string') throw new TypeError('An image reference or explicit clear is required.');
@@ -35,8 +40,8 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
                 const context = await subject;
                 assertCurrent();
                 const reference = src || null;
-                if (pending && pending.reference !== reference) throw new Error('Retry the pending image change before approving a different one.');
-                pending ||= { reference, context: { ...context, expectedVisualRevision: view.revision }, mutationId: crypto.randomUUID() };
+                if (pending && (pending.kind !== 'apply' || pending.reference !== reference)) throw new Error('Retry the pending image change before approving a different one.');
+                pending ||= { kind: 'apply', reference, context: { ...context, expectedVisualRevision: view.revision }, mutationId: crypto.randomUUID() };
                 const result = await commitVisualReferenceValue(pending.reference, pending.context, pending.mutationId);
                 view = { ...result, scopeId: result.scopeId, revision: result.revision };
                 pending = null;
@@ -44,6 +49,24 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
                 // Removing/replacing a reference must not delete bytes before acknowledgement,
                 // nor destroy a file still used by a branch or another campaign. Media cleanup
                 // belongs to the server's retention/reference audit, not this UI callback.
+                assertCurrent();
+                return view;
+            } finally { applying = false; }
+        },
+        async attachRetained(unassignedId) {
+            if (applying) throw new Error('An image change is already being saved.');
+            assertCurrent();
+            if (!Object.hasOwn(view.value?.unassignedVisualReferences || {}, unassignedId)
+                || view.value.unassignedVisualReferences[unassignedId].field !== field) throw new Error('The retained image is no longer available.');
+            applying = true;
+            try {
+                const context = await subject;
+                assertCurrent();
+                if (pending && (pending.kind !== 'reassign' || pending.unassignedId !== unassignedId)) throw new Error('Retry the pending image change before approving a different one.');
+                pending ||= { kind: 'reassign', unassignedId, context: { ...context, expectedVisualRevision: view.revision }, mutationId: crypto.randomUUID() };
+                const result = await reassignVisualReferenceValue(pending.unassignedId, pending.context, pending.mutationId);
+                view = { ...result, scopeId: result.scopeId, revision: result.revision };
+                pending = null;
                 assertCurrent();
                 return view;
             } finally { applying = false; }

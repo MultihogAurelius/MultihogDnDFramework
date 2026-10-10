@@ -1,8 +1,9 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
-const services = vi.hoisted(() => ({ identity: {}, signal: {}, view: {}, commit: vi.fn(), resolve: vi.fn(), persist: vi.fn() }));
+const services = vi.hoisted(() => ({ identity: {}, signal: {}, view: {}, commit: vi.fn(), reassign: vi.fn(), resolve: vi.fn(), persist: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => services.identity, getChatViewSignal: () => services.signal }));
-vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => services.view, commitVisualReferenceValue: services.commit }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => services.view, commitVisualReferenceValue: services.commit,
+    reassignVisualReferenceValue: services.reassign }));
 vi.mock('../../../multihog/visual-subject-client.js', () => ({ resolveImageSubjectContext: services.resolve }));
 import { createVisualReferenceEditor } from '../../../multihog/visual-reference-editor.js';
 
@@ -26,6 +27,38 @@ describe('owned manual visual reference writes', () => {
         });
     });
     afterEach(() => vi.restoreAllMocks());
+    it('retained-image review sends only the record ID and inspected target, retaining a failed mutation for retry', async () => {
+        services.view = { ...services.view, value: { ...services.view.value, unassignedVisualReferences: {
+            retained: { label: 'Unproven actor', reference: 'private-image-url', field: 'customPortraits' },
+            location: { label: 'Unproven site', reference: 'other-url', field: 'customLocationImages' },
+        } } };
+        const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
+        expect(editor.retainedImages).toEqual([{ id: 'retained', label: 'Unproven actor' }]);
+        services.reassign.mockRejectedValueOnce(new Error('lost acknowledgement'));
+        await expect(editor.attachRetained('retained')).rejects.toThrow('lost acknowledgement');
+        services.reassign.mockImplementationOnce(async () => {
+            services.view = { ...services.view, revision: 6, value: { ...services.view.value, unassignedVisualReferences: {} } };
+            return services.view;
+        });
+        await editor.attachRetained('retained');
+        expect(services.reassign.mock.calls[0]).toEqual(['retained', {
+            chatId: 'original', expectedChatRevision: 3, expectedVisualRevision: 5,
+            target: { subjectId: 'actor-id', subjectChecksum: 'a'.repeat(64) },
+        }, expect.any(String)]);
+        expect(services.reassign.mock.calls[1][2]).toBe(services.reassign.mock.calls[0][2]);
+        expect(JSON.stringify(services.reassign.mock.calls)).not.toContain('private-image-url');
+        expect(editor.retainedImages).toEqual([]);
+    });
+    it('a retained review cannot cross navigation or borrow a record from a different visual category', async () => {
+        services.view = { ...services.view, value: { ...services.view.value, unassignedVisualReferences: {
+            retained: { label: 'Site', field: 'customLocationImages', reference: 'url' },
+        } } };
+        const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
+        await expect(editor.attachRetained('retained')).rejects.toThrow('no longer available');
+        services.signal.aborted = true;
+        await expect(editor.attachRetained('retained')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(services.reassign).not.toHaveBeenCalled();
+    });
     it('submits inline bytes and the immutable subject without a browser-owned map', async () => {
         const original = services.view;
         const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });

@@ -145,6 +145,88 @@ describe('verified SQLite visual-reference conversion', () => {
         expect(repository.getStoredComponent('campaign', chat.chatId, 'visual').revision).toBe(7);
         expect(repository.database.prepare('SELECT count(*) n FROM multihog_visual_subjects').get().n).toBe(0);
     });
+    function reassignment(overrides = {}) {
+        const visual = repository.getStoredComponent('campaign', chat.chatId, 'visual');
+        const subject = chats.resolveVisualSubject({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, selector: { kind: 'player' }, mutationId: 'review-subject' }).subject;
+        return { chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: visual.revision,
+            target: { subjectId: subject.id, subjectChecksum: subject.checksum },
+            unassignedId: Object.keys(visual.value.unassignedVisualReferences)[0], mutationId: 'reassign', ...overrides };
+    }
+    test('explicit review atomically reassigns one retained record and retries idempotently', () => {
+        legacy({ customPortraits: { Missing: 'data:image/png;base64,AQID' } }); convert();
+        const request = reassignment();
+        const original = repository.getStoredComponent('campaign', chat.chatId, 'visual');
+        const result = repository.reassignVisualReference(request);
+        expect(result.revision).toBe(9);
+        expect(result.value.visualReferences).toEqual({ [request.target.subjectId]: Object.values(original.value.unassignedVisualReferences)[0].reference });
+        expect(result.value.unassignedVisualReferences).toEqual({});
+        expect(repository.reassignVisualReference(request)).toEqual(result);
+        expect(repository.getStoredComponent('campaign', chat.chatId, 'visual').revision).toBe(9);
+        expect(repository.database.prepare('SELECT count(*) n FROM multihog_image_media').get().n).toBe(1);
+    });
+    test('reassignment failure preserves both owner and retained record and cannot accept a browser replacement URL', () => {
+        legacy({ customPortraits: { Missing: 'data:image/png;base64,AQID' } }); convert();
+        const request = reassignment();
+        const original = repository.getStoredComponent('campaign', chat.chatId, 'visual');
+        expect(() => repository.reassignVisualReference({ ...request, reference: 'https://example.invalid/forged.png' }))
+            .toThrow(expect.objectContaining({ status: 428 }));
+        expect(() => repository.reassignVisualReference({ ...request, expectedVisualRevision: 9, mutationId: 'stale-review' }))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => repository.reassignVisualReference({ ...request, unassignedId: crypto.randomUUID(), mutationId: 'missing-review' }))
+            .toThrow(expect.objectContaining({ code: 'UNASSIGNED_IMAGE_NOT_FOUND' }));
+        repository.testHooks.beforeCommit = () => { throw new Error('review failure'); };
+        expect(() => repository.reassignVisualReference(request)).toThrow('review failure');
+        delete repository.testHooks.beforeCommit;
+        expect(repository.getStoredComponent('campaign', chat.chatId, 'visual')).toEqual(original);
+        repository.testHooks.afterCommit = () => { throw new Error('review acknowledgement lost'); };
+        expect(() => repository.reassignVisualReference(request)).toThrow('review acknowledgement lost');
+        delete repository.testHooks.afterCommit;
+        expect(repository.reassignVisualReference(request).revision).toBe(9);
+    });
+    test('reassignment cannot overwrite an existing image or attach a foreign subject', () => {
+        legacy({ customPortraits: { Missing: 'https://example.invalid/retained.png' } }); convert();
+        const request = reassignment();
+        repository.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 8,
+            target: request.target, reference: 'https://example.invalid/current.png', mutationId: 'pictured' });
+        expect(() => repository.reassignVisualReference({ ...request, expectedVisualRevision: 9 }))
+            .toThrow(expect.objectContaining({ code: 'VISUAL_REFERENCE_EXISTS' }));
+        expect(() => repository.reassignVisualReference({ ...request, expectedVisualRevision: 9,
+            target: { subjectId: crypto.randomUUID(), subjectChecksum: 'a'.repeat(64) }, mutationId: 'foreign-subject' }))
+            .toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_UNAVAILABLE' }));
+        const value = repository.getStoredComponent('campaign', chat.chatId, 'visual').value;
+        expect(value.visualReferences[request.target.subjectId]).toBe('https://example.invalid/current.png');
+        expect(Object.keys(value.unassignedVisualReferences)).toEqual([request.unassignedId]);
+    });
+    test('reassignment rejects a changed source without consuming the retained image', () => {
+        legacy({ customPortraits: { Missing: 'https://example.invalid/retained.png' } }); convert();
+        const request = reassignment();
+        repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 1,
+            mutationId: 'new-player-source', operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Sera', bio: 'Changed appearance' } }] });
+        expect(() => repository.reassignVisualReference(request)).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_CONFLICT' }));
+        const value = repository.getStoredComponent('campaign', chat.chatId, 'visual').value;
+        expect(value.visualReferences).toEqual({});
+        expect(Object.keys(value.unassignedVisualReferences)).toEqual([request.unassignedId]);
+    });
+    test('acknowledged reassignment survives corrupted-primary recovery with its receipt and source removal', async () => {
+        legacy({ customPortraits: { Missing: 'data:image/png;base64,AQID' } }); convert();
+        const request = reassignment();
+        await maintainRecoveryBases(chats);
+        const result = repository.reassignVisualReference(request);
+        repository.close(); chats.close(); lore.close(); app.close();
+        repository = chats = lore = app = null;
+        fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'damaged disposable reviewed image');
+        recoverUserStateDatabase(directories);
+        app = new AppStateRepository(root);
+        lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        repository = new MultihogRepository(root);
+        expect(repository.reassignVisualReference(request)).toEqual(result);
+        const value = repository.getStoredComponent('campaign', chat.chatId, 'visual').value;
+        expect(value.unassignedVisualReferences).toEqual({});
+        expect(value.visualReferences).toEqual({ [request.target.subjectId]: result.reference });
+        expect([...repository.images.media(result.reference.split('/').pop()).content]).toEqual([1, 2, 3]);
+    });
     test('a verified base and redo recover every acknowledged converted reference and unmatched image', async () => {
         legacy({ customPortraits: { Sera: 'data:image/png;base64,AQID', Missing: 'data:image/png;base64,BAUG' } });
         await maintainRecoveryBases(chats);

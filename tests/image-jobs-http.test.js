@@ -39,6 +39,7 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
             return { status: response.status, body: await response.json() };
         }
         expect((await post('/images/pollinations', { prompt: 'old request' })).status).toBe(410);
+        expect((await post('/images/reference/reassign', {})).status).toBe(428);
         const importedRequest = { dataUrl: 'data:image/png;base64,BAUG', mutationId: 'manual-image-import' };
         expect((await post('/media/store', { dataUrl: importedRequest.dataUrl })).status).toBe(428);
         const imported = await post('/media/store', importedRequest);

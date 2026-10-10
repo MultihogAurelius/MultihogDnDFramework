@@ -10,6 +10,8 @@ import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
+import { reviewRetainedImage } from '../../multihog/retained-image-review.js';
+import { readVisualState } from '../../multihog/visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
@@ -2301,27 +2303,28 @@ function refreshPortraitPromptPresetsList() {
 
 async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null, options = {}) {
     const refresh = onRefresh || refreshRenderedView;
-    const s = getSettings();
+    const s = readVisualState();
     const imageContext = captureImageContext();
     const imageViewSignal = getChatViewSignal();
     const referenceEditor = typeof options.applyPortrait === 'function' ? null : capturePortraitReferenceEditor(entityName,
         options.entryId ? { kind: 'npc', entryId: options.entryId } : options.kind === 'player' ? { kind: 'player' } : null);
-    const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName) || '');
+    const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName, undefined, options.entryId ?? null) || '');
+    const safeCurrentSrc = escapeHtml(currentSrc);
     const zoomWrapperId = `rt-portrait-zoom-wrap-${Date.now()}`;
     const zoomImgId     = `rt-portrait-zoom-img-${Date.now()}`;
     const zoomBadgeId   = `rt-portrait-zoom-badge-${Date.now()}`;
     const previewHtml = currentSrc
-        ? `<div id="${zoomWrapperId}" style="position:relative;overflow:hidden;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.4);cursor:zoom-in;user-select:none;margin:0 auto 12px;line-height:0;"><img id="${zoomImgId}" src="${currentSrc}" style="position:absolute;top:0;left:0;display:block;max-width:none;max-height:none;transform-origin:0 0;will-change:transform;"/><div id="${zoomBadgeId}" style="position:absolute;bottom:8px;right:10px;background:rgba(0,0,0,0.55);color:#fff;font-size:11px;padding:2px 7px;border-radius:10px;pointer-events:none;opacity:0;transition:opacity 0.3s;">100%</div></div>`
+        ? `<div id="${zoomWrapperId}" style="position:relative;overflow:hidden;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.4);cursor:zoom-in;user-select:none;margin:0 auto 12px;line-height:0;"><img id="${zoomImgId}" src="${safeCurrentSrc}" style="position:absolute;top:0;left:0;display:block;max-width:none;max-height:none;transform-origin:0 0;will-change:transform;"/><div id="${zoomBadgeId}" style="position:absolute;bottom:8px;right:10px;background:rgba(0,0,0,0.55);color:#fff;font-size:11px;padding:2px 7px;border-radius:10px;pointer-events:none;opacity:0;transition:opacity 0.3s;">100%</div></div>`
         : `<div style="text-align:center;opacity:0.5;margin-bottom:10px;">No portrait set</div>`;
     const inputId = `rt-portrait-url-${Date.now()}`;
     const fileId = `rt-portrait-file-${Date.now()}`;
     const browseBtnId = `rt-portrait-browse-${Date.now()}`;
     const popupContent = `<div style="padding:10px;box-sizing:border-box;width:100%;">
-            <b style="display:block;margin-bottom:8px;">Set Portrait — ${entityName}</b>
+            <b style="display:block;margin-bottom:8px;">Set Portrait — ${escapeHtml(entityName)}</b>
             ${previewHtml}
             <label style="display:block;margin-bottom:4px;font-size:0.85em;opacity:0.8;">Image URL (https://…)</label>
             <div style="display:flex;gap:6px;align-items:center;">
-                <input id="${inputId}" type="text" class="text_pole" placeholder="Paste an image URL…" value="${currentSrc.startsWith('http') ? currentSrc : ''}" style="flex:1;box-sizing:border-box;"/>
+                <input id="${inputId}" type="text" class="text_pole" placeholder="Paste an image URL…" value="${currentSrc.startsWith('http') ? safeCurrentSrc : ''}" style="flex:1;box-sizing:border-box;"/>
                 <button id="${browseBtnId}" class="menu_button" style="white-space:nowrap;flex-shrink:0;">Browse…</button>
             </div>
             <input id="${fileId}" type="file" accept="image/*" style="display:none"/>
@@ -2338,6 +2341,9 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
     if (currentSrc) {
         popupOpts.customButtons.push({ text: '✂️ Crop Existing', result: 5, classes: ['menu_button'] });
         popupOpts.customButtons.push({ text: '🗑 Clear Portrait', result: 2, classes: ['menu_button'] });
+    }
+    if (!currentSrc && referenceEditor?.retainedImages.length) {
+        popupOpts.customButtons.push({ text: 'Attach retained image…', result: 6, classes: ['menu_button'] });
     }
 
     const persistPortrait = typeof options.applyPortrait === 'function'
@@ -2649,7 +2655,10 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
 
     document.removeEventListener('paste', popupPasteHandler);
 
-    if (result === 2) {
+    if (result === 6) {
+        try { await reviewRetainedImage(referenceEditor, ctx, refresh); }
+        catch (error) { toastr['error']('Retained image was not attached: ' + error.message, 'Multihog'); }
+    } else if (result === 2) {
         await localApply(null);
     } else if (result === 5) {
         try {
@@ -2725,12 +2734,12 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
 
 async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent = '', options = {}) {
     const refresh = onRefresh || refreshRenderedView;
-    const s = getSettings();
+    const s = readVisualState();
     const imageContext = captureImageContext();
     const imageViewSignal = getChatViewSignal();
     const normPath = normalizeLocationPath(locationPath);
     const referenceEditor = captureLocationReferenceEditor(normPath, options.entryId ? { kind: 'location', entryId: options.entryId } : null);
-    const imageMeta = resolveLocationImageWithMeta(normPath);
+    const imageMeta = resolveLocationImageWithMeta(normPath, options.entryId ?? null);
     const currentSrc = imageMeta.src;
     const previewHtml = currentSrc
         ? `<img src="${escapeHtml(currentSrc)}" style="max-width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block;margin:0 auto 10px;"/>`
@@ -2761,6 +2770,9 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
     if (currentSrc) {
         popupOpts.customButtons.push({ text: '✂️ Crop Existing', result: 5, classes: ['menu_button'] });
         popupOpts.customButtons.push({ text: '🗑 Clear Image', result: 2, classes: ['menu_button'] });
+    }
+    if (!currentSrc && referenceEditor.retainedImages.length) {
+        popupOpts.customButtons.push({ text: 'Attach retained image…', result: 6, classes: ['menu_button'] });
     }
 
     const localApply = async (src) => {
@@ -2833,7 +2845,10 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
     const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
     document.removeEventListener('paste', popupPasteHandler);
 
-    if (result === 2) {
+    if (result === 6) {
+        try { await reviewRetainedImage(referenceEditor, ctx, refresh); }
+        catch (error) { toastr['error']('Retained image was not attached: ' + error.message, 'Multihog'); }
+    } else if (result === 2) {
         await localApply(null);
     } else if (result === 5) {
         try {

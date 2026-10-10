@@ -251,12 +251,14 @@ async function externalizePanelBackgroundImages(settings) {
 }
 
 async function postOperations(url, operations, expectedRevision, extra = {}, mutationId = crypto.randomUUID()) {
+    return postStateWrite(url, { ...extra, operations, expectedRevision, mutationId });
+}
+
+async function postStateWrite(url, body) {
     if (revisionConflict) throw revisionConflict;
     appStateClient.beginWrite();
     try {
-        const response = await appStateClient.post(url, {
-            ...extra, operations, expectedRevision, mutationId,
-        });
+        const response = await appStateClient.post(url, body);
         const result = await response.json().catch(() => ({}));
         if (response.status === 409) {
             const error = new Error('Multihog state changed in another tab. Reload before making more changes.');
@@ -781,6 +783,13 @@ export async function clearVisualReferenceValues(context, fields, mutationId = c
     }, mutationId);
 }
 
+export async function reassignVisualReferenceValue(unassignedId, context, mutationId = crypto.randomUUID()) {
+    return enqueueVisualIntent('/api/multihog/images/reference/reassign', {
+        chatId: context.chatId, expectedChatRevision: context.expectedChatRevision,
+        expectedVisualRevision: context.expectedVisualRevision, target: clone(context.target), unassignedId,
+    }, mutationId);
+}
+
 async function enqueueVisualIntent(route, request, mutationId) {
     const { chatId, expectedVisualRevision } = request;
     const component = MULTIHOG_COMPONENTS.VISUAL;
@@ -792,8 +801,7 @@ async function enqueueVisualIntent(route, request, mutationId) {
             || expectedVisualRevision !== Number(campaignRevisions.get(component) || 0)) {
             throw Object.assign(new Error('The image approval context changed. Reopen its editor.'), { code: 'REVISION_CONFLICT' });
         }
-        const result = await postOperations(route, [], 0,
-            request, mutationId);
+        const result = await postStateWrite(route, { ...request, mutationId });
         if (chatId === activeCampaignId && epoch === campaignLoadEpoch) {
             const previous = campaignValues[component] || {};
             campaignValues[component] = clone(result.value);

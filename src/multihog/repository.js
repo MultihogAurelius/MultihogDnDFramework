@@ -922,6 +922,40 @@ export class MultihogRepository {
         } });
     }
 
+    /** Explicit reassignment consumes one retained record and never replaces a pictured subject. */
+    reassignVisualReference({ chatId, expectedChatRevision, expectedVisualRevision, target, unassignedId, mutationId, ...extra }) {
+        if (Object.keys(extra).length || typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200
+            || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1
+            || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0
+            || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(unassignedId || '')) {
+            throw new MultihogStateError('An inspected retained-image reassignment contract is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const request = { action: 'visual.reference.reassign', chatId, expectedChatRevision, expectedVisualRevision, target, unassignedId };
+        return commitGenerationMutation(this, { mutationId, request, apply: () => {
+            this.#assertTarget(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            this.#assertCampaignIdle(chatId);
+            const chat = this.database.prepare('SELECT revision FROM chats WHERE id=?').get(chatId);
+            if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
+            const visual = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            if (visual.revision !== expectedVisualRevision) throw new MultihogRevisionConflictError(expectedVisualRevision, visual.revision);
+            const retained = visual.value.unassignedVisualReferences?.[unassignedId];
+            if (!retained) throw new MultihogStateError('The retained image is no longer available.', 'UNASSIGNED_IMAGE_NOT_FOUND', 404);
+            const references = applyVisualReference(this.database, chatId, visual.value.visualReferences || {}, target, retained.reference);
+            const subject = readVisualSubject(this.database, chatId, target.subjectId);
+            if (retained.field !== subject.field) throw new MultihogStateError('This retained image belongs to a different visual category.', 'VISUAL_CATEGORY_CONFLICT', 409);
+            if (Object.hasOwn(visual.value.visualReferences || {}, subject.id)) {
+                throw new MultihogStateError('Clear the existing image explicitly before reassigning another.', 'VISUAL_REFERENCE_EXISTS', 409);
+            }
+            if (retained.reference.startsWith('/api/multihog/images/media/')) this.images.media(retained.reference.slice('/api/multihog/images/media/'.length));
+            const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.VISUAL,
+                expectedRevision: expectedVisualRevision, mutationId, operations: [
+                    { type: 'set', path: `visualReferences.${subject.id}`, value: references[subject.id] },
+                    { type: 'delete', path: `unassignedVisualReferences.${unassignedId}` },
+                ] }, Date.now());
+            return { ...result, subjectId: subject.id, unassignedId, reference: result.value.visualReferences[subject.id] };
+        } });
+    }
+
     /** Explicit bulk clear; the browser never supplies replacement reference maps. */
     clearVisualReferences({ chatId, expectedChatRevision, expectedVisualRevision, fields, mutationId, ...extra }) {
         if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200

@@ -12,6 +12,7 @@ import {
     commitGlobalValues,
     commitCampaignValues,
     commitVisualReferenceValue,
+    reassignVisualReferenceValue,
     clearVisualReferenceValues,
     commitNpcLibraryOperations,
     readStateComponent,
@@ -170,6 +171,37 @@ describe('tracker-only memo persistence', () => {
                 fields: ['customPortraits', 'customLocationImages'], mutationId: 'clear-intent' }),
         }]);
         expect(getRuntimeSettings().customPortraits).toEqual({});
+        const clearRequest = requests.find(request => request.url.endsWith('/references/clear')).body;
+        expect(clearRequest.operations).toBeUndefined();
+        expect(clearRequest.expectedRevision).toBeUndefined();
+    });
+    it('serializes retained-image assignment on the visual queue and adopts canonical ID views only after acknowledgement', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const originalPost = appStateClient.post.getMockImplementation();
+        vi.spyOn(appStateClient, 'post').mockImplementation(async (url, body) => {
+            if (url !== '/api/multihog/images/reference/reassign') return originalPost(url, body);
+            requests.push({ url, body });
+            return new Response(JSON.stringify({ revision: 1, scopeId: 'chat-uuid', value: {
+                visualReferences: { 'subject-uuid': 'managed-image' }, unassignedVisualReferences: {},
+                customPortraits: { sera: 'managed-image' }, visualReferencesBySubjectId: {
+                    'subject-uuid': { available: true, reference: 'managed-image' },
+                }, visualReferencesByEntryId: { 'NPC:1': { available: true, reference: 'managed-image' } },
+            } }), { status: 200 });
+        });
+        const context = { chatId: 'chat-uuid', expectedChatRevision: 3, expectedVisualRevision: 0,
+            target: { subjectId: 'subject-uuid', subjectChecksum: 'a'.repeat(64) } };
+        const assigning = reassignVisualReferenceValue('retained-uuid', context, 'reviewed-image');
+        const stale = clearVisualReferenceValues(context, ['customPortraits'], 'overlapping-clear');
+        await assigning;
+        await expect(stale).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(readStateComponent('visual').value.visualReferences).toEqual({ 'subject-uuid': 'managed-image' });
+        expect(getRuntimeSettings().visualReferencesByEntryId['NPC:1'].reference).toBe('managed-image');
+        expect(requests.filter(request => request.url.includes('/images/'))).toEqual([{
+            url: '/api/multihog/images/reference/reassign', body: expect.objectContaining({ ...context,
+                unassignedId: 'retained-uuid', mutationId: 'reviewed-image' }),
+        }]);
+        expect(requests.at(-1).body.reference).toBeUndefined();
+        expect(requests.at(-1).body.operations).toBeUndefined();
     });
 
     it('commits detached campaign editor fields without serializing tracker or global data', async () => {

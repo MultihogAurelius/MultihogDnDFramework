@@ -3,6 +3,7 @@ import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
 import { createNpcEntryEditor } from '../../../../../multihog/npc-entry-editor.js';
 import { createNpcCreator } from '../../../../../multihog/npc-creation-client.js';
+import { createNpcLibraryEditor } from '../../../../../multihog/npc-library-editor.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
@@ -31,7 +32,7 @@ import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
-import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced } from '../../state/sqlite-state-store.js';
+import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent } from '../../state/sqlite-state-store.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
@@ -553,7 +554,6 @@ export function createPanel(dependencies) {
         confirmAndPurgeWorldHistory,
         deleteLorebookEntry,
         deleteDungeonMapFromLocationEntry,
-        deleteNpcFromLibrary,
         escapeHtml,
         escapeHtmlWithColor,
         exportNpcToFile,
@@ -1540,6 +1540,14 @@ export function createPanel(dependencies) {
         const openLibraryNpcCard = async (record) => {
             const ctx = SillyTavern.getContext();
             if (!ctx.callGenericPopup || !record) return;
+            let libraryEditor;
+            try {
+                libraryEditor = createNpcLibraryEditor(record.id);
+                record = libraryEditor.read();
+            } catch (error) {
+                toastr['error'](`Open failed: ${String(error.message || error).substring(0, 120)}`, 'NPC Library');
+                return;
+            }
             const hidePortrait = getSettings().npcPortraits === false;
             const portraitSrc = libraryPortraitDisplaySrc(record.portraitPath);
             const keysLabel = Array.isArray(record.keys) && record.keys.length
@@ -1604,12 +1612,12 @@ export function createPanel(dependencies) {
                     await showPortraitSettingsMenu(record.name, refreshLibraryPortrait, record.content || '', {
                         currentSrc: libraryPortraitDisplaySrc(record.portraitPath),
                         applyPortrait: async (src) => {
-                            const stored = await saveNpcToLibrary({
+                            const stored = await libraryEditor.save({
                                 name: record.name,
                                 content: record.content,
                                 keys: record.keys,
                                 portraitSrc: src || '',
-                            }, { overwriteId: record.id });
+                            });
                             record.portraitPath = stored.portraitPath || '';
                             record.content = stored.content;
                             record.keys = stored.keys;
@@ -1632,12 +1640,12 @@ export function createPanel(dependencies) {
                 saveBtn.disabled = true;
                 saveBtn.textContent = '…';
                 try {
-                    const stored = await saveNpcToLibrary({
+                    const stored = await libraryEditor.save({
                         name: record.name,
                         content: textarea.value,
                         keys: record.keys,
                         portraitSrc: record.portraitPath || '',
-                    }, { overwriteId: record.id });
+                    });
                     record.content = stored.content;
                     record.keys = stored.keys;
                     record.portraitPath = stored.portraitPath;
@@ -4402,6 +4410,7 @@ export function createPanel(dependencies) {
                 };
 
                 const renderLibraryList = () => {
+                    const libraryRevision = readStateComponent('global-config', { fields: [] }).revision;
                     listContainer.innerHTML = '';
                     const records = readNpcLibrary()
                         .slice()
@@ -4587,7 +4596,7 @@ export function createPanel(dependencies) {
                             e.stopPropagation();
                             if (!confirm(`Remove "${rec.name}" from the Library? This does not delete them from the current story.`)) return;
                             try {
-                                await deleteNpcFromLibrary(rec.id);
+                                await createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision }).remove();
                                 toastr['info'](`Removed "${rec.name}" from the library.`, 'NPC Library');
                                 renderLibraryList();
                             } catch (err) {

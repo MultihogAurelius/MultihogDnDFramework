@@ -114,6 +114,9 @@ describe('panel builder', () => {
         expect(source).toContain('readNpcLibrary()');
         expect(source).not.toContain("persistOwnedFields(['npcLibrary'], 'NPC library')");
         expect(source).not.toContain('sanitizeNpcLibraryRecords');
+        expect(source).toContain('libraryEditor = createNpcLibraryEditor(record.id)');
+        expect(source).toContain('await libraryEditor.save(');
+        expect(source).toContain('createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision }).remove()');
         expect(source).toContain('s.paused = !s.paused;');
         expect(source).toContain('applyNpcPortraitSetting(updS, newNpcPortraits);');
         expect(source).toContain('applyLocationImageSetting(updS, newLocImages);');

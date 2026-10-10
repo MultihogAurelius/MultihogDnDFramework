@@ -3992,18 +3992,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:portraits-js:disablerealtimelocationgenerationafterfailure:syncLocationImageDependentUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/portraits.js",
-      "enclosingName": "disableRealtimeLocationGenerationAfterFailure",
-      "symbol": "syncLocationImageDependentUi",
-      "role": "reader",
-      "feature": "Portraits and location images: Sync location-image dependent UI",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.syncLocationImageDependentUi()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:quickstart-js:applyquickstartconfiguration:renderAgentModules:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/quickstart.js",

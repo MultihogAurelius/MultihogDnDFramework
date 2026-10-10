@@ -1,11 +1,11 @@
 import { getSettings, getActiveChatId } from './state-manager.js';
 import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
-import { refreshDatabaseCampaign, saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
+import { refreshDatabaseCampaign, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
 import { createVisualReferenceEditor } from '../../multihog/visual-reference-editor.js';
-import { runtimeState } from './src/app/runtime-state.js';
+import { createVisualPreferencesEditor } from '../../multihog/visual-preferences.js';
 import { generateVisualPrompt } from '../../multihog/portrait-generation-client.js';
 import { parseMemoBlocks } from './renderer.js';
 import { escapeHtml } from './memo-processor.js';
@@ -145,6 +145,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
     const ctx = SillyTavern.getContext();
     const s = getSettings();
     if (!ctx.callGenericPopup) return;
+    const preferences = createVisualPreferencesEditor(['portraitSkipPromptDialog']);
 
     const isNative = s.portraitGeneratorSource === 'native';
     const subText = isNative
@@ -199,9 +200,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
         }
     } else if (result) {
         if (skipChecked) {
-            s.portraitSkipPromptDialog = true;
-            $('#rpg_tracker_portrait_skip_prompt').prop('checked', true);
-            await saveGlobalFields(['portraitSkipPromptDialog']);
+            await preferences.commit({ portraitSkipPromptDialog: true });
         }
         await generateWithPollinations(finalPrompt, entityName, localApply, refresh, context);
     }
@@ -305,11 +304,11 @@ export function hasPollinationsKey() {
  * @param {function} refresh
  */
 export async function generateWithPollinations(prompt, entityName, localApply, refresh, context = captureImageContext()) {
-    const s = getSettings();
     const ctx = SillyTavern.getContext();
     if (!ctx.callGenericPopup) return;
-
-    let currentModel = s.pollinationsModel || 'flux';
+    const preferences = createVisualPreferencesEditor(['pollinationsModel']);
+    let currentModel = preferences.value.pollinationsModel || 'flux';
+    let modelSave = Promise.resolve();
 
     const showPreview = async (preGeneratedUrl = null) => {
         const modelOptions = POLLINATIONS_IMAGE_MODELS.map(m => {
@@ -364,13 +363,21 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
         setTimeout(() => {
             const sel = /** @type {HTMLSelectElement|null} */ (document.getElementById(selectId));
             if (sel) sel.addEventListener('change', () => {
-                currentModel = sel.value;
-                s.pollinationsModel = currentModel;
-                void saveGlobalFields(['pollinationsModel']);
+                const selected = sel.value;
+                sel.disabled = true;
+                modelSave = preferences.commit({ pollinationsModel: selected }).then(() => {
+                    currentModel = selected;
+                });
+                modelSave.catch(err => {
+                    sel.value = currentModel;
+                    toastr['error'](`Cannot save image model: ${err.message}`, 'RPG Tracker');
+                }).finally(() => { sel.disabled = false; });
             });
         }, 0);
 
         const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
+        // Closing a preview never makes an unacknowledged selection a generation policy.
+        if (result) await modelSave;
 
         if (result === 3) {
             await showPreview(); // Regenerate
@@ -1064,16 +1071,14 @@ export function stopRealtimeLocationGeneration() {
 
 async function disableRealtimeLocationGenerationAfterFailure(err) {
     stopRealtimeLocationGeneration();
-    const s = getSettings();
-    s.portraitAutoGenerateSceneView = false;
-    s.portraitRegenerateVisitedLocations = false;
-    runtimeState.syncLocationImageDependentUi();
     const detail = String(err?.message || err || 'Unknown image generation failure').substring(0, 140);
-    imageGenToast('error', `Real-Time Visualization was disabled after one failed image request: ${detail}`, 'RPG Tracker');
     try {
-        await saveGlobalFields(['portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations']);
+        await createVisualPreferencesEditor(['portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations'])
+            .commit({ portraitAutoGenerateSceneView: false, portraitRegenerateVisitedLocations: false });
+        imageGenToast('error', `Real-Time Visualization was disabled after one failed image request: ${detail}`, 'RPG Tracker');
     } catch (saveErr) {
         console.error('[RPG Tracker] Failed to persist disabled Real-Time Visualization state:', saveErr);
+        imageGenToast('error', `Real-Time Visualization stopped for this session, but its settings could not be saved: ${saveErr.message}`, 'RPG Tracker');
     }
 }
 

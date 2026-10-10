@@ -29,13 +29,7 @@ try {
     reader.exec('BEGIN');
     if (reader.prepare('PRAGMA quick_check').all().some(row => Object.values(row)[0] !== 'ok')
         || reader.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Database integrity verification failed.');
-    inspected = inspectVisualReferenceConversion({ database: reader, getStoredComponent(scope, id, component) {
-        const row = reader.prepare('SELECT * FROM multihog_components WHERE scope_type=? AND scope_id=? AND component_name=?').get(scope, id, component);
-        if (!row || crypto.createHash('sha256').update(row.payload).digest('hex') !== row.checksum) throw new Error('A stored component checksum failed.');
-        const value = JSON.parse(row.payload);
-        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('A stored component is malformed.');
-        return { revision: row.revision, checksum: row.checksum, value };
-    } });
+    inspected = inspectVisualReferenceConversion({ database: reader });
     reader.exec('ROLLBACK');
 } finally { reader.close(); }
 console.log(JSON.stringify({ mode: execute ? 'execute' : 'dry-run', databasePath, ...inspected.summary }));

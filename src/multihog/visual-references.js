@@ -19,10 +19,10 @@ function validateReference(reference) {
 }
 
 /** UUID-keyed payload; source availability does not decide whether retained bytes exist. */
-export function validateVisualReferences(database, chatId, references) {
+export function validateVisualReferences(database, chatId, references, { allowDeleted = false } = {}) {
     if (!references || typeof references !== 'object' || Array.isArray(references)) invalid('A visual reference object is required.');
     const chat = database.prepare('SELECT deleted_at FROM chats WHERE id = ?').get(chatId);
-    if (!chat || chat.deleted_at !== null) invalid('The visual campaign is unavailable.', 'CHAT_NOT_FOUND', 404);
+    if (!chat || (!allowDeleted && chat.deleted_at !== null)) invalid('The visual campaign is unavailable.', 'CHAT_NOT_FOUND', 404);
     const subject = database.prepare('SELECT 1 FROM multihog_visual_subjects WHERE id = ? AND chat_id = ?');
     for (const [id, reference] of Object.entries(references)) {
         if (!uuid.test(id) || !subject.get(id, chatId)) invalid('A reference must belong to an immutable subject in this campaign.', 'VISUAL_SUBJECT_UNAVAILABLE', 409);

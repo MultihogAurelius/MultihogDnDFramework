@@ -25,8 +25,15 @@ export function visualConversionManifest(inspected) {
 export function inspectVisualReferenceConversion(repository) {
     const database = repository.database;
     const plans = [];
-    for (const row of database.prepare("SELECT scope_id FROM multihog_components WHERE scope_type='campaign' AND component_name='visual' ORDER BY scope_id").all()) {
-        const document = repository.getStoredComponent('campaign', row.scope_id, 'visual');
+    for (const row of database.prepare("SELECT scope_id, payload, checksum, revision FROM multihog_components WHERE scope_type='campaign' AND component_name='visual' ORDER BY scope_id").all()) {
+        let value;
+        try {
+            if (hash(row.payload) !== row.checksum) throw new Error('checksum');
+            value = JSON.parse(row.payload);
+            if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('shape');
+        } catch { invalid('A retained visual document failed verification.', 'VISUAL_CONVERSION_CORRUPT'); }
+        const document = { revision: row.revision, checksum: row.checksum, value };
+        const chatExists = Boolean(database.prepare('SELECT 1 FROM chats WHERE id=?').get(row.scope_id));
         const references = [];
         for (const field of fields) {
             const map = document.value[field] || {};
@@ -34,7 +41,10 @@ export function inspectVisualReferenceConversion(repository) {
             for (const [label, reference] of Object.entries(map)) {
                 if (typeof reference !== 'string' || !reference) invalid('A stored legacy image reference is malformed.', 'VISUAL_CONVERSION_CORRUPT');
                 let source = null, reason = null;
-                try { source = inspectVisualSelector(database, row.scope_id, { kind: field === 'customLocationImages' ? 'location' : 'character', label }); }
+                try {
+                    if (!chatExists) reason = 'CAMPAIGN_UNAVAILABLE';
+                    else source = inspectVisualSelector(database, row.scope_id, { kind: field === 'customLocationImages' ? 'location' : 'character', label });
+                }
                 catch (error) {
                     if (!['VISUAL_SUBJECT_UNAVAILABLE', 'VISUAL_SUBJECT_AMBIGUOUS'].includes(error.code)) throw error;
                     reason = error.code;
@@ -42,7 +52,7 @@ export function inspectVisualReferenceConversion(repository) {
                 references.push({ field, label, reference, source, reason });
             }
         }
-        if (references.length || fields.some(field => Object.hasOwn(document.value, field))) plans.push({ chatId: row.scope_id, document, references });
+        if (references.length || fields.some(field => Object.hasOwn(document.value, field))) plans.push({ chatId: row.scope_id, chatExists, document, references });
     }
     // Old name-based history cannot be silently reinterpreted using today's label.
     // Leave it intact until its historical ownership can be converted explicitly.
@@ -99,7 +109,8 @@ export function convertVisualReferences(repository, { mutationId, expectedDocume
                         result.unassignedReferences++;
                     } else { references[subject.id] = item.reference; result.assignedReferences++; }
                 }
-                validateVisualReferences(database, plan.chatId, references);
+                if (plan.chatExists) validateVisualReferences(database, plan.chatId, references, { allowDeleted: true });
+                else if (Object.keys(references).length) invalid('Orphaned canonical references require identity review.', 'VISUAL_CONVERSION_CORRUPT');
                 const value = externalizeVisualImports(database, { ...plan.document.value, visualReferences: references, unassignedVisualReferences: unassigned });
                 for (const field of [...fields, 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) delete value[field];
                 const payload = JSON.stringify(value), revision = plan.document.revision + 1;

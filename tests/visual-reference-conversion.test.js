@@ -75,6 +75,17 @@ describe('verified SQLite visual-reference conversion', () => {
         expect(repository.database.prepare('SELECT count(*) n FROM multihog_visual_subjects').get().n).toBe(0);
         expect(repository.getStoredComponent('campaign', chat.chatId, 'visual').revision).toBe(7);
     });
+    test('recycle-bin chats retain converted identity and references without opening normal writes', () => {
+        legacy({ customPortraits: { Sera: 'data:image/png;base64,AQID' } });
+        chats.deleteChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'recycle' });
+        const expected = manifest();
+        expect(convert(expected)).toMatchObject({ convertedDocuments: 1, assignedReferences: 1 });
+        const row = repository.database.prepare("SELECT payload FROM multihog_components WHERE scope_id=? AND component_name='visual'").get(chat.chatId);
+        const stored = JSON.parse(row.payload);
+        expect(Object.keys(stored.visualReferences)).toHaveLength(1);
+        expect(stored.customPortraits).toBeUndefined();
+        expect(() => repository.getComponent('campaign', chat.chatId, 'visual')).toThrow(expect.objectContaining({ code: 'CHAT_NOT_FOUND' }));
+    });
     test('injected failure rolls back converted payload, subjects and managed bytes together', () => {
         legacy({ customPortraits: { Sera: 'data:image/png;base64,AQID' } });
         const expected = manifest();

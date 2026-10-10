@@ -6,7 +6,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: vi.fn(), getC
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
 import { getChatIdentity, getChatViewSignal } from '../../../chat-state-client.js';
 import { readStateComponent } from '../src/state/sqlite-state-store.js';
-import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog } from '../../../multihog/lore-catalog.js';
+import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog, readCampaignLoreEntry } from '../../../multihog/lore-catalog.js';
 
 function fixture() {
     let context = { chatId: 'chat-a', scopeId: 'scope-a', signal: new AbortController().signal };
@@ -24,6 +24,59 @@ function fixture() {
 
 describe('read-only immutable campaign lore catalog', () => {
     beforeEach(() => vi.clearAllMocks());
+
+    function singleEntryFixture() {
+        const f = fixture();
+        f.rows[0].category = 'NPC'; f.rows[1].category = 'LOC';
+        f.request.mockImplementation(async (endpoint, init) => ({ ok: true, json: async () => endpoint.endsWith('/catalog')
+            ? { entries: f.rows.map(row => ({ id: row.id, category: row.category, isSkeleton: Boolean(row.entry.extensions?.rpgSkeleton) })),
+                scopeState: { value: f.state } }
+            : { entries: f.rows.filter(row => JSON.parse(init.body).ids.includes(row.id)) } }));
+        return f;
+    }
+
+    it('reads only the inspected scoped body and uses authoritative activation, irrespective of book name', async () => {
+        const f = singleEntryFixture();
+        const row = await readCampaignLoreEntry('NPC:1', 'NPC', f.options);
+        expect(row).toMatchObject({ id: 'NPC:1', book: 'Renamed human-readable book', content: 'Body', is_active: true });
+        expect(JSON.parse(f.request.mock.calls[1][1].body)).toEqual({ ids: ['NPC:1'] });
+        f.state.activeRouterKeys = []; f.state.pinnedRouterKeys = ['NPC:1'];
+        expect((await readCampaignLoreEntry('NPC:1', 'NPC', f.options)).is_active).toBe(true);
+    });
+
+    it('never fetches foreign, wrong-category or seed bodies, or reads before bootstrap', async () => {
+        for (const mode of ['foreign', 'category', 'seed', 'unloaded']) {
+            const f = singleEntryFixture();
+            if (mode === 'category') f.rows[0].category = 'LOC';
+            if (mode === 'seed') f.rows[0].entry.extensions = { rpgSkeleton: true };
+            if (mode === 'unloaded') f.navigate(null);
+            expect(await readCampaignLoreEntry(mode === 'foreign' ? 'NPC:999' : 'NPC:1', 'NPC', f.options)).toBeNull();
+            expect(f.request.mock.calls.some(([endpoint]) => endpoint.endsWith('/read'))).toBe(false);
+        }
+    });
+
+    it('rejects missing, substituted or recategorized bodies and navigation during the single-entry read', async () => {
+        for (const mode of ['missing', 'substituted', 'category', 'navigation']) {
+            const f = singleEntryFixture(); const original = f.request.getMockImplementation();
+            f.request.mockImplementation(async (endpoint, init) => {
+                if (endpoint.endsWith('/read')) {
+                    if (mode === 'navigation') f.navigate({ chatId: 'other', scopeId: 'other' });
+                    if (mode === 'missing') return { ok: true, json: async () => ({ entries: [] }) };
+                    if (mode === 'substituted') f.rows[0].id = 'NPC:999';
+                    if (mode === 'category') f.rows[0].category = 'LOC';
+                }
+                return original(endpoint, init);
+            });
+            await expect(readCampaignLoreEntry('NPC:1', 'NPC', f.options)).rejects.toThrow();
+        }
+    });
+
+    it('Scene View reads NPCs by scoped identity and never hides same-label NPCs or chooses their portrait by name', () => {
+        const source = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
+        expect(source).toContain("return readCampaignLoreEntry(entryId, 'NPC')");
+        expect(source).toContain('lookupCustomPortraitSrc(s, m.label, undefined, m.id)');
+        expect(source).not.toContain('normalizeSceneCharacterLabel');
+    });
 
     it('reads only acknowledged campaign ownership and never selects by name or prefix', () => {
         const signal = new AbortController().signal;

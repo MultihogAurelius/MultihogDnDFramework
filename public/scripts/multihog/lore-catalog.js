@@ -44,6 +44,31 @@ export async function readCampaignLoreCatalog(options = {}) {
     return catalog;
 }
 
+/** Inspect membership before reading a single body; display names never select ownership. */
+export async function readCampaignLoreEntry(id, category, options = {}) {
+    if (typeof id !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id)) {
+        throw new TypeError('A compact lore identity is required.');
+    }
+    const reader = campaignLoreReader(options);
+    if (!reader) return null;
+    const catalog = await reader.post('/api/worldinfo/catalog', { scopeId: reader.scopeId, includeScopeState: true });
+    if (!Array.isArray(catalog.entries) || !catalog.scopeState?.value) throw new Error('Incomplete lore catalog.');
+    const matches = catalog.entries.filter(row => row.id === id);
+    if (matches.length > 1) throw new Error('Duplicate lore catalog IDs.');
+    const selected = matches[0];
+    if (!selected || selected.category !== category || selected.isSkeleton) return null;
+    const result = await reader.post('/api/worldinfo/entries/read', { ids: [id] });
+    if (!Array.isArray(result.entries) || result.entries.length !== 1 || result.entries[0].id !== id
+        || result.entries[0].category !== category || !result.entries[0].entry
+        || isSkeletonEntry(result.entries[0].entry)) throw new Error('Lore entry changed while reading its catalog.');
+    const row = result.entries[0];
+    const state = catalog.scopeState.value;
+    return { id, book: row.book, label: row.entry.comment || selected.label || id,
+        content: row.entry.content || '', keys: row.entry.key || [],
+        is_active: [...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []),
+            ...(state.pinnedRouterKeys || [])].includes(id) };
+}
+
 /** Manifest inspection is read-only, including pinned-entry display. */
 export async function readCampaignLoreManifest(options = {}) {
     const reader = campaignLoreReader(options);

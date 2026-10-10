@@ -10,7 +10,8 @@ import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dung
 import { isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { getEntryReference } from './src/state/lorebook-identifiers.js';
-import { readLorebookEntryMap, readLorebookEntryRows } from './src/state/lorebook-api.js';
+import { readLorebookEntryMap } from './src/state/lorebook-api.js';
+import { readCampaignLoreEntry } from '../../multihog/lore-catalog.js';
 
 /**
  * Parse current location from recent chat status footer, then memo [TIME] block.
@@ -89,13 +90,8 @@ export async function loadActiveSceneNpcs(settings, ctx) {
         entryId: m.id,
         label: m.label,
         content: m.content || '',
-        portraitSrc: lookupCustomPortraitSrc(s, m.label),
+        portraitSrc: lookupCustomPortraitSrc(s, m.label, undefined, m.id),
     }));
-}
-
-/** @param {string} label */
-function normalizeSceneCharacterLabel(label) {
-    return String(label || '').replace(/\s*\(.*?\)/g, '').trim().toLowerCase();
 }
 
 /**
@@ -108,8 +104,6 @@ function prependPlayerCharacterToSceneNpcs(npcs, settings, ctx) {
     const s = settings || getSettings();
     const pc = getLinkedPlayerCharacter(s, ctx);
     if (!pc) return npcs;
-    const pcNorm = normalizeSceneCharacterLabel(pc.name);
-    const rest = npcs.filter(n => normalizeSceneCharacterLabel(n.label) !== pcNorm);
     const portraitSrc = resolvePortraitSrcForPlayerCharacter(s, pc.name);
     return [{
         id: 'player-character',
@@ -118,7 +112,7 @@ function prependPlayerCharacterToSceneNpcs(npcs, settings, ctx) {
         portraitSrc,
         content: pc.bio || '',
         isPlayerCharacter: true,
-    }, ...rest];
+    }, ...npcs];
 }
 
 /**
@@ -160,26 +154,9 @@ export async function loadLocationEntryByPath(path, settings) {
  * @param {object} [settings]
  * @returns {Promise<object|null>}
  */
-export async function loadNpcEntryByKey(entryId, settings) {
+export async function loadNpcEntryByKey(entryId) {
     if (!entryId) return null;
-    const s = settings || getSettings();
-
-    try {
-        const row = (await readLorebookEntryRows([entryId]))[0];
-        if (!row) return null;
-        const entry = row.entry;
-        return {
-            id: entryId,
-            label: entry.comment || entry.key?.[0] || entryId,
-            content: entry.content || '',
-            keys: entry.key,
-            is_active: (s.activeRouterKeys || []).includes(entryId),
-            book: row.book,
-        };
-    } catch (err) {
-        console.error('[RPG Tracker] loadNpcEntryByKey error:', err);
-        return null;
-    }
+    return readCampaignLoreEntry(entryId, 'NPC');
 }
 
 /**

@@ -3810,10 +3810,11 @@ export function createPanel(dependencies) {
             creator.assertCurrent();
             const s = getSettings();
             const { name, content, keywords: keys } = draft;
+            let createdEntry;
 
             // Entry, scope activation and relationship initialization share one acknowledged write.
             try {
-                await creator.add({ name, content, keywords: keys });
+                createdEntry = await creator.add({ name, content, keywords: keys });
             } catch (error) {
                 toastr['error'](error.message || 'Failed to save NPC entry.', 'NPC Import');
                 return false;
@@ -3826,9 +3827,9 @@ export function createPanel(dependencies) {
                 try {
                     let src = charCard.portraitSrc;
                     if (!String(src).startsWith('data:image/')) {
-                        try { src = await fetchSrcAsDataUrl(src) || src; } catch (_) { /* keep original path */ }
+                        src = await fetchSrcAsDataUrl(src);
                     }
-                    await applyPortraitData(name, src);
+                    await applyPortraitData(name, src, { kind: 'npc', entryId: createdEntry.entryId });
                     appliedPortrait = true;
                 } catch (err) {
                     console.warn('[RPG Tracker] Failed to apply NPC library portrait:', err);
@@ -3836,7 +3837,8 @@ export function createPanel(dependencies) {
             } else if (charCard.avatar) {
                 try {
                     const avatarUrl = `/characters/${encodeURIComponent(charCard.avatar)}`;
-                    await applyPortraitData(name, avatarUrl);
+                    const src = await fetchSrcAsDataUrl(avatarUrl);
+                    await applyPortraitData(name, src, { kind: 'npc', entryId: createdEntry.entryId });
                     appliedPortrait = true;
                 } catch (err) {
                     console.warn('[RPG Tracker] Failed to embed character avatar as NPC portrait:', err);
@@ -3846,7 +3848,7 @@ export function createPanel(dependencies) {
             // Manual NPC/PC Manager writes do not produce a Lorebook Agent
             // finish event, so enqueue this newly saved entry directly.
             if (!appliedPortrait && s.enablePortraits !== false && s.npcPortraits !== false && s.portraitAutoGenerateNpcs) {
-                triggerBackgroundPortraitGeneration(name, refreshAll, content);
+                triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId });
             }
 
             return true;

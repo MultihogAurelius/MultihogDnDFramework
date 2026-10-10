@@ -11,12 +11,13 @@ describe('NPC Manager portrait generation', () => {
 
         expect(creatorStart).toBeGreaterThanOrEqual(0);
         expect(creator).toContain('s.portraitAutoGenerateNpcs');
-        expect(creator).toContain('triggerBackgroundPortraitGeneration(name, refreshAll, content)');
+        expect(creator).toContain("triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId })");
         expect(creator.indexOf("fetch('/api/worldinfo/edit'")).toBeLessThan(
-            creator.indexOf('triggerBackgroundPortraitGeneration(name, refreshAll, content)'),
+            creator.indexOf("triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId })"),
         );
         expect(creator).toContain('charCard.portraitSrc');
         expect(creator).toContain('!appliedPortrait');
+        expect(creator).toContain("applyPortraitData(name, src, { kind: 'npc', entryId: createdEntry.entryId })");
     });
 
     it('attaches NPC Manager to the NPCs header with a Library tab', () => {

@@ -545,7 +545,7 @@ export function maybeAutoGenerateImmersionSceneArt(scene, refresh) {
 
     rememberImmersionSceneArtPath(storagePath);
     rememberImmersionSceneArtChatLen(chatLen);
-    triggerBackgroundLocationGeneration(storagePath, refresh, scene.locationContent || '', {
+    triggerBackgroundLocationGeneration(storagePath, refresh, {
         realtimeArrival: true,
         forceReplace: hasLocationImage(storagePath) || dueToOutputs,
     });

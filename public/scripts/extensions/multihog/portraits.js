@@ -1,4 +1,5 @@
-import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix } from './state-manager.js';
+import { getSettings, getActiveChatId } from './state-manager.js';
+import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
 import { refreshDatabaseCampaign, saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
@@ -59,8 +60,8 @@ export function capturePortraitReferenceEditor(entityName, selector = null) {
     return createVisualReferenceEditor({ field: 'customPortraits', key: normalizeEntityName(entityName), selector });
 }
 
-export async function applyPortraitData(entityName, src) {
-    return capturePortraitReferenceEditor(entityName).apply(src);
+export async function applyPortraitData(entityName, src, selector = null) {
+    return capturePortraitReferenceEditor(entityName, selector).apply(src);
 }
 
 /** Explicit visual rename: detached revisioned references, never a render-time guess. */
@@ -704,9 +705,9 @@ export function getEnemyEntities() {
  * @param {string} name
  * @param {function} refresh - callback to refresh the UI on success
  */
-export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = null) {
+export function triggerBackgroundPortraitGeneration(name, refresh, selector = null) {
     const alreadyHas = hasPortrait(name);
-    const generationKey = `${getChatIdentity().chatId}:${name}`;
+    const generationKey = `${getChatIdentity().chatId}:${selector?.entryId || name}`;
     const alreadyGenerating = activeGenerations.has(generationKey);
     console.log(`[RPG Tracker] triggerBackgroundPortraitGeneration for "${name}". alreadyHasPortrait:`, alreadyHas, `alreadyGenerating:`, alreadyGenerating);
     if (alreadyHas) return;
@@ -716,9 +717,8 @@ export function triggerBackgroundPortraitGeneration(name, refresh, npcContent = 
     imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
     void (async () => {
         try {
-            const context = await resolveImageSubjectContext({ kind: npcContent ? 'npc' : 'character', label: name });
-            console.log(`[RPG Tracker] Generating prompt for "${name}" (NPC content provided: ${!!npcContent})`);
-            const prompt = npcContent
+            const context = await resolveImageSubjectContext(selector || { kind: 'character', label: name });
+            const prompt = selector?.kind === 'npc'
                 ? await generateNpcPortraitPrompt(name, context)
                 : await generatePortraitPrompt(name, context);
             console.log(`[RPG Tracker] Generated prompt for "${name}":`, prompt);
@@ -774,6 +774,8 @@ export function resetAutoGenerationTracking() {
  */
 export async function forceCheckAutoGenerations(refresh) {
     const s = getSettings();
+    const assertCurrent = captureVisualScan();
+    if (!assertCurrent) return;
     console.log('[RPG Tracker] forceCheckAutoGenerations called. Settings enablePortraits:', s.enablePortraits);
     if (s.enablePortraits === false) return;
 
@@ -798,44 +800,21 @@ export async function forceCheckAutoGenerations(refresh) {
     }
 
     if (s.portraitAutoGenerateNpcs && s.npcPortraits !== false) {
-        const ctx = SillyTavern.getContext();
-        console.log('[RPG Tracker] forceCheckAutoGenerations: checking NPCs. chatId:', ctx.chatId);
-        if (ctx.chatId) {
-            const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId);
-            const bookName = prefix ? `${prefix}_NPCs` : 'NPCs';
-            console.log('[RPG Tracker] forceCheckAutoGenerations: bookName:', bookName);
-            try {
-                if (typeof ctx.updateWorldInfoList === 'function') {
-                    console.log('[RPG Tracker] forceCheckAutoGenerations: updating world info list...');
-                    await ctx.updateWorldInfoList();
-                }
-                const book = await ctx.loadWorldInfo(bookName);
-                if (book && book.entries) {
-                    const entries = Object.values(book.entries);
-                    console.log('[RPG Tracker] forceCheckAutoGenerations: loaded book entries count:', entries.length);
-                    for (const entry of entries) {
-                        const name = (entry.comment || '').trim();
-                        if (name) {
-                            console.log('[RPG Tracker] forceCheckAutoGenerations: forcing NPC:', name);
-                            knownEntities.add(name.toUpperCase());
-                            triggerBackgroundPortraitGeneration(name, refresh, entry.content || '');
-                        }
-                    }
-                } else {
-                    console.log('[RPG Tracker] forceCheckAutoGenerations: book not found or empty:', bookName);
-                }
-            } catch (e) {
-                console.error('[RPG Tracker] forceCheckAutoGenerations NPC check error:', e);
-            }
+        const entries = await readScopedVisualCatalog('NPC');
+        assertCurrent();
+        for (const entry of entries) {
+            knownEntities.add(entry.id);
+            triggerBackgroundPortraitGeneration(entry.label, refresh, entry.selector);
         }
     }
 
     if (s.portraitAutoGenerateLocations && !s.portraitAutoGenerateSceneView && s.locationImages) {
         const locEntries = await loadLocationLorebookEntries();
+        assertCurrent();
         for (const entry of locEntries) {
             const path = normalizeLocationPath(entry.label);
-            knownEntities.add(`LOC::${path.toUpperCase()}`);
-            triggerBackgroundLocationGeneration(path, refresh, entry.content);
+            knownEntities.add(entry.id);
+            triggerBackgroundLocationGeneration(path, refresh, { selector: entry.selector });
         }
     }
 }
@@ -851,34 +830,16 @@ export async function checkAndTriggerAutoGenerations(refresh) {
         console.log('[RPG Tracker] checkAndTriggerAutoGenerations: enablePortraits is false. Exiting.');
         return;
     }
+    const assertCurrent = captureVisualScan();
+    if (!assertCurrent) return;
 
     const currentParty = getPartyMembers();
     const currentEnemies = getEnemyEntities();
     console.log('[RPG Tracker] checkAndTriggerAutoGenerations: currentParty:', currentParty, 'currentEnemies:', currentEnemies);
 
-    // Fetch NPCs from lorebook if option enabled
-    let npcEntries = [];
-    console.log('[RPG Tracker] checkAndTriggerAutoGenerations: portraitAutoGenerateNpcs settings:', s.portraitAutoGenerateNpcs);
-    if (s.portraitAutoGenerateNpcs && s.npcPortraits !== false) {
-        const ctx = SillyTavern.getContext();
-        console.log('[RPG Tracker] checkAndTriggerAutoGenerations: ctx.chatId:', ctx.chatId);
-        if (ctx.chatId) {
-            const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId);
-            const bookName = prefix ? `${prefix}_NPCs` : 'NPCs';
-            console.log('[RPG Tracker] checkAndTriggerAutoGenerations: resolving bookName:', bookName);
-            try {
-                const book = await ctx.loadWorldInfo(bookName);
-                if (book && book.entries) {
-                    npcEntries = Object.values(book.entries).filter(e => (e.comment || '').trim());
-                    console.log('[RPG Tracker] checkAndTriggerAutoGenerations: loaded npcEntries count:', npcEntries.length, npcEntries.map(e => e.comment));
-                } else {
-                    console.log('[RPG Tracker] checkAndTriggerAutoGenerations: no book or entries found for', bookName);
-                }
-            } catch (e) {
-                console.error('[RPG Tracker] checkAndTriggerAutoGenerations NPC fetch error:', e);
-            }
-        }
-    }
+    const npcEntries = s.portraitAutoGenerateNpcs && s.npcPortraits !== false
+        ? await readScopedVisualCatalog('NPC') : [];
+    assertCurrent();
 
     // On initial startup/F5, record all existing entities as already known without generating anything
     if (isFirstCheck) {
@@ -892,7 +853,7 @@ export async function checkAndTriggerAutoGenerations(refresh) {
             knownEntities.add(name.toUpperCase());
         }
         for (const entry of npcEntries) {
-            knownEntities.add(entry.comment.trim().toUpperCase());
+            knownEntities.add(entry.id);
         }
         await checkAndTriggerLocationAutoGenerations(refresh, { isFirstCheck: true });
         console.log('[RPG Tracker] checkAndTriggerAutoGenerations: knownEntities after first check:', Array.from(knownEntities));
@@ -951,17 +912,18 @@ export async function checkAndTriggerAutoGenerations(refresh) {
 
     if (s.portraitAutoGenerateNpcs && s.npcPortraits !== false) {
         for (const entry of npcEntries) {
-            const name = entry.comment.trim();
-            if (!hasPortrait(name)) {
+            const name = entry.label;
+            if (!knownEntities.has(entry.id) && !hasPortrait(name)) {
+                knownEntities.add(entry.id);
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: NPC has no portrait, triggering generation:', name);
-                triggerBackgroundPortraitGeneration(name, refresh, entry.content || '');
+                triggerBackgroundPortraitGeneration(name, refresh, entry.selector);
             } else {
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: NPC already has portrait, skipping:', name);
             }
         }
     } else {
         for (const entry of npcEntries) {
-            knownEntities.add(entry.comment.trim().toUpperCase());
+            knownEntities.add(entry.id);
         }
     }
 
@@ -1044,31 +1006,6 @@ export function scaleImageToLandscape(dataUrl) {
     return Promise.resolve(dataUrl);
 }
 
-/**
- * @returns {Promise<Map<string, { content: string }>>}
- */
-async function loadLocationLorebookMap() {
-    const ctx = SillyTavern.getContext();
-    const map = new Map();
-    if (!ctx.chatId) return map;
-
-    const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId);
-    const bookName = prefix ? `${prefix}_Locations` : 'Locations';
-    try {
-        if (typeof ctx.updateWorldInfoList === 'function') {
-            await ctx.updateWorldInfoList();
-        }
-        const book = await ctx.loadWorldInfo(bookName);
-        if (!book?.entries) return map;
-        for (const entry of Object.values(book.entries)) {
-            const label = normalizeLocationPath((entry.comment || '').trim());
-            if (label) map.set(label, { content: entry.content || '' });
-        }
-    } catch (err) {
-        console.error('[RPG Tracker] loadLocationLorebookMap error:', err);
-    }
-    return map;
-}
 
 
 /**
@@ -1152,7 +1089,7 @@ export function isLocationImageGenerating(locationPath) {
  * @param {string} [locContent]
  * @param {{ forceReplace?: boolean, realtimeArrival?: boolean }} [opts]
  */
-export function triggerBackgroundLocationGeneration(locationPath, refresh, locContent = '', opts = {}) {
+export function triggerBackgroundLocationGeneration(locationPath, refresh, opts = {}) {
     const s = getSettings();
     const isRealtimeArrival = !!opts.realtimeArrival;
     // Real-Time Mode: only Scene View arrival may auto-generate; block Lorebook Agent paths.
@@ -1163,7 +1100,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
 
     const normPath = normalizeLocationPath(locationPath);
     if (!normPath) return;
-    const generationKey = `${getChatIdentity().chatId}:${normPath}`;
+    const generationKey = `${getChatIdentity().chatId}:${opts.selector?.entryId || normPath}`;
     const forceReplace = !!opts.forceReplace;
     if (hasLocationImage(normPath) && !forceReplace) return;
     if (activeLocationGenerations.has(generationKey)) return;
@@ -1180,7 +1117,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
         const realtimeAbortController = isRealtimeArrival ? new AbortController() : null;
         if (realtimeAbortController) activeRealtimeLocationAbortController = realtimeAbortController;
         try {
-            const context = await resolveImageSubjectContext({ kind: 'location', label: normPath });
+            const context = await resolveImageSubjectContext(opts.selector || { kind: 'location', label: normPath });
             // Respect an explicit Real-Time mode stop before starting prompt work.
             if (isRealtimeArrival && (!getSettings().portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) {
                 return;
@@ -1232,15 +1169,14 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, locCo
 
 /**
  * Load location lorebook entries for auto-generation.
- * @returns {Promise<Array<{label: string, content: string}>>}
+ * @returns {Promise<Array<{id: string, label: string, selector: object}>>}
  */
 async function loadLocationLorebookEntries() {
     const s = getSettings();
     // Real-Time Mode owns location art; skip Lorebook Agent batch generation.
     if (!s.portraitAutoGenerateLocations || s.portraitAutoGenerateSceneView || !s.locationImages) return [];
 
-    const map = await loadLocationLorebookMap();
-    return [...map.entries()].map(([label, { content }]) => ({ label, content }));
+    return readScopedVisualCatalog('LOC');
 }
 
 /**
@@ -1252,19 +1188,23 @@ export async function checkAndTriggerLocationAutoGenerations(refresh, opts = {})
     if (s.enablePortraits === false) return;
     // Real-Time Mode: location images are created on Scene View arrival only.
     if (!s.portraitAutoGenerateLocations || s.portraitAutoGenerateSceneView || !s.locationImages) return;
+    const assertCurrent = captureVisualScan();
+    if (!assertCurrent) return;
 
     const locEntries = await loadLocationLorebookEntries();
+    assertCurrent();
     if (opts.isFirstCheck) {
         for (const entry of locEntries) {
-            knownEntities.add(`LOC::${normalizeLocationPath(entry.label).toUpperCase()}`);
+            knownEntities.add(entry.id);
         }
         return;
     }
 
     for (const entry of locEntries) {
         const path = normalizeLocationPath(entry.label);
-        if (!hasLocationImage(path)) {
-            triggerBackgroundLocationGeneration(path, refresh, entry.content);
+        if (!knownEntities.has(entry.id) && !hasLocationImage(path)) {
+            knownEntities.add(entry.id);
+            triggerBackgroundLocationGeneration(path, refresh, { selector: entry.selector });
         }
     }
 }

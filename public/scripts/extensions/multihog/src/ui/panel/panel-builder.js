@@ -1351,7 +1351,6 @@ export function createPanel(dependencies) {
         const sceneView = createSceneViewController({
             agentPanel,
             buildImmersionSceneState,
-            getSettings,
             loadLocationEntryByPath,
             loadNpcEntryByKey,
             maybeAutoGenerateImmersionSceneArt,

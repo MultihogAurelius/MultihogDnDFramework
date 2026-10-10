@@ -2,14 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 describe('Persistent Maps world-info performance guards', () => {
-    it('does not open a generated Locations lorebook that is absent from the campaign scope', async () => {
+    it('reads scene locations through immutable scope without opening inferred whole books', async () => {
         const immersion = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
-        const locationLoader = immersion.slice(
-            immersion.indexOf('export async function loadAllLocationPaths'),
-            immersion.indexOf('/** Return normalized Location paths'),
-        );
-        expect(locationLoader).toContain('isWorldInfoBookKnown(bookName, ctx)');
-        expect(locationLoader).not.toContain('updateWorldInfoList');
+        expect(immersion).toContain('await readSceneLocation(rawLocationText)');
+        expect(immersion).not.toMatch(/getEffectiveRouterCampaignPrefix|loadWorldInfo|isWorldInfoBookKnown|readLorebookEntryMap/);
     });
 
     it('treats the database scope as authoritative instead of frontend registry state', async () => {

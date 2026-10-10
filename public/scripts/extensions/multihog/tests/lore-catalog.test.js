@@ -6,7 +6,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: vi.fn(), getC
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
 import { getChatIdentity, getChatViewSignal } from '../../../chat-state-client.js';
 import { readStateComponent } from '../src/state/sqlite-state-store.js';
-import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog, readCampaignLoreEntry } from '../../../multihog/lore-catalog.js';
+import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog, readCampaignLoreEntry, readCampaignLoreSelection } from '../../../multihog/lore-catalog.js';
 
 function fixture() {
     let context = { chatId: 'chat-a', scopeId: 'scope-a', signal: new AbortController().signal };
@@ -76,6 +76,49 @@ describe('read-only immutable campaign lore catalog', () => {
         expect(source).toContain("return readCampaignLoreEntry(entryId, 'NPC')");
         expect(source).toContain('lookupCustomPortraitSrc(s, m.label, undefined, m.id)');
         expect(source).not.toContain('normalizeSceneCharacterLabel');
+    });
+
+    function selectionFixture() {
+        const f = singleEntryFixture(); const original = f.request.getMockImplementation();
+        f.request.mockImplementation(async (endpoint, init) => {
+            const response = await original(endpoint, init);
+            if (!endpoint.endsWith('/catalog')) return response;
+            const result = await response.json();
+            result.entries.forEach((entry, i) => { entry.label = f.rows[i].entry.comment; });
+            return { ok: true, json: async () => result };
+        });
+        return f;
+    }
+
+    it('selective scene reads fetch exactly the inspected IDs and never widen selection', async () => {
+        const f = selectionFixture();
+        const result = await readCampaignLoreSelection(rows => rows.filter(row => row.category === 'LOC').map(row => row.id), f.options);
+        expect(result.rows.map(row => row.id)).toEqual(['LOC:2']);
+        expect(JSON.parse(f.request.mock.calls[1][1].body)).toEqual({ ids: ['LOC:2'] });
+        const empty = selectionFixture();
+        expect((await readCampaignLoreSelection(() => [], empty.options)).rows).toEqual([]);
+        expect(empty.request).toHaveBeenCalledTimes(1);
+        for (const ids of [['NPC:999'], ['LOC:2', 'LOC:2']]) {
+            const invalid = selectionFixture();
+            await expect(readCampaignLoreSelection(() => ids, invalid.options)).rejects.toThrow('unique scoped');
+            expect(invalid.request).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    it('selective scene reads reject navigation, rename/category changes and missing bodies', async () => {
+        for (const change of ['navigation', 'rename', 'category', 'missing']) {
+            const f = selectionFixture(); const original = f.request.getMockImplementation();
+            f.request.mockImplementation(async (endpoint, init) => {
+                if (endpoint.endsWith('/read')) {
+                    if (change === 'navigation') f.navigate({ chatId: 'other', scopeId: 'other' });
+                    if (change === 'rename') f.rows[1].entry.comment = 'Renamed while reading';
+                    if (change === 'category') f.rows[1].category = 'NPC';
+                    if (change === 'missing') return { ok: true, json: async () => ({ entries: [] }) };
+                }
+                return original(endpoint, init);
+            });
+            await expect(readCampaignLoreSelection(() => ['LOC:2'], f.options)).rejects.toThrow();
+        }
     });
 
     it('reads only acknowledged campaign ownership and never selects by name or prefix', () => {

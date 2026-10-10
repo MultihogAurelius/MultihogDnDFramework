@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
+vi.mock('../../../multihog/scene-state.js', () => ({ readSceneViewState: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import { createSceneViewController } from '../src/ui/panel/panel-scene-view.js';
 import { captureDungeonMapViewport, restoreDungeonMapViewport } from '../src/ui/panel/dungeon-map-panel.js';
@@ -30,7 +31,7 @@ function mountController(settings, extra = {}) {
     const controller = createSceneViewController({
         agentPanel: { querySelector: (selector) => elements.get(selector) || null, style: {} },
         buildImmersionSceneState: async () => ({}),
-        getSettings: () => settings,
+        readSceneViewState: () => settings,
         loadLocationEntryByPath: async () => null,
         loadNpcEntryByKey: async () => null,
         maybeAutoGenerateImmersionSceneArt: () => {},
@@ -43,6 +44,20 @@ function mountController(settings, extra = {}) {
 }
 
 describe('Scene View controller', () => {
+    it('does not erase or redraw the new campaign when a previous scene read finishes after navigation', async () => {
+        const render = vi.fn(); const schedule = vi.fn();
+        const { immersion } = mountController({ locationImages: true, agentImmersionMode: true }, {
+            buildImmersionSceneState: async () => { throw Object.assign(new Error('Navigation'), { code: 'CAMPAIGN_CHANGED' }); },
+            renderImmersionViewHtml: render,
+            maybeAutoGenerateImmersionSceneArt: schedule,
+        });
+        immersion.innerHTML = 'New campaign view';
+        runtimeState.hasActiveDungeonMap = true;
+        await runtimeState.refreshImmersionView();
+        expect(immersion.innerHTML).toBe('New campaign view');
+        expect(runtimeState.hasActiveDungeonMap).toBe(true);
+        expect(render).not.toHaveBeenCalled(); expect(schedule).not.toHaveBeenCalled();
+    });
     it('opens location image controls directly from the Visuals/Map hero image', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-scene-view.js', import.meta.url), 'utf8');
         const heroStart = source.indexOf("const hero = root.querySelector('.rt-immersion-hero-wrap')");

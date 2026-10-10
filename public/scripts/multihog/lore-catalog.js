@@ -44,6 +44,31 @@ export async function readCampaignLoreCatalog(options = {}) {
     return catalog;
 }
 
+/** Body selection is constrained to an inspected scope catalog, with one navigation fence. */
+export async function readCampaignLoreSelection(selectIds, options = {}) {
+    const reader = campaignLoreReader(options);
+    if (!reader) return { catalog: [], state: {}, rows: [] };
+    const catalog = await reader.post('/api/worldinfo/catalog', { scopeId: reader.scopeId, includeScopeState: true });
+    if (!Array.isArray(catalog.entries) || !catalog.scopeState?.value) throw new Error('Incomplete lore catalog.');
+    const byId = new Map(catalog.entries.map(row => [row.id, row]));
+    if (byId.size !== catalog.entries.length) throw new Error('Duplicate lore catalog IDs.');
+    const state = catalog.scopeState.value;
+    const ids = selectIds(catalog.entries, state);
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id => !byId.has(id))) {
+        throw new Error('Lore body selection must contain unique scoped identities.');
+    }
+    if (!ids.length) return { catalog: catalog.entries, state, rows: [] };
+    const { entries } = await reader.post('/api/worldinfo/entries/read', { ids });
+    const rows = new Map((entries || []).map(row => [row.id, row]));
+    if (!Array.isArray(entries) || entries.length !== ids.length || rows.size !== ids.length
+        || ids.some(id => !rows.has(id) || rows.get(id).category !== byId.get(id).category
+            || rows.get(id).entry?.comment !== byId.get(id).label
+            || isSkeletonEntry(rows.get(id).entry) !== Boolean(byId.get(id).isSkeleton))) {
+        throw new Error('Lore entries changed while reading the catalog. Refresh before editing.');
+    }
+    return { catalog: catalog.entries, state, rows: ids.map(id => rows.get(id)) };
+}
+
 /** Inspect membership before reading a single body; display names never select ownership. */
 export async function readCampaignLoreEntry(id, category, options = {}) {
     if (typeof id !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id)) {

@@ -1,17 +1,18 @@
-import { getSettings, getEffectiveRouterCampaignPrefix, persistVisualState } from './state-manager.js';
+import { getSettings, persistVisualState } from './state-manager.js';
 import { escapeHtml } from './memo-processor.js';
 import { normalizeLocationPath, resolveLocationImageWithMeta, triggerBackgroundLocationGeneration, hasLocationImage, getLinkedPlayerCharacter, isLocationImageGenerating, resolvePortraitSrcForPlayerCharacter } from './portraits.js';
 import { resolvePortraitDisplaySrc, lookupCustomPortraitSrc } from './portrait-storage.js';
-import { resolveCurrentLocationPath, formatLocationBreadcrumb } from './location-resolver.js';
-import { isWorldInfoBookKnown, scanRecentOutputForPresentNpcs } from './router.js';
+import { formatLocationBreadcrumb } from './location-resolver.js';
+import { scanRecentOutputForPresentNpcs } from './router.js';
 import { resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, stripDungeonMapSection } from './dungeon-reality.js';
 import { buildDungeonMapGraph, renderDungeonMapEmbedHtml } from './dungeon-map-graph.js';
 import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dungeon-map-panel.js';
 import { isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { runtimeState } from './src/app/runtime-state.js';
-import { getEntryReference } from './src/state/lorebook-identifiers.js';
-import { readLorebookEntryMap } from './src/state/lorebook-api.js';
 import { readCampaignLoreEntry } from '../../multihog/lore-catalog.js';
+import { readSceneLocation, readSceneLocationByPath } from '../../multihog/scene-lore.js';
+import { captureVisualScan } from '../../multihog/visual-catalog.js';
+import { readSceneViewState } from '../../multihog/scene-state.js';
 
 /**
  * Parse current location from recent chat status footer, then memo [TIME] block.
@@ -30,46 +31,6 @@ export function getCurrentLocationText(memo, ctx) {
     }
     const locMatch = (memo || '').match(/Location:\s*([^)\n]+)/i);
     return locMatch ? locMatch[1].trim() : '';
-}
-
-/**
- * @param {object} ctx
- * @param {object} settings
- * @returns {Promise<string[]>}
- */
-export async function loadAllLocationPaths(ctx, settings) {
-    const s = settings || getSettings();
-    const chatId = ctx?.chatId;
-    if (!chatId) return [];
-
-    const prefix = getEffectiveRouterCampaignPrefix(chatId);
-    const bookName = prefix ? `${prefix}_Locations` : 'Locations';
-
-    try {
-        if (!await isWorldInfoBookKnown(bookName, ctx)) return [];
-        const book = await ctx.loadWorldInfo(bookName);
-        return getLocationPathsFromBook(book);
-    } catch (err) {
-        console.error('[RPG Tracker] loadAllLocationPaths error:', err);
-        return [];
-    }
-}
-
-/** Return normalized Location paths without cloning or reloading the lorebook. */
-export function getLocationPathsFromBook(book) {
-    if (!book?.entries) return [];
-    return Object.values(book.entries)
-        .map(e => normalizeLocationPath((e.comment || '').trim()))
-        .filter(Boolean);
-}
-
-function findLocationEntryInBook(book, normPath) {
-    if (!book?.entries || !normPath) return null;
-    for (const [uid, entry] of Object.entries(book.entries)) {
-        const label = normalizeLocationPath((entry.comment || '').trim());
-        if (label === normPath) return { uid, entry, label };
-    }
-    return null;
 }
 
 /**
@@ -117,41 +78,17 @@ function prependPlayerCharacterToSceneNpcs(npcs, settings, ctx) {
 
 /**
  * @param {string} path
- * @param {object} [settings]
+ * @param {string} [entryId] Explicit identity captured from the rendered scene.
  * @returns {Promise<object|null>}
  */
-export async function loadLocationEntryByPath(path, settings) {
-    const normPath = normalizeLocationPath(path);
-    if (!normPath) return null;
-
-    const s = settings || getSettings();
-    const ctx = SillyTavern.getContext();
-    const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId);
-    const bookName = prefix ? `${prefix}_Locations` : 'Locations';
-
-    try {
-        if (!await isWorldInfoBookKnown(bookName, ctx)) return null;
-        const book = await ctx.loadWorldInfo(bookName);
-        const match = findLocationEntryInBook(book, normPath);
-        if (!match) return null;
-        const fullId = getEntryReference(bookName, match.uid, match.entry);
-        return {
-            id: fullId,
-            label: match.entry.comment || match.label,
-            content: stripDungeonMapSection(match.entry.content || ''),
-            keys: match.entry.key,
-            is_active: (s.activeRouterKeys || []).includes(fullId),
-            book: bookName,
-        };
-    } catch (err) {
-        console.error('[RPG Tracker] loadLocationEntryByPath error:', err);
-    }
-    return null;
+export async function loadLocationEntryByPath(path, entryId = '') {
+    if (!entryId) return readSceneLocationByPath(path);
+    const row = await readCampaignLoreEntry(entryId, 'LOC');
+    return row ? { ...row, content: stripDungeonMapSection(row.content) } : null;
 }
 
 /**
  * @param {string} entryId compact lorebook ID
- * @param {object} [settings]
  * @returns {Promise<object|null>}
  */
 export async function loadNpcEntryByKey(entryId) {
@@ -160,56 +97,27 @@ export async function loadNpcEntryByKey(entryId) {
 }
 
 /**
- * @param {string} memo
- * @param {object} [settings]
+ * Reads acknowledged component state and the current immutable campaign scope.
  * @returns {Promise<object>}
  */
-export async function buildImmersionSceneState(memo, settings) {
-    const s = settings || getSettings();
+export async function buildImmersionSceneState() {
+    const s = readSceneViewState();
     const ctx = SillyTavern.getContext();
+    const assertCurrent = captureVisualScan();
+    if (!assertCurrent) throw Object.assign(new Error('No campaign is loaded for Scene View.'), { code: 'CAMPAIGN_NOT_LOADED' });
 
-    const rawLocationText = getCurrentLocationText(memo ?? s.currentMemo, ctx);
-    const prefix = getEffectiveRouterCampaignPrefix(ctx.chatId);
-    const locationBookName = prefix ? `${prefix}_Locations` : 'Locations';
-    let locationBook = null;
-    try {
-        if (await isWorldInfoBookKnown(locationBookName, ctx)) {
-            // One load per Scene View refresh. worldInfoCache clones on every get,
-            // so the old path could make four full copies of a large Locations book.
-            locationBook = await ctx.loadWorldInfo(locationBookName);
-        }
-    } catch (_) {
-        locationBook = null;
-    }
-    const allLocationPaths = getLocationPathsFromBook(locationBook);
-
-    const activeLocLabels = [];
-    const activeRows = await readLorebookEntryMap(s.activeRouterKeys || []);
-    for (const k of s.activeRouterKeys || []) {
-        const row = activeRows.get(k);
-        if (String(row?.book || '').toLowerCase() !== locationBookName.toLowerCase()) continue;
-        const entry = row.entry;
-        const label = normalizeLocationPath((entry?.comment || '').trim());
-        if (label) activeLocLabels.push(label);
-    }
-
-    const resolvedPath = resolveCurrentLocationPath(rawLocationText, allLocationPaths, {
-        activeLocPaths: activeLocLabels,
-    });
+    const rawLocationText = getCurrentLocationText(s.currentMemo, ctx);
+    const { resolvedPath, locationId, locationContent, entries } = await readSceneLocation(rawLocationText);
+    assertCurrent();
 
     const storagePath = resolvedPath || (rawLocationText ? normalizeLocationPath(rawLocationText) : '');
 
-    let locationContent = '';
-    if (resolvedPath) {
-        const match = findLocationEntryInBook(locationBook, normalizeLocationPath(resolvedPath));
-        locationContent = stripDungeonMapSection(match?.entry?.content || '');
-    }
-
-    const locationImage = storagePath ? resolveLocationImageWithMeta(storagePath).src : '';
+    const locationImage = locationId ? resolveLocationImageWithMeta(storagePath, locationId).src : '';
     const locationBreadcrumb = resolvedPath ? formatLocationBreadcrumb(resolvedPath) : '';
     const locationLeaf = resolvedPath ? resolvedPath.split(' :: ').pop() : rawLocationText;
 
     let npcs = await loadActiveSceneNpcs(s, ctx);
+    assertCurrent();
     npcs = prependPlayerCharacterToSceneNpcs(npcs, s, ctx);
 
     let dungeonMap = null;
@@ -218,12 +126,8 @@ export async function buildImmersionSceneState(memo, settings) {
             const overlay = runtimeState.dungeonMapHistoryOverlay;
             if (overlay) {
                 dungeonMap = resolveDungeonMapFromHistorySnapshot(overlay, rawLocationText || resolvedPath);
-            } else if (locationBook?.entries) {
-                    dungeonMap = resolveDungeonMapForLocation(
-                        locationBook.entries,
-                        rawLocationText || resolvedPath,
-                        locationBookName,
-                    );
+            } else {
+                dungeonMap = resolveDungeonMapForLocation(entries, resolvedPath || rawLocationText);
             }
         } catch (err) {
             console.error('[RPG Tracker] dungeon map scene resolve failed:', err);
@@ -231,8 +135,10 @@ export async function buildImmersionSceneState(memo, settings) {
     }
 
     return {
+        assertCurrent,
         rawLocationText,
         resolvedPath,
+        locationId,
         storagePath,
         locationContent,
         locationImage,

@@ -9,12 +9,13 @@ import {
     updateDetachedDungeonMapPanel,
 } from './dungeon-map-panel.js';
 import { createCoalescedRefresh } from './refresh-coalescer.js';
+import { readSceneViewState as readAcknowledgedSceneState } from '../../../../../multihog/scene-state.js';
 
 /** Manages the Lorebook Agent Scene View and its Records/Visuals/Map UI. */
 export function createSceneViewController({
     agentPanel,
     buildImmersionSceneState,
-    getSettings,
+    readSceneViewState = readAcknowledgedSceneState,
     loadLocationEntryByPath,
     loadNpcEntryByKey,
     maybeAutoGenerateImmersionSceneArt,
@@ -22,8 +23,20 @@ export function createSceneViewController({
     runRealtimeSceneArtCheck,
     showLocationImageSettingsMenu,
 }) {
-        const openMappedLocation = async (path) => {
+        const runSceneAction = async (action) => {
+            try {
+                await action();
+            } catch (error) {
+                if (error?.code === 'CAMPAIGN_CHANGED') return;
+                console.error('[Multihog] Scene action failed:', error);
+                toastr.error(error?.message || 'The scene action failed.', 'Visuals/Map');
+            }
+        };
+        const openMappedLocation = async (path, scene) => {
+            if (!scene) return;
+            scene.assertCurrent?.();
             const item = await loadLocationEntryByPath(path);
+            scene.assertCurrent?.();
             const opener = runtimeState.openLocationDetail;
             if (item && typeof opener === 'function') {
                 await opener(item, path);
@@ -34,8 +47,8 @@ export function createSceneViewController({
             }
         };
 
-        const mapHandlers = () => ({
-            onAreaClick: openMappedLocation,
+        const mapHandlers = (scene) => ({
+            onAreaClick: path => runSceneAction(() => openMappedLocation(path, scene)),
             onDetach: () => { void runtimeState.refreshImmersionView(); },
             onReattach: () => { void runtimeState.refreshImmersionView(); },
         });
@@ -47,24 +60,28 @@ export function createSceneViewController({
             const hero = root.querySelector('.rt-immersion-hero-wrap');
             if (hero) {
                 const activateHero = async () => {
+                    scene.assertCurrent?.();
                     const path = hero.getAttribute('data-loc-path');
                     const raw = hero.getAttribute('data-loc-raw');
                     if (path) {
-                        const item = await loadLocationEntryByPath(path);
+                        const item = await loadLocationEntryByPath(path, scene.locationId);
+                        scene.assertCurrent?.();
+                        if (!item) return;
                         await showLocationImageSettingsMenu(
-                            path,
+                            item.label,
                             () => runtimeState.refreshImmersionView(),
                             item?.content || '',
+                            { entryId: item.id },
                         );
                     } else if (raw) {
                         toastr.info(`No lore match for "${raw}". Add a Locations entry or check the name.`, 'Visuals/Map');
                     }
                 };
-                hero.addEventListener('click', () => { void activateHero(); });
+                hero.addEventListener('click', () => { void runSceneAction(activateHero); });
                 hero.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        void activateHero();
+                        void runSceneAction(activateHero);
                     }
                 });
             }
@@ -72,11 +89,13 @@ export function createSceneViewController({
             root.querySelectorAll('.rt-immersion-npc-tile').forEach(tile => {
                 tile.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    void (async () => {
+                    void runSceneAction(async () => {
+                        scene.assertCurrent?.();
                         if (tile.getAttribute('data-is-pc') === '1') {
                             let opener = runtimeState.openPcDetail;
                             if (typeof opener !== 'function') {
                                 await runtimeState.refreshAgentManifest();
+                                scene.assertCurrent?.();
                                 opener = runtimeState.openPcDetail;
                             }
                             if (typeof opener === 'function') {
@@ -87,25 +106,27 @@ export function createSceneViewController({
                         const entryId = tile.getAttribute('data-npc-entry-id');
                         if (!entryId) return;
                         const item = await loadNpcEntryByKey(entryId);
+                        scene.assertCurrent?.();
                         let opener = runtimeState.openNpcDetail;
                         let parseRel = runtimeState.parseNpcRelationship;
                         if (typeof opener !== 'function' || typeof parseRel !== 'function') {
                             await runtimeState.refreshAgentManifest();
+                            scene.assertCurrent?.();
                             opener = runtimeState.openNpcDetail;
                             parseRel = runtimeState.parseNpcRelationship;
                         }
                         if (item && typeof opener === 'function' && typeof parseRel === 'function') {
                             await opener(item, parseRel(entryId));
                         }
-                    })();
+                    });
                 });
             });
 
-            bindDungeonMapEmbedEvents(root, { scene, ...mapHandlers() });
+            bindDungeonMapEmbedEvents(root, { scene, ...mapHandlers(scene) });
         };
 
         const syncAgentImmersionUi = () => {
-            const s = getSettings();
+            const s = readSceneViewState();
             const immersionEl = agentPanel.querySelector('#rt-agent-immersion-view');
             const manifestEl = agentPanel.querySelector('#rt-agent-manifest-list');
             const recordsBtn = agentPanel.querySelector('#rt-agent-view-mode-records');
@@ -131,15 +152,15 @@ export function createSceneViewController({
         runtimeState.syncAgentImmersionUi = syncAgentImmersionUi;
 
         const performImmersionRefresh = async () => {
-            const s = getSettings();
+            const s = readSceneViewState();
             try {
-                const scene = await buildImmersionSceneState(s.currentMemo, s);
+                const scene = await buildImmersionSceneState();
                 runtimeState.hasActiveDungeonMap = !!scene.dungeonMap;
                 maybeAutoGenerateImmersionSceneArt(scene, () => { void runtimeState.refreshImmersionView(); });
                 syncAgentImmersionUi();
                 if (isDungeonMapDetached()) {
                     if (scene.dungeonMap) {
-                        updateDetachedDungeonMapPanel(scene, mapHandlers());
+                        updateDetachedDungeonMapPanel(scene, mapHandlers(scene));
                     } else {
                         // Turning the component off must close a previously
                         // detached map window rather than leaving stale UI.
@@ -158,6 +179,7 @@ export function createSceneViewController({
                 restoreDungeonMapViewport(container, mapViewport);
                 bindImmersionViewEvents(scene);
             } catch (err) {
+                if (err?.code === 'CAMPAIGN_CHANGED') return;
                 console.error('[RPG Tracker] runtimeState.refreshImmersionView failed:', err);
                 runtimeState.hasActiveDungeonMap = false;
                 syncAgentImmersionUi();
@@ -171,7 +193,7 @@ export function createSceneViewController({
         runtimeState.checkRealtimeSceneArt = runRealtimeSceneArtCheck;
 
         if (isDungeonMapDetached()) {
-            const enabled = isLocationMappingEnabled(getSettings());
+            const enabled = isLocationMappingEnabled(readSceneViewState());
             if (enabled) {
                 updateDetachedDungeonMapPanel(null, mapHandlers());
             } else {

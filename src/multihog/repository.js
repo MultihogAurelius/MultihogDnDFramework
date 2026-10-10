@@ -163,14 +163,22 @@ function invalidSecretReferencePaths(secretRefs) {
 
 function componentRow(row) {
     if (!row) return null;
-    const value = stripRetiredConnections(parse(row.payload, {}));
+    let value;
+    try {
+        if (checksum(row.payload) !== row.checksum) throw new Error('checksum mismatch');
+        value = JSON.parse(row.payload);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid object');
+    } catch {
+        throw new MultihogStateError('The stored component failed payload verification. This component cannot be written; use database recovery.',
+            'COMPONENT_CORRUPT', 503, { component: row.component_name, scopeId: row.scope_id });
+    }
     return {
         scope: row.scope_type,
         scopeId: row.scope_id,
         component: row.component_name,
         revision: Number(row.revision),
         value,
-        checksum: checksum(value),
+        checksum: row.checksum,
         mutationId: row.mutation_id,
         updatedAt: Number(row.updated_at),
     };
@@ -299,6 +307,13 @@ export class MultihogRepository {
     }
 
     getComponent(scope, scopeId, component) {
+        const stored = this.getStoredComponent(scope, scopeId, component);
+        const value = stripRetiredConnections(stored.value);
+        return { ...stored, value, checksum: checksum(value) };
+    }
+
+    /** Canonical payload for transactions/effects, never a generated display view. */
+    getStoredComponent(scope, scopeId, component) {
         this.#assertTarget(scope, scopeId, component);
         return componentRow(this.database.prepare(`SELECT * FROM multihog_components
             WHERE scope_type = ? AND scope_id = ? AND component_name = ?`).get(scope, scopeId, component)) || {
@@ -752,8 +767,9 @@ export class MultihogRepository {
         if (!mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0 || !Array.isArray(operations) || !operations.length) {
             throw new MultihogStateError('A mutationId, expectedRevision, and operations are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        const current = this.database.prepare(`SELECT revision, payload FROM multihog_components
+        const current = this.database.prepare(`SELECT * FROM multihog_components
             WHERE scope_type = ? AND scope_id = ? AND component_name = ?`).get(scope, scopeId, component);
+        const stored = componentRow(current);
         const actualRevision = Number(current?.revision || 0);
         if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
         if (variantId && scope === CAMPAIGN_SCOPE && !isSelectedVariantForChat(this.database, variantId, scopeId)) {
@@ -768,7 +784,7 @@ export class MultihogRepository {
             throw new MultihogStateError('Credentials belong in the server secret authority, never Multihog configuration.',
                 'SECRET_VALUE_REJECTED', 400);
         }
-        const value = applyOperations(stripRetiredConnections(parse(current?.payload, {})), operations);
+        const value = applyOperations(stripRetiredConnections(stored?.value || {}), operations);
         if (serialize(value) !== serialize(stripRetiredConnections(value))) {
             throw new MultihogStateError('Direct-provider connection fields are retired. Use a saved generation profile.',
                 'RETIRED_CONNECTION_FIELD', 400);
@@ -791,7 +807,7 @@ export class MultihogRepository {
         }
         const payloadChecksum = checksum(payload);
         const revision = actualRevision + 1;
-        const priorValue = parse(current?.payload, {});
+        const priorValue = stored?.value || {};
         let undoAvailable = false;
         if (scope === CAMPAIGN_SCOPE && component === MULTIHOG_COMPONENTS.TRACKER
             && Object.hasOwn(value, 'currentMemo') && value.currentMemo !== priorValue.currentMemo
@@ -871,7 +887,7 @@ export class MultihogRepository {
                 throw new MultihogStateError('The committed image subject changed. Reopen its editor.', 'VISUAL_SUBJECT_CONFLICT', 409);
             }
             if (reference?.startsWith('/api/multihog/images/media/')) this.images.media(reference.slice('/api/multihog/images/media/'.length));
-            const visual = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            const visual = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
             const references = { ...(visual.value[subject.field] || {}) };
             // Display keys are compatibility metadata. Only the server resolves them.
             for (const key of Object.keys(references)) if (key.toLowerCase() === subject.key.toLowerCase()) delete references[key];
@@ -901,7 +917,7 @@ export class MultihogRepository {
             this.#assertCampaignIdle(chatId);
             const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(chatId);
             if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
-            const visual = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            const visual = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
             const clearedReferences = fields.reduce((count, field) => count + Object.keys(visual.value[field] || {}).length, 0);
             const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
                 component: MULTIHOG_COMPONENTS.VISUAL, expectedRevision: expectedVisualRevision, mutationId,
@@ -1250,7 +1266,7 @@ export class MultihogRepository {
                         inputRevisions.tracker = tracker.revision;
                     }
                     if (intentSpec.visual) {
-                        const visual = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.VISUAL);
+                        const visual = this.getStoredComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.VISUAL);
                         if (visual.revision !== expectedVisualRevision) throw new MultihogRevisionConflictError(expectedVisualRevision, visual.revision);
                         components.visual = visual;
                         inputRevisions.visual = visual.revision;

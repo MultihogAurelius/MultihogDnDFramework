@@ -110,6 +110,21 @@ describe('immutable campaign visual subjects', () => {
         expect(readVisualSubject(multihog.database, chat.chatId, first.subject.id).entryId).toBe(id);
     });
 
+    test('visual writes and image target checks never consume a presentation component view', () => {
+        const id = seedNpc();
+        const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        multihog.getComponent = () => { throw new Error('Presentation must not feed visual persistence'); };
+        const result = manual(subject);
+        expect(result.reference).toBeTruthy();
+        multihog.images.queue({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 1,
+            target: { subjectId: subject.id, subjectChecksum: subject.checksum }, prompt: 'Captain', mutationId: 'stored-image' });
+        expect(finish(multihog.images.claim()).status).toBe('succeeded');
+        const visual = multihog.getStoredComponent('campaign', chat.chatId, 'visual');
+        const cleared = multihog.clearVisualReferences({ chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedVisualRevision: visual.revision, fields: ['customPortraits'], mutationId: 'stored-clear' });
+        expect(cleared.value.customPortraits).toEqual({});
+    });
+
     test('queued images follow the immutable NPC through rename rather than the old display key', () => {
         const id = seedNpc();
         const subject = resolve({ kind: 'npc', entryId: id }).subject;

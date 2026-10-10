@@ -77,6 +77,43 @@ describe('first-party Multihog state', () => {
         expect(fs.existsSync(path.join(directories.root, 'backups', 'user-state', 'user-state-pre-stage-1d.sqlite3'))).toBe(false);
     });
 
+    test('stored component reads verify payloads instead of returning an empty recovery candidate', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'seed-verified',
+            operations: [{ type: 'set', path: 'currentMemo', value: 'Acknowledged memo' }] });
+        const original = multihog.database.prepare("SELECT payload, checksum FROM multihog_components WHERE component_name='tracker' AND scope_id=?").get(chat.chatId);
+        for (const payload of ['{broken', '[]', 'null', '{"currentMemo":"changed outside the writer"}']) {
+            const hash = payload.startsWith('{"') ? original.checksum : crypto.createHash('sha256').update(payload).digest('hex');
+            // Simulate damaged storage; normal SQL writes already reject invalid JSON.
+            multihog.database.exec('PRAGMA ignore_check_constraints=ON');
+            multihog.database.prepare("UPDATE multihog_components SET payload=?,checksum=? WHERE component_name='tracker' AND scope_id=?")
+                .run(payload, hash, chat.chatId);
+            multihog.database.exec('PRAGMA ignore_check_constraints=OFF');
+            expect(() => multihog.getStoredComponent('campaign', chat.chatId, 'tracker')).toThrow(expect.objectContaining({ code: 'COMPONENT_CORRUPT', status: 503 }));
+            expect(() => multihog.getComponent('campaign', chat.chatId, 'tracker')).toThrow(expect.objectContaining({ code: 'COMPONENT_CORRUPT' }));
+            expect(() => multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 1,
+                mutationId: 'must-not-overwrite', operations: [{ type: 'set', path: 'currentMemo', value: 'Replacement' }] }))
+                .toThrow(expect.objectContaining({ code: 'COMPONENT_CORRUPT' }));
+            expect(multihog.database.prepare("SELECT payload FROM multihog_components WHERE component_name='tracker' AND scope_id=?").get(chat.chatId).payload).toBe(payload);
+        }
+        multihog.database.prepare("UPDATE multihog_components SET payload=?,checksum=? WHERE component_name='tracker' AND scope_id=?")
+            .run(original.payload, original.checksum, chat.chatId);
+        expect(multihog.getStoredComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBe('Acknowledged memo');
+    });
+
+    test('presentation sanitization never changes the canonical stored document', () => {
+        const payload = JSON.stringify({ openaiModel: 'retired-model', customSystemPrompt: 'Retained prompt' });
+        multihog.database.prepare(`INSERT INTO multihog_components VALUES ('global','current','global-config',1,?,?,?,?)`)
+            .run(payload, crypto.createHash('sha256').update(payload).digest('hex'), 'fixture', Date.now());
+        const stored = multihog.getStoredComponent('global', 'current', 'global-config');
+        const display = multihog.getComponent('global', 'current', 'global-config');
+        expect(stored.value.openaiModel).toBe('retired-model');
+        expect(display.value.openaiModel).toBeUndefined();
+        expect(display.value.customSystemPrompt).toBe('Retained prompt');
+        display.value.customSystemPrompt = 'Local edit';
+        expect(multihog.getStoredComponent('global', 'current', 'global-config').value.customSystemPrompt).toBe('Retained prompt');
+        expect(stored.checksum).not.toBe(display.checksum);
+    });
+
     test('assigns every default exactly one authority and rejects unknown or misplaced writes', () => {
         expect(assertStateRegistryExhaustive(Object.keys(buildDefaultSettings()))).toBe(true);
         expect(() => assertStateRegistryExhaustive(['futureUnclassifiedField'])).toThrow('Unassigned Multihog fields');
@@ -327,7 +364,9 @@ describe('first-party Multihog state', () => {
             mutationId: 'valid-config', expectedRevision: 0, operations: [{ type: 'set', path: 'portraitNpcSystemPrompt', value: 'Preserve exactly' }] });
         const obsolete = { ...initial.value, openaiKey: 'obsolete-key', ollamaModel: 'obsolete-model',
             gameCartridges: [{ payload: { routerOpenaiKey: 'obsolete-key', customModules: { 'Secret Bob': 'Keep me' } } }] };
-        multihog.database.prepare("UPDATE multihog_components SET payload = ? WHERE scope_type = 'global'").run(JSON.stringify(obsolete));
+        const payload = JSON.stringify(obsolete);
+        multihog.database.prepare("UPDATE multihog_components SET payload = ?, checksum = ? WHERE scope_type = 'global'")
+            .run(payload, crypto.createHash('sha256').update(payload).digest('hex'));
         const loaded = multihog.bootstrap(chat.chatId).global;
         expect(JSON.stringify(loaded)).not.toContain('obsolete-');
         expect(loaded.value.gameCartridges[0].payload.customModules).toEqual({ 'Secret Bob': 'Keep me' });

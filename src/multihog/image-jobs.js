@@ -104,7 +104,7 @@ export class ImageJobRepository {
                     if (subject.checksum !== target.subjectChecksum) invalid('The visual subject changed after inspection.', 'IMAGE_SUBJECT_CONFLICT', 409);
                     request.target = { ...request.target, field: subject.field, key: subject.key };
                 }
-                const visual = this.repository.getComponent('campaign', chatId, 'visual');
+                const visual = this.repository.getStoredComponent('campaign', chatId, 'visual');
                 if (visual.revision !== expectedVisualRevision) throw new MultihogRevisionConflictError(expectedVisualRevision, visual.revision);
                 const map = visual.value[request.target.field] || {};
                 request.targetBase = { present: own(map, request.target.key), value: map[request.target.key] ?? null };
@@ -211,7 +211,7 @@ export class ImageJobRepository {
                         }
                         target = { ...target, field: subject.field, key: subject.key };
                     }
-                    const visual = this.repository.getComponent('campaign', row.chat_id, 'visual');
+                    const visual = this.repository.getStoredComponent('campaign', row.chat_id, 'visual');
                     const map = visual.value[target.field] || {};
                     const base = { present: own(map, target.key), value: map[target.key] ?? null };
                     if (json(base) !== json(request.targetBase)

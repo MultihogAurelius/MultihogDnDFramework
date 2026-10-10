@@ -12,6 +12,7 @@ import {
     commitGlobalValues,
     commitCampaignValues,
     commitVisualReferenceValue,
+    clearVisualReferenceValues,
     commitNpcLibraryOperations,
     readStateComponent,
     getStateStoreStatus,
@@ -145,6 +146,30 @@ describe('tracker-only memo persistence', () => {
         }]);
         await expect(commitVisualReferenceValue(null, context)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(requests.filter(request => request.url.endsWith('/reference/commit'))).toHaveLength(1);
+    });
+
+    it('serializes bulk clears with subject approvals without sending replacement maps', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const originalPost = appStateClient.post.getMockImplementation();
+        vi.spyOn(appStateClient, 'post').mockImplementation(async (url, body) => {
+            if (url !== '/api/multihog/images/references/clear') return originalPost(url, body);
+            requests.push({ url, body });
+            return new Response(JSON.stringify({ revision: 1, scopeId: 'chat-uuid',
+                value: { customPortraits: {}, customLocationImages: {} }, clearedReferences: 2 }), { status: 200 });
+        });
+        const context = { chatId: 'chat-uuid', expectedChatRevision: 3, expectedVisualRevision: 0 };
+        const fields = ['customPortraits', 'customLocationImages'];
+        const clearing = clearVisualReferenceValues(context, fields, 'clear-intent');
+        const stale = commitVisualReferenceValue('image', { ...context, target: { subjectId: 'subject-uuid' } });
+        fields.length = 0;
+        await clearing;
+        await expect(stale).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(readStateComponent('visual').revision).toBe(1);
+        expect(requests.filter(request => request.url.includes('/images/'))).toEqual([{
+            url: '/api/multihog/images/references/clear', body: expect.objectContaining({ ...context,
+                fields: ['customPortraits', 'customLocationImages'], mutationId: 'clear-intent' }),
+        }]);
+        expect(getRuntimeSettings().customPortraits).toEqual({});
     });
 
     it('commits detached campaign editor fields without serializing tracker or global data', async () => {

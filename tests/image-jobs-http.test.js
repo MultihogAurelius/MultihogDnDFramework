@@ -103,6 +103,16 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
         expect(acknowledged.body.value.customPortraits.cormac).toBe(imported.body.reference);
         expect((await post('/images/reference/commit', approval)).body).toEqual(acknowledged.body);
         expect((await post('/images/reference/commit', { ...approval, mutationId: 'stale-approval' })).status).toBe(409);
+        const clearRequest = { chatId: other.chatId, expectedChatRevision: other.revision, expectedVisualRevision: acknowledged.body.revision,
+            fields: ['customPortraits'], mutationId: 'clear-http' };
+        expect((await post('/images/references/clear', { ...clearRequest, mutationId: null })).status).toBe(428);
+        expect((await post('/images/references/clear', { ...clearRequest, fields: ['currentMemo'] })).status).toBe(400);
+        const cleared = await post('/images/references/clear', clearRequest);
+        expect(cleared.status).toBe(200);
+        expect(cleared.body).toMatchObject({ clearedReferences: 1, value: { customPortraits: {} } });
+        expect((await post('/images/references/clear', clearRequest)).body).toEqual(cleared.body);
+        expect((await post('/images/references/clear', { ...clearRequest, mutationId: 'stale-clear-http' })).status).toBe(409);
+        expect((await fetch(`${base}${imported.body.reference.replace('/api/multihog', '')}`)).status).toBe(200);
         expect((await post(`/images/jobs/${job.id}/retry`, { expectedRevision: job.revision, mutationId: 'stale' })).status).toBe(409);
         const libraryRequest = { expectedRevision: repo.getComponent('global', 'current', 'global-config').revision,
             mutationId: 'library-http', operations: [{ op: 'create', name: 'Sera', content: '[CORE]Captain[/CORE]', keys: ['Sera'],

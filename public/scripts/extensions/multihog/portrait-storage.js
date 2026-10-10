@@ -1,5 +1,5 @@
 import { decodeHtml } from './memo-processor.js';
-import { readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
+import { clearCampaignVisualReferences } from '../../multihog/visual-reference-clear.js';
 
 /** Subfolder under `user/images/` for all Multihog portrait files. */
 export const PORTRAIT_STORAGE_FOLDER = 'multihogframework_portraits';
@@ -89,7 +89,5 @@ export function countEmbeddedPortraitDataUrls(settings) {
  * Clear acknowledged campaign references, retaining bytes shared by other owners.
  */
 export async function purgeAllPortraitData() {
-    const view = readStateComponent('visual', { fields: [] });
-    return commitCampaignValues({ customPortraits: {}, customLocationImages: {} },
-        { component: 'visual', chatId: view.scopeId, expectedRevision: view.revision });
+    return clearCampaignVisualReferences();
 }

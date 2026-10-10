@@ -75,6 +75,42 @@ describe('SQLite managed image imports', () => {
             operations: [{ type: 'set', path: 'customPortraits', value: {} }] });
         expect(count()).toBe(1);
     });
+    function clear(overrides = {}) {
+        return repo.clearVisualReferences({ chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedVisualRevision: 1, fields: ['customPortraits', 'customLocationImages'], mutationId: 'clear-images', ...overrides });
+    }
+    test('explicit bulk clear owns its map edits, retains other visual data and shared bytes', () => {
+        attach();
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 1, mutationId: 'scene',
+            operations: [{ type: 'set', path: 'lastImmersionSceneArtPath', value: 'scene-retained' }] });
+        const result = clear({ expectedVisualRevision: 2 });
+        expect(result).toMatchObject({ revision: 3, clearedReferences: 2,
+            value: { customPortraits: {}, customLocationImages: {}, lastImmersionSceneArtPath: 'scene-retained' } });
+        expect(clear({ expectedVisualRevision: 2 })).toEqual(result);
+        expect(count()).toBe(1);
+    });
+    test('invalid fields, stale revisions and injected failures leave all references untouched', () => {
+        attach();
+        for (const request of [{ fields: ['currentMemo'] }, { fields: [] }, { fields: ['customPortraits', 'customPortraits'] },
+            { references: {} }, { expectedVisualRevision: 0 }, { expectedChatRevision: chat.revision + 1 }]) {
+            expect(() => clear(request)).toThrow();
+        }
+        repo.testHooks.beforeCommit = () => { throw new Error('clear failure'); };
+        expect(() => clear()).toThrow('clear failure');
+        delete repo.testHooks.beforeCommit;
+        expect(repo.getComponent('campaign', chat.chatId, 'visual').value.customPortraits.Sera).toBeTruthy();
+        expect(count()).toBe(1);
+        expect(clear().revision).toBe(2);
+    });
+    test('bulk clear supports one field and idempotent retry after lost acknowledgement', () => {
+        attach();
+        repo.testHooks.afterCommit = () => { throw new Error('clear acknowledgement lost'); };
+        expect(() => clear({ fields: ['customPortraits'] })).toThrow('clear acknowledgement lost');
+        delete repo.testHooks.afterCommit;
+        expect(clear({ fields: ['customPortraits'] })).toMatchObject({ revision: 2, clearedFields: ['customPortraits'] });
+        expect(repo.getComponent('campaign', chat.chatId, 'visual').revision).toBe(2);
+        expect(count()).toBe(1);
+    });
     function library(operations, expectedRevision = 0, mutationId = 'library') {
         return repo.commitNpcLibrary({ operations, expectedRevision, mutationId });
     }
@@ -142,6 +178,20 @@ describe('SQLite managed image imports', () => {
         expect(() => library([npc])).toThrow('lost acknowledgement');
         delete repo.testHooks.afterCommit;
         expect(library([npc]).value.npcLibrary).toHaveLength(1);
+        expect(count()).toBe(1);
+    });
+    test('corruption recovery replays an acknowledged bulk clear without deleting shared media', async () => {
+        attach();
+        await maintainRecoveryBases(chats);
+        const result = clear();
+        repo.close(); chats.close(); app.close(); repo = null; chats = null; app = null;
+        fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'deliberately damaged');
+        recoverUserStateDatabase(directories);
+        app = new AppStateRepository(root);
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+        repo = new MultihogRepository(root);
+        expect(repo.getComponent('campaign', chat.chatId, 'visual').value).toEqual(result.value);
+        expect(clear()).toEqual(result);
         expect(count()).toBe(1);
     });
     test.each(['visual', 'library'])('corruption recovery replays acknowledged %s media and its reference together', async kind => {

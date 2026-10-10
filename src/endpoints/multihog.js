@@ -231,6 +231,11 @@ router.post('/images/reference/commit', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/images/references/clear', (request, response) => {
+    try { response.json(repositoryFor(request).clearVisualReferences(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/images/start', (request, response) => {
     try {
         response.status(202).json(repositoryFor(request).images.queue(request.body || {}));

@@ -883,6 +883,33 @@ export class MultihogRepository {
         } });
     }
 
+    /** Explicit bulk clear; the browser never supplies replacement reference maps. */
+    clearVisualReferences({ chatId, expectedChatRevision, expectedVisualRevision, fields, mutationId, ...extra }) {
+        if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200
+            || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1
+            || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0) {
+            throw new MultihogStateError('A loaded chat, visual revision and mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        if (Object.keys(extra).length || !Array.isArray(fields) || !fields.length || fields.length > 2
+            || new Set(fields).size !== fields.length
+            || fields.some(field => !['customPortraits', 'customLocationImages'].includes(field))) {
+            throw new MultihogStateError('Explicit portrait/location reference fields are required.', 'INVALID_VISUAL_CLEAR', 400);
+        }
+        const request = { action: 'visual.references.clear', chatId, expectedChatRevision, expectedVisualRevision, fields };
+        return commitGenerationMutation(this, { mutationId, request, apply: () => {
+            this.#assertTarget(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            this.#assertCampaignIdle(chatId);
+            const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(chatId);
+            if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
+            const visual = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.VISUAL);
+            const clearedReferences = fields.reduce((count, field) => count + Object.keys(visual.value[field] || {}).length, 0);
+            const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
+                component: MULTIHOG_COMPONENTS.VISUAL, expectedRevision: expectedVisualRevision, mutationId,
+                operations: fields.map(path => ({ type: 'set', path, value: {} })) }, Date.now());
+            return { ...result, clearedReferences, clearedFields: fields };
+        } });
+    }
+
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)

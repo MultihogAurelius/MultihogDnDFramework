@@ -769,9 +769,20 @@ export function commitNpcLibraryOperations(operations, { expectedRevision, mutat
 
 /** Subject-bound approval shares the existing serialized visual component writer. */
 export async function commitVisualReferenceValue(reference, context, mutationId = crypto.randomUUID()) {
-    const { chatId, expectedVisualRevision } = context;
-    const request = { chatId, expectedVisualRevision, expectedChatRevision: context.expectedChatRevision,
+    const request = { chatId: context.chatId, expectedVisualRevision: context.expectedVisualRevision, expectedChatRevision: context.expectedChatRevision,
         target: clone(context.target), reference };
+    return enqueueVisualIntent('/api/multihog/images/reference/commit', request, mutationId);
+}
+
+export async function clearVisualReferenceValues(context, fields, mutationId = crypto.randomUUID()) {
+    return enqueueVisualIntent('/api/multihog/images/references/clear', {
+        chatId: context.chatId, expectedChatRevision: context.expectedChatRevision,
+        expectedVisualRevision: context.expectedVisualRevision, fields: clone(fields),
+    }, mutationId);
+}
+
+async function enqueueVisualIntent(route, request, mutationId) {
+    const { chatId, expectedVisualRevision } = request;
     const component = MULTIHOG_COMPONENTS.VISUAL;
     const epoch = campaignLoadEpoch;
     const queueKey = `${chatId}\u0000${component}`;
@@ -781,7 +792,7 @@ export async function commitVisualReferenceValue(reference, context, mutationId 
             || expectedVisualRevision !== Number(campaignRevisions.get(component) || 0)) {
             throw Object.assign(new Error('The image approval context changed. Reopen its editor.'), { code: 'REVISION_CONFLICT' });
         }
-        const result = await postOperations('/api/multihog/images/reference/commit', [], 0,
+        const result = await postOperations(route, [], 0,
             request, mutationId);
         if (chatId === activeCampaignId && epoch === campaignLoadEpoch) {
             const previous = campaignValues[component] || {};

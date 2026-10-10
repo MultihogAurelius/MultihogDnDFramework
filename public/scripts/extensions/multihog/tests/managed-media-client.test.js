@@ -4,6 +4,7 @@ const services = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn() }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../memo-processor.js', () => ({ decodeHtml: value => value }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: services.read, commitCampaignValues: services.commit }));
+vi.mock('../../../multihog/visual-reference-clear.js', () => ({ clearCampaignVisualReferences: services.commit }));
 import { purgeAllPortraitData } from '../portrait-storage.js';
 
 describe('managed media and explicit reference cleanup', () => {
@@ -16,8 +17,7 @@ describe('managed media and explicit reference cleanup', () => {
     it('clears only the captured visual component and never deletes shared files', async () => {
         vi.stubGlobal('fetch', vi.fn());
         await purgeAllPortraitData();
-        expect(services.commit).toHaveBeenCalledWith({ customPortraits: {}, customLocationImages: {} },
-            { component: 'visual', chatId: 'original', expectedRevision: 4 });
+        expect(services.commit).toHaveBeenCalledWith();
         expect(fetch).not.toHaveBeenCalled();
     });
     it('does not mutate the caller settings when clear fails', async () => {

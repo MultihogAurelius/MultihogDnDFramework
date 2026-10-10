@@ -44,6 +44,11 @@ export function externalizeVisualImports(database, value) {
             }
         }
     }
+    for (const record of Object.values(value.unassignedVisualReferences || {})) {
+        if (record?.reference?.startsWith('data:image/')) {
+            record.reference = storeManagedMedia(database, decodeImageImport(record.reference)).reference;
+        }
+    }
     return value;
 }
 

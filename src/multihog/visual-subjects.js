@@ -9,9 +9,19 @@ const checksum = value => crypto.createHash('sha256').update(JSON.stringify(valu
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function visualCampaign(database, chatId) {
-    const rows = database.prepare(`SELECT component_name, revision, payload FROM multihog_components
+    const rows = database.prepare(`SELECT component_name, revision, payload, checksum FROM multihog_components
         WHERE scope_type = 'campaign' AND scope_id = ? AND component_name IN ('campaign-config', 'tracker')`).all(chatId);
-    const components = Object.fromEntries(rows.map(row => [row.component_name, { revision: Number(row.revision), value: JSON.parse(row.payload) }]));
+    const components = Object.fromEntries(rows.map(row => {
+        let value;
+        try {
+            if (crypto.createHash('sha256').update(row.payload).digest('hex') !== row.checksum) throw new Error('checksum');
+            value = JSON.parse(row.payload);
+            if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('shape');
+        } catch {
+            invalid('The committed visual source component failed verification.', 'COMPONENT_CORRUPT', 503);
+        }
+        return [row.component_name, { revision: Number(row.revision), value }];
+    }));
     const configuration = components['campaign-config'] || { revision: 0, value: {} };
     const tracker = components.tracker || { revision: 0, value: {} };
     return { components, configuration, tracker, scopeId: String(configuration.value.lorebookScopeId || chatId) };

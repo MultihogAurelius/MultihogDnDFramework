@@ -271,12 +271,11 @@ describe('generation HTTP restart and reconnect acceptance', () => {
     });
 
     test('NPC literal library HTTP reads return committed identity, not browser bodies or campaign chronology', async () => {
-        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
-            mutationId: 'http-npc-library', operations: [{ type: 'set', path: 'npcLibrary', value: [
-                { id: 'record', name: 'Sera', content: '[CORE]Committed captain[/CORE]\nOld campaign history', keys: ['Sera'] },
-            ] }] });
+        const library = multihog.commitNpcLibrary({ expectedRevision: 0, mutationId: 'http-npc-library', operations: [
+            { op: 'create', name: 'Sera', content: '[CORE]Committed captain[/CORE]\nOld campaign history', keys: ['Sera'] },
+        ] });
         const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
-            bookName: 'Literal NPCs', expectedGlobalRevision: 1, source: { type: 'library', id: 'record' } };
+            bookName: 'Literal NPCs', expectedGlobalRevision: 1, source: { type: 'library', id: library.records[0].id } };
         const result = await post('/npc/create/source', contract);
         expect(result).toEqual({ status: 200, body: { name: 'Sera', content: '[CORE]Committed captain[/CORE]', keywords: ['Sera'] } });
         expect((await post('/npc/create/source', { ...contract, expectedGlobalRevision: 0 })).status).toBe(409);

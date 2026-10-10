@@ -12,6 +12,7 @@ import {
     commitGlobalValues,
     commitCampaignValues,
     commitVisualReferenceValue,
+    commitNpcLibraryOperations,
     readStateComponent,
     getStateStoreStatus,
     saveMemoDocument,
@@ -91,6 +92,38 @@ describe('tracker-only memo persistence', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it('rejects obsolete whole-catalog saves before sending or staging them', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        getRuntimeSettings().npcLibrary = [{ id: 'browser-id', name: 'Forged' }];
+        await expect(saveGlobalFields('npcLibrary')).rejects.toThrow('immutable record intents');
+        expect(() => saveSettingsFieldsDebounced(['npcLibrary'], 600)).toThrow('immutable record intents');
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
+        expect(readStateComponent('global-config').value.npcLibrary).toEqual([]);
+    });
+
+    it('serializes detached library intents and rejects a stale queued editor before sending', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const originalPost = appStateClient.post.getMockImplementation();
+        appStateClient.post.mockImplementation(async (url, body) => {
+            if (url !== '/api/multihog/npc-library/commit') return originalPost(url, body);
+            requests.push({ url, body });
+            return new Response(JSON.stringify({ revision: 1, value: { npcLibrary: [{ id: 'server-id', name: 'Sera' }] },
+                affectedIds: ['server-id'], records: [{ id: 'server-id', name: 'Sera' }] }), { status: 200 });
+        });
+        const operations = [{ op: 'create', name: 'Sera', content: 'Captain', keys: ['Sera'] }];
+        const first = commitNpcLibraryOperations(operations, { expectedRevision: 0, mutationId: 'catalog-edit' });
+        const stale = commitNpcLibraryOperations(operations, { expectedRevision: 0 });
+        operations[0].name = 'Later local edit';
+        await first;
+        await expect(stale).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(readStateComponent('global-config').revision).toBe(1);
+        expect(getRuntimeSettings().npcLibrary).toEqual([{ id: 'server-id', name: 'Sera' }]);
+        expect(requests.filter(request => request.url.endsWith('/npc-library/commit'))).toEqual([{
+            url: '/api/multihog/npc-library/commit', body: expect.objectContaining({ expectedRevision: 0, mutationId: 'catalog-edit',
+                operations: [{ op: 'create', name: 'Sera', content: 'Captain', keys: ['Sera'] }] }),
+        }]);
+    });
 
     it('serializes subject-bound visual approvals and adopts only acknowledged visual state', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });

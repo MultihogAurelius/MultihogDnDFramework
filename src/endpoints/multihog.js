@@ -107,6 +107,11 @@ router.post('/control-room/commit', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/npc-library/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitNpcLibrary(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/global/commit', (request, response) => {
     try {
         response.json(repositoryFor(request).commitComponent({

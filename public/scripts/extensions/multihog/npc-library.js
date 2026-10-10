@@ -4,32 +4,23 @@
  * as base64 so a single `.mnpc.json` file is enough to share an NPC.
  */
 
-import { getSettings } from './state-manager.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
-import {
-    persistPortraitSrc,
-    deletePortraitFile,
-    countPortraitPathRefs,
-    isManagedPortraitPath,
-} from './portrait-storage.js';
+import { readStateComponent, commitNpcLibraryOperations } from './src/state/sqlite-state-store.js';
 import { getCardAppearanceSynopsis } from './src/ui/panel/card-synopsis.js';
 import {
-    NPC_LIBRARY_CHAT_ID,
-    createLibraryRecord,
     dataUrlFromPortraitPayload,
     findLibraryNpcById,
     findLibraryNpcByName,
-    getNpcLibrary,
     parseNpcPackages,
     serializeNpcPackage,
     slugifyNpcName,
-    uniqueLibraryNpcName,
-    upsertLibraryNpc,
-    removeLibraryNpcRecord,
-    resolveLibraryPortraitUpdate,
 } from './npc-library-lib.js';
 
 export * from './npc-library-lib.js';
+
+/** Detached presentation records; rendering cannot mutate the authoritative catalog. */
+export function readNpcLibrary() {
+    return structuredClone(readStateComponent('global-config', { fields: ['npcLibrary'] }).value.npcLibrary || []);
+}
 
 export function libraryNpcSynopsis(content) {
     return getCardAppearanceSynopsis(content) || '';
@@ -71,72 +62,26 @@ export async function fetchSrcAsDataUrl(src) {
     return dataUrl;
 }
 
-export async function persistLibraryPortrait(src, entityName) {
-    if (!src) return '';
-    const dataUrl = String(src).startsWith('data:image/')
-        ? src
-        : await fetchSrcAsDataUrl(src);
-    if (!dataUrl) return '';
-    return persistPortraitSrc(dataUrl, NPC_LIBRARY_CHAT_ID, entityName, true);
+/** Capture the authoritative catalog before any portrait read. */
+export async function saveNpcToLibrary({ name, content, keys, portraitSrc, notes } = {}, { overwriteId } = {}) {
+    const view = readStateComponent('global-config', { fields: ['npcLibrary'] });
+    const catalog = { npcLibrary: view.value.npcLibrary || [] };
+    const existing = overwriteId ? findLibraryNpcById(catalog, overwriteId) : findLibraryNpcByName(catalog, name);
+    if (overwriteId && !existing) throw new Error('The inspected library record no longer exists.');
+    const operation = { op: existing ? 'update' : 'create', ...(existing ? { id: existing.id } : {}),
+        name, content: content || '', keys: keys || [], ...(notes === undefined ? {} : { notes }) };
+    if (portraitSrc !== undefined) operation.portraitSrc = portraitSrc
+        ? String(portraitSrc).startsWith('/api/multihog/images/media/') || String(portraitSrc).startsWith('data:image/')
+            ? portraitSrc : await fetchSrcAsDataUrl(portraitSrc)
+        : '';
+    const result = await commitNpcLibraryOperations([operation], { expectedRevision: view.revision });
+    return result.records[0];
 }
 
-export async function deleteLibraryPortraitIfOrphan(settings, path) {
-    if (!path || !isManagedPortraitPath(path)) return;
-    if (countPortraitPathRefs(settings, path) > 0) return;
-    await deletePortraitFile(path);
-}
-
-/**
- * Save a campaign NPC (or imported package) into the global library.
- * Copies the portrait into library storage so campaign and library stay independent.
- * Omit `portraitSrc` to keep an existing library portrait; pass `''` to clear it.
- */
-export async function saveNpcToLibrary(settings, { name, content, keys, portraitSrc, notes } = {}, { overwriteId } = {}) {
-    const s = settings || getSettings();
-    getNpcLibrary(s);
-    const existing = overwriteId
-        ? findLibraryNpcById(s, overwriteId)
-        : findLibraryNpcByName(s, name);
-    const targetId = overwriteId || existing?.id;
-    const previousPath = existing?.portraitPath || '';
-
-    const portraitUpdate = resolveLibraryPortraitUpdate(previousPath, portraitSrc);
-    let portraitPath = previousPath;
-    if (portraitUpdate.kind === 'replace') {
-        try {
-            portraitPath = await persistLibraryPortrait(portraitSrc, name);
-        } catch (err) {
-            console.warn('[RPG Tracker] NPC library portrait copy failed:', err);
-            portraitPath = previousPath;
-        }
-    } else {
-        portraitPath = portraitUpdate.path;
-    }
-
-    const record = createLibraryRecord({
-        id: targetId,
-        name,
-        content,
-        keys,
-        portraitPath,
-        notes,
-        createdAt: existing?.createdAt,
-    });
-    const stored = upsertLibraryNpc(s, record, { overwriteId: targetId });
-
-    if (previousPath && previousPath !== stored.portraitPath) {
-        await deleteLibraryPortraitIfOrphan(s, previousPath);
-    }
-    await saveGlobalFields(['npcLibrary']);
-    return stored;
-}
-
-export async function deleteNpcFromLibrary(settings, id) {
-    const s = settings || getSettings();
-    const removed = removeLibraryNpcRecord(s, id);
-    if (!removed) return false;
-    if (removed.portraitPath) await deleteLibraryPortraitIfOrphan(s, removed.portraitPath);
-    await saveGlobalFields(['npcLibrary']);
+export async function deleteNpcFromLibrary(id) {
+    const view = readStateComponent('global-config', { fields: ['npcLibrary'] });
+    if (!findLibraryNpcById(view.value, id)) return false;
+    await commitNpcLibraryOperations([{ op: 'delete', id }], { expectedRevision: view.revision });
     return true;
 }
 
@@ -161,21 +106,12 @@ export async function exportNpcToFile(record) {
  * Import one or more packages into the library. Name collisions get a suffix.
  * @returns {Promise<object[]>} Stored records.
  */
-export async function importNpcPackages(settings, text) {
-    const s = settings || getSettings();
+export async function importNpcPackages(text) {
+    const view = readStateComponent('global-config', { fields: [] });
     const packages = parseNpcPackages(text);
-    const stored = [];
-    for (const pkg of packages) {
-        const name = uniqueLibraryNpcName(pkg.name, s);
-        const portraitSrc = dataUrlFromPortraitPayload(pkg.portrait);
-        const record = await saveNpcToLibrary(s, {
-            name,
-            content: pkg.content,
-            keys: pkg.keys,
-            portraitSrc,
-            notes: pkg.notes,
-        });
-        stored.push(record);
-    }
-    return stored;
+    const operations = packages.map(pkg => ({ op: 'create', uniqueName: true,
+        name: pkg.name, content: pkg.content, keys: pkg.keys || [], notes: pkg.notes || '',
+        portraitSrc: dataUrlFromPortraitPayload(pkg.portrait) }));
+    const result = await commitNpcLibraryOperations(operations, { expectedRevision: view.revision });
+    return result.records;
 }

@@ -7,25 +7,24 @@ import {
     findLibraryNpcByName,
     parseNpcPackages,
     portraitPayloadFromDataUrl,
-    removeLibraryNpcRecord,
     serializeNpcPackage,
     slugifyNpcName,
     stripCampaignRelationshipLines,
-    sanitizeNpcLibraryRecords,
     uniqueLibraryNpcName,
-    upsertLibraryNpc,
     buildAddLibraryNpcToPartyPrompt,
     buildApplyLibraryCardAsPcPrompt,
-    resolveLibraryPortraitUpdate,
 } from '../npc-library-lib.js';
 
 const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-function emptySettings() {
-    return { npcLibrary: [] };
-}
-
 describe('NPC library records', () => {
+    it('resolves names without mutating records and disambiguates case-insensitive collisions', () => {
+        const settings = { npcLibrary: [Object.freeze({ id: 'one', name: 'Sera' }), Object.freeze({ id: 'two', name: 'SERA (2)' })] };
+        expect(findLibraryNpcByName(settings, 'sera').id).toBe('one');
+        expect(uniqueLibraryNpcName('sera', settings)).toBe('sera (3)');
+        expect(uniqueLibraryNpcName('Sera', settings, 'one')).toBe('Sera');
+        expect(createLibraryRecord({ name: 'New', content: 'Mage' }).id).toMatch(/^[a-f0-9-]{36}$/);
+    });
     it('strips campaign relationship lines from CORE text', () => {
         const content = `[CORE]\nSpecies: Elf\nFriendship/Rapport: 12/150\nAffection/Interest: -4/150\nPersonality: Wry\n[/CORE]`;
         const stripped = stripCampaignRelationshipLines(content);
@@ -52,19 +51,6 @@ She sold them a coil of rope.`;
         expect(rec.content).not.toMatch(/coil of rope/);
     });
 
-    it('sanitizes existing library records that still carry lore', () => {
-        const s = emptySettings();
-        s.npcLibrary.push({
-            id: 'legacy',
-            name: 'Mira',
-            keys: ['Mira'],
-            content: '[CORE]\nSpecies: Scout.\n[/CORE]\n\n[Day 1] Joined the watch.',
-        });
-        expect(sanitizeNpcLibraryRecords(s)).toBe(true);
-        expect(s.npcLibrary[0].content).toContain('Species: Scout.');
-        expect(s.npcLibrary[0].content).not.toMatch(/Joined the watch/);
-        expect(sanitizeNpcLibraryRecords(s)).toBe(false);
-    });
 
     it('ensures the NPC name is present in keywords', () => {
         const rec = createLibraryRecord({ name: 'Lissa', keys: ['herbalist'], content: '[CORE]A healer.[/CORE]' });
@@ -72,32 +58,8 @@ She sold them a coil of rope.`;
         expect(rec.keys).toContain('herbalist');
     });
 
-    it('overwrites an existing library slot and suffixes colliding names', () => {
-        const s = emptySettings();
-        const first = upsertLibraryNpc(s, createLibraryRecord({ name: 'Lissa', content: 'one' }));
-        const second = upsertLibraryNpc(s, createLibraryRecord({ name: 'Lissa', content: 'two' }), { overwriteId: first.id });
-        expect(s.npcLibrary).toHaveLength(1);
-        expect(second.id).toBe(first.id);
-        expect(second.content).toBe('two');
-        expect(uniqueLibraryNpcName('Lissa', s)).toBe('Lissa (2)');
-    });
 
-    it('removes by id', () => {
-        const s = emptySettings();
-        const rec = upsertLibraryNpc(s, createLibraryRecord({ name: 'Odran', content: 'guard' }));
-        expect(removeLibraryNpcRecord(s, rec.id)?.name).toBe('Odran');
-        expect(s.npcLibrary).toHaveLength(0);
-        expect(findLibraryNpcByName(s, 'Odran')).toBeNull();
-    });
 
-    it('keeps an existing library portrait when portraitSrc is omitted on overwrite', () => {
-        expect(resolveLibraryPortraitUpdate('user/images/old.png', undefined))
-            .toEqual({ kind: 'set', path: 'user/images/old.png' });
-        expect(resolveLibraryPortraitUpdate('user/images/old.png', ''))
-            .toEqual({ kind: 'set', path: '' });
-        expect(resolveLibraryPortraitUpdate('user/images/old.png', 'data:image/png;base64,abc'))
-            .toEqual({ kind: 'replace' });
-    });
 });
 
 describe('NPC package export/import', () => {

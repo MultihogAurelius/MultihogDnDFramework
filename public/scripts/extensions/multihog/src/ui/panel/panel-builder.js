@@ -34,7 +34,8 @@ import { groupLorebookManifest } from './lorebook-display-groups.js';
 import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced } from '../../state/sqlite-state-store.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
-import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName, getNpcLibrary, sanitizeNpcLibraryRecords } from '../../../npc-library-lib.js';
+import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
+import { readNpcLibrary } from '../../../npc-library.js';
 
 const MAPS_GUIDE_HTML = `
     <div style="padding:24px;max-width:760px;max-height:calc(85vh - 48px);box-sizing:border-box;overflow-y:auto;text-align:left;font-family:var(--rt-font,system-ui,sans-serif);color:var(--SmartThemeBodyColor,inherit);line-height:1.55;">
@@ -1376,7 +1377,7 @@ export function createPanel(dependencies) {
             if (existing && !confirm(`"${name}" is already in the Library. Overwrite it?`)) return;
             try {
                 const campaignPortrait = resolvePortraitSrcForPlayerCharacter(s, name) || lookupCustomPortraitSrc(s, name) || '';
-                await saveNpcToLibrary(s, {
+                await saveNpcToLibrary({
                     name,
                     content: extractLibraryIdentityContent(item.content || ''),
                     keys: item.keys || [name],
@@ -1603,7 +1604,7 @@ export function createPanel(dependencies) {
                     await showPortraitSettingsMenu(record.name, refreshLibraryPortrait, record.content || '', {
                         currentSrc: libraryPortraitDisplaySrc(record.portraitPath),
                         applyPortrait: async (src) => {
-                            const stored = await saveNpcToLibrary(getSettings(), {
+                            const stored = await saveNpcToLibrary({
                                 name: record.name,
                                 content: record.content,
                                 keys: record.keys,
@@ -1631,7 +1632,7 @@ export function createPanel(dependencies) {
                 saveBtn.disabled = true;
                 saveBtn.textContent = '…';
                 try {
-                    const stored = await saveNpcToLibrary(getSettings(), {
+                    const stored = await saveNpcToLibrary({
                         name: record.name,
                         content: textarea.value,
                         keys: record.keys,
@@ -3929,7 +3930,7 @@ export function createPanel(dependencies) {
             // Tab bar
             const tabBar = document.createElement('div');
             tabBar.className = 'rt-npc-creator-tabs';
-            const libraryCount = getNpcLibrary(getSettings()).length;
+            const libraryCount = readNpcLibrary().length;
             const defaultTab = libraryCount > 0 ? 'library' : 'card';
             const tabDefs = [
                 { id: 'library', label: '📚 Library' },
@@ -4402,9 +4403,7 @@ export function createPanel(dependencies) {
 
                 const renderLibraryList = () => {
                     listContainer.innerHTML = '';
-                    const s = getSettings();
-                    if (sanitizeNpcLibraryRecords(s)) persistOwnedFields(['npcLibrary'], 'NPC library');
-                    const records = getNpcLibrary(s)
+                    const records = readNpcLibrary()
                         .slice()
                         .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
                     const filtered = libraryFilter
@@ -4588,7 +4587,7 @@ export function createPanel(dependencies) {
                             e.stopPropagation();
                             if (!confirm(`Remove "${rec.name}" from the Library? This does not delete them from the current story.`)) return;
                             try {
-                                await deleteNpcFromLibrary(getSettings(), rec.id);
+                                await deleteNpcFromLibrary(rec.id);
                                 toastr['info'](`Removed "${rec.name}" from the library.`, 'NPC Library');
                                 renderLibraryList();
                             } catch (err) {
@@ -4650,7 +4649,7 @@ export function createPanel(dependencies) {
                     for (const file of files) {
                         try {
                             const text = await file.text();
-                            const stored = await importNpcPackages(getSettings(), text);
+                            const stored = await importNpcPackages(text);
                             imported += stored.length;
                         } catch (err) {
                             toastr['error'](`${file.name}: ${String(err.message || err).substring(0, 120)}`, 'NPC Library');

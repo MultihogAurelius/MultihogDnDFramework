@@ -75,17 +75,88 @@ describe('SQLite managed image imports', () => {
             operations: [{ type: 'set', path: 'customPortraits', value: {} }] });
         expect(count()).toBe(1);
     });
-    test('corruption recovery replays acknowledged media and its reference together', async () => {
+    function library(operations, expectedRevision = 0, mutationId = 'library') {
+        return repo.commitNpcLibrary({ operations, expectedRevision, mutationId });
+    }
+    const npc = { op: 'create', name: 'Sera', content: '[CORE]A captain.[/CORE]', keys: ['Captain'], portraitSrc: dataUrl };
+    test('retired whole-catalog and nested writes are rejected before any mutation', () => {
+        for (const path of ['npcLibrary', 'npcLibrary.0.name']) {
+            expect(() => repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+                expectedRevision: 0, mutationId: `old-${path}`, operations: [{ type: 'set', path, value: [] }] }))
+                .toThrow(expect.objectContaining({ code: 'NPC_LIBRARY_INTENT_REQUIRED', status: 410 }));
+        }
+        expect(repo.getComponent('global', 'current', 'global-config').revision).toBe(0);
+        expect(count()).toBe(0);
+    });
+    test('library record identity and portrait bytes commit and retry together', () => {
+        const result = library([npc]);
+        expect(result.records[0].id).toMatch(/^[a-f0-9-]{36}$/);
+        expect(result.records[0].portraitPath).toMatch(/^\/api\/multihog\/images\/media\/[a-f0-9]{64}$/);
+        expect(library([npc])).toEqual(result);
+        expect(count()).toBe(1);
+        expect(result.value.npcLibrary).toHaveLength(1);
+    });
+    test('a bad package rolls back every imported record and image', () => {
+        expect(() => library([npc, { ...npc, name: 'Other', portraitSrc: 'data:image/png;base64,invalid' }])).toThrow();
+        expect(count()).toBe(0);
+        expect(repo.getComponent('global', 'current', 'global-config').revision).toBe(0);
+    });
+    test('stale catalog revisions and ambiguous names cannot overwrite a record', () => {
+        const result = library([npc]);
+        expect(() => library([{ ...npc, name: 'Other' }], 0, 'stale')).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => library([npc], 1, 'duplicate')).toThrow(expect.objectContaining({ code: 'NPC_LIBRARY_NAME_CONFLICT' }));
+        expect(() => library([{ ...npc, id: result.records[0].id }], 1, 'forged-id')).toThrow();
+        expect(repo.getComponent('global', 'current', 'global-config').value.npcLibrary).toHaveLength(1);
+    });
+    test('batch imports suffix name collisions on the server without accepting embedded IDs', () => {
+        const result = library([{ ...npc, uniqueName: true }, { ...npc, uniqueName: true }]);
+        expect(result.records.map(record => record.name)).toEqual(['Sera', 'Sera (2)']);
+        expect(new Set(result.affectedIds).size).toBe(2);
+        expect(count()).toBe(1);
+    });
+    test('updates and deletes target immutable record IDs and retain shared media', () => {
+        const first = library([{ ...npc, notes: 'Retain notes' }]).records[0];
+        const updated = library([{ op: 'update', id: first.id, name: 'Serena', content: 'Updated captain.', keys: ['Serena'] }], 1, 'update');
+        expect(updated.records[0]).toMatchObject({ id: first.id, name: 'Serena', notes: 'Retain notes', portraitPath: first.portraitPath });
+        const cleared = library([{ op: 'update', id: first.id, name: 'Serena', content: 'Updated captain.', keys: [], portraitSrc: '' }], 2, 'clear-image');
+        expect(cleared.records[0].portraitPath).toBe('');
+        expect(library([{ op: 'delete', id: first.id }], 3, 'delete').value.npcLibrary).toEqual([]);
+        expect(count()).toBe(1);
+        expect(() => library([{ op: 'delete', id: first.id }], 4, 'delete-again')).toThrow(expect.objectContaining({ code: 'NPC_LIBRARY_NOT_FOUND' }));
+    });
+    test('missing or corrupt reused media cannot be acknowledged as a valid library portrait', () => {
+        expect(() => library([{ ...npc, portraitSrc: `/api/multihog/images/media/${'a'.repeat(64)}` }]))
+            .toThrow(expect.objectContaining({ code: 'IMAGE_NOT_FOUND' }));
+        const imported = repo.images.importMedia({ dataUrl, mutationId: 'media' });
+        repo.database.prepare('UPDATE multihog_image_media SET content = ? WHERE checksum = ?').run(Buffer.from([9]), imported.checksum);
+        expect(() => library([{ ...npc, portraitSrc: imported.reference }]))
+            .toThrow(expect.objectContaining({ code: 'IMAGE_CORRUPT' }));
+        expect(repo.getComponent('global', 'current', 'global-config').revision).toBe(0);
+    });
+    test('library failures roll back and a lost acknowledgement retries one committed record', () => {
+        repo.testHooks.beforeCommit = () => { throw new Error('injected'); };
+        expect(() => library([npc])).toThrow('injected');
+        expect(count()).toBe(0);
+        delete repo.testHooks.beforeCommit;
+        repo.testHooks.afterCommit = () => { throw new Error('lost acknowledgement'); };
+        expect(() => library([npc])).toThrow('lost acknowledgement');
+        delete repo.testHooks.afterCommit;
+        expect(library([npc]).value.npcLibrary).toHaveLength(1);
+        expect(count()).toBe(1);
+    });
+    test.each(['visual', 'library'])('corruption recovery replays acknowledged %s media and its reference together', async kind => {
         await maintainRecoveryBases(chats);
-        const result = attach();
+        const result = kind === 'visual' ? attach() : library([npc]);
         repo.close(); chats.close(); app.close(); repo = null; chats = null; app = null;
         fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'deliberately damaged');
         recoverUserStateDatabase(directories);
         app = new AppStateRepository(root);
         chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
         repo = new MultihogRepository(root);
-        expect(repo.getComponent('campaign', chat.chatId, 'visual').value).toEqual(result.value);
+        const component = kind === 'visual' ? repo.getComponent('campaign', chat.chatId, 'visual') : repo.getComponent('global', 'current', 'global-config');
+        expect(component.value).toEqual(result.value);
         expect(count()).toBe(1);
-        expect([...repo.images.media(result.value.customPortraits.Sera.split('/').pop()).content]).toEqual([1, 2, 3]);
+        const reference = kind === 'visual' ? result.value.customPortraits.Sera : result.records[0].portraitPath;
+        expect([...repo.images.media(reference.split('/').pop()).content]).toEqual([1, 2, 3]);
     });
 });

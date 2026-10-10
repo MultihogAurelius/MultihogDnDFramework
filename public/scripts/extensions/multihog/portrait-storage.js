@@ -1,11 +1,10 @@
-import { getRequestHeaders } from '../../../script.js';
 import { decodeHtml } from './memo-processor.js';
 import { readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 
 /** Subfolder under `user/images/` for all Multihog portrait files. */
 export const PORTRAIT_STORAGE_FOLDER = 'multihogframework_portraits';
 
-/** @deprecated Pre-5.1.10 folder name — still recognized for purge/delete. */
+/** Read-only recognition of old references; these files are never deleted by rendering or saves. */
 const LEGACY_PORTRAIT_STORAGE_FOLDERS = ['rpg_tracker_portraits'];
 
 function normalizeEntityName(name) {
@@ -57,83 +56,6 @@ export function sanitizeStorageSegment(value, fallback = 'unknown') {
     return cleaned || fallback;
 }
 
-/**
- * @param {string} dataUrl
- * @param {string|null|undefined} chatId
- * @param {string} entityName
- * @param {Map<string, string>} [dedupeCache]
- * @param {boolean} [unique] When true, append a timestamp so replacements get a new URL (avoids browser cache).
- * @returns {Promise<string>}
- */
-export async function uploadPortraitDataUrl(dataUrl, chatId, entityName, dedupeCache, unique = false) {
-    if (!unique && dedupeCache?.has(dataUrl)) {
-        return dedupeCache.get(dataUrl);
-    }
-    const response = await fetch('/api/multihog/media/store', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ dataUrl, mutationId: crypto.randomUUID() }),
-    });
-
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Failed to upload portrait');
-    }
-
-    const { reference } = await response.json();
-    if (!reference) throw new Error('Image import was not acknowledged.');
-    if (!unique) dedupeCache?.set(dataUrl, reference);
-    return reference;
-}
-
-/**
- * Persist a library source: inline images become checksummed database media.
- * @param {string} src
- * @param {string|null|undefined} chatId
- * @param {string} entityName
- * @returns {Promise<string>}
- */
-export async function persistPortraitSrc(src, chatId, entityName, unique = true) {
-    if (!src) return '';
-    if (isPortraitDataUrl(src)) {
-        return uploadPortraitDataUrl(src, chatId, entityName, undefined, unique);
-    }
-    return src;
-}
-
-/** @param {string} path */
-export async function deletePortraitFile(path) {
-    if (!isManagedPortraitPath(path)) return;
-    try {
-        const response = await fetch('/api/images/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ path }),
-        });
-        if (!response.ok) {
-            console.warn('[RPG Tracker] Failed to delete portrait file:', path);
-        }
-    } catch (err) {
-        console.warn('[RPG Tracker] Portrait delete error:', path, err);
-    }
-}
-
-/** @param {object} settings @param {string} targetPath */
-export function countPortraitPathRefs(settings, targetPath) {
-    let count = 0;
-    const scan = (map) => {
-        if (!map || typeof map !== 'object') return;
-        for (const src of Object.values(map)) {
-            if (src === targetPath) count++;
-        }
-    };
-    scan(settings.customPortraits);
-    scan(settings.customLocationImages);
-    for (const rec of settings.npcLibrary || []) {
-        if (rec?.portraitPath === targetPath) count++;
-    }
-    return count;
-}
 
 /** @param {object} settings */
 export function collectAllPortraitRefs(settings) {

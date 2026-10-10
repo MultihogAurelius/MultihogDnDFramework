@@ -1,19 +1,15 @@
 /**
  * Pure NPC Library helpers — records, name uniqueness, and .mnpc.json packages.
- * Portrait file I/O lives in npc-library.js so this stays unit-testable.
+ * Catalog mutations and managed portrait storage belong to the server repository.
  */
 
 export const NPC_LIBRARY_FORMAT = 'multihog-npc';
 export const NPC_LIBRARY_PACK_FORMAT = 'multihog-npc-pack';
 export const NPC_LIBRARY_VERSION = 1;
-/** Portrait files for library entries use this chat-id segment (not a real chat). */
-export const NPC_LIBRARY_CHAT_ID = '_npc_library';
 
 /** @param {object} [settings] */
 export function getNpcLibrary(settings) {
-    if (!settings || typeof settings !== 'object') return [];
-    if (!Array.isArray(settings.npcLibrary)) settings.npcLibrary = [];
-    return settings.npcLibrary;
+    return Array.isArray(settings?.npcLibrary) ? settings.npcLibrary : [];
 }
 
 export function slugifyNpcName(name) {
@@ -28,12 +24,12 @@ export function uniqueLibraryNpcName(base, settings, excludeId = null) {
     const taken = new Set(
         getNpcLibrary(settings)
             .filter(n => n && n.id !== excludeId)
-            .map(n => String(n.name || '')),
+            .map(n => String(n.name || '').trim().toLowerCase()),
     );
-    if (!taken.has(trimmed)) return trimmed;
+    if (!taken.has(trimmed.toLowerCase())) return trimmed;
     let counter = 2;
     let candidate = `${trimmed} (${counter})`;
-    while (taken.has(candidate)) {
+    while (taken.has(candidate.toLowerCase())) {
         counter++;
         candidate = `${trimmed} (${counter})`;
     }
@@ -60,20 +56,6 @@ export function extractLibraryIdentityContent(content) {
     return stripCampaignRelationshipLines(text);
 }
 
-/** Rewrite stored library records in place. Returns true if any content changed. */
-export function sanitizeNpcLibraryRecords(settings) {
-    const library = getNpcLibrary(settings);
-    let changed = false;
-    for (const rec of library) {
-        if (!rec || typeof rec !== 'object') continue;
-        const cleaned = extractLibraryIdentityContent(rec.content);
-        if (cleaned !== String(rec.content || '')) {
-            rec.content = cleaned;
-            changed = true;
-        }
-    }
-    return changed;
-}
 
 export function findLibraryNpcById(settings, id) {
     if (!id) return null;
@@ -87,7 +69,7 @@ export function findLibraryNpcByName(settings, name) {
 }
 
 function newLibraryId() {
-    return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    return crypto.randomUUID();
 }
 
 function normalizeKeys(keys, name) {
@@ -119,49 +101,8 @@ export function createLibraryRecord(input) {
     };
 }
 
-/**
- * Insert or replace a library record. Does not persist settings or portraits.
- * @returns {object} The stored record.
- */
-export function upsertLibraryNpc(settings, record, { overwriteId } = {}) {
-    const library = getNpcLibrary(settings);
-    const targetId = overwriteId || record.id;
-    const idx = library.findIndex(n => n && n.id === targetId);
-    const stored = {
-        ...record,
-        id: targetId || record.id || newLibraryId(),
-        updatedAt: Date.now(),
-        createdAt: idx >= 0 ? (library[idx].createdAt || Date.now()) : (record.createdAt || Date.now()),
-    };
-    if (idx >= 0) library[idx] = stored;
-    else library.push(stored);
-    return stored;
-}
 
-/** Remove by id and return the removed record (caller may delete its portrait file). */
-export function removeLibraryNpcRecord(settings, id) {
-    const library = getNpcLibrary(settings);
-    const idx = library.findIndex(n => n && n.id === id);
-    if (idx < 0) return null;
-    const [removed] = library.splice(idx, 1);
-    return removed || null;
-}
 
-/**
- * Portrait update policy for library saves.
- * - truthy `portraitSrc` → replace (caller persists a new file)
- * - `''` → explicit clear
- * - `undefined` / omitted → keep the existing library portrait
- *
- * @param {string} previousPath
- * @param {string|undefined} portraitSrc
- * @returns {{ kind: 'replace' } | { kind: 'set', path: string }}
- */
-export function resolveLibraryPortraitUpdate(previousPath, portraitSrc) {
-    if (portraitSrc) return { kind: 'replace' };
-    if (portraitSrc === '') return { kind: 'set', path: '' };
-    return { kind: 'set', path: String(previousPath || '') };
-}
 
 export function portraitPayloadFromDataUrl(dataUrl) {
     const match = String(dataUrl || '').match(/^data:(image\/[\w+.-]+);base64,(.+)$/s);

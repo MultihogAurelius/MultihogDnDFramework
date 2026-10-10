@@ -26,7 +26,8 @@ import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
-import { externalizeVisualImports } from './managed-media.js';
+import { externalizeVisualImports, externalizeLibraryImports } from './managed-media.js';
+import { prepareNpcLibraryOperations } from './npc-library.js';
 import { readVisualSubject } from './visual-subjects.js';
 import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
@@ -780,6 +781,9 @@ export class MultihogRepository {
             }
         }
         if (component === MULTIHOG_COMPONENTS.VISUAL) externalizeVisualImports(this.database, value);
+        if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && operations.some(operation => pathParts(operation.path)[0] === 'npcLibrary')) {
+            externalizeLibraryImports(this.database, value);
+        }
         const payload = serialize(value);
         const bytes = Buffer.byteLength(payload);
         if (bytes > MAX_COMPONENT_BYTES) {
@@ -825,6 +829,23 @@ export class MultihogRepository {
         return response;
     }
 
+    commitNpcLibrary({ expectedRevision, mutationId, operations }) {
+        if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200
+            || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+            throw new MultihogStateError('A global revision and mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'npc-library.commit', expectedRevision, operations }, apply: () => {
+            const current = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            if (current.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, current.revision);
+            const prepared = prepareNpcLibraryOperations(current.value, operations);
+            const result = this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID,
+                component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision, mutationId,
+                operations: [{ type: 'set', path: 'npcLibrary', value: prepared.value.npcLibrary }] }, Date.now());
+            return { ...result, affectedIds: prepared.affectedIds,
+                records: prepared.affectedIds.map(id => result.value.npcLibrary.find(record => record.id === id) || null) };
+        } });
+    }
+
     /** Manual approvals resolve the persisted subject, not browser-supplied names or maps. */
     commitVisualReference({ chatId, expectedChatRevision, expectedVisualRevision, target, reference, mutationId }) {
         if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200
@@ -864,6 +885,10 @@ export class MultihogRepository {
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
+        if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
+            && operations.some(operation => pathParts(operation.path)[0] === 'npcLibrary')) {
+            throw new MultihogStateError('NPC library writes require immutable record intents.', 'NPC_LIBRARY_INTENT_REQUIRED', 410);
+        }
         if (variantId && scope !== CAMPAIGN_SCOPE) {
             throw new MultihogStateError('A message variant can own only campaign state.',
                 'VARIANT_TARGET_CONFLICT', 409, { variantId, scope });

@@ -102,7 +102,6 @@ describe('panel builder', () => {
             "persistOwnedFieldsDebounced(['routerLookback'], 'Lorebook Agent lookback')",
             "persistOwnedFieldsDebounced(['routerRunEvery'], 'Lorebook Agent run interval')",
             "persistOwnedFieldsDebounced(['mapUpdaterRunEvery'], 'Map updater interval')",
-            "persistOwnedFields(['npcLibrary'], 'NPC library')",
             "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
             "'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView'",
             'await restoreTrackerHistory(runtimeState.historyViewIndex)',
@@ -112,6 +111,9 @@ describe('panel builder', () => {
         }
 
         expect(source.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
+        expect(source).toContain('readNpcLibrary()');
+        expect(source).not.toContain("persistOwnedFields(['npcLibrary'], 'NPC library')");
+        expect(source).not.toContain('sanitizeNpcLibraryRecords');
         expect(source).toContain('s.paused = !s.paused;');
         expect(source).toContain('applyNpcPortraitSetting(updS, newNpcPortraits);');
         expect(source).toContain('applyLocationImageSetting(updS, newLocImages);');

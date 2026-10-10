@@ -99,6 +99,15 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
         expect((await post('/images/reference/commit', approval)).body).toEqual(acknowledged.body);
         expect((await post('/images/reference/commit', { ...approval, mutationId: 'stale-approval' })).status).toBe(409);
         expect((await post(`/images/jobs/${job.id}/retry`, { expectedRevision: job.revision, mutationId: 'stale' })).status).toBe(409);
+        const libraryRequest = { expectedRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            mutationId: 'library-http', operations: [{ op: 'create', name: 'Sera', content: '[CORE]Captain[/CORE]', keys: ['Sera'],
+                portraitSrc: imported.body.reference }] };
+        expect((await post('/npc-library/commit', { ...libraryRequest, mutationId: null })).status).toBe(428);
+        const library = await post('/npc-library/commit', libraryRequest);
+        expect(library.status).toBe(200);
+        expect(library.body.records[0]).toMatchObject({ name: 'Sera', portraitPath: imported.body.reference });
+        expect((await post('/npc-library/commit', libraryRequest)).body).toEqual(library.body);
+        expect((await post('/npc-library/commit', { ...libraryRequest, mutationId: 'stale-library' })).status).toBe(409);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         release?.(); closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

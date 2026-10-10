@@ -152,11 +152,10 @@ describe('server-owned utility generation', () => {
     });
 
     test('NPC library adaptation resolves one authoritative record and cannot accept forged browser source content', () => {
-        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
-            mutationId: 'npc-library-fixture', operations: [{ type: 'set', path: 'npcLibrary', value: [
-                { id: 'library-source', name: 'Tarin', content: '[CORE]AUTHORITATIVE_LIBRARY_BODY[/CORE]\nOld campaign chronology', keys: ['Tarin'] },
-            ] }] });
-        const source = { type: 'library', id: 'library-source' };
+        const library = multihog.commitNpcLibrary({ expectedRevision: 0, mutationId: 'npc-library-fixture', operations: [
+            { op: 'create', name: 'Tarin', content: '[CORE]AUTHORITATIVE_LIBRARY_BODY[/CORE]\nOld campaign chronology', keys: ['Tarin'] },
+        ] });
+        const source = { type: 'library', id: library.records[0].id };
         const input = npcGenerationRequest('adapt', { expectedGlobalRevision: 1, intent: { kind: 'npc-adapt', source } });
         const queued = multihog.queueUtilityRun(input);
         const frozen = multihog.getUtilityRun(queued.runId);
@@ -198,12 +197,11 @@ describe('server-owned utility generation', () => {
     });
 
     test.each(['minimal-review', 'adapt'])('NPC %s executes after restart with strict output and a structured-output fallback', async mode => {
-        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
-            mutationId: 'npc-fallback-library', operations: [{ type: 'set', path: 'npcLibrary', value: [
-                { id: 'record', name: 'Tarin', content: '[CORE]Honest merchant, custom source prose.[/CORE]', keys: ['Tarin'] },
-            ] }] });
+        const library = multihog.commitNpcLibrary({ expectedRevision: 0, mutationId: 'npc-fallback-library', operations: [
+            { op: 'create', name: 'Tarin', content: '[CORE]Honest merchant, custom source prose.[/CORE]', keys: ['Tarin'] },
+        ] });
         const queued = multihog.queueUtilityRun(npcGenerationRequest(mode, { expectedGlobalRevision: 1,
-            intent: { kind: `npc-${mode}`, source: { type: 'library', id: 'record' } } }));
+            intent: { kind: `npc-${mode}`, source: { type: 'library', id: library.records[0].id } } }));
         const frozen = multihog.getUtilityRun(queued.runId);
         const npc = mode === 'minimal-review' ? { name: 'Tarin', content: '[CORE]Honest merchant, custom source prose.[/CORE]', keywords: ['Tarin'] } : npcOutput(frozen);
         multihog.close(); multihog = new MultihogRepository(directories.root);

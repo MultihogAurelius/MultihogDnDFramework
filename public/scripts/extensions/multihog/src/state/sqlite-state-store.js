@@ -276,6 +276,7 @@ async function postOperations(url, operations, expectedRevision, extra = {}, mut
 }
 
 function enqueueGlobalFieldOperations(snapshot, expectedRevision) {
+    if (Object.hasOwn(snapshot, 'npcLibrary')) throw new TypeError('NPC library writes require immutable record intents.');
     globalQueue = globalQueue.catch(() => {}).then(async () => {
         if (expectedRevision !== undefined && expectedRevision !== globalRevision) {
             throw Object.assign(new Error('Global configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });
@@ -522,6 +523,7 @@ export function saveSettingsFieldsDebounced(keys, delay = 600) {
         .filter(Boolean));
     const defaults = buildDefaultSettings();
     for (const key of requested) {
+        if (key === 'npcLibrary') throw new TypeError('NPC library writes require immutable record intents.');
         if (['cyoaConfig', 'cyoaVisualConfig', 'gameCartridges', 'mapTheme', 'savedMapThemePresets'].includes(key)) {
             throw new TypeError(`${key} requires its dedicated immediate save path.`);
         }
@@ -746,6 +748,23 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
         if (JSON.stringify(runtimeSettings[key]) === JSON.stringify(before[key])) runtimeSettings[key] = clone(acknowledged.value[key]);
     }
     return acknowledged;
+}
+
+/** Library edits are record intents, never a browser replacement of the catalog. */
+export function commitNpcLibraryOperations(operations, { expectedRevision, mutationId = crypto.randomUUID() } = {}) {
+    const captured = clone(operations);
+    const queued = globalQueue.catch(() => {}).then(async () => {
+        if (expectedRevision !== globalRevision) throw Object.assign(new Error('The inspected NPC library changed. Reload its editor.'), { code: 'REVISION_CONFLICT' });
+        const result = await postOperations('/api/multihog/npc-library/commit', captured, expectedRevision, {}, mutationId);
+        const previous = globalValue.npcLibrary || [];
+        globalValue = clone(result.value);
+        globalRevision = result.revision;
+        if (JSON.stringify(runtimeSettings.npcLibrary || []) === JSON.stringify(previous)) runtimeSettings.npcLibrary = clone(result.value.npcLibrary);
+        notifyManagedMainChanged();
+        return result;
+    });
+    globalQueue = queued;
+    return queued;
 }
 
 /** Subject-bound approval shares the existing serialized visual component writer. */

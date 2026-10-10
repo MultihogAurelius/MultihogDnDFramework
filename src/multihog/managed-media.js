@@ -46,3 +46,23 @@ export function externalizeVisualImports(database, value) {
     }
     return value;
 }
+
+/** Library record references and their image bytes share the configuration commit. */
+export function externalizeLibraryImports(database, value) {
+    for (const record of value.npcLibrary || []) {
+        if (typeof record.portraitPath === 'string' && record.portraitPath.startsWith('data:image/')) {
+            record.portraitPath = storeManagedMedia(database, decodeImageImport(record.portraitPath)).reference;
+        } else if (record.portraitPath?.startsWith('/api/multihog/images/media/')) {
+            const checksum = record.portraitPath.slice('/api/multihog/images/media/'.length);
+            const media = /^[a-f0-9]{64}$/.test(checksum)
+                ? database.prepare('SELECT content FROM multihog_image_media WHERE checksum = ?').get(checksum) : null;
+            if (!media) {
+                throw new MultihogStateError('The library portrait media is unavailable.', 'IMAGE_NOT_FOUND', 404);
+            }
+            if (crypto.createHash('sha256').update(media.content).digest('hex') !== checksum) {
+                throw new MultihogStateError('Managed image checksum verification failed.', 'IMAGE_CORRUPT', 503);
+            }
+        }
+    }
+    return value;
+}

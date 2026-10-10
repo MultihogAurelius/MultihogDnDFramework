@@ -23,7 +23,8 @@ describe('NPC Manager portrait generation', () => {
         expect(source).toContain("{ id: 'library', label: '📚 Library' }");
         expect(source).toContain('saveCampaignNpcToLibrary');
         expect(source).toContain('extractLibraryIdentityContent');
-        expect(source).toContain('sanitizeNpcLibraryRecords');
+        expect(source).not.toContain('sanitizeNpcLibraryRecords');
+        expect(source).toContain('readNpcLibrary()');
         expect(source).toContain('rt-npc-manager-btn');
         expect(source).toContain('NPC/PC Manager');
         expect(source).not.toContain('rt-npc-add-btn');

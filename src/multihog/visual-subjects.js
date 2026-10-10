@@ -72,8 +72,8 @@ function inspectSource(database, chatId, sourceKind, sourceKey) {
     invalid('Unsupported visual source.');
 }
 
-/** Names/aliases are lookup inputs only. Every subsequent request targets the persisted UUID. */
-export function registerVisualSubject(database, chatId, selector) {
+/** Read-only preflight. A later writer must resolve again inside its owning transaction. */
+export function inspectVisualSelector(database, chatId, selector) {
     if (!selector || typeof selector !== 'object' || Array.isArray(selector)
         || !['character', 'npc', 'location', 'player'].includes(selector.kind)
         || Object.keys(selector).some(key => !['kind', 'entryId', 'label'].includes(key))
@@ -109,6 +109,12 @@ export function registerVisualSubject(database, chatId, selector) {
         sourceKind = 'memo'; sourceKey = normalized(matches[0].label);
     } else invalid('No committed visual subject matches this selector.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
     const source = inspectSource(database, chatId, sourceKind, sourceKey);
+    return { sourceKind, sourceKey, source };
+}
+
+/** Names/aliases are lookup inputs only. Every subsequent request targets the persisted UUID. */
+export function registerVisualSubject(database, chatId, selector) {
+    const { sourceKind, sourceKey, source } = inspectVisualSelector(database, chatId, selector);
     let row = database.prepare('SELECT id FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = ? AND source_key = ?').get(chatId, sourceKind, sourceKey);
     if (!row) {
         row = { id: crypto.randomUUID() };

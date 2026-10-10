@@ -6,7 +6,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
-import { readVisualSubject } from '../src/multihog/visual-subjects.js';
+import { inspectVisualSelector, readVisualSubject } from '../src/multihog/visual-subjects.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
@@ -39,6 +39,20 @@ describe('immutable campaign visual subjects', () => {
             target: { subjectId: subject.id, subjectChecksum: subject.checksum }, prompt: 'A captain portrait', mutationId: 'image-start' });
     }
     function finish(job) { return multihog.images.complete({ jobId: job.id, leaseToken: job.leaseToken, image }); }
+
+    test('source preflight resolves aliases without allocating IDs or writing recovery state', () => {
+        const id = seedNpc();
+        const changes = multihog.database.prepare('SELECT total_changes() n').get().n;
+        expect(inspectVisualSelector(multihog.database, chat.chatId, { kind: 'npc', label: 'Captain Venn' }))
+            .toMatchObject({ sourceKind: 'lore', sourceKey: id, source: { label: 'Sera', entryId: id } });
+        expect(() => inspectVisualSelector(multihog.database, chat.chatId, { kind: 'npc', label: 'Missing' }))
+            .toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_UNAVAILABLE' }));
+        expect(multihog.database.prepare('SELECT total_changes() n').get().n).toBe(changes);
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_visual_subjects').get().n).toBe(0);
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'rename-after-preflight', operations: [{ op: 'patch', id, label: 'Serena' }] });
+        // Registration re-inspects under its own transaction; preflight is not a stale write token.
+        expect(resolve({ kind: 'npc', entryId: id }).subject.label).toBe('Serena');
+    });
 
     test('player UUID is stable across requests and independent of display names and chat titles', () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'pc',

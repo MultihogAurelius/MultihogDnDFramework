@@ -1,4 +1,4 @@
-import { getSettings, getActiveChatId } from './state-manager.js';
+import { readVisualState, readVisualChatId as getActiveChatId } from '../../multihog/visual-state.js';
 import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
 import { refreshDatabaseCampaign, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
@@ -26,7 +26,7 @@ import { SECRET_KEYS, secret_state, writeSecret } from '../../secrets.js';
  */
 export function imageGenToast(level, message, title = 'RPG Tracker', options) {
     const lvl = String(level || 'info').toLowerCase();
-    if (getSettings().hideImageGenToasts && (lvl === 'info' || lvl === 'success')) return;
+    if (readVisualState().hideImageGenToasts && (lvl === 'info' || lvl === 'success')) return;
     const fn = toastr[lvl] || toastr['info'];
     if (options) fn(message, title, options);
     else fn(message, title);
@@ -143,7 +143,7 @@ export async function generateNpcPortraitPrompt(entityName, context) {
  */
 export async function showPortraitPromptPopup(prompt, entityName, localApply, refresh, context = captureImageContext()) {
     const ctx = SillyTavern.getContext();
-    const s = getSettings();
+    const s = readVisualState();
     if (!ctx.callGenericPopup) return;
     const preferences = createVisualPreferencesEditor(['portraitSkipPromptDialog']);
 
@@ -235,7 +235,7 @@ export function captureImageContext() {
     return Object.freeze({ chatId, expectedChatRevision: chatId ? identity.revision : null,
         expectedVisualRevision: null,
         target: null,
-        model: getSettings().pollinationsModel || 'flux', source: getSettings().portraitGeneratorSource || 'pollinations' });
+        model: readVisualState().pollinationsModel || 'flux', source: readVisualState().portraitGeneratorSource || 'pollinations' });
 }
 
 /**
@@ -426,7 +426,7 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
  * @returns {string[]}
  */
 export function getCharacterBlockNames(settings) {
-    const s = settings || getSettings();
+    const s = settings || readVisualState();
     if (!s.currentMemo) return [];
     const blocks = parseMemoBlocks(s.currentMemo);
     const charBlock = blocks['CHARACTER'] || '';
@@ -469,7 +469,7 @@ export function getPrimaryCharacterBlockName(settings) {
  * @returns {string} display-ready src or ''
  */
 export function resolvePortraitSrcForPlayerCharacter(settings, pcName) {
-    const s = settings || getSettings();
+    const s = settings || readVisualState();
     const candidates = [];
     if (pcName) candidates.push(pcName);
     for (const memoName of getCharacterBlockNames(s)) {
@@ -489,7 +489,7 @@ export function resolvePortraitSrcForPlayerCharacter(settings, pcName) {
  * @returns {string[]} list of party member names
  */
 export function getPartyMembers() {
-    const s = getSettings();
+    const s = readVisualState();
     if (!s.currentMemo) return [];
     const blocks = parseMemoBlocks(s.currentMemo);
     const partyBlock = blocks['PARTY'];
@@ -540,7 +540,7 @@ function triggerPlayerPortraitAutoGenIfNeeded(settings, refresh, opts = {}) {
  * @param {function} refresh - callback to refresh the UI
  */
 export async function autoGeneratePartyPortraits(refresh) {
-    const s = getSettings();
+    const s = readVisualState();
     if (!s.currentMemo) {
         toastr['warning']('No live state memo found.', 'RPG Tracker');
         return;
@@ -663,7 +663,7 @@ const activeGenerations = new Set();
  * @returns {boolean}
  */
 export function hasPortrait(name) {
-    return !!lookupCustomPortraitSrc(getSettings(), name);
+    return !!lookupCustomPortraitSrc(readVisualState(), name);
 }
 
 /**
@@ -671,7 +671,7 @@ export function hasPortrait(name) {
  * @returns {string[]} list of enemy names
  */
 export function getEnemyEntities() {
-    const s = getSettings();
+    const s = readVisualState();
     if (!s.currentMemo) return [];
     const blocks = parseMemoBlocks(s.currentMemo);
     
@@ -780,7 +780,7 @@ export function resetAutoGenerationTracking() {
  * @param {function} refresh - callback to refresh the UI
  */
 export async function forceCheckAutoGenerations(refresh) {
-    const s = getSettings();
+    const s = readVisualState();
     const assertCurrent = captureVisualScan();
     if (!assertCurrent) return;
     console.log('[RPG Tracker] forceCheckAutoGenerations called. Settings enablePortraits:', s.enablePortraits);
@@ -831,7 +831,7 @@ export async function forceCheckAutoGenerations(refresh) {
  * @param {function} refresh - callback to refresh the UI when done
  */
 export async function checkAndTriggerAutoGenerations(refresh) {
-    const s = getSettings();
+    const s = readVisualState();
     console.log('[RPG Tracker] checkAndTriggerAutoGenerations invoked. enablePortraits:', s.enablePortraits, 'isFirstCheck:', isFirstCheck);
     if (s.enablePortraits === false) {
         console.log('[RPG Tracker] checkAndTriggerAutoGenerations: enablePortraits is false. Exiting.');
@@ -957,7 +957,7 @@ export function buildLocationPath(parts) {
  * @returns {{ src: string, resolvedPath: string }}
  */
 export function resolveLocationImageWithMeta(fullPath) {
-    const s = getSettings();
+    const s = readVisualState();
     const norm = normalizeLocationPath(fullPath);
     const map = s.customLocationImages || {};
     const src = map[norm] || Object.entries(map).find(([storedPath]) =>
@@ -1022,7 +1022,7 @@ export function scaleImageToLandscape(dataUrl) {
  * @returns {{ name: string, bio: string }|null}
  */
 export function getLinkedPlayerCharacter(settings, ctx) {
-    const s = settings || getSettings();
+    const s = settings || readVisualState();
     void ctx;
     const pc = s.playerCharacter;
     if (!pc) return null;
@@ -1095,7 +1095,7 @@ export function isLocationImageGenerating(locationPath) {
  * @param {{ forceReplace?: boolean, realtimeArrival?: boolean }} [opts]
  */
 export function triggerBackgroundLocationGeneration(locationPath, refresh, opts = {}) {
-    const s = getSettings();
+    const s = readVisualState();
     const isRealtimeArrival = !!opts.realtimeArrival;
     // Real-Time Mode: only Scene View arrival may auto-generate; block Lorebook Agent paths.
     if (s.portraitAutoGenerateSceneView && !isRealtimeArrival) return;
@@ -1124,7 +1124,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
         try {
             const context = await resolveImageSubjectContext(opts.selector || { kind: 'location', label: normPath });
             // Respect an explicit Real-Time mode stop before starting prompt work.
-            if (isRealtimeArrival && (!getSettings().portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) {
+            if (isRealtimeArrival && (!readVisualState().portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) {
                 return;
             }
             // The server builds Present Now from the committed latest narrator output,
@@ -1136,7 +1136,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
                 }
                 return;
             }
-            if (isRealtimeArrival && !getSettings().portraitAutoGenerateSceneView) return;
+            if (isRealtimeArrival && !readVisualState().portraitAutoGenerateSceneView) return;
             await generatePortraitDirect(prompt, normPath, {
                 context,
                 signal: realtimeAbortController?.signal,
@@ -1152,7 +1152,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
             const errMsg = String(err.message || err);
             if (isRealtimeArrival) {
                 // A user-initiated mode switch already persisted the disabled state.
-                if (getSettings().portraitAutoGenerateSceneView) {
+                if (readVisualState().portraitAutoGenerateSceneView) {
                     await disableRealtimeLocationGenerationAfterFailure(err);
                 } else {
                     stopRealtimeLocationGeneration();
@@ -1177,7 +1177,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
  * @returns {Promise<Array<{id: string, label: string, selector: object}>>}
  */
 async function loadLocationLorebookEntries() {
-    const s = getSettings();
+    const s = readVisualState();
     // Real-Time Mode owns location art; skip Lorebook Agent batch generation.
     if (!s.portraitAutoGenerateLocations || s.portraitAutoGenerateSceneView || !s.locationImages) return [];
 
@@ -1189,7 +1189,7 @@ async function loadLocationLorebookEntries() {
  * @param {{ isFirstCheck?: boolean }} [opts]
  */
 export async function checkAndTriggerLocationAutoGenerations(refresh, opts = {}) {
-    const s = getSettings();
+    const s = readVisualState();
     if (s.enablePortraits === false) return;
     // Real-Time Mode: location images are created on Scene View arrival only.
     if (!s.portraitAutoGenerateLocations || s.portraitAutoGenerateSceneView || !s.locationImages) return;

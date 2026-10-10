@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 const services = vi.hoisted(() => ({ settings: {}, chatId: '', entries: {}, resolve: vi.fn(), read: vi.fn() }));
 vi.mock('../state-manager.js', () => ({ getSettings: () => services.settings, getActiveChatId: () => services.chatId }));
+vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: () => services.settings, readVisualChatId: () => services.chatId }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: services.chatId, revision: 1 }) }));
 vi.mock('../../../multihog/visual-catalog.js', () => ({ captureVisualScan: () => () => {}, readScopedVisualCatalog: services.read }));
 vi.mock('../../../multihog/visual-subject-client.js', () => ({ resolveImageSubjectContext: services.resolve }));

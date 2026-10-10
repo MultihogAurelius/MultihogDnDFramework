@@ -7,6 +7,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { inspectVisualSelector, readVisualSubject } from '../src/multihog/visual-subjects.js';
+import { applyVisualReference, projectVisualReferences, validateVisualReferences, visualReferenceBase } from '../src/multihog/visual-references.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
@@ -52,6 +53,76 @@ describe('immutable campaign visual subjects', () => {
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'rename-after-preflight', operations: [{ op: 'patch', id, label: 'Serena' }] });
         // Registration re-inspects under its own transaction; preflight is not a stale write token.
         expect(resolve({ kind: 'npc', entryId: id }).subject.label).toBe('Serena');
+    });
+
+    function canonicalWrite(references, subject, reference) {
+        multihog.database.exec('BEGIN IMMEDIATE');
+        try { return applyVisualReference(multihog.database, chat.chatId, references,
+            { subjectId: subject.id, subjectChecksum: subject.checksum }, reference); }
+        finally { multihog.database.exec('ROLLBACK'); }
+    }
+
+    test('canonical references retain UUID ownership through rename and category changes', () => {
+        const id = seedNpc();
+        const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        const reference = 'https://example.invalid/captain.png';
+        const stored = canonicalWrite({}, subject, reference);
+        expect(stored).toEqual({ [subject.id]: reference });
+        expect(visualReferenceBase(stored, subject.id)).toEqual({ present: true, value: reference });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'rename-canonical', operations: [{ op: 'patch', id, label: 'Serena' }] });
+        expect(projectVisualReferences(multihog.database, chat.chatId, stored)).toMatchObject({ customPortraits: { serena: reference },
+            byEntryId: { [id]: { subjectId: subject.id, label: 'Serena' } } });
+        expect(stored).toEqual({ [subject.id]: reference });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'recategorize-canonical', operations: [{ op: 'patch', id, category: 'LOC' }] });
+        const display = projectVisualReferences(multihog.database, chat.chatId, stored);
+        expect(display.customPortraits).toEqual({});
+        expect(display.customLocationImages).toEqual({ Serena: reference });
+        expect(JSON.stringify(display)).not.toContain('[CORE]Captain[/CORE]');
+    });
+
+    test('same-label subjects remain distinct, and display views never pick one arbitrarily', () => {
+        const firstId = seedNpc('Sera', 'First');
+        const secondId = seedNpc('Sera', 'Second');
+        const first = resolve({ kind: 'npc', entryId: firstId }, 'first-canonical').subject;
+        const second = resolve({ kind: 'npc', entryId: secondId }, 'second-canonical').subject;
+        let stored = canonicalWrite({}, first, 'https://example.invalid/first.png');
+        const partiallyPictured = projectVisualReferences(multihog.database, chat.chatId, stored);
+        expect(partiallyPictured.customPortraits).toEqual({});
+        expect(partiallyPictured.byEntryId[firstId].reference).toBe(stored[first.id]);
+        expect(partiallyPictured.byEntryId[secondId]).toBeUndefined();
+        stored = canonicalWrite(stored, second, 'https://example.invalid/second.png');
+        const display = projectVisualReferences(multihog.database, chat.chatId, stored);
+        expect(display.byEntryId[firstId].reference).not.toBe(display.byEntryId[secondId].reference);
+        expect(display.customPortraits).toEqual({});
+        expect(display.ambiguousLabels[0].subjectIds).toEqual([first.id, second.id]);
+        expect(canonicalWrite(stored, first, null)).toEqual({ [second.id]: stored[second.id] });
+    });
+
+    test('deleted subjects retain their reference and cannot donate it to a replacement with the same name', () => {
+        const id = seedNpc();
+        const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        const stored = canonicalWrite({}, subject, 'https://example.invalid/retained.png');
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'delete-canonical', operations: [{ op: 'delete', id }] });
+        const replacement = seedNpc('Sera', 'Replacement');
+        const display = projectVisualReferences(multihog.database, chat.chatId, stored);
+        expect(display.unavailableSubjects).toEqual([subject.id]);
+        expect(display.bySubjectId[subject.id].reference).toBe(stored[subject.id]);
+        expect(display.byEntryId[replacement]).toBeUndefined();
+        expect(display.customPortraits).toEqual({});
+    });
+
+    test('canonical writes reject labels, foreign subjects, changed sources and credential-bearing URLs', () => {
+        const id = seedNpc();
+        const subject = resolve({ kind: 'npc', entryId: id }).subject;
+        expect(() => applyVisualReference(multihog.database, chat.chatId, {}, subject, null)).toThrow('owning transaction');
+        expect(() => validateVisualReferences(multihog.database, chat.chatId, { sera: 'https://example.invalid/image.png' })).toThrow();
+        expect(() => projectVisualReferences(multihog.database, 'missing-chat', {})).toThrow(expect.objectContaining({ code: 'CHAT_NOT_FOUND' }));
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Foreign', mutationId: 'other-canonical' });
+        expect(() => validateVisualReferences(multihog.database, other.chatId, { [subject.id]: 'https://example.invalid/image.png' })).toThrow();
+        expect(() => canonicalWrite({}, subject, 'https://user:secret@example.invalid/image.png')).toThrow(expect.objectContaining({ code: 'SECRET_VALUE_REJECTED' }));
+        expect(() => canonicalWrite({}, subject, 'https://example.invalid/image.png?api_key=secret')).toThrow(expect.objectContaining({ code: 'SECRET_VALUE_REJECTED' }));
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'changed-canonical', operations: [{ op: 'replace', id, content: 'New appearance' }] });
+        expect(() => canonicalWrite({}, subject, 'https://example.invalid/image.png')).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_CONFLICT' }));
     });
 
     test('player UUID is stable across requests and independent of display names and chat titles', () => {

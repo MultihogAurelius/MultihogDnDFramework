@@ -1,6 +1,7 @@
 import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './chat-state-client.js';
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
 import { isCombatMemoActive } from './multihog/combat-state.js';
+import { readCompletionModel } from './multihog/completion-model.js';
 
 const TERMINAL_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
 const EVENT_TYPES = Object.freeze([
@@ -159,7 +160,7 @@ export function buildGenerationProfileDraft(connection = {}) {
     const source = String(connection.chatCompletionSource || settings.chat_completion_source || '').trim().toLowerCase();
     const mapping = CONNECTION_PROVIDERS[source];
     if (!mapping) return null;
-    const model = String(connection.model || settings.openai_model || settings.custom_model || '').trim();
+    const model = String(connection.model || readCompletionModel({ ...settings, chat_completion_source: source }) || '').trim();
     if (!model) return null;
     const endpoint = String(connection.endpoint || settings.custom_url || '').trim();
     if (mapping.provider === 'custom' && !endpoint) return null;

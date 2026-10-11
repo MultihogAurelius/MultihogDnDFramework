@@ -1,4 +1,4 @@
-import { getSettings, getNpcRelationshipMaxDefault, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, removeChatSetupCatalogEntries, getChatSetupItemScope } from './state-manager.js';
+import { getSettings, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getChatSetupItemScope } from './state-manager.js';
 import { getChatViewSignal } from '../../chat-state-client.js';
 import { generateModuleRevision } from '../../multihog/module-generation-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
@@ -13,10 +13,6 @@ import {
     setUse24hTime, 
     setUseDdMmYyFormat, 
     updateStatusIndicator,
-    syncNpcPortraitDependentUi,
-    syncLocationImageDependentUi,
-    syncTimeFormatSettingsUi,
-    refreshQuestPrompt,
     syncMemoView,
     bindRenderedCardEvents,
     sectionPages as _sectionPages,
@@ -1015,82 +1011,6 @@ export async function importModulesFromJson(jsonString) {
     } catch (error) { reportEditorSaveError('Custom module import', error); }
 }
 
-export async function syncSettingsAndUI(updateFn, fields = []) {
-    const fresh = getSettings();
-    updateFn(fresh);
-
-    const rngHybrid = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_rng_hybrid'));
-    const rngLegacy = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_rng_legacy'));
-    const rngNone = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_rng_none'));
-    const questsCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_sysprompt_mod_quests'));
-    const deadlinesCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_quests_deadlines'));
-    const frustrationCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_quests_frustration'));
-
-    if (rngHybrid && rngLegacy && rngNone) {
-        rngHybrid.checked = fresh.rngEnabled && !!fresh.diceFunctionTool;
-        rngLegacy.checked = fresh.rngEnabled && !fresh.diceFunctionTool;
-        rngNone.checked = !fresh.rngEnabled;
-    }
-    if (questsCb) questsCb.checked = fresh.syspromptModules?.quests !== false;
-    if (deadlinesCb) deadlinesCb.checked = !!fresh.syspromptModules?.questsDeadlines;
-    if (frustrationCb) frustrationCb.checked = !!fresh.syspromptModules?.questsFrustration;
-    const frustrationWrapEl = /** @type {HTMLElement|null} */ (document.getElementById('rpg_quests_frustration_wrap'));
-    if (frustrationWrapEl) frustrationWrapEl.style.display = !!fresh.syspromptModules?.questsDeadlines ? '' : 'none';
-    const showArchiveCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_quests_show_archive'));
-    if (showArchiveCb) showArchiveCb.checked = fresh.syspromptModules?.questsShowArchive !== false;
-
-    const mods = {
-        loot: '#rpg_sysprompt_mod_loot',
-        random_events: '#rpg_sysprompt_mod_random_events',
-        resting: '#rpg_sysprompt_mod_resting',
-        party_bench: '#rpg_sysprompt_mod_party_bench',
-        dungeon_reality_and_hidden_mapping: '#rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping',
-        CYOA_mode: '#rpg_sysprompt_mod_cyoa_mode',
-    };
-    for (const [key, id] of Object.entries(mods)) {
-        const cb = /** @type {HTMLInputElement|null} */ (document.getElementById(id.replace('#', '')));
-        if (cb) {
-            cb.checked = key === 'CYOA_mode'
-                ? fresh.syspromptModules?.CYOA_mode === true
-                : (fresh.syspromptModules?.[key] ?? true);
-        }
-    }
-
-    const relBarsCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_npc_rel_bars'));
-    if (relBarsCb) relBarsCb.checked = !!fresh.npcRelationshipBars;
-    const syspromptRelBarsCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_sysprompt_mod_npc_rel_bars'));
-    if (syspromptRelBarsCb) syspromptRelBarsCb.checked = !!fresh.npcRelationshipBars;
-    const onboardingRelBarsCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rt_onboarding_mod_npc_rel_bars'));
-    if (onboardingRelBarsCb) onboardingRelBarsCb.checked = !!fresh.npcRelationshipBars;
-    const relToastUICb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_npc_rel_toast'));
-    if (relToastUICb) relToastUICb.checked = fresh.npcRelationshipToast !== false;
-    const relMaxDefaultUICb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_npc_rel_max_default'));
-    if (relMaxDefaultUICb) relMaxDefaultUICb.value = String(getNpcRelationshipMaxDefault(fresh));
-    const npcPortraitsCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_npc_portraits'));
-    if (npcPortraitsCb) npcPortraitsCb.checked = fresh.npcPortraits !== false;
-    syncNpcPortraitDependentUi(fresh);
-    const locationImagesCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_location_images'));
-    if (locationImagesCb) locationImagesCb.checked = !!fresh.locationImages;
-    syncLocationImageDependentUi(fresh);
-    const stateSwipeRollbackUICb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_state_swipe_rollback'));
-    if (stateSwipeRollbackUICb) stateSwipeRollbackUICb.checked = fresh.stateTrackerSwipeRollback !== false;
-
-    const customSyspromptEl = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_custom_sysprompt'));
-    if (customSyspromptEl) customSyspromptEl.checked = !!fresh.customSysprompt;
-    syncTimeFormatSettingsUi(fresh);
-    const narratorBlockEl = document.getElementById('rpg_narrator_config_block');
-    if (narratorBlockEl) narratorBlockEl.style.display = !!fresh.customSysprompt ? 'none' : '';
-
-    refreshQuestPrompt(fresh);
-    refreshOrderList();
-    const saved = await persistEditorFields(
-        [...new Set([].concat(fields, ['stockPrompts', 'blockOrder']))],
-        'Settings',
-    );
-    if (saved && !document.querySelector('.rt-empty')) {
-        refreshRenderedView();
-    }
-}
 
 export function refreshOrderList() {
     const s = getSettings();

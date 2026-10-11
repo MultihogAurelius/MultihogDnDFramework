@@ -1889,18 +1889,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:ui-editors-js:module:refreshQuestPrompt:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "refreshQuestPrompt",
-      "role": "import",
-      "feature": "Module and prompt editors: Refresh quest prompt injection",
-      "owningController": "quests",
-      "sourceMatch": "refreshQuestPrompt",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:ui-editors-js:module:refreshRenderedView:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -1949,18 +1937,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:ui-editors-js:module:syncLocationImageDependentUi:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "syncLocationImageDependentUi",
-      "role": "import",
-      "feature": "Module and prompt editors: Sync location-image dependent UI",
-      "owningController": "immersion",
-      "sourceMatch": "syncLocationImageDependentUi",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:ui-editors-js:module:syncMemoView:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -1970,30 +1946,6 @@
       "feature": "Module and prompt editors: Sync memo textarea with tracker state",
       "owningController": "state-tracker",
       "sourceMatch": "syncMemoView",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:ui-editors-js:module:syncNpcPortraitDependentUi:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "syncNpcPortraitDependentUi",
-      "role": "import",
-      "feature": "Module and prompt editors: Sync NPC-portrait dependent UI",
-      "owningController": "portraits",
-      "sourceMatch": "syncNpcPortraitDependentUi",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:ui-editors-js:module:syncTimeFormatSettingsUi:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "syncTimeFormatSettingsUi",
-      "role": "import",
-      "feature": "Module and prompt editors: Sync time-format settings UI",
-      "owningController": "settings-ui",
-      "sourceMatch": "syncTimeFormatSettingsUi",
       "occurrenceIndex": 0
     },
     {
@@ -2114,66 +2066,6 @@
       "feature": "Module and prompt editors: Sync memo textarea with tracker state",
       "owningController": "state-tracker",
       "sourceMatch": "syncMemoView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:npcportraitscb:syncNpcPortraitDependentUi:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "npcPortraitsCb",
-      "symbol": "syncNpcPortraitDependentUi",
-      "role": "reader",
-      "feature": "Module and prompt editors: Sync NPC-portrait dependent UI",
-      "owningController": "portraits",
-      "sourceMatch": "syncNpcPortraitDependentUi(fresh)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:locationimagescb:syncLocationImageDependentUi:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "locationImagesCb",
-      "symbol": "syncLocationImageDependentUi",
-      "role": "reader",
-      "feature": "Module and prompt editors: Sync location-image dependent UI",
-      "owningController": "immersion",
-      "sourceMatch": "syncLocationImageDependentUi(fresh)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:customsyspromptel:syncTimeFormatSettingsUi:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "customSyspromptEl",
-      "symbol": "syncTimeFormatSettingsUi",
-      "role": "reader",
-      "feature": "Module and prompt editors: Sync time-format settings UI",
-      "owningController": "settings-ui",
-      "sourceMatch": "syncTimeFormatSettingsUi(fresh)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:customsyspromptel:refreshQuestPrompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "customSyspromptEl",
-      "symbol": "refreshQuestPrompt",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh quest prompt injection",
-      "owningController": "quests",
-      "sourceMatch": "refreshQuestPrompt(fresh)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:customsyspromptel:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "customSyspromptEl",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 0
     },
     {

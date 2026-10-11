@@ -1,6 +1,6 @@
 import { MultihogStateError } from './errors.js';
 import { BLOCK_ORDER, DEFAULT_STOCK_PROMPTS } from '../../public/scripts/extensions/multihog/constants.js';
-import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
+import { resolveCatalogSettings } from '../../public/scripts/multihog/managed-main.js';
 import { buildCustomFieldGenerationPayload } from './custom-field-generation.js';
 
 const fieldKeys = ['tag', 'label', 'icon', 'prompt', 'template'];
@@ -31,7 +31,7 @@ export function validateModuleEditIntent(intent) {
 
 export function buildModuleEditPayload(intent, values, main) {
     validateModuleEditIntent(intent);
-    const settings = resolvePromptSettings({ ...values, chatSetupLinkEnabled: false });
+    const settings = resolveCatalogSettings(values);
     if (intent.kind === 'custom-module-edit') {
         const matches = (settings.customFields || []).filter(field => String(field.tag || '').toUpperCase() === intent.target);
         if (matches.length !== 1) throw new MultihogStateError('The targeted custom module does not exist uniquely.', 'MODULE_TARGET_NOT_FOUND', 404);

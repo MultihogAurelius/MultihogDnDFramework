@@ -15,10 +15,15 @@ function fillDefaults(target, defaults) {
     return target;
 }
 
-/** Resolve sparse committed values without mutating either source or defaults. */
+/** Resolve a definition editor, not a campaign activation projection. */
+export function resolveCatalogSettings(values = {}) {
+    return fillDefaults(structuredClone(values), buildDefaultSettings());
+}
+
+/** Prompt activation always comes from the committed campaign scope. */
 export function resolvePromptSettings(values = {}) {
-    const settings = fillDefaults(structuredClone(values), buildDefaultSettings());
-    if (settings.chatSetupLinkEnabled) applyChatSetup(settings, settings.setup);
+    const settings = resolveCatalogSettings(values);
+    applyChatSetup(settings, settings.setup);
     return settings;
 }
 

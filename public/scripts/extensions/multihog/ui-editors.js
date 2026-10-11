@@ -1399,12 +1399,11 @@ export function refreshOrderList() {
         let scopeControl = null;
         if (!isStock && field) {
             const scope = getChatSetupItemScope(s, 'customField', field);
-            const bypassed = !s.chatLinkEnabled || !s.chatSetupLinkEnabled;
             if (isWizardField) {
                 scopeControl = document.createElement('span');
                 scopeControl.className = 'rt-module-wizard-scope';
                 scopeControl.textContent = scope === 'global' ? 'GLOBAL' : 'CHAT-BOUND';
-                scopeControl.title = `${scope === 'global' ? 'Global' : 'Chat-bound'} scope inherited from Game System "${linkedGameSystem?.name || 'Unnamed'}". Click for instructions.${bypassed ? ' The master setup link is currently bypassing per-item scopes.' : ''}`;
+                scopeControl.title = `${scope === 'global' ? 'Global' : 'Chat-bound'} scope inherited from Game System "${linkedGameSystem?.name || 'Unnamed'}". Click for instructions.`;
                 scopeControl.setAttribute('role', 'button');
                 scopeControl.setAttribute('tabindex', '0');
                 scopeControl.style.cssText = 'font-size:9px;padding:2px 5px;border-radius:3px;white-space:nowrap;background:rgba(180,100,255,0.13);color:#c9a0ff;border:1px solid rgba(180,100,255,0.25);cursor:pointer;';
@@ -1424,7 +1423,7 @@ export function refreshOrderList() {
             } else {
                 scopeControl = document.createElement('select');
                 scopeControl.className = 'text_pole rt-module-scope';
-                scopeControl.title = `Choose whether this module shares one enabled state across every chat or remembers activation separately per chat.${bypassed ? ' The master setup link is currently bypassing per-item scopes.' : ''}`;
+                scopeControl.title = 'Choose whether this module shares one enabled state across every chat or remembers activation separately per chat.';
                 scopeControl.style.cssText = 'width:auto;max-width:105px;height:24px;font-size:9px;padding:1px 4px;';
                 scopeControl.innerHTML = '<option value="chat">CHAT-BOUND</option><option value="global">GLOBAL</option>';
                 scopeControl.value = scope;

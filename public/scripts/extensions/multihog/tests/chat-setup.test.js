@@ -69,14 +69,14 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(legacy.version).toBe(3);
     });
 
-    it('captures the activation record only while setup linking is on', () => {
+    it('captures activation regardless of the obsolete setup bypass preference', () => {
         const settings = buildDefaultSettings();
         syncChatSetupCatalogs(settings);
         settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true }];
         settings.chatSetupLinkEnabled = false;
         settings.setup = { version: 4, customFieldStates: { SANITY: false } };
-        expect(captureChatSetupRecord(settings)).toBe(false);
-        expect(settings.setup.customFieldStates).toEqual({ SANITY: false });
+        expect(captureChatSetupRecord(settings)).toBe(true);
+        expect(settings.setup.customFieldStates).toEqual({ SANITY: true });
 
         settings.chatSetupLinkEnabled = true;
         expect(captureChatSetupRecord(settings)).toBe(true);

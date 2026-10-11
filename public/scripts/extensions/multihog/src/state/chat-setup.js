@@ -341,7 +341,7 @@ export function applyChatSetup(settings, setup) {
  * record belongs in the same save as the arrays.
  */
 export function captureChatSetupRecord(settings) {
-    if (!settings?.chatSetupLinkEnabled) return false;
+    if (!settings) return false;
     settings.setup = activationRecord(settings);
     return true;
 }

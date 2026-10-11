@@ -29,12 +29,7 @@
                             <i class="fa-solid fa-circle-question interactable"
                                 title="When enabled, the tracker state (memo) is automatically saved and restored per chat ID. Switching chats will reload that specific campaign's state."></i>
                         </label>
-                        <label class="checkbox_label" style="padding-left: 20px;">
-                            <input id="rpg_tracker_chat_setup_link_enabled" type="checkbox" />
-                            <span>Lock Control Room &amp; Modules to each chat</span>
-                            <i class="fa-solid fa-circle-question interactable"
-                                title="Save and restore the Control Room and module setup per chat. Standalone modules and snippets can be Global or Chat-bound; Wizard components inherit scope from their Game System. Turning this off temporarily bypasses those scopes and carries the current setup between chats without changing any saved scope choices."></i>
-                        </label>
+                        <div style="padding-left:20px;font-size:0.78em;opacity:0.65;">Campaign setup is always chat-owned. Modules and snippets retain their explicit Global or Chat-bound scope.</div>
 
                         <small style="display: block; margin-top: 10px; margin-bottom: 2px; font-weight: bold; opacity: 0.65; text-transform: uppercase; font-size: 0.7em; letter-spacing: 0.4px;">Branching</small>
                         <button id="rpg_tracker_branch_campaign_btn" class="menu_button interactable" style="margin-top: 2px; margin-left: 4px; width: calc(100% - 4px); font-size: 0.9em;" title="Creates a SillyTavern branch chat, copies all Multihog campaign data, and clones lorebooks under the new chat prefix. The original chat stays intact."><i class="fa-solid fa-code-branch"></i> Branch Campaign</button>

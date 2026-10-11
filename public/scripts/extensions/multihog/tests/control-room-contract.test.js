@@ -5,7 +5,7 @@ import { applyControlRoomOperations } from '../../../multihog/control-room-contr
 describe('private Control Room draft', () => {
     it('can be changed and discarded without changing its acknowledged source', () => {
         const acknowledged = { customSyspromptLibrary: [], gameSystems: [], customFields: [],
-            syspromptModules: { loot: true }, chatSetupLinkEnabled: true, setup: { version: 4 } };
+            syspromptModules: { loot: true }, setup: { version: 4 } };
         const before = structuredClone(acknowledged);
         const draft = structuredClone(acknowledged);
         applyControlRoomOperations(draft, [{ type: 'section-enabled', key: 'base:loot', enabled: false }],

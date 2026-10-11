@@ -1,6 +1,6 @@
 import { MultihogStateError } from './errors.js';
 import { BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, resolveTimePromptKey } from '../../public/scripts/extensions/multihog/constants.js';
-import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
+import { resolveCatalogSettings } from '../../public/scripts/multihog/managed-main.js';
 import { MARKER_TYPE_MAP, MARKER_TOKEN_RE, getMarkerLibraryKeys } from '../../public/scripts/multihog/rendering-markers.js';
 
 const keys = ['tag', 'label', 'icon', 'prompt', 'template'];
@@ -23,7 +23,7 @@ export function customFieldTags(settings) {
 export function buildCustomFieldGenerationPayload(intent, sparse, main, { editingField = null } = {}) {
     validateCustomFieldIntent(intent);
     // This is a global catalog editor, not an active campaign's setup projection.
-    const settings = resolvePromptSettings({ ...sparse, chatSetupLinkEnabled: false });
+    const settings = resolveCatalogSettings(sparse);
     const fields = BLOCK_ORDER.filter(tag => (tag !== 'QUESTS' || settings.syspromptModules?.quests !== false)
         && settings.modules?.[tag] !== false).map(tag => {
         const key = tag === 'TIME' ? resolveTimePromptKey(settings) : tag.toLowerCase();

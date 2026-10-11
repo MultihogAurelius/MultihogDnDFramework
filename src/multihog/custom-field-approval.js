@@ -11,9 +11,6 @@ export function applyCustomFieldDraft(settings, field, chatId) {
     settings.customFields.push(record);
     setChatSetupItemEnabled(settings, 'customField', record, true);
     syncChatSetupCatalogs(settings);
-    // Scope association is authoritative even if an obsolete browser preference was disabled.
-    const captured = { ...settings, chatSetupLinkEnabled: true };
-    captureChatSetupRecord(captured);
-    if (chatId) settings.setup = captured.setup;
+    if (chatId) captureChatSetupRecord(settings);
     return { fieldId: record.id, fieldTag: record.tag };
 }

@@ -14,6 +14,12 @@ function javascriptFiles(directory) {
 const root = new URL('../', import.meta.url);
 
 describe('SQLite-only persistence architecture', () => {
+    it('has no setup activation bypass in browser or first-party runtime', () => {
+        const sources = [...javascriptFiles(root), ...javascriptFiles(new URL('../../../multihog/', import.meta.url)),
+            ...javascriptFiles(new URL('../../../../../src/multihog/', import.meta.url))];
+        for (const file of sources) expect(readFileSync(file, 'utf8'), file.pathname).not.toContain('chatSetupLinkEnabled');
+        expect(readFileSync(new URL('../settings.html', import.meta.url), 'utf8')).not.toContain('rpg_tracker_chat_setup_link_enabled');
+    });
     it('has no legacy setup or embedded portrait migration routines', () => {
         const setup = readFileSync(new URL('../src/state/chat-setup.js', import.meta.url), 'utf8');
         const portraits = readFileSync(new URL('../portrait-storage.js', import.meta.url), 'utf8');

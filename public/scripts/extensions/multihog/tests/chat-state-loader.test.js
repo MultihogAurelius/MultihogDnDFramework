@@ -45,7 +45,7 @@ describe('chat state loader', () => {
         vi.stubGlobal('$', vi.fn(() => ui));
         vi.stubGlobal('document', { getElementById: vi.fn(() => null), dispatchEvent: vi.fn() });
         const settings = {
-            enabled: true, chatSetupLinkEnabled: true, currentMemo: '',
+            enabled: true, currentMemo: '',
             rngEnabled: true, diceFunctionTool: true, rngToolD20: true,
             syspromptSectionOrder: ['base:role', 'base:rng_system'],
             customFields: [{ tag: 'SANITY', label: 'Sanity', enabled: true, scope: 'chat' }],

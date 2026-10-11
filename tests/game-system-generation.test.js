@@ -31,8 +31,8 @@ describe('server-owned Game Systems Wizard', () => {
         ] }); active = result.created[0].id;
         lore.saveScopeState({ scopeId: chat.chatId, expectedRevision: lore.getScopeState(chat.chatId).revision, mutationId: 'activate', state: { activeRouterKeys: [active] } });
         repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CHARACTER]Fuel: 20[/CHARACTER]' }] });
-        configure({ chatSetupLinkEnabled: false, gameSystemWizardInjectLore: true, gameSystemWizardInjectMemo: true, gameSystemWizardLookback: 1,
-            customSyspromptLibrary: [{ id: 'section-id', origin: 'unlocked_base', baseTag: 'fuel', tag: 'fuel', content: '<fuel>Committed section.</fuel>', enabled: true }],
+        configure({ gameSystemWizardInjectLore: true, gameSystemWizardInjectMemo: true, gameSystemWizardLookback: 1,
+            syspromptSnippetDatabase: [{ id: 'section-id', origin: 'unlocked_base', baseTag: 'fuel', tag: 'fuel', content: '<fuel>Committed section.</fuel>', scope: 'global', globalEnabled: true }],
             gameSystemWizardSystemPrompt: 'Custom architect instructions.' });
     });
     afterEach(() => { repository?.close(); chats?.close(); lore?.close(); app?.close(); fs.rmSync(directories.root, { recursive: true, force: true }); });
@@ -119,7 +119,6 @@ describe('server-owned Game Systems Wizard', () => {
             draft, mutationId: 'approve-system', ...overrides };
     }
     test('approval commits UUID catalog definitions and activation together, leaving other campaigns inactive', () => {
-        configure({ chatSetupLinkEnabled: true });
         const result = repository.approveGameSystem(approval());
         expect(result.systemId).toMatch(/^[0-9a-f-]{36}$/);
         const global = repository.getComponent('global', 'current', 'global-config');
@@ -136,7 +135,6 @@ describe('server-owned Game Systems Wizard', () => {
         expect(tracker.currentMemo).toBe('[CHARACTER]Fuel: 20[/CHARACTER]');
     });
     test('a failure after both writes rolls back catalog, activation, lifecycle and receipt together', () => {
-        configure({ chatSetupLinkEnabled: true });
         const input = approval();
         const before = repository.database.prepare('SELECT count(*) n FROM multihog_lifecycle_events').get().n;
         repository.testHooks = { beforeCommit() { throw new Error('Injected approval crash'); } };
@@ -148,7 +146,7 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.approveGameSystem(input).ok).toBe(true);
     });
     test('approval retry remains one bundle across restart; changed reuse, stale revisions and invalid drafts write nothing', () => {
-        configure({ chatSetupLinkEnabled: true }); const input = approval();
+        const input = approval();
         const result = repository.approveGameSystem(input);
         repository.close(); repository = new MultihogRepository(directories.root);
         expect(repository.approveGameSystem(input).systemId).toBe(result.systemId);
@@ -169,7 +167,6 @@ describe('server-owned Game Systems Wizard', () => {
     });
 
     test('editing preserves bundle identity and unrelated fields; removing a half removes its activation', () => {
-        configure({ chatSetupLinkEnabled: true });
         const created = repository.approveGameSystem(approval());
         const global = repository.getComponent('global', 'current', 'global-config').value;
         const record = global.gameSystemDatabase.find(item => item.id === created.systemId);
@@ -194,7 +191,6 @@ describe('server-owned Game Systems Wizard', () => {
         return { ...contract, operation: { systemId, ...operation }, mutationId: `manage-${operation.type}`, ...overrides };
     }
     test('bundle activation and scope atomically update both linked halves without changing identity', () => {
-        configure({ chatSetupLinkEnabled: true });
         const { systemId } = repository.approveGameSystem(approval());
         const input = manage(systemId, { type: 'enabled', enabled: false });
         const result = repository.manageGameSystem(input);
@@ -213,7 +209,6 @@ describe('server-owned Game Systems Wizard', () => {
             .toThrow(expect.objectContaining({ code: 'GAME_SYSTEM_CAMPAIGN_REQUIRED' }));
     });
     test('deleting removes only linked definitions and references in every campaign, with atomic rollback and retry', () => {
-        configure({ chatSetupLinkEnabled: true });
         const { systemId } = repository.approveGameSystem(approval());
         const global = repository.getComponent('global', 'current', 'global-config').value;
         const system = global.gameSystemDatabase.find(item => item.id === systemId);
@@ -238,7 +233,6 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.manageGameSystem(input)).toEqual(deleted);
     });
     test('malformed actions, stale management reviews and missing IDs cannot write', () => {
-        configure({ chatSetupLinkEnabled: true });
         const { systemId } = repository.approveGameSystem(approval());
         for (const operation of [{ type: 'enabled', enabled: 'false' }, { type: 'scope', scope: 'anything' },
             { type: 'delete', enabled: true }, { type: 'replace', value: {} }]) {
@@ -255,7 +249,6 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toHaveLength(1);
     });
     test('another affected campaign with queued jobs blocks the entire deletion', () => {
-        configure({ chatSetupLinkEnabled: true });
         const { systemId } = repository.approveGameSystem(approval());
         const other = chats.createChat({ kind: 'character', ownerKey: 'busy', name: 'Busy', mutationId: 'busy' });
         repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
@@ -287,7 +280,6 @@ describe('server-owned Game Systems Wizard', () => {
         return { ...contract, operations, mutationId: 'control-room', ...overrides };
     }
     test('Control Room commits typed catalog creation and campaign activation once across restart', () => {
-        configure({ chatSetupLinkEnabled: true });
         const input = control([createSection(), { type: 'order', keys: ['lib:' + sectionId, 'base:loot'] }]);
         const result = repository.commitControlRoom(input);
         expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === sectionId))
@@ -300,7 +292,6 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.filter(item => item.id === sectionId)).toHaveLength(1);
     });
     test('Control Room base toggles change campaign configuration only; manual mode changes global only', () => {
-        configure({ chatSetupLinkEnabled: true });
         const global = repository.getComponent('global', 'current', 'global-config').revision;
         repository.commitControlRoom(control([{ type: 'section-enabled', key: 'base:loot', enabled: false }]));
         expect(repository.getComponent('global', 'current', 'global-config').revision).toBe(global);
@@ -311,7 +302,6 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(campaign);
     });
     test('Control Room unlock seeds shipped text server-side; re-lock removes the override and restores its default', () => {
-        configure({ chatSetupLinkEnabled: true });
         repository.commitControlRoom(control([{ type: 'unlock', tag: 'loot', id: sectionId }]));
         const snippet = repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === sectionId);
         expect(snippet).toMatchObject({ origin: 'unlocked_base', baseTag: 'loot' });
@@ -323,7 +313,6 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules.loot).toBe(true);
     });
     test('Control Room invalid later operations and a crash roll back the entire catalog and campaign write', () => {
-        configure({ chatSetupLinkEnabled: true });
         const before = repository.getComponent('global', 'current', 'global-config');
         expect(() => repository.commitControlRoom(control([createSection(), { type: 'delete', id: 'missing' }]))).toThrow();
         expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
@@ -347,7 +336,7 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
     });
     test('Control Room deletion clears only matching section references in other campaigns', () => {
-        configure({ chatSetupLinkEnabled: true }); repository.commitControlRoom(control([createSection()]));
+        repository.commitControlRoom(control([createSection()]));
         const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other' });
         repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
             mutationId: 'other-control', operations: [{ type: 'set', path: 'setup', value: { version: 4, syspromptSnippetStates: { [sectionId]: true, other: true } } },

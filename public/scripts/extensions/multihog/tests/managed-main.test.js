@@ -25,9 +25,9 @@ describe('derived managed Main', () => {
 
     it('keeps enabled custom sections in Control Room order and respects unlocked overrides', () => {
         const content = buildManagedMainPrompt(raw, {
-            chatSetupLinkEnabled: false,
             syspromptSectionOrder: ['base:role', 'lib:custom', 'base:quests', 'base:constraints'],
-            customSyspromptLibrary: [
+            setup: { syspromptSnippetStates: { custom: true, override: true } },
+            syspromptSnippetDatabase: [
                 { id: 'custom', tag: 'test', enabled: true, content: '<test>User rules.</test>' },
                 { id: 'off', tag: 'off', enabled: false, content: '<off>Never send.</off>' },
                 { id: 'override', origin: 'unlocked_base', baseTag: 'quests', enabled: true, content: '<quests>My rules.</quests>' },
@@ -47,6 +47,12 @@ describe('derived managed Main', () => {
         const selected = buildManagedMainPrompt(raw, { ...common, setup: { version: 4, syspromptSnippetStates: { local: true } } });
         expect(selected).toContain('Campaign-only');
         expect(buildManagedMainPrompt(raw, { ...common, setup: { version: 4, syspromptSnippetStates: {} } })).not.toContain('Campaign-only');
+        // Retained obsolete payload fields cannot re-enable cross-campaign activation.
+        expect(buildManagedMainPrompt(raw, { ...common, chatSetupLinkEnabled: false,
+            customSyspromptLibrary: [{ id: 'local', enabled: true, content: '<test>Leaked projection.</test>' }],
+            setup: { version: 4, syspromptSnippetStates: {} } })).not.toContain('Leaked projection');
+        expect(buildManagedMainPrompt(raw, { ...common, chatSetupLinkEnabled: false,
+            setup: { version: 4, syspromptSnippetStates: { local: true } } })).toContain('Campaign-only');
     });
 
     it('leaves Main unchanged when Multihog is paused or disabled', () => {

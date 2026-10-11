@@ -1008,7 +1008,6 @@ describe('tracker-only memo persistence', () => {
     it('does not synthesize campaign activation from a generic catalog field save', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const settings = getRuntimeSettings();
-        settings.chatSetupLinkEnabled = true;
         settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true, scope: 'chat' }];
         const setupBefore = structuredClone(settings.setup);
         await saveSettingsFields(['customFields']);
@@ -1022,7 +1021,6 @@ describe('tracker-only memo persistence', () => {
         try {
             await initializeSqliteStateStore({ chatId: 'chat-uuid' });
             const settings = getRuntimeSettings();
-            settings.chatSetupLinkEnabled = true;
             settings.customFields = [{ tag: 'SANITY', enabled: true, scope: 'chat' }];
             const setup = structuredClone(settings.setup);
             saveSettingsFieldsDebounced(['customFields'], 600);

@@ -1576,7 +1576,7 @@ export async function openCommittedChat(identity) {
     resetRouterTick(false);
     loadChatState(resolvedId);
     if (!resolvedId) runtimeState.updateUiMemo(s.currentMemo || '');
-    if (s.chatSetupLinkEnabled) syncAllNarratorTogglesForUnlockState();
+    syncAllNarratorTogglesForUnlockState();
     scheduleAgentManifestRefresh(true);
     updateChatLinkUI();
     void syncActivePersonaDescriptionFromAvatar();
@@ -1596,8 +1596,6 @@ function updateChatLinkUI() {
     const s = getSettings();
     const cb = document.getElementById('rpg_tracker_chat_link_enabled');
     if (cb instanceof HTMLInputElement) cb.checked = !!s.chatLinkEnabled;
-    const setupCb = document.getElementById('rpg_tracker_chat_setup_link_enabled');
-    if (setupCb instanceof HTMLInputElement) setupCb.checked = !!s.chatSetupLinkEnabled;
 }
 
 /** Chat Link now controls behavior only; SQLite campaign ownership is unconditional. */
@@ -4867,22 +4865,6 @@ export const multihogReady = (async function init() {
             }
         });
 
-        $('#rpg_tracker_chat_setup_link_enabled').prop('checked', !!settings.chatSetupLinkEnabled).on('change', async function () {
-            const enabled = !!$(this).prop('checked');
-            const view = readStateComponent('global-config', { fields: ['chatSetupLinkEnabled'] });
-            $(this).prop('disabled', true);
-            try {
-                await commitGlobalValues({ chatSetupLinkEnabled: enabled }, { expectedRevision: view.revision });
-                updateChatLinkUI();
-                toastr['success']('Setup scope preference saved. Catalog definitions and campaign activation were not changed.', 'Multihog');
-            } catch (error) {
-                $(this).prop('checked', !!readStateComponent('global-config', { fields: ['chatSetupLinkEnabled'] }).value.chatSetupLinkEnabled);
-                toastr['error']('Scope preference was not saved: ' + error.message, 'Multihog');
-            } finally {
-                $(this).prop('disabled', false);
-            }
-        });
-
         updateChatLinkUI();
 
         $('#rpg_tracker_tutorial_help').on('click', function () {
@@ -4942,10 +4924,8 @@ export const multihogReady = (async function init() {
         runtimeState.currentChatId = bootChatId;
         if (bootChatId && settings.chatLinkEnabled) {
             loadChatState(bootChatId);
-            if (settings.chatSetupLinkEnabled) {
-                syncSettingsUi();
-                syncAllNarratorTogglesForUnlockState();
-            }
+            syncSettingsUi();
+            syncAllNarratorTogglesForUnlockState();
         }
 
         // Migrate legacy base64 portraits after chat state is loaded so loadChatState
@@ -8043,7 +8023,6 @@ export const multihogReady = (async function init() {
             // General toggles
             $('#rpg_tracker_enabled').prop('checked', !!s.enabled);
             $('#rpg_tracker_chat_link_enabled').prop('checked', !!s.chatLinkEnabled);
-            $('#rpg_tracker_chat_setup_link_enabled').prop('checked', !!s.chatSetupLinkEnabled);
             $('#rpg_tracker_debug').prop('checked', !!s.debugMode);
             $('#rpg_tracker_daynight_cycle').prop('checked', !!s.dayNightCycleEnabled);
             $('#rpg_tracker_xp_bar_bottom').prop('checked', !!s.xpBarAtBottom);

@@ -557,9 +557,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         chatLinkEnabled: true,
 
-        /** Also bind Control Room sections and State Tracker module configuration to each chat. */
-        chatSetupLinkEnabled: true,
-
         /** Global definition catalogs; chats store only activation state and ordering. */
         trackerModuleDatabase: [],
         syspromptSnippetDatabase: [],

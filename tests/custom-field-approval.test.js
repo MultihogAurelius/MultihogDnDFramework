@@ -25,6 +25,12 @@ describe('atomic custom-field approval', () => {
     afterEach(() => { repo?.close(); chats?.close(); lore?.close(); app?.close(); fs.rmSync(root, { recursive: true, force: true }); });
     const request = () => ({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedGlobalRevision: 0,
         expectedCampaignRevision: 0, mutationId: 'approve', field });
+    test('obsolete setup bypass writes are rejected by field ownership', () => {
+        expect(() => repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 0, mutationId: 'bypass', operations: [{ type: 'set', path: 'chatSetupLinkEnabled', value: false }] }))
+            .toThrow(expect.objectContaining({ code: 'FIELD_AUTHORITY_MISMATCH' }));
+        expect(repo.getComponent('global', 'current', 'global-config').revision).toBe(0);
+    });
     test('commits catalog and scope together and retries without allocating a second identity', () => {
         const input = request(), result = repo.approveCustomField(input);
         expect(repo.approveCustomField(input)).toEqual(result);

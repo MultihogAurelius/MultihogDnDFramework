@@ -84,7 +84,7 @@ function persistGameSystemFieldsDebounced(fields, label, delay = 600) {
 function readControlRoomDraft() {
     const context = captureUtilityEditorContext({ globalFields: [] });
     const settings = resolvePromptSettings({
-        ...readStateComponent('global-config', { fields: [...CONTROL_ROOM_GLOBAL_FIELDS, 'chatSetupLinkEnabled'] }).value,
+        ...readStateComponent('global-config', { fields: CONTROL_ROOM_GLOBAL_FIELDS }).value,
         ...(context.chat ? readStateComponent('campaign-config', { fields: [...CONTROL_ROOM_CAMPAIGN_FIELDS, 'diceFunctionTool'] }).value : {}),
     });
     return { context, settings };
@@ -1627,7 +1627,7 @@ export async function openManageGameSystems() {
         reviewContext = captureUtilityEditorContext({ globalFields: [] });
         settings = resolvePromptSettings({
             ...readStateComponent('global-config', { fields: ['customSyspromptLibrary', 'customFields', 'gameSystems',
-                'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'chatSetupLinkEnabled'] }).value,
+                'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase'] }).value,
             ...(reviewContext.chat ? readStateComponent('campaign-config', { fields: ['setup', 'blockOrder', 'syspromptSectionOrder'] }).value : {}),
         });
     };

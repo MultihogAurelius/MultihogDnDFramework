@@ -89,7 +89,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'agentPanelBgOverlayStrength', 'animateAllCustomBarChanges', 'apiSetupGateSeen', 'autoResetPromptsOnUpdate',
     'barColors', 'categoryRenderOptions', 'characterCreationCompletionPresetId', 'characterCreationConnectionProfileId',
     'characterCreationConnectionSource', 'characterCreatorDraft', 'characterCreatorPanelOpen', 'characterCreatorPresets',
-    'chatLinkEnabled', 'chatSetupLinkEnabled', 'closeCount',
+    'chatLinkEnabled', 'closeCount',
     'combatCompletionPresetId', 'combatConnectionProfileId', 'combatProfileAutoSwitch', 'completionPresetId',
     'connectionProfileId', 'connectionSource', 'ctxWorldInfo', 'customFields',
     'customSysprompt', 'customSyspromptLibrary', 'customTheme', 'cyoaVisualConfig',

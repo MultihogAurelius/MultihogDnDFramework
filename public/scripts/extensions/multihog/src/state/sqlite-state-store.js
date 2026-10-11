@@ -865,6 +865,11 @@ export async function commitCustomModuleValues(operations, { context, mutationId
     return writeGameSystemIntent('/api/multihog/custom-modules/commit', { operations: clone(operations) }, context, mutationId);
 }
 
+export async function clearCustomModuleValues(moduleIds, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/custom-modules/clear', { moduleIds: clone(moduleIds),
+        expectedTrackerRevision: context?.trackerView?.revision }, context, mutationId);
+}
+
 export async function manageGameSystemValues(operation, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/game-systems/commit', { operation: clone(operation) }, context, mutationId);
 }
@@ -875,10 +880,12 @@ export async function commitControlRoomValues(operations, { context, mutationId 
 
 async function writeGameSystemIntent(route, intent, context, mutationId) {
     const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
+    const clearsModules = route === '/api/multihog/custom-modules/clear';
     const assertCurrent = () => {
         if (!context || context.viewSignal?.aborted || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
             || globalRevision !== context.globalView.revision
-            || (chatId && Number(campaignRevisions.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) || 0) !== context.campaignView.revision)) {
+            || (chatId && Number(campaignRevisions.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) || 0) !== context.campaignView.revision)
+            || (clearsModules && (!context.trackerView || Number(campaignRevisions.get(MULTIHOG_COMPONENTS.TRACKER) || 0) !== context.trackerView.revision))) {
             throw Object.assign(new Error('The reviewed catalog context changed. Reopen it before approving.'), { code: 'REVISION_CONFLICT' });
         }
     };
@@ -892,18 +899,20 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     });
     globalQueue = queued;
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
+    if (clearsModules && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
     const result = await queued;
-    if (route === '/api/multihog/custom-modules/commit') {
+    if (route === '/api/multihog/custom-modules/commit' || clearsModules) {
         const ids = result.affectedModuleIds, created = result.created;
-        const expectedCreated = intent.operations.filter(op => op.type === 'create');
-        const knownIds = intent.operations.filter(op => op.type !== 'create').map(op => op.moduleId);
+        const expectedCreated = clearsModules ? [] : intent.operations.filter(op => op.type === 'create');
+        const knownIds = clearsModules ? intent.moduleIds : intent.operations.filter(op => op.type !== 'create').map(op => op.moduleId);
         if (result.ok !== true || result.chatId !== chatId || !Array.isArray(ids) || !ids.length
             || new Set(ids).size !== ids.length || ids.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
             || !Array.isArray(created) || created.length !== expectedCreated.length
             || created.some((row, index) => row.tag !== expectedCreated[index].field.tag || !ids.includes(row.id))
             || knownIds.some(id => !ids.includes(id)) || ids.some(id => !knownIds.includes(id) && !created.some(row => row.id === id))
             || !Number.isSafeInteger(result.revisions?.['global-config']) || result.revisions['global-config'] < context.globalView.revision
-            || (chatId && (!Number.isSafeInteger(result.revisions?.['campaign-config']) || result.revisions['campaign-config'] < context.campaignView.revision))) {
+            || (chatId && (!Number.isSafeInteger(result.revisions?.['campaign-config']) || result.revisions['campaign-config'] < context.campaignView.revision))
+            || (clearsModules && (!Number.isSafeInteger(result.revisions?.tracker) || result.revisions.tracker < context.trackerView.revision))) {
             revisionConflict = Object.assign(new Error('Module acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
             throw revisionConflict;
         }
@@ -921,6 +930,14 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     if (epoch !== campaignLoadEpoch || chatId !== activeCampaignId) return { ...result, detached: true };
     try {
         await refreshDatabaseCampaign(chatId, { includeGlobal: true });
+        if (epoch === campaignLoadEpoch && chatId === activeCampaignId) {
+            for (const [component, revision] of Object.entries(result.revisions || {})) {
+                if (!['global-config', 'campaign-config', 'tracker'].includes(component) || !Number.isSafeInteger(revision)
+                    || (component === 'global-config' ? globalRevision : Number(campaignRevisions.get(component) || 0)) < revision) {
+                    throw new Error('The refreshed catalog/component view is older than its acknowledged commit.');
+                }
+            }
+        }
     } catch (error) {
         revisionConflict = Object.assign(new Error('The catalog change was committed but its view could not refresh. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED', cause: error });
         throw revisionConflict;

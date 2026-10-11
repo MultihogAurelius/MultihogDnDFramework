@@ -3,13 +3,13 @@ const service = vi.hoisted(() => ({ post: vi.fn(), beginWrite: vi.fn(), finishWr
 vi.mock('../../../app-state-client.js', () => ({ appStateClient: service }));
 
 describe('atomic acknowledged Game System approval client', () => {
-    let store, global, campaign, posted;
+    let store, global, campaign, tracker, posted;
     const json = body => new Response(JSON.stringify(body), { status: 200 });
     beforeEach(async () => {
         vi.resetModules(); vi.resetAllMocks();
-        global = { revision: 4, value: {} }; campaign = { revision: 2, value: {} }; posted = [];
+        global = { revision: 4, value: {} }; campaign = { revision: 2, value: {} }; tracker = { revision: 0, value: {} }; posted = [];
         service.post.mockImplementation(async (url, body) => {
-            if (url === '/api/multihog/bootstrap') return json({ global: structuredClone(global), campaign: body.chatId ? { 'campaign-config': structuredClone(campaign) } : {} });
+            if (url === '/api/multihog/bootstrap') return json({ global: structuredClone(global), campaign: body.chatId ? { 'campaign-config': structuredClone(campaign), tracker: structuredClone(tracker) } : {} });
             if (url === '/api/worldinfo/history/list') return json({ scopeState: { revision: 0, value: {} } });
             if (url === '/api/multihog/game-systems/approve') {
                 posted.push(structuredClone(body));
@@ -43,12 +43,37 @@ describe('atomic acknowledged Game System approval client', () => {
                 return json({ ok: true, chatId: body.chatId, created: [{ id, tag: body.operations[0].field.tag }],
                     affectedModuleIds: [id], revisions: { 'global-config': 5, 'campaign-config': 3 } });
             }
+            if (url === '/api/multihog/custom-modules/clear') {
+                posted.push(structuredClone(body));
+                global = { revision: 5, value: { trackerModuleDatabase: [] } };
+                campaign = { revision: 3, value: { setup: { customFieldStates: {} } } };
+                tracker = { revision: 1, value: { currentMemo: 'Kept committed memo' } };
+                return json({ ok: true, chatId: body.chatId, created: [], affectedModuleIds: body.moduleIds,
+                    revisions: { 'global-config': 5, 'campaign-config': 3, tracker: 1 } });
+            }
             throw new Error(`Unexpected request: ${url}`);
         });
         store = await import('../src/state/sqlite-state-store.js');
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('bulk clearing sends inspected tracker revision and no browser memo snapshot', async () => {
+        const moduleIds = ['e0c9ee79-f0ed-4da4-8d81-d68698903dc7'];
+        await store.clearCustomModuleValues(moduleIds, { context: { ...context(), trackerView: { revision: 0 } }, mutationId: 'clear-modules' });
+        expect(posted).toEqual([{ moduleIds, expectedTrackerRevision: 0, chatId: 'original', expectedChatRevision: 8,
+            expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'clear-modules' }]);
+        expect(store.readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Kept committed memo');
+    });
+    it('an older refreshed view cannot claim successful clearing', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation(async (url, body) => {
+            const response = await original(url, body);
+            if (url === '/api/multihog/custom-modules/clear') tracker.revision = 0;
+            return response;
+        });
+        await expect(store.clearCustomModuleValues(['e0c9ee79-f0ed-4da4-8d81-d68698903dc7'],
+            { context: { ...context(), trackerView: { revision: 0 } } })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+    });
     it('manual module approval uses strict operations and validates created UUID acknowledgements', async () => {
         const operations = [{ type: 'create', field: { tag: 'COURAGE', label: 'Courage' }, enabled: true, scope: 'chat' }];
         const result = await store.commitCustomModuleValues(operations, { context: context(), mutationId: 'manual-module' });

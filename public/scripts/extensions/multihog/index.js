@@ -4,7 +4,6 @@ import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
 import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-templates.js';
-import { removeChatSetupCatalogEntries } from './src/state/chat-setup.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
@@ -93,6 +92,7 @@ import { generateCustomField } from '../../multihog/custom-field-generation-clie
 import { renderCustomFieldPreview } from './renderer.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
+import { inspectCustomModuleClear } from '../../multihog/custom-module-clear.js';
 import {
     getDungeonMapHistoryEntry,
 } from './src/state/dungeon-map-history.js';
@@ -5470,44 +5470,18 @@ export const multihogReady = (async function init() {
             }
         });
 
-        $('#rpg_tracker_delete_all_custom_modules').on('click', function () {
-            const s = getSettings();
-            if (!s.customFields || s.customFields.length === 0) return toastr['info']('No custom modules to delete.', 'RPG Tracker');
-
-            if (confirm(`Delete ALL (${s.customFields.length}) custom modules?\n\nThis will also remove their data from the current tracker state. Stock modules (COMBAT, CHARACTER, etc.) will not be touched.\n\nProceed?`)) {
-                const customTags = new Set(s.customFields.map(f => f.tag.toUpperCase()));
-                removeChatSetupCatalogEntries(s, { customFieldTags: [...customTags] });
-
-                // Clear fields
-                s.customFields = [];
-
-                // Clean block order
-                if (s.blockOrder) {
-                    s.blockOrder = s.blockOrder.filter(tag => !customTags.has(tag.toUpperCase()));
-                }
-
-                // Clean current memo
-                const memoBlocks = parseMemoBlocks(s.currentMemo || '');
-                let changed = false;
-                for (const tag of customTags) {
-                    if (memoBlocks[tag] !== undefined) {
-                        delete memoBlocks[tag];
-                        changed = true;
-                    }
-                }
-
-                if (changed) {
-                    s.currentMemo = Object.entries(memoBlocks)
-                        .map(([k, v]) => `[${k}]\n${v}\n[/${k}]`)
-                        .join('\n\n');
-                    updateUIMemo(s.currentMemo);
-                }
-
-                queueUiFields(['customFields', 'trackerModuleDatabase', 'blockOrder', 'modulePageSizes', 'currentMemo']);
-                refreshOrderList();
-                syncMemoView();
-                toastr['success']('All custom modules deleted.', 'RPG Tracker');
-            }
+        $('#rpg_tracker_delete_all_custom_modules').on('click', async function () {
+            $(this).prop('disabled', true);
+            try {
+                const review = inspectCustomModuleClear();
+                if (!review.count) { toastr.info('No custom modules to delete.', 'Multihog'); return; }
+                if (!confirm(`Delete ALL (${review.count}) custom modules?\n\nThis also removes their data from the current campaign's tracker, not other campaigns' memo text. Stock modules and unrelated memo text remain unchanged.\n\nProceed?`)) return;
+                const result = await review.submit();
+                if (result.detached) return;
+                refreshOrderList(); syncMemoView();
+                toastr.success('Custom modules and selected tracker data deleted.', 'Multihog');
+            } catch (error) { toastr.error('Modules were not deleted: ' + error.message, 'Multihog'); }
+            finally { $(this).prop('disabled', false); }
         });
 
         $('#rpg_tracker_animate_all_custom_bars')

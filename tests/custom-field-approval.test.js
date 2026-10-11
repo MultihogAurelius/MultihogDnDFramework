@@ -6,15 +6,17 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
+import { maintainRecoveryBases } from '../src/app-state/backup.js';
+import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
 const field = { tag: 'CORRUPTION', label: 'Corruption', icon: '🩸',
     prompt: 'Track evil acts.\nFORMAT:\nCorruption: ((BAR)) value/100\nEXAMPLE:\nCorruption: ((BAR)) 20/100',
     template: 'Corruption: ((BAR)) 20/100' };
 describe('atomic custom-field approval', () => {
-    let root, app, lore, chats, repo, chat;
+    let root, directories, app, lore, chats, repo, chat;
     beforeEach(() => {
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'custom-field-approval-'));
-        const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+        directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
             groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
         Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
         app = new AppStateRepository(root); lore = new LorebookRepository(root);
@@ -28,6 +30,65 @@ describe('atomic custom-field approval', () => {
     const modules = (operations, mutationId) => ({ chatId: chat.chatId, expectedChatRevision: chat.revision,
         expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
         expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision, mutationId, operations });
+    const clearRequest = moduleIds => ({ chatId: chat.chatId, expectedChatRevision: chat.revision,
+        expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+        expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+        expectedTrackerRevision: repo.getComponent('campaign', chat.chatId, 'tracker').revision, mutationId: 'clear', moduleIds });
+    test('bulk clear commits catalogs, references and only selected memo blocks together', () => {
+        const id = repo.commitCustomModules(modules([{ type: 'create', field, scope: 'chat', enabled: true }], 'module')).created[0].id;
+        const memo = 'Preamble\n[CHARACTER]Name: Sera[/CHARACTER]\n[CORRUPTION]20[/CORRUPTION]\n[OTHER]Keep exactly[/OTHER]\nTail';
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'memo', operations: [{ type: 'set', path: 'currentMemo', value: memo }] });
+        const input = clearRequest([id]), result = repo.clearCustomModules(input);
+        expect(repo.clearCustomModules(input)).toEqual(result);
+        expect(result.revisions.tracker).toBe(2);
+        expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase).toEqual([]);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.setup.customFieldStates).toEqual({});
+        expect(repo.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo)
+            .toBe('Preamble\n[CHARACTER]Name: Sera[/CHARACTER]\n\n[OTHER]Keep exactly[/OTHER]\nTail');
+    });
+    test('bulk clear checks tracker revisions and rolls memo/history and catalogs back on failure', () => {
+        const id = repo.commitCustomModules(modules([{ type: 'create', field, scope: 'chat', enabled: true }], 'module')).created[0].id;
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CORRUPTION]20[/CORRUPTION]' }] });
+        const before = ['global-config', 'campaign-config', 'tracker'].map(component => repo.getComponent(component === 'global-config' ? 'global' : 'campaign', component === 'global-config' ? 'current' : chat.chatId, component));
+        const history = repo.database.prepare('SELECT COUNT(*) AS n FROM campaign_history').get().n;
+        expect(() => repo.clearCustomModules({ ...clearRequest([id]), expectedTrackerRevision: 0 }))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(() => repo.clearCustomModules({ ...clearRequest([id]), expectedTrackerRevision: undefined }))
+            .toThrow(expect.objectContaining({ status: 428 }));
+        repo.testHooks.beforeCommit = () => { throw new Error('Injected failure'); };
+        expect(() => repo.clearCustomModules(clearRequest([id]))).toThrow('Injected failure');
+        delete repo.testHooks.beforeCommit;
+        expect(['global-config', 'campaign-config', 'tracker'].map(component => repo.getComponent(component === 'global-config' ? 'global' : 'campaign', component === 'global-config' ? 'current' : chat.chatId, component))).toEqual(before);
+        expect(repo.database.prepare('SELECT COUNT(*) AS n FROM campaign_history').get().n).toBe(history);
+    });
+    test('malformed memo blocks fail closed rather than rewriting unrelated memo text', () => {
+        const id = repo.commitCustomModules(modules([{ type: 'create', field, scope: 'chat', enabled: true }], 'module')).created[0].id;
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CORRUPTION]Incomplete block\n[OTHER]Keep[/OTHER]' }] });
+        const global = repo.getComponent('global', 'current', 'global-config');
+        expect(() => repo.clearCustomModules(clearRequest([id]))).toThrow(expect.objectContaining({ code: 'INVALID_MEMO_STRUCTURE' }));
+        expect(repo.getComponent('global', 'current', 'global-config')).toEqual(global);
+    });
+    test('acknowledged bulk clear survives primary corruption with its memo/history and receipt intact', async () => {
+        const id = repo.commitCustomModules(modules([{ type: 'create', field, scope: 'chat', enabled: true }], 'module')).created[0].id;
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CORRUPTION]20[/CORRUPTION]\n[OTHER]Kept[/OTHER]' }] });
+        await maintainRecoveryBases(chats);
+        const input = clearRequest([id]), result = repo.clearCustomModules(input);
+        repo.close(); repo = null; chats.close(); chats = null; lore.close(); lore = null; app.close(); app = null;
+        fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'Damaged disposable bulk-clear fixture');
+        recoverUserStateDatabase(directories);
+        app = new AppStateRepository(root); lore = new LorebookRepository(root);
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false }); repo = new MultihogRepository(root);
+        expect(repo.clearCustomModules(input)).toEqual(result);
+        expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase).toEqual([]);
+        expect(repo.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBe('\n[OTHER]Kept[/OTHER]');
+        expect(repo.listTrackerHistory(chat.chatId).history.memoHistory.some(memo => memo.includes('[CORRUPTION]20[/CORRUPTION]'))).toBe(true);
+        expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(repo.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
     test('manual module edits preserve UUIDs and atomically remap all campaign configuration references', () => {
         const create = modules([{ type: 'create', field: { ...field, prompt: '', template: '' }, scope: 'chat', enabled: true }], 'manual');
         const result = repo.commitCustomModules(create), id = result.created[0].id;

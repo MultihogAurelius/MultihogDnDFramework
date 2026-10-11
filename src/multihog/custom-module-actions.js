@@ -11,7 +11,7 @@ const specs = { create: ['field', 'scope', 'enabled'], edit: ['moduleId', 'field
     delete: ['moduleId'], enabled: ['moduleId', 'enabled'], scope: ['moduleId', 'scope'] };
 
 export function validateCustomModuleOperations(operations) {
-    if (!Array.isArray(operations) || !operations.length || operations.length > 100
+    if (!Array.isArray(operations) || !operations.length || operations.length > 1000
         || Buffer.byteLength(JSON.stringify(operations)) > 2 * 1024 * 1024) fail('A bounded module operation list is required.');
     for (const op of operations) {
         if (!op || typeof op !== 'object' || Array.isArray(op) || !Object.hasOwn(specs, op.type)
@@ -29,6 +29,21 @@ export function validateCustomModuleOperations(operations) {
                 || !/^[A-Z][A-Z0-9_]{0,63}$/.test(op.field.tag) || !op.field.label.trim() || !op.field.icon.trim()) fail('A bounded module definition is required.');
         }
     }
+}
+
+/** Remove only explicitly inspected module blocks; unrelated bytes remain unchanged. */
+export function removeCustomModuleMemoBlocks(memo, tags) {
+    let result = memo;
+    for (const tag of tags) {
+        if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(tag)) fail('The inspected module tag is invalid.');
+        const opens = [...result.matchAll(new RegExp(`\\[${tag}\\]`, 'gi'))].length;
+        const closes = [...result.matchAll(new RegExp(`\\[/${tag}\\]`, 'gi'))].length;
+        let removed = 0;
+        const next = result.replace(new RegExp(`\\[${tag}\\][\\s\\S]*?\\[/${tag}\\]`, 'gi'), () => { removed++; return ''; });
+        if (opens !== removed || closes !== removed) throw new MultihogStateError('Repair the malformed custom module block before clearing its data.', 'INVALID_MEMO_STRUCTURE', 422);
+        result = next;
+    }
+    return result;
 }
 
 /** Rename/delete references in a private campaign configuration, never a browser snapshot. */

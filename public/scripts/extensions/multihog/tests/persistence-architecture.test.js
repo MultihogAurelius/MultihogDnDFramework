@@ -196,6 +196,13 @@ describe('SQLite-only persistence architecture', () => {
         expect(editors).toContain('inspectCustomModuleImport(jsonString)');
         expect(editors).not.toContain("persistEditorFields(['customFields', 'blockOrder']");
         expect(editors).not.toContain("persistEditorFields(['blockOrder', 'customFields']");
+        const entrypoint = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const clearStart = entrypoint.indexOf("$('#rpg_tracker_delete_all_custom_modules').on");
+        expect(clearStart).toBeGreaterThan(-1);
+        const clear = entrypoint.slice(clearStart, entrypoint.indexOf("$('#rpg_tracker_animate_all_custom_bars')", clearStart));
+        expect(clear).toContain('inspectCustomModuleClear()');
+        expect(clear).toContain('await review.submit()');
+        for (const retired of ['getSettings(', 'queueUiFields(', 'parseMemoBlocks(', 'updateUIMemo(']) expect(clear).not.toContain(retired);
         expect(editors).toContain("persistEditorFields([presetsKey, _activeKey], 'Section preset')");
         expect(editors).toContain("persistEditorFields([settingsKey, 'routerModules']");
     });

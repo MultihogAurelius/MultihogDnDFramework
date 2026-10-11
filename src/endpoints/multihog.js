@@ -102,6 +102,11 @@ router.post('/custom-modules/commit', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/custom-modules/clear', (request, response) => {
+    try { response.json(repositoryFor(request).clearCustomModules(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/custom-fields/approve', (request, response) => {
     try { response.json(repositoryFor(request).approveCustomField(request.body || {})); }
     catch (error) { sendError(response, error); }

@@ -34,7 +34,7 @@ import { applyVisualReference, projectVisualReferences, validateVisualReferences
 import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { applyCustomFieldDraft } from './custom-field-approval.js';
-import { applyCustomModuleOperations, remapCustomModuleReferences, validateCustomModuleOperations } from './custom-module-actions.js';
+import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomModuleMemoBlocks, validateCustomModuleOperations } from './custom-module-actions.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
@@ -647,6 +647,19 @@ export class MultihogRepository {
             UNION SELECT memo_checksum FROM campaign_redo UNION SELECT map_checksum FROM campaign_redo WHERE map_checksum IS NOT NULL)`);
     }
 
+    clearCustomModules(input) {
+        if (!input || Object.keys(input).some(key => !['chatId', 'expectedChatRevision', 'expectedGlobalRevision',
+            'expectedCampaignRevision', 'expectedTrackerRevision', 'mutationId', 'moduleIds'].includes(key))
+            || !Array.isArray(input.moduleIds) || !input.moduleIds.length || input.moduleIds.length > 1000
+            || new Set(input.moduleIds).size !== input.moduleIds.length) {
+            throw new MultihogStateError('An inspected module UUID list and component revisions are required.', 'INVALID_CUSTOM_MODULE_OPERATION', 400);
+        }
+        const { moduleIds, ...contract } = input;
+        const operations = moduleIds.map(moduleId => ({ type: 'delete', moduleId }));
+        validateCustomModuleOperations(operations);
+        return this.#mutateGameSystem({ ...contract, moduleOperations: operations, clearMemo: true });
+    }
+
     commitCustomModules(input) {
         if (!input || Object.keys(input).some(key => !['chatId', 'expectedChatRevision', 'expectedGlobalRevision',
             'expectedCampaignRevision', 'mutationId', 'operations'].includes(key))) {
@@ -690,16 +703,18 @@ export class MultihogRepository {
         return this.#mutateGameSystem({ ...contract, controlOperations: operations });
     }
 
-    #mutateGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, operation, controlOperations, customField, moduleOperations, mutationId }) {
+    #mutateGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, operation, controlOperations, customField, moduleOperations, clearMemo = false, expectedTrackerRevision, mutationId }) {
         if (!mutationId || typeof chatId !== 'string' || (chatId && !/^[0-9a-f-]{36}$/i.test(chatId))
             || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
             || (chatId && (!Number.isSafeInteger(expectedCampaignRevision) || expectedCampaignRevision < 0
                 || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 0))
+            || (clearMemo && (!chatId || !Number.isSafeInteger(expectedTrackerRevision) || expectedTrackerRevision < 0))
             || (existingSystemId !== null && (typeof existingSystemId !== 'string' || !existingSystemId || existingSystemId.length > 160))) {
             throw new MultihogStateError('Reviewed revisions, immutable targets and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         return commitGenerationMutation(this, { mutationId, request: { action: moduleOperations ? 'custom-modules' : customField ? 'custom-field-approve' : controlOperations ? 'control-room' : operation ? 'game-system-manage' : 'game-system-approve', chatId, expectedChatRevision,
-            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft, operation, controlOperations, customField, moduleOperations }, apply: () => {
+            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft, operation, controlOperations, customField, moduleOperations,
+            ...(clearMemo ? { clearMemo, expectedTrackerRevision } : {}) }, apply: () => {
             const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
             if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
             const campaign = chatId ? this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) : null;
@@ -712,6 +727,10 @@ export class MultihogRepository {
             }
             const settings = resolvePromptSettings({ ...global.value, ...campaign?.value });
             const before = structuredClone(settings);
+            const tracker = clearMemo ? this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER) : null;
+            if (tracker && tracker.revision !== expectedTrackerRevision) throw new MultihogRevisionConflictError(expectedTrackerRevision, tracker.revision);
+            const clearedMemo = tracker ? removeCustomModuleMemoBlocks(tracker.value.currentMemo || '',
+                moduleOperations.map(op => settings.customFields.find(row => row.id === op.moduleId)?.tag).filter(Boolean)) : null;
             let removed = [];
             let createdField;
             let moduleResult;
@@ -739,6 +758,12 @@ export class MultihogRepository {
                     mutationId, operations }, now).revision : write.current.revision;
             }
             const affectedCampaigns = [];
+            if (tracker) {
+                revisions.tracker = clearedMemo !== (tracker.value.currentMemo || '')
+                    ? this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+                        expectedRevision: tracker.revision, mutationId, operations: [{ type: 'set', path: 'currentMemo', value: clearedMemo }] }, now).revision
+                    : tracker.revision;
+            }
             if (removed.length || moduleResult?.changes.length) {
                 const rows = this.database.prepare("SELECT scope_id FROM multihog_components WHERE scope_type = 'campaign' AND component_name = 'campaign-config' AND scope_id <> ?").all(chatId);
                 for (const row of rows) {

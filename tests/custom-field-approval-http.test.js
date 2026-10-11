@@ -60,6 +60,16 @@ test('custom-field HTTP approval rejects snapshots and stale reviews, with one a
         expect(moduleResult.body.created[0]).toMatchObject({ tag: 'LUCK' });
         expect(await post(manual, 'custom-modules/commit')).toEqual(moduleResult);
         expect((await post({ ...manual, mutationId: 'stale-manual' }, 'custom-modules/commit')).status).toBe(409);
+        const clear = { chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedGlobalRevision: moduleResult.body.revisions['global-config'], expectedCampaignRevision: moduleResult.body.revisions['campaign-config'],
+            expectedTrackerRevision: 0, mutationId: 'clear-modules', moduleIds: [result.body.fieldId, moduleResult.body.created[0].id] };
+        expect((await post({ ...clear, expectedTrackerRevision: undefined }, 'custom-modules/clear')).status).toBe(428);
+        expect((await post({ ...clear, currentMemo: '' }, 'custom-modules/clear')).status).toBe(400);
+        const cleared = await post(clear, 'custom-modules/clear');
+        expect(cleared.status).toBe(200);
+        expect(cleared.body.affectedModuleIds.sort()).toEqual([...clear.moduleIds].sort());
+        expect(await post(clear, 'custom-modules/clear')).toEqual(cleared);
+        expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase).toEqual([]);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

@@ -4866,21 +4866,20 @@ export const multihogReady = (async function init() {
             }
         });
 
-        $('#rpg_tracker_chat_setup_link_enabled').prop('checked', !!settings.chatSetupLinkEnabled).on('change', function () {
+        $('#rpg_tracker_chat_setup_link_enabled').prop('checked', !!settings.chatSetupLinkEnabled).on('change', async function () {
             const enabled = !!$(this).prop('checked');
-            settings.chatSetupLinkEnabled = enabled;
-            if (enabled && settings.chatLinkEnabled && runtimeState.currentChatId) {
-                void saveSettingsFields(['customFields', 'gameSystems', 'customSyspromptLibrary']).catch(error => {
-                    console.error('[Multihog] Could not save the chat-bound setup:', error);
-                });
-                toastr['success']('Per-item scopes active. Chat-bound setup saved to this chat; Global items remain shared.', 'RPG Tracker');
-            } else if (enabled) {
-                toastr['info']('Setup lock is ready. Turn on Chat-Linked Mode to bind the current setup.', 'RPG Tracker');
-            } else {
-                toastr['info']('Setup scope bypass on — the current setup will carry between chats without changing saved item scopes.', 'RPG Tracker');
+            const view = readStateComponent('global-config', { fields: ['chatSetupLinkEnabled'] });
+            $(this).prop('disabled', true);
+            try {
+                await commitGlobalValues({ chatSetupLinkEnabled: enabled }, { expectedRevision: view.revision });
+                updateChatLinkUI();
+                toastr['success']('Setup scope preference saved. Catalog definitions and campaign activation were not changed.', 'Multihog');
+            } catch (error) {
+                $(this).prop('checked', !!readStateComponent('global-config', { fields: ['chatSetupLinkEnabled'] }).value.chatSetupLinkEnabled);
+                toastr['error']('Scope preference was not saved: ' + error.message, 'Multihog');
+            } finally {
+                $(this).prop('disabled', false);
             }
-            queueUiFields(['chatSetupLinkEnabled']);
-            updateChatLinkUI();
         });
 
         updateChatLinkUI();

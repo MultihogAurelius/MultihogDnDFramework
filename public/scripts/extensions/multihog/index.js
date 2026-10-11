@@ -69,6 +69,7 @@ import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerTheme
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
     commitGlobalValues,
+    approveCustomFieldValue,
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
@@ -5336,6 +5337,7 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_add_custom_field_ai').on('click', async function () {
             const { Popup } = SillyTavern.getContext();
             const editorContext = captureUtilityEditorContext();
+            editorContext.viewSignal = getChatViewSignal();
             const view = editorContext.globalView;
 
             const inputContent = `
@@ -5400,8 +5402,8 @@ export const multihogReady = (async function init() {
                 }
 
                 assertUtilityEditorContext(editorContext);
-                await commitGlobalValues({ customFields: [...(view.value.customFields || []),
-                    { ...parsed, enabled: true, scope: 'chat' }] }, { expectedRevision: view.revision });
+                const approval = await approveCustomFieldValue(parsed, { context: editorContext });
+                if (approval.detached) return;
                 refreshOrderList();
                 toastr['success'](`Custom field "${parsed.label}" created!`, 'AI Field Creator');
             } catch (err) {

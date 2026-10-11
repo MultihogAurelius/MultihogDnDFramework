@@ -857,6 +857,10 @@ export async function approveGameSystemValues(draft, { context, existingSystemId
     return writeGameSystemIntent('/api/multihog/game-systems/approve', { draft: clone(draft), existingSystemId }, context, mutationId);
 }
 
+export async function approveCustomFieldValue(field, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/custom-fields/approve', { field: clone(field) }, context, mutationId);
+}
+
 export async function manageGameSystemValues(operation, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/game-systems/commit', { operation: clone(operation) }, context, mutationId);
 }
@@ -868,28 +872,39 @@ export async function commitControlRoomValues(operations, { context, mutationId 
 async function writeGameSystemIntent(route, intent, context, mutationId) {
     const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
     const assertCurrent = () => {
-        if (!context || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
+        if (!context || context.viewSignal?.aborted || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
             || globalRevision !== context.globalView.revision
             || (chatId && Number(campaignRevisions.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) || 0) !== context.campaignView.revision)) {
-            throw Object.assign(new Error('The reviewed Game System context changed. Reopen it before approving.'), { code: 'REVISION_CONFLICT' });
+            throw Object.assign(new Error('The reviewed catalog context changed. Reopen it before approving.'), { code: 'REVISION_CONFLICT' });
         }
     };
     await flushStateSaves(); assertCurrent();
     const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.then(() => {
         assertCurrent();
-        return postOperations(route, intent.operations || [], 0, { ...intent, chatId,
+        return postStateWrite(route, { ...intent, chatId,
             expectedChatRevision: context.chat?.revision, expectedGlobalRevision: context.globalView.revision,
-            expectedCampaignRevision: context.campaignView?.revision }, mutationId);
+            expectedCampaignRevision: context.campaignView?.revision, mutationId });
     });
     globalQueue = queued;
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
     const result = await queued;
+    if (route === '/api/multihog/custom-fields/approve' && (result.chatId !== chatId
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.fieldId)
+        || result.fieldTag !== intent.field.tag
+        || !Number.isSafeInteger(result.revisions?.['global-config'])
+        || result.revisions['global-config'] <= context.globalView.revision
+        || (chatId && (!Number.isSafeInteger(result.revisions?.['campaign-config'])
+            || result.revisions['campaign-config'] <= context.campaignView.revision)))) {
+        revisionConflict = Object.assign(new Error('Custom field acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
     if (epoch !== campaignLoadEpoch || chatId !== activeCampaignId) return { ...result, detached: true };
     try {
         await refreshDatabaseCampaign(chatId, { includeGlobal: true });
     } catch (error) {
-        throw Object.assign(new Error('The Game System was committed but its view could not refresh. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED', cause: error });
+        revisionConflict = Object.assign(new Error('The catalog change was committed but its view could not refresh. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED', cause: error });
+        throw revisionConflict;
     }
     if (epoch !== campaignLoadEpoch || chatId !== activeCampaignId) return { ...result, detached: true };
     return result;

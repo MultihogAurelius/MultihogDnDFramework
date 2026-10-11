@@ -27,12 +27,45 @@ describe('atomic acknowledged Game System approval client', () => {
                 campaign = { revision: 3, value: { syspromptModules: { loot: false } } };
                 return json({ ok: true, chatId: body.chatId, revisions: { 'global-config': 4, 'campaign-config': 3 } });
             }
+            if (url === '/api/multihog/custom-fields/approve') {
+                posted.push(structuredClone(body));
+                const fieldId = 'e0c9ee79-f0ed-4da4-8d81-d68698903dc7';
+                global = { revision: 5, value: { customFields: [{ ...body.field, id: fieldId }] } };
+                campaign = { revision: 3, value: { setup: { customFieldStates: { [body.field.tag]: true } } } };
+                return json({ ok: true, chatId: body.chatId, fieldId, fieldTag: body.field.tag,
+                    revisions: { 'global-config': 5, 'campaign-config': 3 } });
+            }
             throw new Error(`Unexpected request: ${url}`);
         });
         store = await import('../src/state/sqlite-state-store.js');
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('custom-field approval sends a strict captured intent and installs only acknowledged values', async () => {
+        const field = { tag: 'COURAGE', label: 'Courage' };
+        const pending = store.approveCustomFieldValue(field, { context: context(), mutationId: 'custom-field' });
+        field.label = 'Later edit';
+        const result = await pending;
+        expect(result.fieldTag).toBe('COURAGE');
+        expect(posted).toEqual([{ field: { tag: 'COURAGE', label: 'Courage' }, chatId: 'original',
+            expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'custom-field' }]);
+        expect(store.readStateComponent('global-config', { fields: ['customFields'] }).value.customFields[0].label).toBe('Courage');
+        expect(store.readStateComponent('campaign-config', { fields: ['setup'] }).value.setup.customFieldStates.COURAGE).toBe(true);
+    });
+    it('aborted reviewed custom-field contexts never dispatch', async () => {
+        const abort = new AbortController(); abort.abort();
+        await expect(store.approveCustomFieldValue({ tag: 'COURAGE' }, { context: { ...context(), viewSignal: abort.signal } }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(posted).toEqual([]);
+    });
+    it('a forged custom-field acknowledgement blocks subsequent writes', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/custom-fields/approve'
+            ? json({ chatId: 'other', fieldId: 'not-an-id', fieldTag: body.field.tag, revisions: { 'global-config': 5 } }) : original(url, body));
+        await expect(store.approveCustomFieldValue({ tag: 'COURAGE' }, { context: context() }))
+            .rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+    });
     it('does not expose definitions or activation before acknowledgement; one request carries both revisions', async () => {
         const original = service.post.getMockImplementation(); let release;
         service.post.mockImplementation((url, body) => url === '/api/multihog/game-systems/approve'

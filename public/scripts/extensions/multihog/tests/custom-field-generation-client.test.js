@@ -35,12 +35,13 @@ describe('first-party Custom Field Creator', () => {
         expect(html).not.toContain('<script>');
         expect(field).toEqual(before);
     });
-    it('approval persists only the captured field list and revision, without timers or settings mutation', () => {
+    it('approval submits an atomic intent with captured context, without whole-catalog mutation', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const handler = source.slice(source.indexOf("$('#rpg_tracker_add_custom_field_ai').on"), source.indexOf("$('#rpg_tracker_export_all_modules')"));
         expect(handler).toContain('generateCustomField({ description, view, context: editorContext })');
-        expect(handler).toContain('expectedRevision: view.revision');
-        expect(handler).toContain('commitGlobalValues({ customFields:');
+        expect(handler).toContain('approveCustomFieldValue(parsed, { context: editorContext })');
+        expect(handler).toContain('editorContext.viewSignal = getChatViewSignal()');
+        expect(handler).not.toContain('commitGlobalValues({ customFields:');
         const closingBody = handler.match(/onClosing: popup => \{([\s\S]*?)\n\s*\},/)?.[1];
         expect(closingBody).toBeTruthy();
         const close = new Function('popup', `let description; ${closingBody}`);

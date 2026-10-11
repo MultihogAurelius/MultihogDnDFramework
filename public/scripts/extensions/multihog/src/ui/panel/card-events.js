@@ -5,7 +5,8 @@ import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { selectRngToolsFromMode } from '../../state/rng-mode.js';
 import { saveCampaignFields, saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
-import { setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
+import { LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
+import { createLocationMappingControl } from '../../../../../multihog/location-mapping-control.js';
 import { capturePortraitReferenceEditor } from '../../../portraits.js';
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
@@ -693,32 +694,40 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
     const syncOptionalMod = (onboardingId, settingKey) => {
         const cb = el.querySelector(onboardingId);
         if (cb) {
+            const mappingControl = settingKey === LOCATION_MAPPING_SECTION_TAG ? createLocationMappingControl() : null;
             cb.checked = settingKey === 'CYOA_mode'
                 ? s.syspromptModules?.CYOA_mode === true
                 : (s.syspromptModules?.[settingKey] ?? true);
-            cb.addEventListener('change', () => {
-                syncSettingsAndUI(settings => {
-                    if (settingKey === LOCATION_MAPPING_SECTION_TAG) {
-                        setLocationMappingEnabled(!!cb.checked, settings);
-                    } else {
-                        if (!settings.syspromptModules) settings.syspromptModules = {};
-                        settings.syspromptModules[settingKey] = !!cb.checked;
+            cb.addEventListener('change', async () => {
+                if (mappingControl) {
+                    cb.disabled = true;
+                    try {
+                        const result = await mappingControl.set(!!cb.checked);
+                        if (result.detached) return;
+                    } catch (error) {
+                        if (error.detached) return;
+                        cb.checked = !cb.checked;
+                        console.error('[Multihog] Mapping change could not be confirmed:', error); toastr.error(error.message, 'Multihog');
+                        return;
                     }
+                    finally { cb.disabled = false; }
+                    try {
+                        runtimeState.hasActiveDungeonMap = false;
+                        runtimeState.syncAgentImmersionUi();
+                        await runtimeState.refreshImmersionView(); refresh();
+                    }
+                    catch (error) { console.error('[Multihog] Mapping was saved, but its view did not refresh:', error); }
+                    return;
+                }
+                syncSettingsAndUI(settings => {
+                    if (!settings.syspromptModules) settings.syspromptModules = {};
+                    settings.syspromptModules[settingKey] = !!cb.checked;
                     if (settingKey === 'party_bench') {
                         if (!settings.modules) settings.modules = {};
                         settings.modules['benched party'] = !!cb.checked;
                         if (cb.checked) settings.modules.party = true;
                     }
-                }, settingKey === LOCATION_MAPPING_SECTION_TAG
-                    ? ['syspromptModules', 'customSyspromptLibrary']
-                    : settingKey === 'party_bench' ? ['syspromptModules', 'modules'] : ['syspromptModules']);
-                if (settingKey === LOCATION_MAPPING_SECTION_TAG) {
-                    // Keep the optional Components toggle authoritative for
-                    // the live Scene View and any detached map window.
-                    runtimeState.hasActiveDungeonMap = false;
-                    runtimeState.syncAgentImmersionUi();
-                    void runtimeState.refreshImmersionView();
-                }
+                }, settingKey === 'party_bench' ? ['syspromptModules', 'modules'] : ['syspromptModules']);
             });
         }
     };

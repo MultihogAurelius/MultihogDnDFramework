@@ -47,7 +47,8 @@ import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdven
 import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, isSectionUnlocked } from './game-systems.js';
-import { isCyoaEnabled, isLorebookAgentRuntimeActive, setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
+import { isCyoaEnabled, isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
+import { createLocationMappingControl } from '../../multihog/location-mapping-control.js';
 import {
     AGENT_CONNECTION_SETUPS,
     applyConnectionSetupToAll,
@@ -6779,15 +6780,27 @@ export const multihogReady = (async function init() {
             const val = key === 'CYOA_mode'
                 ? (s.syspromptModules?.CYOA_mode === true)
                 : (s.syspromptModules?.[key] ?? true);
-            $(`#${id}`).prop('checked', val).on('change', function () {
-                const fresh = getSettings();
+            const mappingControl = key === LOCATION_MAPPING_SECTION_TAG ? createLocationMappingControl() : null;
+            $(`#${id}`).prop('checked', val).on('change', async function () {
                 const checked = !!$(this).prop('checked');
                 if (key === LOCATION_MAPPING_SECTION_TAG) {
-                    setLocationMappingEnabled(checked, fresh);
-                } else {
-                    if (!fresh.syspromptModules) fresh.syspromptModules = {};
-                    fresh.syspromptModules[key] = checked;
+                    $(this).prop('disabled', true);
+                    try {
+                        const result = await mappingControl.set(checked);
+                        if (result.detached) return;
+                    } catch (error) {
+                        if (error.detached) return;
+                        $(this).prop('checked', !!readStateComponent('campaign-config', { fields: ['syspromptModules'] }).value.syspromptModules?.[key]);
+                        toastr.error('Location mapping could not be confirmed: ' + error.message, 'Multihog');
+                        return;
+                    } finally { $(this).prop('disabled', false); }
+                    try { syncSettingsUi(); syncLocationMappingRuntime(); }
+                    catch (error) { console.error('[Multihog] Mapping was saved, but its view did not refresh:', error); }
+                    return;
                 }
+                const fresh = getSettings();
+                if (!fresh.syspromptModules) fresh.syspromptModules = {};
+                fresh.syspromptModules[key] = checked;
 
                 if (key === 'quests') {
                     $('#rpg_quests_options').toggle(checked);
@@ -6803,13 +6816,6 @@ export const multihogReady = (async function init() {
                 queueUiFields(['syspromptModules', 'modules']);
                 scheduleAutoApply();
                 refreshRenderedView();
-                if (key === LOCATION_MAPPING_SECTION_TAG) {
-                    // Remove the live map surface immediately; the next scene
-                    // refresh also closes any detached map window.
-                    runtimeState.hasActiveDungeonMap = false;
-                    runtimeState.syncAgentImmersionUi();
-                    void runtimeState.refreshImmersionView();
-                }
             });
 
             if (key === 'quests') {

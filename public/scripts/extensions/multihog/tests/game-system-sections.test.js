@@ -136,7 +136,11 @@ describe('effective system-prompt section state', () => {
         expect(onboarding).toContain('Persistent Maps (Alpha)');
         expect(onboarding).not.toContain('rt_onboarding_map_architect_opener');
         expect(onboarding).toContain('server-owned CreateAreaMap tool');
-        expect(indexSource).toContain('setLocationMappingEnabled(checked, fresh)');
+        expect(indexSource).not.toContain('setLocationMappingEnabled(');
+        expect(indexSource).toContain('await mappingControl.set(checked)');
+        const onboardingEvents = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
+        expect(onboardingEvents).not.toContain('setLocationMappingEnabled(');
+        expect(onboardingEvents).toContain('await mappingControl.set(!!cb.checked)');
         expect(indexSource).not.toContain('syncMapArchitectOpenerNestedVisibility');
         expect(indexSource).toContain('syncLocationMappingRuntime()');
         expect(indexSource).toMatch(/function scheduleAutoApply\(\) \{\s*syncLocationMappingRuntime\(\);/s);

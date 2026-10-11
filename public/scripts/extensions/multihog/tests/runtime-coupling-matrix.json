@@ -3451,42 +3451,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:init:hasActiveDungeonMap:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "hasActiveDungeonMap",
-      "role": "writer",
-      "feature": "Application entry: Whether the live scene has a dungeon map",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:syncAgentImmersionUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "syncAgentImmersionUi",
-      "role": "reader",
-      "feature": "Application entry: Sync agent immersion UI",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Application entry: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:init:openCyoaSettings:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",

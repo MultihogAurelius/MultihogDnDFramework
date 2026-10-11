@@ -12,6 +12,7 @@ import {
     commitGlobalValues,
     commitCampaignValues,
     commitVisualReferenceValue,
+    renameMemoActorValue,
     reassignVisualReferenceValue,
     clearVisualReferenceValues,
     commitNpcLibraryOperations,
@@ -94,6 +95,24 @@ describe('tracker-only memo persistence', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it('sends the strict actor rename contract and refreshes only after a verified acknowledgement', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-a' });
+        const request = { chatId: 'chat-a', actorId: 'actor-uuid', label: 'Captain', expectedChatRevision: 8,
+            expectedTrackerRevision: 3, mutationId: 'rename-id' };
+        const originalPost = appStateClient.post.getMockImplementation();
+        vi.mocked(appStateClient.post).mockImplementation(async (url, body) => {
+            if (url !== '/api/multihog/tracker/actors/rename') return originalPost(url, body);
+            requests.push({ url, body });
+            return new Response(JSON.stringify({ chatId: 'chat-a', chatRevision: 8, actorId: 'actor-uuid', label: 'Captain',
+                componentRevisions: { tracker: 4 } }), { status: 200 });
+        });
+        const result = await renameMemoActorValue(request);
+        expect(result.detached).toBe(false);
+        expect(requests.find(row => row.url.endsWith('/actors/rename')).body).toEqual(request);
+        expect(requests.filter(row => row.url === '/api/multihog/bootstrap').length).toBeGreaterThan(1);
+        await expect(renameMemoActorValue({ ...request, expectedTrackerRevision: 1 })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+    });
 
     it('rejects obsolete whole-catalog saves before sending or staging them', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });

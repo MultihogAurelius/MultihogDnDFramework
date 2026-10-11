@@ -6,10 +6,11 @@ import { pickGenreCharacterName } from '../../state/character-names.js';
 import { selectRngToolsFromMode } from '../../state/rng-mode.js';
 import { saveCampaignFields, saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
 import { setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
+import { capturePortraitReferenceEditor } from '../../../portraits.js';
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-    const { applyPortraitData, autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildNpcInstruction, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createDetachedPanel, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, registerDiceFunctionTool, removeArchivedQuest, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
+const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildNpcInstruction, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createDetachedPanel, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, registerDiceFunctionTool, removeArchivedQuest, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -1005,9 +1006,17 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     el.querySelectorAll('.rt-entity-portrait-container').forEach(container => {
         const entityName = container.closest('.rt-entity-container')?.dataset?.entityName || '';
         if (!entityName) return;
+        const owner = container.closest('.rt-entity-container');
+        const actorId = owner?.dataset.actorId;
+        const kind = owner?.dataset.visualKind;
+        const capture = () => {
+            if (kind === 'actor' && !actorId) throw new Error('Save this roster before editing its portrait.');
+            return capturePortraitReferenceEditor(entityName, actorId ? { kind: 'actor', actorId }
+                : kind === 'player' ? { kind: 'player' } : null);
+        };
 
-        const localApply = async (src) => {
-            await applyPortraitData(entityName, src);
+        const localApply = async (editor, src) => {
+            await editor.apply(src);
             refresh();
             void refreshNpcManifest().catch(() => { });
         };
@@ -1030,6 +1039,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const file = e.dataTransfer?.files?.[0];
             if (file && file.type.startsWith('image/')) {
                 try {
+                    const editor = capture();
                     const dataUrl = await fileToDataUrl(file);
                     const ctx = SillyTavern.getContext();
                     const cropped = await ctx.callGenericPopup(
@@ -1040,17 +1050,18 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     );
                     if (cropped) {
                         const scaled = await scaleImageTo512Square(cropped);
-                        localApply(scaled);
+                        await localApply(editor, scaled);
                     }
                 } catch (err) {
                     console.error(err);
-                    toastr['warning']('Could not read or crop image file.', 'RPG Tracker');
+                    toastr['warning']('Portrait was not saved: ' + err.message, 'Multihog');
                 }
                 return;
             }
             const url = e.dataTransfer?.getData('text/plain')?.trim();
             if (url && /^https?:\/\//i.test(url)) {
-                localApply(url);
+                try { await localApply(capture(), url); }
+                catch (error) { toastr['error']('Portrait was not saved: ' + error.message, 'Multihog'); }
             } else {
                 toastr['warning']('Drop an image file or drag an image URL from a browser.', 'RPG Tracker');
             }
@@ -1058,7 +1069,10 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
 
         container.addEventListener('click', async (e) => {
             e.stopPropagation();
-            await showPortraitSettingsMenu(entityName, refresh);
+            try {
+                if (kind === 'actor' && !actorId) throw new Error('Save this roster before editing its portrait.');
+                await showPortraitSettingsMenu(entityName, refresh, null, { actorId, kind });
+            } catch (error) { toastr['error'](error.message, 'Multihog'); }
         });
 
     });

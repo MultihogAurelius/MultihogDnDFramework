@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+const portraits = vi.hoisted(() => ({ capture: vi.fn() }));
+vi.mock('../portraits.js', () => ({ capturePortraitReferenceEditor: portraits.capture }));
 import {
     configureRuntimeActions,
     refreshRenderedView,
@@ -8,6 +10,26 @@ import { bindRenderedCardEvents } from '../src/ui/panel/card-events.js';
 import { createDetachedPanel } from '../src/ui/panel/detached-panel.js';
 
 describe('runtime bridge', () => {
+    it('captures the immutable actor before reading a dropped file and awaits approval', async () => {
+        const events = {}, order = [];
+        const editor = { apply: vi.fn(async () => { order.push('saved'); }) };
+        portraits.capture.mockImplementation((name, selector) => { order.push('capture'); return editor; });
+        const container = { closest: () => ({ dataset: { entityName: 'Sera', visualKind: 'actor', actorId: 'actor-uuid' } }),
+            classList: { add() {}, remove() {} }, addEventListener: (name, handler) => { events[name] = handler; } };
+        configureRuntimeActions({ bindQuickStartEvents() {}, getPillDeselectHandler: () => null, setPillDeselectHandler() {},
+            getSettings: () => ({}), fileToDataUrl: async () => { order.push('read'); return 'data:image/png;base64,AQID'; },
+            scaleImageTo512Square: async value => value, refreshRenderedView: () => order.push('refresh'), refreshNpcManifest: async () => {} });
+        globalThis.document = { addEventListener() {} };
+        globalThis.SillyTavern = { getContext: () => ({ callGenericPopup: async () => 'cropped', POPUP_TYPE: { CROP: 4 } }) };
+        try {
+            bindRenderedCardEvents({ querySelector: () => null, querySelectorAll: selector => selector === '.rt-entity-portrait-container' ? [container] : [],
+                addEventListener() {}, contains: () => false }, '');
+            await events.drop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ type: 'image/png' }] } });
+            expect(portraits.capture).toHaveBeenCalledWith('Sera', { kind: 'actor', actorId: 'actor-uuid' });
+            expect(order).toEqual(['capture', 'read', 'saved', 'refresh']);
+            expect(editor.apply).toHaveBeenCalledWith('cropped');
+        } finally { delete globalThis.document; delete globalThis.SillyTavern; }
+    });
     it('loads extracted UI modules without loading the application entry point', () => {
         expect(typeof bindRenderedCardEvents).toBe('function');
         expect(typeof createDetachedPanel).toBe('function');

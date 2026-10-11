@@ -777,6 +777,32 @@ export function commitNpcLibraryOperations(operations, { expectedRevision, mutat
     return queued;
 }
 
+/** Actor intent commits inspected memo identity and then refreshes acknowledged component views. */
+export async function renameMemoActorValue(request) {
+    const captured = clone(request), epoch = campaignLoadEpoch;
+    await flushStateSaves();
+    if (captured.chatId !== activeCampaignId || epoch !== campaignLoadEpoch
+        || captured.expectedTrackerRevision !== Number(campaignRevisions.get('tracker') || 0)) {
+        throw Object.assign(new Error('The inspected actor changed. Reopen its editor.'), { code: 'REVISION_CONFLICT' });
+    }
+    const result = await postStateWrite('/api/multihog/tracker/actors/rename', captured);
+    if (result.chatId !== captured.chatId || result.actorId !== captured.actorId || result.label !== captured.label
+        || result.chatRevision !== captured.expectedChatRevision
+        || !Number.isSafeInteger(result.componentRevisions?.tracker)
+        || result.componentRevisions.tracker <= captured.expectedTrackerRevision) {
+        revisionConflict = Object.assign(new Error('Actor rename acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
+    if (captured.chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, detached: true };
+    try { await refreshDatabaseCampaign(captured.chatId); }
+    catch (error) {
+        revisionConflict = Object.assign(new Error('Actor rename was committed, but its view could not refresh. Reload before editing.'),
+            { code: 'STATE_REFRESH_REQUIRED', cause: error });
+        return { ...result, refreshRequired: true };
+    }
+    return { ...result, detached: captured.chatId !== activeCampaignId || epoch !== campaignLoadEpoch };
+}
+
 /** Subject-bound approval shares the existing serialized visual component writer. */
 export async function commitVisualReferenceValue(reference, context, mutationId = crypto.randomUUID()) {
     const request = { chatId: context.chatId, expectedVisualRevision: context.expectedVisualRevision, expectedChatRevision: context.expectedChatRevision,

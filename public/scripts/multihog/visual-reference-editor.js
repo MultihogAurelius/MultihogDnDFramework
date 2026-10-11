@@ -26,6 +26,12 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
     let applying = false;
     let pending = null;
     return { assertCurrent,
+        async inspectContext() {
+            assertCurrent();
+            const context = await subject;
+            assertCurrent();
+            return context;
+        },
         get retainedImages() {
             return Object.freeze(Object.entries(view.value?.unassignedVisualReferences || {})
                 .filter(([, record]) => record.field === field)

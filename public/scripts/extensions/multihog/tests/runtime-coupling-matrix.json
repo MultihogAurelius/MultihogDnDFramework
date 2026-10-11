@@ -529,7 +529,6 @@
       "sourceMatch": "getRuntimeActions()",
       "occurrenceIndex": 0,
       "boundSymbols": [
-        "applyPortraitData",
         "autoApplySysprompt",
         "bindQuickStartEvents",
         "blockToItems",
@@ -1692,18 +1691,6 @@
       "occurrenceIndex": 2
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:localapply:applyPortraitData:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "localApply",
-      "symbol": "applyPortraitData",
-      "role": "reader",
-      "feature": "Rendered-card events: Apply a generated portrait",
-      "owningController": "portraits",
-      "sourceMatch": "applyPortraitData(entityName, src)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:localapply:refreshNpcManifest:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1748,7 +1735,7 @@
       "role": "reader",
       "feature": "Rendered-card events: Show portrait settings menu",
       "owningController": "portraits",
-      "sourceMatch": "showPortraitSettingsMenu(entityName, refresh)",
+      "sourceMatch": "showPortraitSettingsMenu(entityName, refresh, null, { actorId, kind })",
       "occurrenceIndex": 0
     },
     {

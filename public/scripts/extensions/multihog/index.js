@@ -13,6 +13,7 @@ import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { reviewRetainedImage } from '../../multihog/retained-image-review.js';
 import { readVisualState } from '../../multihog/visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
+import { createMemoActorRename, showMemoActorRename } from '../../multihog/memo-actor-rename.js';
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
@@ -2302,11 +2303,13 @@ function refreshPortraitPromptPresetsList() {
 async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null, options = {}) {
     const refresh = onRefresh || refreshRenderedView;
     const s = readVisualState();
-    const imageContext = captureImageContext();
+    let imageContext = captureImageContext();
     const imageViewSignal = getChatViewSignal();
     const referenceEditor = typeof options.applyPortrait === 'function' ? null : capturePortraitReferenceEditor(entityName,
-        options.entryId ? { kind: 'npc', entryId: options.entryId } : options.kind === 'player' ? { kind: 'player' } : null);
-    const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName, undefined, options.entryId ?? null) || '');
+        options.entryId ? { kind: 'npc', entryId: options.entryId } : options.actorId ? { kind: 'actor', actorId: options.actorId }
+            : options.kind === 'player' ? { kind: 'player' } : null);
+    const actorRename = options.actorId ? createMemoActorRename(options.actorId) : null;
+    const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName, undefined, options.entryId ?? null, options.actorId ?? null) || '');
     const safeCurrentSrc = escapeHtml(currentSrc);
     const zoomWrapperId = `rt-portrait-zoom-wrap-${Date.now()}`;
     const zoomImgId     = `rt-portrait-zoom-img-${Date.now()}`;
@@ -2340,6 +2343,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
         popupOpts.customButtons.push({ text: '✂️ Crop Existing', result: 5, classes: ['menu_button'] });
         popupOpts.customButtons.push({ text: '🗑 Clear Portrait', result: 2, classes: ['menu_button'] });
     }
+    if (actorRename) popupOpts.customButtons.push({ text: 'Rename actor…', result: 7, classes: ['menu_button'] });
     if (!currentSrc && referenceEditor?.retainedImages.length) {
         popupOpts.customButtons.push({ text: 'Attach retained image…', result: 6, classes: ['menu_button'] });
     }
@@ -2653,7 +2657,10 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
 
     document.removeEventListener('paste', popupPasteHandler);
 
-    if (result === 6) {
+    if (result === 7) {
+        try { await showMemoActorRename(actorRename, refresh); }
+        catch (error) { toastr['error'](error.message, 'Multihog'); }
+    } else if (result === 6) {
         try { await reviewRetainedImage(referenceEditor, ctx, refresh); }
         catch (error) { toastr['error']('Retained image was not attached: ' + error.message, 'Multihog'); }
     } else if (result === 2) {
@@ -2676,6 +2683,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
         }
     } else if (result === 4) {
         try {
+            if (referenceEditor) imageContext = await referenceEditor.inspectContext();
             if (s.portraitSkipPromptDialog) {
                 imageGenToast('info', `Generating portrait for ${entityName} in background…`, 'RPG Tracker');
                 const aiPrompt = npcContent !== null

@@ -1,5 +1,6 @@
 import { getSettings, getBarBackground, getBarShowAsPercentage, getBarAnimateChanges } from './state-manager.js';
 import { lookupCustomPortraitSrc } from './portrait-storage.js';
+import { findMemoActorId } from '../../multihog/memo-actor-identity.js';
 import { escapeHtml, decodeHtml, highlightParens, highlightNumbers, parseInWorldTime, isRestTimeUnset, formatTimeDiff, isArchivedQuestStatus, questHasEffectiveDeadline, isEmergentQuest, getQuestMood } from './memo-processor.js';
 import { BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, renderStartingGearTierOptions } from './constants.js';
 import { isResolvedCombatantStatusLine, parseCombatSideHeader } from './src/state/combat-persistence.js';
@@ -907,7 +908,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
         return results.map(html => {
             if (!html.startsWith('<div class="rt-entity-row">')) return html;
             const nameMatch = html.match(/class="rt-entity-name"[^>]*>([^<]+)</);
-            return nameMatch ? wrapEntityHtml(decodeHtml(nameMatch[1].trim()), html) : html;
+            return nameMatch ? wrapEntityHtml(decodeHtml(nameMatch[1].trim()), html, 'player') : html;
         });
     }
 
@@ -1210,9 +1211,10 @@ function renderPortraitHtml(entityName) {
  * @param {string} contentHtml
  * @returns {string}
  */
-function wrapEntityHtml(entityName, contentHtml) {
+function wrapEntityHtml(entityName, contentHtml, kind = 'actor') {
     if (!getSettings().enablePortraits) return contentHtml;
-    return `<div class="rt-entity-container" data-entity-name="${escapeHtml(entityName)}">
+    const actorId = kind === 'actor' ? findMemoActorId(getSettings().memoActorBindings, entityName) : null;
+    return `<div class="rt-entity-container" data-entity-name="${escapeHtml(entityName)}" data-visual-kind="${kind}" data-actor-id="${actorId || ''}">
         <div class="rt-entity-portrait-container" title="Drop image here or click to set portrait">
             ${renderPortraitHtml(entityName)}
         </div>

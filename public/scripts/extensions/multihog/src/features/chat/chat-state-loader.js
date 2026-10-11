@@ -1,15 +1,14 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { loadAdventureCompanionForChat } from '../../../adventure-companion.js';
-import { applyChatSetup } from '../../state/chat-setup.js';
+import { readAcknowledgedChatLoadState } from '../../../../../multihog/chat-load-state.js';
 import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 
 /** Applies the active SQLite campaign document to dependent UI. */
 export function createChatStateLoader({
-    applyChatNpcRelMaxSettings,
-    applyChatTimeFormatSettings,
+    syncTimeFormatSettingsUi,
     extractCurrentTimeStr,
     formatInWorldTime,
-    getSettings,
+    readChatLoadState = readAcknowledgedChatLoadState,
     isAgentPanelVisible,
     parseInWorldTime,
     refreshOrderList,
@@ -22,14 +21,12 @@ export function createChatStateLoader({
 }) {
     return function loadChatState(chatId) {
     if (!chatId) return false;
+    const s = readChatLoadState(chatId);
     resetAutoGenerationTracking();
-    const s = getSettings();
     // SQLite has already loaded the requested campaign into the live campaign
     // view. Re-run the dependent UI/application steps without creating a second
     // browser-side campaign copy.
-    if (s.chatSetupLinkEnabled) applyChatSetup(s, s.setup);
-    applyChatTimeFormatSettings(s);
-    applyChatNpcRelMaxSettings(s);
+    syncTimeFormatSettingsUi(s);
 
     // Update settings UI inputs if rendered
     $('#rpg_world_progression_skeleton_factions').val(s.worldProgressionSkeletonFactions ?? 4);
@@ -165,7 +162,7 @@ export function createChatStateLoader({
 
     refreshOrderList();
     syncMemoView();
-    if (s.chatSetupLinkEnabled) runtimeState.syncSettingsUi();
+    runtimeState.syncSettingsUi();
     scheduleAutoApply();
 
     // Refresh Lorebook Agent UI

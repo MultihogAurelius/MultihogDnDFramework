@@ -247,6 +247,7 @@ export function buildDefaultSettings() {
         pollinationsModel: "zimage",
 
         inventoryWorthMode: "hover",   // 'hover' = worth shown as tooltip only | 'display' = coin badge shown inline
+        showTotalInventoryValue: true,
 
         npcCoreSections: [],
 

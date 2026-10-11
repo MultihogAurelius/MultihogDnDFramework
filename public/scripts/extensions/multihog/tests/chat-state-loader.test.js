@@ -18,6 +18,14 @@ describe('chat state loader', () => {
     it('returns a callable loader function', () => {
         expect(typeof createChatStateLoader({})).toBe('function');
     });
+    it('does not reset UI or schedule work when the acknowledged campaign read fails', () => {
+        const resetAutoGenerationTracking = vi.fn(), scheduleAutoApply = vi.fn();
+        const load = createChatStateLoader({ readChatLoadState: () => { throw new Error('Campaign not loaded'); },
+            resetAutoGenerationTracking, scheduleAutoApply });
+        expect(() => load('chat-one')).toThrow('Campaign not loaded');
+        expect(resetAutoGenerationTracking).not.toHaveBeenCalled();
+        expect(scheduleAutoApply).not.toHaveBeenCalled();
+    });
 
     it('re-probes the mapped site after a chat load even if Lorebook Agent is closed', () => {
         const source = readFileSync(new URL('../src/features/chat/chat-state-loader.js', import.meta.url), 'utf8');
@@ -29,7 +37,7 @@ describe('chat state loader', () => {
         expect(source).not.toMatch(/const saved|JSON\.parse\(JSON\.stringify|s\.currentMemo\s*=|isPortraitMigrationLocked/);
     });
 
-    it('keeps saved campaign configuration when setup linking is on and the campaign has no activation record', () => {
+    it('does not mutate saved campaign configuration or hydrate setup on navigation', () => {
         const ui = {};
         for (const method of ['val', 'prop', 'toggle', 'css', 'find', 'show', 'hide', 'text']) {
             ui[method] = vi.fn(() => ui);
@@ -44,10 +52,10 @@ describe('chat state loader', () => {
             trackerModuleDatabase: [{ tag: 'SANITY', label: 'Sanity', scope: 'chat' }],
         };
         const load = createChatStateLoader({
-            applyChatNpcRelMaxSettings: vi.fn(), applyChatTimeFormatSettings: vi.fn(),
+            syncTimeFormatSettingsUi: vi.fn(),
             applyQuestSyncAndStripMemo: vi.fn(memo => memo),
             extractCurrentTimeStr: vi.fn(() => ''), formatInWorldTime: vi.fn(String),
-            getSettings: () => settings,
+            readChatLoadState: () => settings,
             isAgentPanelVisible: () => false, normalizeStockPromptOverrides: vi.fn(value => value),
             parseInWorldTime: vi.fn(() => null), refreshOrderList: vi.fn(),
             resetAutoGenerationTracking: vi.fn(), sanitizeRouterState: vi.fn(),
@@ -60,7 +68,7 @@ describe('chat state loader', () => {
         expect(settings.diceFunctionTool).toBe(true);
         expect(settings.rngToolD20).toBe(true);
         expect(settings.syspromptSectionOrder).toEqual(['base:role', 'base:rng_system']);
-        expect(settings.customFields.map(field => [field.tag, field.enabled])).toEqual([['SANITY', false]]);
+        expect(settings.customFields.map(field => [field.tag, field.enabled])).toEqual([['SANITY', true]]);
     });
 
     it.each([true, false])('loads a campaign with Lorebook Agent enabled=%s without global book mutations', enabled => {
@@ -77,10 +85,10 @@ describe('chat state loader', () => {
             mapUpdaterPendingExitRoot: 'Old Wharf', quests: [] });
         const deferred = [];
         const dependencies = {
-            applyChatNpcRelMaxSettings: vi.fn(), applyChatTimeFormatSettings: vi.fn(),
+            syncTimeFormatSettingsUi: vi.fn(),
             applyQuestSyncAndStripMemo: vi.fn(memo => memo),
             extractCurrentTimeStr: vi.fn(() => ''), formatInWorldTime: vi.fn(String),
-            getSettings: () => settings,
+            readChatLoadState: () => settings,
             isAgentPanelVisible: () => false, normalizeStockPromptOverrides: vi.fn(value => value),
             parseInWorldTime: vi.fn(() => null), refreshOrderList: vi.fn(),
             resetAutoGenerationTracking: vi.fn(), sanitizeRouterState: vi.fn(),

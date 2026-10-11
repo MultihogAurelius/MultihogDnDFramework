@@ -1276,14 +1276,6 @@ export function rebuildNpcInstructionIfNeeded() {
     rebuildAllModuleInstructions(s);
 }
 
-/** Apply default or saved per-chat relationship max into live settings. */
-function applyChatNpcRelMaxSettings(saved) {
-    const s = getSettings();
-    s.npcRelationshipMax = saved?.npcRelationshipMax ?? getNpcRelationshipMaxDefault(s);
-    rebuildNpcInstructionIfNeeded();
-    scheduleAutoApply();
-}
-
 /** Update this chat's relationship scale (not the global new-chat default). */
 function setNpcRelationshipMaxForCurrentChat(val) {
     const s = getSettings();
@@ -1299,19 +1291,6 @@ function setNpcRelationshipMaxDefault(val) {
     queueUiFields(['npcRelationshipMaxDefault']);
     const defaultEl = document.getElementById('rpg_tracker_npc_rel_max_default');
     if (defaultEl) defaultEl.value = String(s.npcRelationshipMaxDefault);
-}
-
-/** Apply default or saved per-chat time/date format settings. */
-function applyChatTimeFormatSettings(saved) {
-    const s = getSettings();
-    s.use24hTime = saved?.use24hTime ?? false;
-    s.useDdMmYyFormat = saved?.useDdMmYyFormat ?? false;
-    s.initialDate = saved?.initialDate ?? 'Day 1';
-    s.initialTime = saved?.initialTime ?? '08:00 AM';
-    if (s.routerModules?.npc) {
-        s.routerModules.npc.instruction = buildNpcInstruction(s.npcMajorWords, s.npcMinorWords, false, s);
-    }
-    syncTimeFormatSettingsUi(s);
 }
 
 /**
@@ -1563,12 +1542,10 @@ export function refreshQuestPrompt(s) {
  * @returns {boolean}
  */
 const loadChatState = createChatStateLoader({
-    applyChatNpcRelMaxSettings,
-    applyChatTimeFormatSettings,
+    syncTimeFormatSettingsUi,
     applyQuestSyncAndStripMemo,
     extractCurrentTimeStr,
     formatInWorldTime,
-    getSettings,
     isAgentPanelVisible,
     normalizeStockPromptOverrides,
     parseInWorldTime,

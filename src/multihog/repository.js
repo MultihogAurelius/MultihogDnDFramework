@@ -34,6 +34,9 @@ import { applyVisualReference, projectVisualReferences, validateVisualReferences
 import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { applyCustomFieldDraft } from './custom-field-approval.js';
+import { applyCartridgeLoad, validateCartridgeLoad } from './cartridge-load.js';
+import { getFactoryCartridgePayload } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
+import { removeChatSetupCatalogEntries } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomModuleMemoBlocks, validateCustomModuleOperations } from './custom-module-actions.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
@@ -784,6 +787,60 @@ export class MultihogRepository {
                 ...(moduleResult ? { created: moduleResult.created, affectedModuleIds: moduleResult.affectedModuleIds } : {}),
                 ...(!controlOperations && !customField && !moduleOperations ? { systemId: operation?.systemId || existingSystemId
                 || settings.gameSystems.find(item => !before.gameSystems.some(prior => prior.id === item.id))?.id } : {}) };
+        } });
+    }
+
+    loadCartridge(input) {
+        validateCartridgeLoad(input);
+        const { chatId, expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, mutationId, cartridgeId, groups } = input;
+        if (typeof chatId !== 'string' || !/^[0-9a-f-]{36}$/i.test(chatId) || typeof mutationId !== 'string' || !mutationId
+            || [expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision].some(value => !Number.isSafeInteger(value) || value < 0)) {
+            throw new MultihogStateError('Loaded campaign revisions and a mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'cartridge-load', ...input }, apply: () => {
+            const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
+            if (!chat) throw new MultihogStateError('The reviewed chat no longer exists.', 'CHAT_NOT_FOUND', 404);
+            if (Number(chat.revision) !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, Number(chat.revision));
+            this.#assertCampaignIdle(chatId);
+            const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            const campaign = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+            if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
+            if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
+            const stored = cartridgeId === '__stock__' ? { payload: getFactoryCartridgePayload() }
+                : (global.value.gameCartridges || []).find(row => row.id === cartridgeId);
+            if (!stored) throw new MultihogStateError('The inspected cartridge no longer exists.', 'CARTRIDGE_NOT_FOUND', 404);
+            const settings = resolvePromptSettings({ ...global.value, ...campaign.value });
+            const { keys, removed } = applyCartridgeLoad(settings, stored, groups);
+            const now = Date.now(), revisions = {}, affectedCampaigns = [];
+            const defaults = resolvePromptSettings({});
+            const write = (scope, scopeId, component, current, fields, value) => {
+                const sparse = Object.fromEntries(fields.map(key => [key,
+                    Object.hasOwn(defaults, key) && JSON.stringify(value[key]) === JSON.stringify(defaults[key]) ? undefined : value[key]]));
+                const operations = fields.filter(key => JSON.stringify(current.value[key]) !== JSON.stringify(sparse[key]))
+                    .map(path => sparse[path] === undefined ? { type: 'delete', path } : { type: 'set', path, value: sparse[path] });
+                return operations.length ? this.#applyComponentWrite({ scope, scopeId, component, expectedRevision: current.revision, mutationId, operations }, now).revision : current.revision;
+            };
+            for (const component of [MULTIHOG_COMPONENTS.GLOBAL_CONFIG, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]) {
+                const fields = keys.filter(key => stateAuthorityForKey(key) === component);
+                revisions[component] = write(component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? GLOBAL_SCOPE : CAMPAIGN_SCOPE,
+                    component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? GLOBAL_SCOPE_ID : chatId, component,
+                    component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? global : campaign, fields, settings);
+            }
+            if (removed.modules.length || removed.snippets.length || removed.systems.length) {
+                for (const row of this.database.prepare("SELECT scope_id FROM multihog_components WHERE scope_type='campaign' AND component_name='campaign-config' AND scope_id<>?").all(chatId)) {
+                    const current = this.getComponent(CAMPAIGN_SCOPE, row.scope_id, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG), value = structuredClone(current.value);
+                    remapCustomModuleReferences(value, removed.modules);
+                    removeChatSetupCatalogEntries(value, { syspromptIds: removed.snippets, gameSystemIds: removed.systems.map(system => system.id) });
+                    for (const system of removed.systems) removeGameSystemReferences(value, system);
+                    if (Array.isArray(value.syspromptSectionOrder)) value.syspromptSectionOrder = value.syspromptSectionOrder.filter(key => !removed.snippets.some(id => key === `lib:${id}`));
+                    const fields = ['setup', 'blockOrder', 'modulePageSizes', 'syspromptSectionOrder'];
+                    if (fields.some(key => JSON.stringify(current.value[key]) !== JSON.stringify(value[key]))) {
+                        this.#assertCampaignIdle(row.scope_id);
+                        affectedCampaigns.push({ chatId: row.scope_id, revision: write(CAMPAIGN_SCOPE, row.scope_id, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, current, fields, value) });
+                    }
+                }
+            }
+            return { ok: true, chatId, cartridgeId, groups, revisions, affectedCampaigns };
         } });
     }
 

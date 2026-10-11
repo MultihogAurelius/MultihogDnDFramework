@@ -878,6 +878,10 @@ export async function commitControlRoomValues(operations, { context, mutationId 
     return writeGameSystemIntent('/api/multihog/control-room/commit', { operations: clone(operations) }, context, mutationId);
 }
 
+export async function loadCartridgeValues(cartridgeId, groups, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/cartridges/load', { cartridgeId, groups: clone(groups) }, context, mutationId);
+}
+
 async function writeGameSystemIntent(route, intent, context, mutationId) {
     const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
     const clearsModules = route === '/api/multihog/custom-modules/clear';
@@ -901,6 +905,13 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
     if (clearsModules && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
     const result = await queued;
+    if (route === '/api/multihog/cartridges/load' && (result.ok !== true || result.chatId !== chatId
+        || result.cartridgeId !== intent.cartridgeId || JSON.stringify(result.groups) !== JSON.stringify(intent.groups)
+        || !Number.isSafeInteger(result.revisions?.['global-config']) || result.revisions['global-config'] < context.globalView.revision
+        || !Number.isSafeInteger(result.revisions?.['campaign-config']) || result.revisions['campaign-config'] < context.campaignView.revision)) {
+        revisionConflict = Object.assign(new Error('Cartridge acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
     if (route === '/api/multihog/custom-modules/commit' || clearsModules) {
         const ids = result.affectedModuleIds, created = result.created;
         const expectedCreated = clearsModules ? [] : intent.operations.filter(op => op.type === 'create');

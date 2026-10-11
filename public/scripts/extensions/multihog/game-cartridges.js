@@ -17,7 +17,8 @@ import {
     refreshRenderedView,
     autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
-import { saveGlobalFields, saveSettingsFields } from './src/state/sqlite-state-store.js';
+import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { inspectCartridgeLoad } from '../../multihog/cartridge-load-control.js';
 import { syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../multihog/configuration-policy.js';
@@ -125,47 +126,6 @@ export function buildCartridgePayload(settings) {
     return payload;
 }
 
-/**
- * Fully replaces every Game-Cartridge payload field on the live settings
- * object with the values from `payload`. Any field missing from `payload`
- * (e.g. an older/partial imported cartridge) is backfilled from the factory
- * defaults so settings never end up partially undefined.
- * @param {object} settings
- * @param {object} payload
- */
-export function applyCartridgePayload(settings, payload) {
-    const factory = getFactoryCartridgePayload();
-    for (const key of Object.keys(factory)) {
-        const val = (payload && payload[key] !== undefined) ? payload[key] : factory[key];
-        settings[key] = JSON.parse(JSON.stringify(val));
-    }
-    // Clear the active-preset selection side-channel keys. These are not part of the
-    // cartridge payload, so they survive a load untouched — on another machine the stale
-    // name may not exist or may refer to a completely different preset. Always reset to
-    // "-- No Preset --" and let the user choose/save explicitly.
-    delete settings['_activePreset_npcSectionPresets'];
-    delete settings['_activePreset_pcSectionPresets'];
-}
-
-/**
- * Applies only the keys listed in `keysToApply` from `payload` into live
- * settings. Any key missing from the payload is backfilled from factory
- * defaults. Keys not in `keysToApply` are left completely untouched.
- * Used by the selective load dialog to apply only the groups the user checked.
- * @param {object} settings
- * @param {object} payload
- * @param {string[]} keysToApply
- */
-function applyCartridgePayloadKeys(settings, payload, keysToApply) {
-    const factory = getFactoryCartridgePayload();
-    for (const key of keysToApply) {
-        const val = (payload && payload[key] !== undefined) ? payload[key] : factory[key];
-        settings[key] = JSON.parse(JSON.stringify(val));
-    }
-    // Only clear preset side-channel keys if the character-sheet group was applied.
-    if (keysToApply.includes('npcSectionPresets')) delete settings['_activePreset_npcSectionPresets'];
-    if (keysToApply.includes('pcSectionPresets'))  delete settings['_activePreset_pcSectionPresets'];
-}
 
 /**
  * Returns true if any payload key belonging to `groupDef` differs from the
@@ -229,6 +189,7 @@ export function updateCartridgeFromCurrent(cartridge) {
  */
 export async function loadCartridge(cartridge) {
     const { Popup } = SillyTavern.getContext();
+    const review = inspectCartridgeLoad(cartridge.id);
 
     // Pre-compute modified status for every group so we can render badges.
     const groupStatus = CARTRIDGE_PAYLOAD_GROUPS.map(g => ({
@@ -277,9 +238,10 @@ export async function loadCartridge(cartridge) {
         checkedGroups[g.id] = true;
     });
 
-    // Set up listeners in a timeout since the popup DOM generates asynchronously.
-    setTimeout(() => {
-        const checkboxes = document.querySelectorAll('.rt-gc-load-group-cb');
+    const dialog = document.createElement('div');
+    dialog.innerHTML = content;
+    {
+        const checkboxes = dialog.querySelectorAll('.rt-gc-load-group-cb');
         checkboxes.forEach(cb => {
             const groupId = cb.getAttribute('data-group-id');
             if (groupId) {
@@ -289,9 +251,9 @@ export async function loadCartridge(cartridge) {
                 });
             }
         });
-    }, 100);
+    }
 
-    const result = await Popup.show.confirm(`🎮 Load Cartridge: ${escapeHtml(cartridge.name)}`, content, {
+    const result = await Popup.show.confirm(`🎮 Load Cartridge: ${escapeHtml(cartridge.name)}`, dialog, {
         okButton: 'Load Selected',
         cancelButton: 'Cancel',
         ...GC_POPUP_LARGE,
@@ -310,9 +272,8 @@ export async function loadCartridge(cartridge) {
         return false;
     }
 
-    const settings = getSettings();
-    applyCartridgePayloadKeys(settings, cartridge.payload, keysToApply);
-    await saveSettingsFields(keysToApply);
+    const committed = await review.submit(CARTRIDGE_PAYLOAD_GROUPS.filter(group => checkedGroups[group.id]).map(group => group.id));
+    if (committed.detached) return false;
     refreshOrderList();
     syncAllNarratorTogglesForUnlockState();
     refreshRenderedView();

@@ -57,6 +57,29 @@ describe('atomic acknowledged Game System approval client', () => {
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('cartridge loading sends only stored identity and groups, then installs acknowledged components', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => {
+            if (url !== '/api/multihog/cartridges/load') return original(url, body);
+            posted.push(structuredClone(body));
+            global = { revision: 5, value: {} }; campaign = { revision: 3, value: { narrativePacing: 'downtime' } };
+            return Promise.resolve(json({ ok: true, chatId: body.chatId, cartridgeId: body.cartridgeId, groups: body.groups,
+                revisions: { 'global-config': 5, 'campaign-config': 3 } }));
+        });
+        await store.loadCartridgeValues('stored', ['stateTracker'], { context: context(), mutationId: 'load' });
+        expect(posted).toEqual([{ cartridgeId: 'stored', groups: ['stateTracker'], chatId: 'original',
+            expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'load' }]);
+        expect(store.readStateComponent('campaign-config', { fields: ['narrativePacing'] }).value.narrativePacing).toBe('downtime');
+    });
+    it('a forged cartridge acknowledgement blocks further writes', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/cartridges/load'
+            ? Promise.resolve(json({ ok: true, chatId: 'wrong', cartridgeId: body.cartridgeId, groups: body.groups,
+                revisions: { 'global-config': 5, 'campaign-config': 3 } })) : original(url, body));
+        await expect(store.loadCartridgeValues('stored', ['cyoa'], { context: context(), mutationId: 'forged-load' }))
+            .rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+    });
     it('bulk clearing sends inspected tracker revision and no browser memo snapshot', async () => {
         const moduleIds = ['e0c9ee79-f0ed-4da4-8d81-d68698903dc7'];
         await store.clearCustomModuleValues(moduleIds, { context: { ...context(), trackerView: { revision: 0 } }, mutationId: 'clear-modules' });

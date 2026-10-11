@@ -480,11 +480,11 @@ export function openCustomFieldEditor(index) {
         if (previewResizer) makeResizableBR(previewEl, previewResizer, 'rpg_tracker_geometry_custom_module_preview');
     }
 
+    const previewPages = {};
     const renderPreviewInto = (targetEl) => {
         const renderView = targetEl || document.getElementById('rt_cfe_preview_view');
         if (!renderView) return;
 
-        const live = getSettings();
         const testContent = templateEl.value || 'Nothing in testing sandbox';
         const previewTag = '__PREVIEW__';
         const fakeMemo = `[${previewTag}]\n${testContent}\n[/${previewTag}]`;
@@ -497,22 +497,8 @@ export function openCustomFieldEditor(index) {
             prompt: '',
             enabled: true
         };
-        const savedCustomFields = live.customFields;
-        live.customFields = [...savedCustomFields, ghostField];
-        if (!live.modulePageSizes) live.modulePageSizes = {};
-        const savedPageSize = live.modulePageSizes[previewTag];
-        live.modulePageSizes[previewTag] = 99999;
-        try {
-            renderView.innerHTML = renderMemoAsCards(fakeMemo, previewTag, _sectionPages);
-            bindRenderedCardEvents(renderView, fakeMemo, true, () => renderPreviewInto(targetEl));
-        } finally {
-            live.customFields = savedCustomFields;
-            if (savedPageSize === undefined) {
-                delete live.modulePageSizes[previewTag];
-            } else {
-                live.modulePageSizes[previewTag] = savedPageSize;
-            }
-        }
+        renderView.innerHTML = renderMemoAsCards(fakeMemo, previewTag, previewPages, { previewField: ghostField });
+        bindRenderedCardEvents(renderView, fakeMemo, true, () => renderPreviewInto(targetEl));
     };
 
     /** Export only the inspected UUID's acknowledged definition, never an index/name replacement. */

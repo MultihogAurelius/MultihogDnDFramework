@@ -1319,7 +1319,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
     }
 }
 
-    export function blockToItems(tag, content, renderTypeOverride = null) {
+    export function blockToItems(tag, content, renderTypeOverride = null, uiOptions = {}) {
         const rawLines = content.split('\n').map(l => l.trim()).filter(Boolean);
         const lines = rawLines.map(line => {
             // Strip leading bullet markers (-, *, +, •, en-dash, em-dash)
@@ -1327,7 +1327,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             return line.replace(/^\s*[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
         });
         let renderType = renderTypeOverride || tag;
-        const customField = (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
+        const customField = uiOptions.previewField?.tag === tag ? uiOptions.previewField
+            : (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
         if (!renderTypeOverride && customField && customField.renderType) {
             renderType = customField.renderType;
         }
@@ -2518,10 +2519,11 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             </div>`;
         }
 
-        const customField = (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
+        const customField = uiOptions.previewField?.tag === tag ? uiOptions.previewField
+            : (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
         const icon = customField?.icon || BLOCK_ICONS[tag] || '📄';
         const displayName = customField?.label || tag;
-        const items = blockToItems(tag, content);
+        const items = blockToItems(tag, content, null, uiOptions);
         const isCollapsed = !uiOptions.bodyOnly && collapsed.has(tag);
         const isPartyCompact = tag === 'PARTY' && loadPartyCompact();
 
@@ -2542,7 +2544,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
         const isFullView = (fullViewOverride
             ? fullViewOverride.has(tag)
             : getSettings().fullViewSections.includes(tag)) || NO_PAGINATE.has(renderType);
-        const localPageSize = getPageSize(tag);
+        const localPageSize = uiOptions.previewField?.tag === tag ? 99999 : getPageSize(tag);
 
         const page = isFullView ? 0 : (sectionPages[tag] ?? 0);
         const totalPages = isFullView ? 1 : Math.ceil(items.length / localPageSize);

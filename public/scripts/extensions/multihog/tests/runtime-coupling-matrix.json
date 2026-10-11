@@ -1973,18 +1973,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:renderpreviewinto:sectionPages:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "renderPreviewInto",
-      "symbol": "sectionPages",
-      "role": "reader",
-      "feature": "Module and prompt editors: Shared tracker pagination object",
-      "owningController": "tracker-panel",
-      "sourceMatch": "_sectionPages);",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:ui-editors-js:renderpreviewinto:bindRenderedCardEvents:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",

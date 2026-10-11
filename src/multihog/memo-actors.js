@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
+import { actorName } from '../../public/scripts/multihog/memo-actor-identity.js';
 
-export const actorName = value => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+export { actorName };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail = () => { throw new MultihogStateError('Memo actor bindings failed verification.', 'MEMO_ACTOR_BINDINGS_INVALID', 503); };
 

@@ -1,5 +1,6 @@
 import { decodeHtml } from './memo-processor.js';
 import { clearCampaignVisualReferences } from '../../multihog/visual-reference-clear.js';
+import { findMemoActorId } from '../../multihog/memo-actor-identity.js';
 
 /** Subfolder under `user/images/` for all Multihog portrait files. */
 export const PORTRAIT_STORAGE_FOLDER = 'multihogframework_portraits';
@@ -15,11 +16,16 @@ function normalizeEntityName(name) {
 export { normalizeEntityName };
 
 /** Resolve a stored portrait ref for an entity label (handles HTML entities + class suffix). */
-export function lookupCustomPortraitSrc(settings, entityName, portraitsMap, entryId = null) {
+export function lookupCustomPortraitSrc(settings, entityName, portraitsMap, entryId = null, actorId = null) {
     // An explicit lore identity never falls back to a same-named entity's image.
     if (entryId !== null) {
         const record = settings?.visualReferencesByEntryId?.[entryId];
         return record?.available && record.category === 'NPC' ? resolvePortraitDisplaySrc(record.reference) : '';
+    }
+    const committedActorId = actorId ?? findMemoActorId(settings?.memoActorBindings, decodeHtml(entityName || ''));
+    if (committedActorId !== null) {
+        const record = settings?.visualReferencesByActorId?.[committedActorId];
+        return record?.available && record.actorId === committedActorId ? resolvePortraitDisplaySrc(record.reference) : '';
     }
     const key = normalizeEntityName(entityName);
     if (!key) return '';

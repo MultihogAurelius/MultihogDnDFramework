@@ -21,9 +21,9 @@ describe('acknowledged visual component reads', () => {
         expect(view).toMatchObject({ enablePortraits: true, currentMemo: 'Committed roster', customPortraits: { cormac: 'managed-bytes' } });
         expect(services.read.mock.calls).toEqual([
             ['global-config', { fields: VISUAL_CONFIGURATION_FIELDS }],
-            ['tracker', { chatId: 'original', fields: ['currentMemo', 'playerCharacter'] }],
+            ['tracker', { chatId: 'original', fields: ['currentMemo', 'playerCharacter', 'memoActorBindings'] }],
             ['visual', { chatId: 'original', fields: ['customPortraits', 'customLocationImages',
-                'visualReferencesByEntryId', 'visualReferencesBySubjectId'] }],
+                'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId'] }],
         ]);
         expect(Object.isFrozen(view)).toBe(true);
         expect(Object.isFrozen(view.customPortraits)).toBe(true);

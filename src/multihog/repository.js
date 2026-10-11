@@ -322,7 +322,7 @@ export class MultihogRepository {
             }
             const display = projectVisualReferences(this.database, stored.scopeId, value.visualReferences || {});
             value = { ...value, customPortraits: display.customPortraits, customLocationImages: display.customLocationImages,
-                visualReferencesByEntryId: display.byEntryId, visualReferencesBySubjectId: display.bySubjectId };
+                visualReferencesByEntryId: display.byEntryId, visualReferencesByActorId: display.byActorId, visualReferencesBySubjectId: display.bySubjectId };
         }
         return { ...stored, value, checksum: checksum(value) };
     }
@@ -813,7 +813,7 @@ export class MultihogRepository {
         for (const operation of operations) {
             const key = pathParts(operation.path)[0];
             if (component === MULTIHOG_COMPONENTS.VISUAL
-                && ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId'].includes(key)) {
+                && ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId'].includes(key)) {
                 throw new MultihogStateError('Visual display maps are generated read-only views.', 'VISUAL_REFERENCE_INTENT_REQUIRED', 410);
             }
             if (stateAuthorityForKey(key) !== component) {
@@ -825,7 +825,7 @@ export class MultihogRepository {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {
                 throw new MultihogStateError('Existing visual references require verified conversion.', 'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);
             }
-            for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) delete value[field];
+            for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId']) delete value[field];
             validateVisualReferences(this.database, scopeId, value.visualReferences || {});
             externalizeVisualImports(this.database, value);
         }
@@ -1030,7 +1030,7 @@ export class MultihogRepository {
         }
         if (component === MULTIHOG_COMPONENTS.VISUAL && Array.isArray(operations)
             && operations.some(operation => ['visualReferences', 'unassignedVisualReferences', 'customPortraits', 'customLocationImages',
-                'visualReferencesByEntryId', 'visualReferencesBySubjectId'].includes(pathParts(operation.path)[0]))) {
+                'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId'].includes(pathParts(operation.path)[0]))) {
             throw new MultihogStateError('Visual references require inspected subject or clear intents.', 'VISUAL_REFERENCE_INTENT_REQUIRED', 410);
         }
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)

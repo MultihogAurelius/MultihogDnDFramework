@@ -171,6 +171,12 @@ describe('immutable campaign visual subjects', () => {
         expect(current.checksum).not.toBe(subject.checksum);
         expect(resolve({ kind: 'actor', actorId: subject.actorId }, 'typed-actor').subject.id).toBe(subject.id);
         expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits['captain venn']).toBe('https://example.invalid/actor.png');
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.visualReferencesByActorId[subject.actorId])
+            .toMatchObject({ actorId: subject.actorId, subjectId: subject.id, label: 'Captain Venn', available: true,
+                reference: 'https://example.invalid/actor.png' });
+        expect(() => multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 1,
+            mutationId: 'forged-actor-projection', operations: [{ type: 'set', path: 'visualReferencesByActorId', value: {} }] }))
+            .toThrow(expect.objectContaining({ code: 'VISUAL_REFERENCE_INTENT_REQUIRED' }));
         const undo = multihog.listTrackerHistory(chat.chatId);
         multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: undo.revision, token: undo.token, action: 'undo', mutationId: 'actor-undo' });
         expect(readVisualSubject(multihog.database, chat.chatId, subject.id).label).toBe('Sera');

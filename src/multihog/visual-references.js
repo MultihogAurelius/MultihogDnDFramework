@@ -54,7 +54,7 @@ export function applyVisualReference(database, chatId, references, target, refer
 /** Labels are generated presentation only. Duplicate labels never choose an arbitrary image. */
 export function projectVisualReferences(database, chatId, references) {
     validateVisualReferences(database, chatId, references);
-    const bySubjectId = {}, byEntryId = {}, customPortraits = {}, customLocationImages = {};
+    const bySubjectId = {}, byEntryId = {}, byActorId = {}, customPortraits = {}, customLocationImages = {};
     const unavailableSubjects = [], ambiguousLabels = [], groups = new Map();
     for (const [subjectId, reference] of Object.entries(references)) {
         bySubjectId[subjectId] = { subjectId, reference, available: false };
@@ -66,9 +66,11 @@ export function projectVisualReferences(database, chatId, references) {
             continue;
         }
         const record = { subjectId, reference, available: true, label: subject.label, category: subject.category,
-            ...(subject.entryId ? { entryId: subject.entryId } : {}) };
+            ...(subject.entryId ? { entryId: subject.entryId } : {}),
+            ...(subject.actorId ? { actorId: subject.actorId } : {}) };
         bySubjectId[subjectId] = record;
         if (subject.entryId) byEntryId[subject.entryId] = record;
+        if (subject.actorId) byActorId[subject.actorId] = record;
         const groupKey = `${subject.field}\u0000${subject.key.normalize('NFKC').toLocaleLowerCase()}`;
         const group = groups.get(groupKey) || { field: subject.field, key: subject.key, records: [] };
         // Unpictured peers still make a label ambiguous. A name view must not lend
@@ -93,5 +95,5 @@ export function projectVisualReferences(database, chatId, references) {
             map[group.key] = group.records[0].reference;
         }
     }
-    return { bySubjectId, byEntryId, customPortraits, customLocationImages, unavailableSubjects, ambiguousLabels };
+    return { bySubjectId, byEntryId, byActorId, customPortraits, customLocationImages, unavailableSubjects, ambiguousLabels };
 }

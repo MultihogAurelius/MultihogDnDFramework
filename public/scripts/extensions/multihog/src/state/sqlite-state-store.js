@@ -815,7 +815,7 @@ async function enqueueVisualIntent(route, request, mutationId) {
             campaignValues[component] = clone(result.value);
             campaignRevisions.set(component, result.revision);
             for (const field of ['visualReferences', 'unassignedVisualReferences', 'visualReferencesByEntryId',
-                'visualReferencesBySubjectId', 'customPortraits', 'customLocationImages']) {
+                'visualReferencesByActorId', 'visualReferencesBySubjectId', 'customPortraits', 'customLocationImages']) {
                 if (JSON.stringify(runtimeSettings[field] || {}) === JSON.stringify(previous[field] || {})) runtimeSettings[field] = clone(result.value[field] || {});
             }
             notifyManagedMainChanged();
@@ -1216,7 +1216,7 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     const visualDocument = data.campaign?.[MULTIHOG_COMPONENTS.VISUAL];
     if (visualDocument && Number(visualDocument.revision || 0) === Number(campaignRevisions.get(MULTIHOG_COMPONENTS.VISUAL) || 0)) {
         const visualValue = campaignValues[MULTIHOG_COMPONENTS.VISUAL] || {};
-        for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) {
+        for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId']) {
             const projected = clone(visualDocument.value?.[field] || {});
             visualValue[field] = projected;
             runtimeSettings[field] = clone(projected);

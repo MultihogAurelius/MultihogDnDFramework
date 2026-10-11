@@ -112,7 +112,7 @@ export function convertVisualReferences(repository, { mutationId, expectedDocume
                 if (plan.chatExists) validateVisualReferences(database, plan.chatId, references, { allowDeleted: true });
                 else if (Object.keys(references).length) invalid('Orphaned canonical references require identity review.', 'VISUAL_CONVERSION_CORRUPT');
                 const value = externalizeVisualImports(database, { ...plan.document.value, visualReferences: references, unassignedVisualReferences: unassigned });
-                for (const field of [...fields, 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) delete value[field];
+                for (const field of [...fields, 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId']) delete value[field];
                 const payload = JSON.stringify(value), revision = plan.document.revision + 1;
                 database.prepare("UPDATE multihog_components SET payload=?, checksum=?, revision=?, mutation_id=?, updated_at=? WHERE scope_type='campaign' AND scope_id=? AND component_name='visual'")
                     .run(payload, hash(payload), revision, mutationId, now, plan.chatId);

@@ -59,7 +59,7 @@ const COMPONENT_KEYS = Object.freeze({
     [MULTIHOG_COMPONENTS.VISUAL]: Object.freeze([
         'customPortraits', 'customLocationImages',
         'sceneArtCadence',
-        'visualReferences', 'unassignedVisualReferences', 'visualReferencesByEntryId', 'visualReferencesBySubjectId',
+        'visualReferences', 'unassignedVisualReferences', 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId',
     ]),
     [MULTIHOG_COMPONENTS.COMPANION]: Object.freeze(['adventureCompanion']),
     [MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]: Object.freeze([

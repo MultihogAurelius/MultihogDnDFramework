@@ -291,7 +291,7 @@ export class ImageJobRepository {
                     }
                     const references = applyVisualReference(this.database, row.chat_id, map, target, output.reference);
                     const value = { ...visual.value, visualReferences: references };
-                    for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesBySubjectId']) delete value[field];
+                    for (const field of ['customPortraits', 'customLocationImages', 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId']) delete value[field];
                     recordComponentEffect(this.database, { variantId: request.variantId, chatId: row.chat_id,
                         component: 'visual', before: visual.value, after: value, paths: [`visualReferences.${target.subjectId}`], now });
                     const payload = json(value), revision = visual.revision + 1;

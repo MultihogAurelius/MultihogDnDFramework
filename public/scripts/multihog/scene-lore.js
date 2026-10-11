@@ -1,5 +1,5 @@
 import { readCampaignLoreSelection } from './lore-catalog.js';
-import { normalizeLocationPath } from '../extensions/multihog/portraits.js';
+import { normalizeLocationPath } from './location-path.js';
 import { resolveCurrentLocationPath } from '../extensions/multihog/location-resolver.js';
 import { locationContainsSiteRoot, stripDungeonMapSection } from '../extensions/multihog/dungeon-reality.js';
 

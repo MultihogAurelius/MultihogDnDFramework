@@ -1,4 +1,5 @@
 import { readVisualState, readVisualChatId as getActiveChatId } from '../../multihog/visual-state.js';
+import { normalizeLocationPath } from '../../multihog/location-path.js';
 import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
 import { refreshDatabaseCampaign } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
@@ -921,10 +922,7 @@ export async function checkAndTriggerAutoGenerations(refresh) {
 // ── Location images (hierarchical lore paths) ─────────────────────────────────
 
 /** Normalize a location path to `Segment :: Segment` form. */
-export function normalizeLocationPath(path) {
-    if (!path) return '';
-    return path.split('::').map(p => p.trim()).filter(Boolean).join(' :: ');
-}
+export { normalizeLocationPath } from '../../multihog/location-path.js';
 
 /** Build a location path from an array of hierarchy segments. */
 export function buildLocationPath(parts) {

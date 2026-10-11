@@ -1,4 +1,4 @@
-import { normalizeLocationPath } from './portraits.js';
+import { normalizeLocationPath } from '../../multihog/location-path.js';
 
 /**
  * Tokenize freeform location text for loose matching against lore paths.

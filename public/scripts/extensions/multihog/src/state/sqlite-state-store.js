@@ -424,6 +424,14 @@ async function cleanupRetiredBrowserAuthorities() {
     try {
         for (const key of RETIRED_LOCAL_KEYS) localStorage.removeItem(key);
     } catch { /* unavailable in private/restricted contexts */ }
+    try {
+        const retired = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const key = sessionStorage.key(i);
+            if (key?.startsWith('rpg_rt_last_loc_')) retired.push(key);
+        }
+        for (const key of retired) sessionStorage.removeItem(key);
+    } catch { /* unavailable in private/restricted contexts */ }
 }
 
 export async function initializeSqliteStateStore(options) {

@@ -27,14 +27,14 @@ export async function showImageJobs() {
                 const row = document.createElement('div');
                 row.style.cssText = 'text-align:left;padding:10px;border-bottom:1px solid #8885';
                 const label = document.createElement('p');
-                label.textContent = `${job.request.target?.key || 'Preview'} — ${job.status} (attempt ${job.attempts}/4)`;
+                label.textContent = `${job.request.target?.subjectId || 'Preview'} — ${job.status} (attempt ${job.attempts}/4)`;
                 row.append(label);
                 if (job.error) { const error = document.createElement('p'); error.textContent = job.error.message; row.append(error); }
                 if (job.output?.reference) {
                     const link = document.createElement('a'); link.textContent = 'Open generated image';
                     link.href = job.output.reference; link.target = '_blank'; link.rel = 'noopener'; row.append(link);
                 }
-                const action = job.status === 'failed' ? 'retry'
+                const action = job.status === 'failed' && job.retryable !== false ? 'retry'
                     : ['queued', 'running', 'waiting_retry'].includes(job.status) ? 'abort' : null;
                 if (action) {
                     const button = document.createElement('button');

@@ -10,7 +10,6 @@ export function createChatStateLoader({
     extractCurrentTimeStr,
     formatInWorldTime,
     getSettings,
-    hydrateImmersionSceneArtPath,
     isAgentPanelVisible,
     parseInWorldTime,
     refreshOrderList,
@@ -184,7 +183,6 @@ export function createChatStateLoader({
 
     void runtimeState.updateSkeletonStatus();
 
-    hydrateImmersionSceneArtPath(chatId);
 
     // Adventure Companion transcript belongs to this campaign document.
     loadAdventureCompanionForChat(chatId);

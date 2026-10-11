@@ -8,6 +8,7 @@ import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js
 import { readVisualSubject } from './visual-subjects.js';
 import { decodeImageImport, storeManagedMedia } from './managed-media.js';
 import { applyVisualReference, validateVisualReferences, visualReferenceBase } from './visual-references.js';
+import { prepareSceneArt } from './scene-art.js';
 
 const ACTIVE_LIMIT = 32;
 const HISTORY_LIMIT = 128;
@@ -24,7 +25,7 @@ function publicRow(row, includeInput = false) {
         : { model: input.model, allowFallback: input.allowFallback, target: input.target }, status: row.status,
         revision: row.revision, attempts: row.attempt_count, nextAttemptAt: row.next_attempt_at,
         output: row.output_json ? JSON.parse(row.output_json) : null,
-        error: row.error_json ? JSON.parse(row.error_json) : null,
+        error: row.error_json ? JSON.parse(row.error_json) : null, retryable: !input.schedulingError,
         createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at };
 }
 
@@ -125,6 +126,67 @@ export class ImageJobRepository {
             this.#event(id, 'image:queued', mutationId);
             this.#prune(now);
             return { jobId: id, revision: 1, status: 'queued', required: false };
+        });
+    }
+
+    /** Internal handoff under the owning generation transaction; scheduling is never a turn barrier. */
+    queueSceneWithinTransaction(run, applyCadence, now = Date.now()) {
+        if (!this.database.isTransaction) throw new Error('Scene-art handoff requires an owning transaction.');
+        this.database.exec('SAVEPOINT scene_art_handoff');
+        try {
+            const prepared = prepareSceneArt(this.repository, run);
+            if (!prepared) { this.database.exec('RELEASE scene_art_handoff'); return null; }
+            if (this.database.prepare("SELECT count(*) n FROM multihog_image_jobs WHERE status IN ('queued', 'running', 'waiting_retry')").get().n >= ACTIVE_LIMIT) invalid('The image queue is full.', 'IMAGE_QUEUE_FULL', 429);
+            if (typeof prepared.request.model !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(prepared.request.model)) invalid('Invalid image model.');
+            const id = crypto.randomUUID();
+            this.database.prepare(`INSERT INTO multihog_image_jobs(id, chat_id, request_json, status, mutation_id, created_at, updated_at)
+                VALUES (?, ?, ?, 'queued', ?, ?, ?)`).run(id, run.chatId, json(prepared.request), `scene-art:${run.id}`, now, now);
+            applyCadence(prepared);
+            this.#event(id, 'image:queued', `scene-art:${run.id}`);
+            this.#prune(now);
+            this.database.exec('RELEASE scene_art_handoff');
+            return { jobId: id, required: false };
+        } catch (error) {
+            this.database.exec('ROLLBACK TO scene_art_handoff');
+            this.database.exec('RELEASE scene_art_handoff');
+            if (error.code === 'COMPONENT_CORRUPT' || error.code === 'ERR_SQLITE_ERROR') throw error;
+            const id = crypto.randomUUID();
+            const code = error instanceof MultihogStateError ? error.code : 'SCENE_ART_CONFIGURATION_INVALID';
+            this.database.prepare(`INSERT INTO multihog_image_jobs(id, chat_id, request_json, status, error_json, mutation_id, created_at, updated_at, completed_at)
+                VALUES (?, ?, ?, 'failed', ?, ?, ?, ?, ?)`).run(id, run.chatId,
+                json({ automatic: true, generationId: run.id, schedulingError: true, target: null }),
+                json({ code, message: 'Scene art could not be scheduled. Check its location and connection settings before the next turn.' }),
+                `scene-art:${run.id}`, now, now, now);
+            this.#event(id, 'image:failed', `scene-art:${run.id}`);
+            this.#prune(now);
+            return { jobId: id, required: false, failed: true };
+        }
+    }
+
+    renewLease({ jobId, leaseToken }) {
+        return this.#mutate(`image-lease:${crypto.randomUUID()}`, { action: 'image.renew', jobId, leaseToken }, () => {
+            const row = this.#row(jobId), now = Date.now();
+            if (row.status !== 'running' || row.lease_token !== leaseToken || row.lease_expires_at <= now) invalid('The image lease changed.', 'IMAGE_LEASE_CONFLICT', 409);
+            const leaseExpiresAt = now + IMAGE_LEASE_MS;
+            this.database.prepare('UPDATE multihog_image_jobs SET lease_expires_at = ? WHERE id = ?').run(leaseExpiresAt, jobId);
+            return { jobId, leaseExpiresAt };
+        });
+    }
+
+    checkpointPrompt({ jobId, leaseToken, prompt }) {
+        if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 20_000) invalid('Invalid generated image prompt.');
+        return this.#mutate(`image-prompt:${jobId}:${leaseToken}`, { action: 'image.prompt', jobId, leaseToken, prompt }, () => {
+            const row = this.#row(jobId), now = Date.now();
+            if (row.status !== 'running' || row.lease_token !== leaseToken || row.lease_expires_at <= now) invalid('The image lease changed.', 'IMAGE_LEASE_CONFLICT', 409);
+            const request = JSON.parse(row.request_json);
+            if (!request.automatic || !request.promptRequest || request.prompt) invalid('The prompt phase is not pending.');
+            const subject = readVisualSubject(this.database, row.chat_id, request.target.subjectId);
+            const visual = this.repository.getStoredComponent('campaign', row.chat_id, 'visual');
+            if (subject.checksum !== request.target.subjectChecksum || !isSelectedVariantForChat(this.database, request.variantId, row.chat_id)
+                || json(visualReferenceBase(visual.value.visualReferences || {}, subject.id)) !== json(request.targetBase)) invalid('The original image target changed.', 'IMAGE_TARGET_CONFLICT', 409);
+            request.prompt = prompt;
+            this.database.prepare('UPDATE multihog_image_jobs SET request_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?').run(json(request), now, jobId);
+            return { ...publicRow(this.#row(jobId), true), leaseToken };
         });
     }
 
@@ -254,6 +316,7 @@ export class ImageJobRepository {
     control({ jobId, expectedRevision, mutationId, action }) {
         if (!['abort', 'retry'].includes(action)) invalid('Invalid image job action.');
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) invalid('expectedRevision is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        if (action === 'retry' && JSON.parse(this.#row(jobId).request_json).schedulingError) invalid('Correct scene-art settings before scheduling a new turn.', 'SCENE_ART_RESCHEDULE_REQUIRED', 409);
         return this.#mutate(mutationId, { action: `image.${action}`, jobId, expectedRevision }, () => {
             const row = this.#row(jobId);
             if (row.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, row.revision);

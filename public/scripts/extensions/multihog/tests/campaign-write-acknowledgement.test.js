@@ -6,13 +6,13 @@ vi.mock('../src/state/sqlite-state-store.js', async importOriginal => ({
     saveCampaignFields: write,
 }));
 
-import { persistVisualState, persistDungeonRevealState, persistMapUpdaterDirectSettings,
+import { persistDungeonRevealState, persistMapUpdaterDirectSettings,
     persistMapEvolutionState, persistRelationshipState } from '../src/state/chat-persistence.js';
 
 describe('campaign feature write acknowledgements', () => {
     beforeEach(() => { write.mockReset(); });
 
-    it.each([persistVisualState, persistDungeonRevealState, persistMapUpdaterDirectSettings,
+    it.each([persistDungeonRevealState, persistMapUpdaterDirectSettings,
         persistMapEvolutionState, persistRelationshipState])('returns the actual pending write for %s', async save => {
         let acknowledge;
         const pending = new Promise(resolve => { acknowledge = resolve; });
@@ -23,7 +23,7 @@ describe('campaign feature write acknowledgements', () => {
         await result;
     });
 
-    it.each([persistVisualState, persistDungeonRevealState, persistMapUpdaterDirectSettings,
+    it.each([persistDungeonRevealState, persistMapUpdaterDirectSettings,
         persistMapEvolutionState, persistRelationshipState])('does not conceal an awaited failure for %s', async save => {
         const error = new Error('Database write rejected');
         write.mockRejectedValue(error);

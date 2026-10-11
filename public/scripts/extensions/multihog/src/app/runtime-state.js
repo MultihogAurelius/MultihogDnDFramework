@@ -12,7 +12,6 @@ export const runtimeState = {
     dungeonMapHistoryOverlay: null,
     renderedViewActive: false,
     renderRouterUI: null,
-    checkRealtimeSceneArt: async () => {},
     finalizeCyoaNarratorRender: () => {},
     refreshAgentManifest: async () => {},
     refreshImmersionView: async () => {},

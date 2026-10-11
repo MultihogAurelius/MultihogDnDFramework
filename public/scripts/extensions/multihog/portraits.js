@@ -1034,36 +1034,6 @@ export async function generateLocationImagePrompt(locationPath, context) {
 
 // Immutable IDs own deduplication; labels are presentation-only status metadata.
 const activeLocationGenerations = new Map();
-let realtimeLocationGenerationFailed = false;
-let activeRealtimeLocationAbortController = null;
-
-/**
- * Allow Real-Time Mode to try again only after the user explicitly enables it.
- * A failed endpoint must otherwise remain terminal for the current enable cycle.
- */
-export function resetRealtimeLocationGenerationFailure() {
-    realtimeLocationGenerationFailed = false;
-}
-
-/** Stop an active/queued Real-Time request and prevent another attempt. */
-export function stopRealtimeLocationGeneration() {
-    realtimeLocationGenerationFailed = true;
-    activeRealtimeLocationAbortController?.abort();
-    activeRealtimeLocationAbortController = null;
-}
-
-async function disableRealtimeLocationGenerationAfterFailure(err) {
-    stopRealtimeLocationGeneration();
-    const detail = String(err?.message || err || 'Unknown image generation failure').substring(0, 140);
-    try {
-        await createVisualPreferencesEditor(['portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations'])
-            .commit({ portraitAutoGenerateSceneView: false, portraitRegenerateVisitedLocations: false });
-        imageGenToast('error', `Real-Time Visualization was disabled after one failed image request: ${detail}`, 'RPG Tracker');
-    } catch (saveErr) {
-        console.error('[RPG Tracker] Failed to persist disabled Real-Time Visualization state:', saveErr);
-        imageGenToast('error', `Real-Time Visualization stopped for this session, but its settings could not be saved: ${saveErr.message}`, 'RPG Tracker');
-    }
-}
 
 /** @param {string} locationPath */
 export function isLocationImageGenerating(locationPath) {
@@ -1074,86 +1044,35 @@ export function isLocationImageGenerating(locationPath) {
 }
 
 /**
+ * Background lore-card art only. Scene-art cadence and requests belong to the server.
  * @param {string} locationPath
  * @param {function} refresh
- * @param {{ forceReplace?: boolean, realtimeArrival?: boolean, selector?: object }} [opts]
+ * @param {{ forceReplace?: boolean, selector?: object }} [opts]
  */
 export function triggerBackgroundLocationGeneration(locationPath, refresh, opts = {}) {
-    const s = readVisualState();
-    const isRealtimeArrival = !!opts.realtimeArrival;
-    // Real-Time Mode: only Scene View arrival may auto-generate; block Lorebook Agent paths.
-    if (s.portraitAutoGenerateSceneView && !isRealtimeArrival) return;
-    // Respect a mode switch made while a previous request was queued, and never
-    // retry Real-Time generation after the first failure in this enable cycle.
-    if (isRealtimeArrival && (!s.portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) return;
-
+    if (readVisualState().portraitAutoGenerateSceneView) return;
     const normPath = normalizeLocationPath(locationPath);
-    if (!normPath) return;
     const chatId = getActiveChatId();
-    if (!chatId) return;
-    const generationKey = `${chatId}:${opts.selector?.entryId || normPath}`;
+    if (!normPath || !chatId) return;
+    const generationKey = chatId + ':' + (opts.selector?.entryId || normPath);
     const forceReplace = !!opts.forceReplace;
-    if (hasLocationImage(normPath) && !forceReplace) return;
-    if (activeLocationGenerations.has(generationKey)) return;
-
+    if ((hasLocationImage(normPath) && !forceReplace) || activeLocationGenerations.has(generationKey)) return;
     activeLocationGenerations.set(generationKey, { chatId, path: normPath });
     const leaf = normPath.split(' :: ').pop() || normPath;
-    if (!isRealtimeArrival) {
-        imageGenToast('info', `${forceReplace ? 'Regenerating' : 'Auto-generating'} location image for ${leaf}...`, 'RPG Tracker');
-    } else if (typeof refresh === 'function') {
-        refresh();
-    }
-
+    imageGenToast('info', (forceReplace ? 'Regenerating' : 'Auto-generating') + ' location image for ' + leaf + '...', 'RPG Tracker');
     void (async () => {
-        const realtimeAbortController = isRealtimeArrival ? new AbortController() : null;
-        if (realtimeAbortController) activeRealtimeLocationAbortController = realtimeAbortController;
         try {
             const context = await resolveImageSubjectContext(opts.selector || { kind: 'location', label: normPath });
-            // Respect an explicit Real-Time mode stop before starting prompt work.
-            if (isRealtimeArrival && (!readVisualState().portraitAutoGenerateSceneView || realtimeLocationGenerationFailed)) {
-                return;
-            }
-            // The server builds Present Now from the committed latest narrator output,
-            // matching scoped NPC names only, never keyword activation state.
             const prompt = await generateLocationImagePrompt(normPath, context);
-            if (!prompt) {
-                if (isRealtimeArrival) {
-                    await disableRealtimeLocationGenerationAfterFailure(new Error('No image prompt was returned'));
-                }
-                return;
-            }
-            if (isRealtimeArrival && !readVisualState().portraitAutoGenerateSceneView) return;
-            await generatePortraitDirect(prompt, normPath, {
-                context,
-                signal: realtimeAbortController?.signal,
-                allowFallback: !isRealtimeArrival,
-            });
-
-            if (!isRealtimeArrival) {
-                imageGenToast('success', `${forceReplace ? 'Location image regenerated' : 'Location image auto-generated'} for ${leaf}!`, 'RPG Tracker');
-            }
-            if (!isRealtimeArrival && typeof refresh === 'function') refresh();
+            if (!prompt) return;
+            await generatePortraitDirect(prompt, normPath, { context, allowFallback: true });
+            imageGenToast('success', (forceReplace ? 'Location image regenerated' : 'Location image auto-generated') + ' for ' + leaf + '!', 'RPG Tracker');
+            if (typeof refresh === 'function') refresh();
         } catch (err) {
-            console.error(`[RPG Tracker] Background location image generation failed for ${normPath}:`, err);
-            const errMsg = String(err.message || err);
-            if (isRealtimeArrival) {
-                // A user-initiated mode switch already persisted the disabled state.
-                if (readVisualState().portraitAutoGenerateSceneView) {
-                    await disableRealtimeLocationGenerationAfterFailure(err);
-                } else {
-                    stopRealtimeLocationGeneration();
-                }
-            } else {
-                toastr['error'](`Location image generation failed for "${leaf}": ${errMsg.substring(0, 120)}`, 'RPG Tracker');
-            }
+            console.error('[RPG Tracker] Background location image generation failed:', err);
+            toastr.error('Location image generation failed for ' + leaf + ': ' + String(err.message || err).substring(0, 120), 'RPG Tracker');
         } finally {
-            if (activeRealtimeLocationAbortController === realtimeAbortController) {
-                activeRealtimeLocationAbortController = null;
-            }
             activeLocationGenerations.delete(generationKey);
-            // Refresh only after clearing the active marker. The failure latch
-            // makes this final UI refresh incapable of scheduling a retry.
-            if (isRealtimeArrival && typeof refresh === 'function') refresh();
         }
     })();
 }

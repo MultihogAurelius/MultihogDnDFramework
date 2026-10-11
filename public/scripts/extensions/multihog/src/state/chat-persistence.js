@@ -23,9 +23,6 @@ const MAP_EVOLUTION_FIELDS = Object.freeze([
     'mapEvolutionWorldReportLookback', 'mapEvolutionWorldReportApplications',
 ]);
 const RELATIONSHIP_FIELDS = Object.freeze(['npcRelationshipValues', 'npcRelationshipLog']);
-const VISUAL_FIELDS = Object.freeze([
-    'lastImmersionSceneArtPath', 'lastImmersionSceneArtChatLen',
-]);
 const MAP_UPDATER_DIRECT_FIELDS = Object.freeze([
     'mapUpdaterDirectPrompt', 'mapUpdaterDirectLookback', 'mapUpdaterDirectPromptOpen',
 ]);
@@ -83,10 +80,6 @@ export function persistQuestState(chatId = getActiveChatId()) {
     void saveMemoDocument(settings.currentMemo, 0).catch(() => {
         // The memo queue records the failure and preserves the pending value.
     });
-}
-
-export function persistVisualState(chatId = getActiveChatId()) {
-    return persistFields(VISUAL_FIELDS, chatId);
 }
 
 export function persistDungeonRevealState(chatId = getActiveChatId()) {

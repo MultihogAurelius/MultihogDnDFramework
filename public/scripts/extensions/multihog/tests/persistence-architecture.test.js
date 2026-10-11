@@ -124,12 +124,12 @@ describe('SQLite-only persistence architecture', () => {
             portraits.indexOf('export async function applyPortraitData'),
             portraits.indexOf('export const POLLINATIONS_IMAGE_MODELS'),
         );
-        expect(persistence).toContain('export function persistVisualState');
+        expect(persistence).not.toContain('persistVisualState');
         expect(applyPortrait).toContain('capturePortraitReferenceEditor(entityName, selector).apply(src)');
         expect(applyPortrait).not.toContain('persistVisualState()');
         expect(applyPortrait).not.toContain('saveSettings');
         expect(portraits).not.toContain('renamePortraitEntity');
-        expect(immersion).toContain('persistVisualState(chatId)');
+        expect(immersion).not.toMatch(/persistVisualState|sessionStorage|maybeAutoGenerateImmersionSceneArt|runRealtimeSceneArtCheck/);
         expect(immersion).not.toContain('saveChatState');
     });
 

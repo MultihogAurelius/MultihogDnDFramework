@@ -88,10 +88,10 @@ describe('SQLite managed image imports', () => {
     test('explicit bulk clear owns its map edits, retains other visual data and shared bytes', () => {
         attach();
         repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 1, mutationId: 'scene',
-            operations: [{ type: 'set', path: 'lastImmersionSceneArtPath', value: 'scene-retained' }] });
+            operations: [{ type: 'set', path: 'sceneArtCadence', value: { subjectId: subject.id, messageId: 'scene-retained' } }] });
         const result = clear({ expectedVisualRevision: 2 });
         expect(result).toMatchObject({ revision: 3, clearedReferences: 1,
-            value: { customPortraits: {}, customLocationImages: {}, lastImmersionSceneArtPath: 'scene-retained' } });
+            value: { customPortraits: {}, customLocationImages: {}, sceneArtCadence: { subjectId: subject.id, messageId: 'scene-retained' } } });
         expect(clear({ expectedVisualRevision: 2 })).toEqual(result);
         expect(count()).toBe(1);
     });

@@ -2372,42 +2372,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:immersion-js:getactivechatid:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/immersion.js",
-      "enclosingName": "getActiveChatId",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Immersion scene view: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:immersion-js:runrealtimesceneartcheck:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/immersion.js",
-      "enclosingName": "runRealtimeSceneArtCheck",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Immersion scene view: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:module:checkRealtimeSceneArt:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "checkRealtimeSceneArt",
-      "role": "writer",
-      "feature": "Application entry: Realtime scene-art check callback",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.checkRealtimeSceneArt = () => runRealtimeSceneArtCheck();",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:refreshagentmanifestifvisible:refreshAgentManifest:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -4109,18 +4073,6 @@
       "feature": "Runtime state declarations: Render lorebook agent panel",
       "owningController": "lorebook-agent",
       "sourceMatch": "renderRouterUI:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:checkRealtimeSceneArt:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "checkRealtimeSceneArt",
-      "role": "writer",
-      "feature": "Runtime state declarations: Realtime scene-art check callback",
-      "owningController": "immersion",
-      "sourceMatch": "checkRealtimeSceneArt:",
       "occurrenceIndex": 0
     },
     {
@@ -5876,18 +5828,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "performImmersionRefresh",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
@@ -5900,7 +5840,7 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:refreshImmersionView:reader:1",
+      "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:refreshImmersionView:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
       "enclosingName": "performImmersionRefresh",
@@ -5909,7 +5849,7 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView failed:', err);",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 0
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:writer:1",
@@ -5933,18 +5873,6 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView = createCoalescedRefresh(performImmersionRefresh);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:createsceneviewcontroller:checkRealtimeSceneArt:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "createSceneViewController",
-      "symbol": "checkRealtimeSceneArt",
-      "role": "writer",
-      "feature": "Scene / immersion panel: Realtime scene-art check callback",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.checkRealtimeSceneArt = runRealtimeSceneArtCheck;",
       "occurrenceIndex": 0
     },
     {

@@ -15,6 +15,22 @@ import {
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 describe('server-committed campaign refresh', () => {
+    it('cleans retired scene-art session copies only after successful database bootstrap', async () => {
+        const values = new Map([['rpg_rt_last_loc_chat-1', 'old location'], ['rpg_rt_last_loc_chatlen_chat-1', '20'], ['panel-tab', 'visuals']]);
+        vi.stubGlobal('sessionStorage', {
+            get length() { return values.size; },
+            key: index => [...values.keys()][index],
+            removeItem: key => values.delete(key),
+        });
+        try {
+            appStateClient.post.mockRejectedValueOnce(new Error('Unavailable'));
+            await expect(initializeSqliteStateStore({ chatId: 'chat-1' })).rejects.toThrow('Unavailable');
+            expect(values.size).toBe(3);
+            await initializeSqliteStateStore({ chatId: 'chat-1' });
+            expect([...values]).toEqual([['panel-tab', 'visuals']]);
+        } finally { vi.unstubAllGlobals(); }
+    });
+
     let requests;
     let server;
 

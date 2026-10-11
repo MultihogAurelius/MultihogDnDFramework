@@ -584,7 +584,6 @@ export function createPanel(dependencies) {
         makeResizableBL,
         makeResizableBR,
         makeResizableTR,
-        maybeAutoGenerateImmersionSceneArt,
         navigateSnapshot,
         normalizeLocationPath,
         openNpcSectionEditor,
@@ -607,7 +606,6 @@ export function createPanel(dependencies) {
         resolveLocationImageWithMeta,
         resolvePortraitSrcForPlayerCharacter,
         rollbackRouterPass,
-        runRealtimeSceneArtCheck,
         runMapEvolutionPass,
         listMappedEvolutionSites,
         sanitizeLorebookRecordContent,
@@ -1353,9 +1351,7 @@ export function createPanel(dependencies) {
             buildImmersionSceneState,
             loadLocationEntryByPath,
             loadNpcEntryByKey,
-            maybeAutoGenerateImmersionSceneArt,
             renderImmersionViewHtml,
-            runRealtimeSceneArtCheck,
             showLocationImageSettingsMenu,
         });
         const syncAgentImmersionUi = sceneView.syncAgentImmersionUi;

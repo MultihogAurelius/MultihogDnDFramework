@@ -34,8 +34,8 @@ import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
 import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
-import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resetRealtimeLocationGenerationFailure, stopRealtimeLocationGeneration, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
-import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, maybeAutoGenerateImmersionSceneArt, runRealtimeSceneArtCheck, resetImmersionSceneArtTracking, hydrateImmersionSceneArtPath } from './immersion.js';
+import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
+import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey } from './immersion.js';
 import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
@@ -160,7 +160,6 @@ function syncPersistenceSafetyWarning(status = getStateStoreStatus()) {
 }
 let _pillDeselectHandler = null;
 /** Rebuilds CAMPAIGN RECORDS; assigned in createPanel when the agent panel is wired. */
-runtimeState.checkRealtimeSceneArt = () => runRealtimeSceneArtCheck();
 async function refreshAgentManifestIfVisible() {
     if (!isAgentPanelVisible()) return;
     if (typeof runtimeState.refreshAgentManifest === 'function') await runtimeState.refreshAgentManifest();
@@ -1569,7 +1568,6 @@ const loadChatState = createChatStateLoader({
     extractCurrentTimeStr,
     formatInWorldTime,
     getSettings,
-    hydrateImmersionSceneArtPath,
     isAgentPanelVisible,
     normalizeStockPromptOverrides,
     parseInWorldTime,
@@ -3190,7 +3188,6 @@ function createPanel() {
         makeResizableBL,
         makeResizableBR,
         makeResizableTR,
-        maybeAutoGenerateImmersionSceneArt,
         memoForGmContext,
         navigateSnapshot,
         normalizeLocationPath,
@@ -3214,7 +3211,6 @@ function createPanel() {
         resolveLocationImageWithMeta,
         resolvePortraitSrcForPlayerCharacter,
         rollbackRouterPass,
-        runRealtimeSceneArtCheck,
         runMapEvolutionPass,
         listMappedEvolutionSites,
         sanitizeLorebookRecordContent,
@@ -4733,8 +4729,6 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_portrait_auto_scene_view').prop('checked', !!settings.portraitAutoGenerateSceneView).on('change', async function () {
             const enabled = !!$(this).prop('checked');
-            if (enabled) resetRealtimeLocationGenerationFailure();
-            else stopRealtimeLocationGeneration();
             applyLocationImageAutoMode(settings, { realTimeMode: enabled });
             await persistVisualSettingsFields([
                 'portraitAutoGenerateSceneView', 'portraitAutoGenerateLocations', 'portraitRegenerateVisitedLocations',
@@ -7213,7 +7207,6 @@ export const multihogReady = (async function init() {
         $(document).on('change.rpgPortraitDisplay', '#rpg_tracker_location_images', async function () {
             const s = getSettings();
             const enabled = !!$(this).prop('checked');
-            if (!enabled) stopRealtimeLocationGeneration();
             applyLocationImageSetting(s, enabled);
             await commitUiFields(['locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations', 'portraitLocationIncludePresentNpcs', 'agentImmersionMode']);
             await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
@@ -8014,7 +8007,6 @@ export const multihogReady = (async function init() {
                 clearExtensionLocalStorageUiState();
                 updateUIMemo('');
                 resetAutoGenerationTracking();
-                resetImmersionSceneArtTracking();
                 toastr['success']('Framework reset to factory defaults. Reloading in 2 seconds…', 'RPG Tracker');
                 setTimeout(() => location.reload(), 2000);
             } catch (err) {

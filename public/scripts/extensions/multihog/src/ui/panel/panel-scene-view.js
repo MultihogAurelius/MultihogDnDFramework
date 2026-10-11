@@ -18,9 +18,7 @@ export function createSceneViewController({
     readSceneViewState = readAcknowledgedSceneState,
     loadLocationEntryByPath,
     loadNpcEntryByKey,
-    maybeAutoGenerateImmersionSceneArt,
     renderImmersionViewHtml,
-    runRealtimeSceneArtCheck,
     showLocationImageSettingsMenu,
 }) {
         const runSceneAction = async (action) => {
@@ -156,7 +154,6 @@ export function createSceneViewController({
             try {
                 const scene = await buildImmersionSceneState();
                 runtimeState.hasActiveDungeonMap = !!scene.dungeonMap;
-                maybeAutoGenerateImmersionSceneArt(scene, () => { void runtimeState.refreshImmersionView(); });
                 syncAgentImmersionUi();
                 if (isDungeonMapDetached()) {
                     if (scene.dungeonMap) {
@@ -190,7 +187,6 @@ export function createSceneViewController({
             }
         };
         runtimeState.refreshImmersionView = createCoalescedRefresh(performImmersionRefresh);
-        runtimeState.checkRealtimeSceneArt = runRealtimeSceneArtCheck;
 
         if (isDungeonMapDetached()) {
             const enabled = isLocationMappingEnabled(readSceneViewState());

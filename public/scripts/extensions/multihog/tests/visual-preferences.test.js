@@ -68,6 +68,6 @@ describe('acknowledged visual preferences', () => {
         expect(source).not.toContain('runtimeState');
         expect(source).not.toMatch(/s\.(pollinationsModel|portraitSkipPromptDialog|portraitAutoGenerateSceneView|portraitRegenerateVisitedLocations)\s*=(?!=)/);
         expect(source).toContain('if (result) await modelSave');
-        expect(source).toContain('settings could not be saved');
+        expect(source).not.toMatch(/realtimeLocationGenerationFailed|disableRealtimeLocationGenerationAfterFailure|realtimeArrival/);
     });
 });

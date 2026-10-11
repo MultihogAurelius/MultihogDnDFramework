@@ -56,8 +56,8 @@ const COMPONENT_KEYS = Object.freeze({
         'worldProgressionConsolidateInterval', 'worldProgressionExclusionList',
     ]),
     [MULTIHOG_COMPONENTS.VISUAL]: Object.freeze([
-        'customPortraits', 'customLocationImages', 'lastImmersionSceneArtPath',
-        'lastImmersionSceneArtChatLen',
+        'customPortraits', 'customLocationImages',
+        'sceneArtCadence',
         'visualReferences', 'unassignedVisualReferences', 'visualReferencesByEntryId', 'visualReferencesBySubjectId',
     ]),
     [MULTIHOG_COMPONENTS.COMPANION]: Object.freeze(['adventureCompanion']),

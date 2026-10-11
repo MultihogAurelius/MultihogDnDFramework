@@ -318,13 +318,19 @@ export class GenerationCoordinator {
     }
 
     async #runImage(job, controller) {
+        const heartbeat = setInterval(() => {
+            if (controller.signal.aborted) return;
+            try { this.repository.images.renewLease({ jobId: job.id, leaseToken: job.leaseToken }); }
+            catch { controller.abort(); }
+        }, JOB_HEARTBEAT_MS);
+        heartbeat.unref?.();
         try {
             await executeImageJob({ repository: this.repository, job, directories: this.directories,
-                readSecret: this.readSecret, signal: controller.signal, fetchImpl: this.imageFetch });
+                readSecret: this.readSecret, signal: controller.signal, fetchImpl: this.imageFetch, provider: this.provider });
         } catch {
             // A storage/redo failure leaves the lease reclaimable. Never emit an unsafe provider error.
             if (!controller.signal.aborted) console.error('[Multihog] Image job bookkeeping failed; its durable lease will be reclaimed.');
-        } finally { this.imageInFlight.delete(job.id); }
+        } finally { clearInterval(heartbeat); this.imageInFlight.delete(job.id); }
     }
 
     abortImage(request) {

@@ -10,7 +10,6 @@ afterEach(() => {
     delete globalThis._rpgSyncAgentImmersionUi;
     runtimeState.hasActiveDungeonMap = false;
     runtimeState.refreshImmersionView = async () => {};
-    runtimeState.checkRealtimeSceneArt = async () => {};
 });
 
 function mountController(settings, extra = {}) {
@@ -34,9 +33,7 @@ function mountController(settings, extra = {}) {
         readSceneViewState: () => settings,
         loadLocationEntryByPath: async () => null,
         loadNpcEntryByKey: async () => null,
-        maybeAutoGenerateImmersionSceneArt: () => {},
         renderImmersionViewHtml: () => '',
-        runRealtimeSceneArtCheck: async () => {},
         showLocationImageSettingsMenu: async () => {},
         ...extra,
     });
@@ -45,18 +42,17 @@ function mountController(settings, extra = {}) {
 
 describe('Scene View controller', () => {
     it('does not erase or redraw the new campaign when a previous scene read finishes after navigation', async () => {
-        const render = vi.fn(); const schedule = vi.fn();
+        const render = vi.fn();
         const { immersion } = mountController({ locationImages: true, agentImmersionMode: true }, {
             buildImmersionSceneState: async () => { throw Object.assign(new Error('Navigation'), { code: 'CAMPAIGN_CHANGED' }); },
             renderImmersionViewHtml: render,
-            maybeAutoGenerateImmersionSceneArt: schedule,
         });
         immersion.innerHTML = 'New campaign view';
         runtimeState.hasActiveDungeonMap = true;
         await runtimeState.refreshImmersionView();
         expect(immersion.innerHTML).toBe('New campaign view');
         expect(runtimeState.hasActiveDungeonMap).toBe(true);
-        expect(render).not.toHaveBeenCalled(); expect(schedule).not.toHaveBeenCalled();
+        expect(render).not.toHaveBeenCalled();
     });
     it('opens location image controls directly from the Visuals/Map hero image', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-scene-view.js', import.meta.url), 'utf8');

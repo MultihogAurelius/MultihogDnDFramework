@@ -109,11 +109,11 @@ describe('durable non-blocking image jobs', () => {
     test('preserves unrelated visual edits, but never overwrites a changed target', () => {
         queue(); const job = multihog.images.claim();
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 0,
-            mutationId: 'hand-edit', operations: [{ type: 'set', path: 'lastImmersionSceneArtPath', value: 'other-image' }] });
+            mutationId: 'hand-edit', operations: [{ type: 'set', path: 'sceneArtCadence', value: { subjectId: subject.id, messageId: 'other-message' } }] });
         const result = finish(job);
         expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits)
             .toEqual({ sera: result.output.reference });
-        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.lastImmersionSceneArtPath).toBe('other-image');
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.sceneArtCadence.messageId).toBe('other-message');
         queue({ expectedVisualRevision: 2, mutationId: 'image-two' }); const next = multihog.images.claim();
         multihog.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 2,
             mutationId: 'replace-target', target: { subjectId: subject.id, subjectChecksum: subject.checksum },

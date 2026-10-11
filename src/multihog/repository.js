@@ -2091,6 +2091,7 @@ export class MultihogRepository {
                         this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', updated_at = ?,
                         finalized_at = ? WHERE id = ?`).run(now, now, job.run_id);
                         this.#recordRunLifecycle(job.run_id, 'turn:barrier-satisfied', `job-complete:${jobId}:${leaseToken}`, {}, now);
+                        this.#queueSceneArtWithinTransaction(run, now);
                     }
                 } else {
                     this.#failJobWithinTransaction(job, error, now);
@@ -2277,6 +2278,15 @@ export class MultihogRepository {
         return { ...result, run: this.getGenerationRun(runId) };
     }
 
+    #queueSceneArtWithinTransaction(run, now) {
+        return this.images.queueSceneWithinTransaction(run, prepared => this.#applyComponentWrite({
+            scope: CAMPAIGN_SCOPE, scopeId: run.chatId, component: MULTIHOG_COMPONENTS.VISUAL,
+            expectedRevision: prepared.visualRevision, mutationId: `scene-art-cadence:${run.id}`,
+            operations: [{ type: 'set', path: 'sceneArtCadence', value: prepared.cadence }],
+            variantId: run.selectedVariantId,
+        }, now), now);
+    }
+
     waiveFailedJobs({ runId, jobIds, inputRevisions, mutationId, expectedRevision }) {
         if (!mutationId || !Array.isArray(jobIds) || !jobIds.length) {
             throw new MultihogStateError('A mutationId and failed job IDs are required.', 'REVISION_CONTRACT_REQUIRED', 428);
@@ -2318,6 +2328,7 @@ export class MultihogRepository {
                 if (!remaining) {
                     this.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized', error_json = NULL,
                     updated_at = ?, finalized_at = coalesce(finalized_at, ?) WHERE id = ?`).run(now, now, runId);
+                    this.#queueSceneArtWithinTransaction(run, now);
                     this.#maintainGenerationHistoryWithinTransaction(now, runId);
                 } else {
                     this.database.prepare(`UPDATE multihog_generation_runs SET

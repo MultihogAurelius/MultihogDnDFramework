@@ -462,21 +462,24 @@ describe('tracker-only memo persistence', () => {
         });
     });
 
-    it('keeps a campaign section toggle separate from its global unlocked override', async () => {
+    it.each(['customFields', 'customSyspromptLibrary', 'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'gameCartridges'])
+    ('rejects %s through every generic save path before dispatch', async field => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const revision = readStateComponent('global-config', { fields: [] }).revision;
+        await expect(saveGlobalFields([field])).rejects.toThrow('owning catalog intent');
+        await expect(commitGlobalValues({ [field]: [] }, { expectedRevision: revision })).rejects.toThrow('owning catalog intent');
+        await expect(saveSettingsFields(['routerLastRunAt', ` ${field} `])).rejects.toThrow('owning catalog intent');
+        expect(() => saveSettingsFieldsDebounced([field], 600)).toThrow('owning catalog intent');
+        await flushStateSaves();
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
+    });
+    it('rejects a mixed campaign/catalog save before committing either side', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         getRuntimeSettings().syspromptModules.quests = false;
         getRuntimeSettings().customSyspromptLibrary = [{ baseTag: 'quests', enabled: false }];
-        await saveSettingsFields(['syspromptModules', 'customSyspromptLibrary']);
+        await expect(saveSettingsFields(['syspromptModules', 'customSyspromptLibrary'])).rejects.toThrow('owning catalog intent');
         const commits = requests.filter(request => request.url.endsWith('/commit'));
-        expect(commits).toHaveLength(2);
-        expect(commits.find(request => request.url.includes('/campaign/')).body).toMatchObject({
-            chatId: 'chat-uuid', component: 'campaign-config',
-            operations: [
-                { type: 'set', path: 'syspromptModules', value: expect.objectContaining({ quests: false }) },
-            ],
-        });
-        expect(commits.find(request => request.url.includes('/global/')).body.operations)
-            .toContainEqual({ type: 'set', path: 'customSyspromptLibrary', value: [{ baseTag: 'quests', enabled: false }] });
+        expect(commits).toHaveLength(0);
     });
 
     it('persists full-view panel selections without committing a campaign', async () => {
@@ -1010,7 +1013,7 @@ describe('tracker-only memo persistence', () => {
         const settings = getRuntimeSettings();
         settings.customFields = [{ tag: 'SANITY', label: 'Sanity', enabled: true, scope: 'chat' }];
         const setupBefore = structuredClone(settings.setup);
-        await saveSettingsFields(['customFields']);
+        await expect(saveSettingsFields(['customFields'])).rejects.toThrow('owning catalog intent');
         const setupCommit = requests.find(request => request.url === '/api/multihog/campaign/commit'
             && request.body.component === 'campaign-config');
         expect(setupCommit).toBeUndefined();
@@ -1023,7 +1026,7 @@ describe('tracker-only memo persistence', () => {
             const settings = getRuntimeSettings();
             settings.customFields = [{ tag: 'SANITY', enabled: true, scope: 'chat' }];
             const setup = structuredClone(settings.setup);
-            saveSettingsFieldsDebounced(['customFields'], 600);
+            expect(() => saveSettingsFieldsDebounced(['customFields'], 600)).toThrow('owning catalog intent');
             expect(settings.setup).toEqual(setup);
             await flushStateSaves();
             expect(requests.filter(request => request.url === '/api/multihog/campaign/commit')).toHaveLength(0);

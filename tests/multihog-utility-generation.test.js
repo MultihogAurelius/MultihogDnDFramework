@@ -440,8 +440,10 @@ describe('server-owned utility generation', () => {
 
     test('custom edit validates the global target and permits only a revision of the same tag', async () => {
         const field = { tag: 'TRUST', label: 'Trust', icon: '🤝', prompt: 'Track signed trust.', template: 'Trust: ((BARREL)) -20/100', enabled: false, extension: { keep: true } };
-        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
-            mutationId: 'custom-field-base', operations: [{ type: 'set', path: 'customFields', value: [field] }] });
+        multihog.commitCustomModules({ expectedGlobalRevision: 0, mutationId: 'custom-field-base',
+            operations: [{ type: 'create', scope: 'global', enabled: false,
+                field: { tag: field.tag, label: field.label, icon: field.icon, prompt: field.prompt, template: field.template } }] });
+        const originalCatalog = multihog.bootstrap().global;
         const input = moduleRequest({ callerId: 'ui-custom-module-ai', purpose: 'Custom Module Editor', expectedGlobalRevision: 1,
             intent: { kind: 'custom-module-edit', target: 'TRUST', description: 'Improve label.', draft: { label: 'User draft' } } });
         const queued = multihog.queueUtilityRun(input);
@@ -454,7 +456,7 @@ describe('server-owned utility generation', () => {
             readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
         coordinator.runOnce(); await coordinator.waitForIdle();
         expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'waiting_retry', output: null, error: { code: 'INVALID_CUSTOM_FIELD_OUTPUT' } });
-        expect(multihog.bootstrap().global).toMatchObject({ revision: 1, value: { customFields: [field] } });
+        expect(multihog.bootstrap().global).toEqual(originalCatalog);
     });
 
     test('field creation in a campaign reads that campaign module context, not factory/global guesses', () => {

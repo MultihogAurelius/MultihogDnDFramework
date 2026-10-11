@@ -47,6 +47,20 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         expect(stale.body.code).toBe('REVISION_CONFLICT');
         expect((await post({ operations: [] })).status).toBe(400);
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(committed);
+        const globalBefore = repo.getComponent('global', 'current', 'global-config');
+        const receiptCount = repo.database.prepare('SELECT COUNT(*) n FROM multihog_mutation_receipts').get().n;
+        for (const field of ['customFields', 'customSyspromptLibrary', 'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'gameCartridges']) {
+            for (const operation of [{ type: 'set', path: field, value: [] }, { type: 'set', path: `${field}.0.label`, value: 'Bypass' }, { type: 'delete', path: field }]) {
+                const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/global/commit`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: globalBefore.revision,
+                        mutationId: `blocked-${field}-${operation.type}-${operation.path}`, operations: [{ type: 'set', path: 'debugMode', value: true }, operation] }),
+                });
+                expect(response.status).toBe(410);
+                expect((await response.json()).code).toBe(field === 'gameCartridges' ? 'CARTRIDGE_INTENT_REQUIRED' : 'CATALOG_INTENT_REQUIRED');
+            }
+        }
+        expect(repo.getComponent('global', 'current', 'global-config')).toEqual(globalBefore);
+        expect(repo.database.prepare('SELECT COUNT(*) n FROM multihog_mutation_receipts').get().n).toBe(receiptCount);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

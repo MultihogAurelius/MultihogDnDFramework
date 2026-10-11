@@ -1,7 +1,7 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
-import { stripRetiredConnections } from '../../../../multihog/configuration-policy.js';
+import { stripRetiredConnections, assertGenericConfigurationFields } from '../../../../multihog/configuration-policy.js';
 import { hydrateRuntimeView } from './state-hydration.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
 import { CYOA_VISUAL_CONFIG_KEYS } from './chat-setup.js';
@@ -531,6 +531,7 @@ export function saveSettingsFieldsDebounced(keys, delay = 600) {
     const requested = [...new Set(Array.isArray(keys) ? keys : [keys])]
         .map(key => String(key || '').trim())
         .filter(Boolean);
+    assertGenericConfigurationFields(requested);
     const defaults = buildDefaultSettings();
     for (const key of requested) {
         if (key === 'npcLibrary') throw new TypeError('NPC library writes require immutable record intents.');
@@ -701,6 +702,7 @@ export async function saveGlobalFields(keys) {
     const requested = [...new Set(Array.isArray(keys) ? keys : [keys])]
         .map(key => String(key || '').trim())
         .filter(Boolean);
+    assertGenericConfigurationFields(requested);
     const defaults = buildDefaultSettings();
     for (const key of requested) {
         if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
@@ -723,6 +725,7 @@ export async function commitGlobalValues(values, { expectedRevision } = {}) {
     if (!values || typeof values !== 'object' || Array.isArray(values)) throw new TypeError('Global field values are required.');
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('An inspected global revision is required.');
     const fields = Object.keys(values);
+    assertGenericConfigurationFields(fields);
     const view = readStateComponent(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, { fields });
     if (view.revision !== expectedRevision) throw Object.assign(new Error('Global configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });
     const before = Object.fromEntries(fields.map(key => [key, clone(runtimeSettings[key])]));
@@ -1009,6 +1012,8 @@ async function persistGlobalValues(captured, defaults, expectedRevision) {
 /** Route only the explicit fields; catalog activation belongs to typed server intents. */
 export function saveSettingsFields(keys, options = {}) {
     const requested = [...new Set(Array.isArray(keys) ? keys : [keys])];
+    try { assertGenericConfigurationFields(requested); }
+    catch (error) { return Promise.reject(error); }
     const campaign = requested.filter(key => campaignComponentForKey(key));
     const global = requested.filter(key => !campaignComponentForKey(key));
     return Promise.all([

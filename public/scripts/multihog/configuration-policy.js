@@ -1,4 +1,12 @@
 /** Shared credential boundary for settings, cartridges and server profile configuration. */
+export const STRUCTURAL_CATALOG_FIELDS = Object.freeze(['customFields', 'customSyspromptLibrary', 'gameSystems',
+    'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'gameCartridges']);
+
+export function assertGenericConfigurationFields(keys) {
+    const field = keys.find(key => STRUCTURAL_CATALOG_FIELDS.includes(String(key || '').trim().split('.')[0]));
+    if (field) throw new TypeError(`${field} requires its owning catalog intent.`);
+}
+
 const RETIRED_CONNECTION_FIELD = /^(?:(?:adventureCompanion|characterCreation|gameSystemWizard|mapArchitect|mapRuntime|mapEvolution|world|portrait|router)?(?:openai(?:Key|Url|Model)|ollama(?:Url|Model))|pollinationsApiKey)$/i;
 const CREDENTIAL_FIELD = /^(?:secret(?:[._-]?(?:value|token|key))?|password|(?:x[._-])?api[._-]?key|access[._-]?token|private[._-]?key|authorization|cookie)$/i;
 

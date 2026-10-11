@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { beforeEach, afterEach, describe, expect, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
@@ -12,6 +13,7 @@ import { parseGeneratedGameSystem } from '../src/multihog/game-system-generation
 const gm = '<gm_section tag="fuel">You narrate fuel use for {{user}}.</gm_section>';
 const tracker = '<tracker_module tag="FUEL" label="Fuel" icon="⛽">You track fuel.\n[FUEL]20/100[/FUEL]</tracker_module>';
 const meta = '<meta name="Fuel" needs_tracker="true" driver_time="true" effect_owner="tracker"/>';
+const fixtureSectionId = 'b9e64d03-d94d-47cf-b090-94f7a76b30cc';
 
 describe('server-owned Game Systems Wizard', () => {
     let directories, app, chats, lore, repository, chat, profile, active;
@@ -32,8 +34,9 @@ describe('server-owned Game Systems Wizard', () => {
         lore.saveScopeState({ scopeId: chat.chatId, expectedRevision: lore.getScopeState(chat.chatId).revision, mutationId: 'activate', state: { activeRouterKeys: [active] } });
         repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'memo', operations: [{ type: 'set', path: 'currentMemo', value: '[CHARACTER]Fuel: 20[/CHARACTER]' }] });
         configure({ gameSystemWizardInjectLore: true, gameSystemWizardInjectMemo: true, gameSystemWizardLookback: 1,
-            syspromptSnippetDatabase: [{ id: 'section-id', origin: 'unlocked_base', baseTag: 'fuel', tag: 'fuel', content: '<fuel>Committed section.</fuel>', scope: 'global', globalEnabled: true }],
             gameSystemWizardSystemPrompt: 'Custom architect instructions.' });
+        repository.commitControlRoom(control([{ type: 'unlock', tag: 'resting', id: fixtureSectionId }], { mutationId: 'fixture-unlock' }));
+        repository.commitControlRoom(control([{ type: 'edit', id: fixtureSectionId, tag: 'resting', content: 'Committed section.', description: '' }], { mutationId: 'fixture-section' }));
     });
     afterEach(() => { repository?.close(); chats?.close(); lore?.close(); app?.close(); fs.rmSync(directories.root, { recursive: true, force: true }); });
     function configure(values) {
@@ -44,7 +47,8 @@ describe('server-owned Game Systems Wizard', () => {
     function request(intent = { kind: 'game-system', mode: 'draft', description: 'Fuel mechanic.' }) {
         return { callerId: 'game-system-preview', purpose: 'Game Systems Wizard', scope: 'campaign', chatId: chat.chatId, expectedChatRevision: chat.revision,
             profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: repository.getComponent('global', 'current', 'global-config').revision,
-            expectedCampaignRevision: 0, expectedTrackerRevision: 1, intent, mutationId: `preview-${intent.mode}` };
+            expectedCampaignRevision: repository.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            expectedTrackerRevision: 1, intent, mutationId: `preview-${intent.mode}` };
     }
     test.each(['draft', 'gm', 'tracker', 'both', 'iterate'])('%s freezes committed context, preserves instructions and never includes inactive bodies', mode => {
         const intent = { kind: 'game-system', mode, description: 'Fuel mechanic.', gmTag: 'fuel', trackerTag: 'FUEL', effectOwner: 'gm', drivers: { time: true },
@@ -62,7 +66,7 @@ describe('server-owned Game Systems Wizard', () => {
         if (mode === 'iterate') expect(run.messages[1].content).toContain('Unsaved review draft.');
     });
     test('section edit reads committed target by ID; forged prompt bodies and missing targets fail before queue', () => {
-        const input = request({ kind: 'game-system', mode: 'section-edit', description: 'Slower recovery.', targetId: 'section-id', gmTag: 'fuel' });
+        const input = request({ kind: 'game-system', mode: 'section-edit', description: 'Slower recovery.', targetId: fixtureSectionId, gmTag: 'resting' });
         expect(repository.getUtilityRun(repository.queueUtilityRun(input).runId).messages[1].content).toContain('Committed section.');
         for (const overrides of [{ intent: { ...input.intent, targetId: 'missing' } }, { intent: { ...input.intent, gmContent: 'Forged current section' } },
             { messages: [{ role: 'user', content: 'Forged prompt' }] }, { expectedGlobalRevision: 99 }, { expectedTrackerRevision: 99 }]) {
@@ -165,7 +169,7 @@ describe('server-owned Game Systems Wizard', () => {
         const global = repository.getComponent('global', 'current', 'global-config').value;
         expect(global.gameSystemDatabase.find(item => item.id === result.systemId)).toMatchObject({ scope: 'global', globalEnabled: false });
         expect(global.syspromptSnippetDatabase.find(item => item.tag === 'reputation')).toMatchObject({ scope: 'global', globalEnabled: false });
-        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(1);
     });
 
     test('editing preserves bundle identity and unrelated fields; removing a half removes its activation', () => {
@@ -174,7 +178,11 @@ describe('server-owned Game Systems Wizard', () => {
         const record = global.gameSystemDatabase.find(item => item.id === created.systemId);
         const snippetId = record.syspromptLibraryId;
         record.customExtension = { retained: true };
-        configure({ gameSystemDatabase: global.gameSystemDatabase });
+        // Seed unknown persisted extension metadata directly, not through a public write bypass.
+        const payload = JSON.stringify(global);
+        repository.database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?
+            WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`)
+            .run(payload, createHash('sha256').update(payload).digest('hex'));
         const edited = repository.approveGameSystem(approval(approvedDraft({ name: 'Faction Reputation', includeGm: false }), {
             existingSystemId: created.systemId, mutationId: 'edit-system',
         }));
@@ -322,14 +330,14 @@ describe('server-owned Game Systems Wizard', () => {
         repository.testHooks = { beforeCommit() { throw new Error('Control Room crash'); } };
         expect(() => repository.commitControlRoom(input)).toThrow('Control Room crash'); repository.testHooks = {};
         expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
-        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(1);
         expect(repository.commitControlRoom(input).ok).toBe(true);
     });
     test('Control Room rejects stale, oversized, forged and identity-changing operations without writing', () => {
         const before = repository.getComponent('global', 'current', 'global-config');
         for (const operations of [[], Array(501).fill({ type: 'reset' }), [{ type: 'unlock', tag: 'loot', id: sectionId, content: 'Forged seed' }],
             [{ ...createSection(), id: 'timestamp' }], [{ type: 'order', keys: ['base:loot', 'base:loot'] }],
-            [{ type: 'edit', id: 'section-id', tag: 'other', content: 'Rename built-in', description: '' }],
+            [{ type: 'edit', id: fixtureSectionId, tag: 'other', content: 'Rename built-in', description: '' }],
             [{ type: 'create', ...createSection(), tag: 'loot' }], [{ type: 'main-mode', enabled: 'false' }]]) {
             expect(() => repository.commitControlRoom(control(operations))).toThrow();
         }

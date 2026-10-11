@@ -44,7 +44,7 @@ import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
-import { credentialConfigPaths, stripRetiredConnections } from '../../public/scripts/multihog/configuration-policy.js';
+import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
 import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
 import { captureTrackerMaps, historyChecksum, historyRows, readHistoryBlob, recordTrackerHistory, replaceHistoryRows,
     restoreTrackerMaps, storeHistoryPair } from './tracker-history.js';
@@ -1183,6 +1183,11 @@ export class MultihogRepository {
             && operations.some(operation => pathParts(operation.path)[0] === 'gameCartridges')) {
             if (credentialConfigPaths(operations).length) throw new MultihogStateError('Credentials cannot enter configuration.', 'SECRET_VALUE_REJECTED', 400);
             throw new MultihogStateError('Game Cartridges require inspected library operations.', 'CARTRIDGE_INTENT_REQUIRED', 410);
+        }
+        if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
+            && operations.some(operation => STRUCTURAL_CATALOG_FIELDS.includes(pathParts(operation.path)[0]))) {
+            if (credentialConfigPaths(operations).length) throw new MultihogStateError('Credentials cannot enter configuration.', 'SECRET_VALUE_REJECTED', 400);
+            throw new MultihogStateError('Catalog definitions require inspected owning operations.', 'CATALOG_INTENT_REQUIRED', 410);
         }
         if (variantId && scope !== CAMPAIGN_SCOPE) {
             throw new MultihogStateError('A message variant can own only campaign state.',

@@ -78,6 +78,41 @@ describe('server-owned portrait context and output', () => {
         expect(prompt).not.toContain('Absent private body.');
         expect(run.inputRevisions.visualLoreEntries).toEqual(expect.arrayContaining([{ id: npc, revision: 1 }, { id: parent, revision: 1 }]));
     });
+    test('parent art context reads UUID-owned references, never retired display-name maps', () => {
+        const target = subject('location', parent);
+        multihog.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
+            target: { subjectId: target.id, subjectChecksum: target.checksum }, reference: 'https://example.test/parent.png', mutationId: 'parent-art' });
+        const stored = multihog.getStoredComponent('campaign', chat.chatId, 'visual').value;
+        expect(stored.visualReferences[target.id]).toBe('https://example.test/parent.png');
+        expect(stored.customLocationImages).toBeUndefined();
+        const run = multihog.getUtilityRun(multihog.queueUtilityRun(request('location', subject('location', location))).runId);
+        expect(run.messages[1].content).toContain('Reference scene art exists: match its palette');
+        expect(run.messages[1].content).not.toContain('https://example.test/parent.png');
+    });
+    test('duplicate parent breadcrumbs fail before queuing rather than choosing a book or donating its picture', () => {
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'duplicate-parent', operations: [
+            { op: 'create', book: 'Renamed parent book', category: 'LOC', label: 'Malarkey', content: 'Another parent identity.', keys: [] },
+        ] });
+        expect(() => multihog.queueUtilityRun(request('location', subject('location', location))))
+            .toThrow(expect.objectContaining({ code: 'AMBIGUOUS_LOCATION' }));
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_utility_runs').get().n).toBe(0);
+    });
+    test('same-label NPCs remain separate compact identities even when the player has that label', () => {
+        configure({ portraitLocationIncludePresentNpcs: true });
+        const duplicate = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'duplicate-npc', operations: [
+            { op: 'create', book: 'Another NPC book', category: 'NPC', label: 'Sera Venn', content: 'A distinct captain with black hair.', keys: [] },
+            { op: 'create', book: 'Seeds', category: 'NPC', label: 'Sera Venn', content: 'Private seed not scene context.', keys: [], extensions: { rpgSkeleton: true } },
+        ] }).created[0].id;
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 1, mutationId: 'same-name-player',
+            operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Sera Venn', bio: 'The separate player.' } }] });
+        const run = multihog.getUtilityRun(multihog.queueUtilityRun({ ...request('location', subject('location', location)), expectedTrackerRevision: 2 }).runId);
+        const prompt = run.messages[1].content;
+        expect(prompt).toContain(`Characters Present Now: Sera Venn [${npc}]`);
+        expect(prompt).toContain(`Characters Present Now: Sera Venn [${duplicate}]`);
+        expect(prompt).toContain('The separate player.');
+        expect(prompt).toContain('A distinct captain with black hair.');
+        expect(prompt).not.toContain('Private seed not scene context.');
+    });
     test('stale source/configuration/visual revisions, mode mismatches and forged bodies queue nothing', () => {
         const input = request();
         for (const overrides of [{ expectedVisualRevision: undefined }, { expectedTrackerRevision: undefined }, { expectedGlobalRevision: 99 },

@@ -30,7 +30,8 @@ export function buildPortraitPayload(intent, values, main, { database, userRoot,
     const state = JSON.parse(scope?.state_json || '{}');
     const active = new Set([...(state.activeRouterKeys || []), ...(state.keywordActivatedKeys || []), ...(state.activeWorldKeys || [])]);
     const catalog = database.prepare(`SELECT e.public_id, e.label, e.category, e.revision FROM entries e
-        JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? ORDER BY e.id`).all(subject.scopeId);
+        JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ?
+        AND COALESCE(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') <> 'true' ORDER BY e.id`).all(subject.scopeId);
     const inspectedEntries = new Map();
     const readBody = entry => {
         inspectedEntries.set(entry.public_id, { id: entry.public_id, revision: Number(entry.revision) });
@@ -58,8 +59,12 @@ export function buildPortraitPayload(intent, values, main, { database, userRoot,
         ancestors.pop();
         while (ancestors.length) {
             const label = ancestors.join(' :: ');
-            const entry = catalog.find(row => row.category === 'LOC' && row.label.split('::').map(part => part.trim()).join(' :: ') === label);
-            const art = components.visual.value.customLocationImages?.[label];
+            const matches = catalog.filter(row => row.category === 'LOC' && row.label.split('::').map(part => part.trim()).join(' :: ') === label);
+            if (matches.length > 1) throw new MultihogStateError('A parent location breadcrumb has multiple scoped identities.', 'AMBIGUOUS_LOCATION', 409);
+            const entry = matches[0];
+            const parentSubject = entry ? database.prepare(`SELECT id FROM multihog_visual_subjects
+                WHERE chat_id = ? AND source_kind = 'lore' AND source_key = ?`).get(chatId, entry.public_id) : null;
+            const art = parentSubject && components.visual.value.visualReferences?.[parentSubject.id];
             if (entry || art) parts.push(`Parent Location Chain — style/theme guide only, not the target: ${label}\n${entry ? readBody(entry).slice(0, 900) : ''}${art ? '\nReference scene art exists: match its palette, materials and atmosphere, but depict a distinct place.' : ''}`);
             ancestors.pop();
         }
@@ -69,13 +74,9 @@ export function buildPortraitPayload(intent, values, main, { database, userRoot,
             const text = stripCyoaChoiceBlocks(body(narrator.at(-1) || {}));
             const recentlyRecorded = new Set((state.routerLog?.[0]?.record || []).filter(item => !/\(updated\)/i.test(String(item)))
                 .map(item => String(item).replace(/\s*\(.*\)\s*$/g, '').trim()).filter(id => id.startsWith('NPC:')));
-            const seen = new Set();
             for (const entry of catalog.filter(row => row.category === 'NPC')) {
-                const label = entry.label.replace(/\s*\(.*?\)/g, '').trim().toLowerCase();
-                if (seen.has(label) || label === String(tracker.playerCharacter?.name || '').toLowerCase()
-                    || !narrativeMentionsNpcName(text, entry.label, { requireFullName: recentlyRecorded.has(entry.public_id) })) continue;
-                seen.add(label);
-                parts.push(`Characters Present Now: ${entry.label}\n${readBody(entry).slice(0, 8000)}`);
+                if (!narrativeMentionsNpcName(text, entry.label, { requireFullName: recentlyRecorded.has(entry.public_id) })) continue;
+                parts.push(`Characters Present Now: ${entry.label} [${entry.public_id}]\n${readBody(entry).slice(0, 8000)}`);
             }
         }
     } else if (settings.portraitUseStoryLookback) {

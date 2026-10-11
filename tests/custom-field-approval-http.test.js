@@ -26,8 +26,8 @@ test('custom-field HTTP approval rejects snapshots and stale reviews, with one a
         app.use((request, _response, next) => { request.user = { directories }; next(); });
         app.use('/api/multihog', router);
         server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
-        const post = async body => {
-            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/custom-fields/approve`, {
+        const post = async (body, route = 'custom-fields/approve') => {
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/${route}`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
             });
             return { status: response.status, body: await response.json() };
@@ -52,6 +52,14 @@ test('custom-field HTTP approval rejects snapshots and stale reviews, with one a
         expect(duplicate.body.code).toBe('INVALID_CUSTOM_FIELD_OUTPUT');
         expect(repo.getComponent('global', 'current', 'global-config')).toEqual(global);
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(campaign);
+        const manual = { ...input, expectedGlobalRevision: global.revision, expectedCampaignRevision: campaign.revision,
+            mutationId: 'manual-create', operations: [{ type: 'create', field: { ...input.field, tag: 'LUCK', label: 'Luck', prompt: '' }, scope: 'chat', enabled: true }] };
+        delete manual.field;
+        const moduleResult = await post(manual, 'custom-modules/commit');
+        expect(moduleResult.status).toBe(200);
+        expect(moduleResult.body.created[0]).toMatchObject({ tag: 'LUCK' });
+        expect(await post(manual, 'custom-modules/commit')).toEqual(moduleResult);
+        expect((await post({ ...manual, mutationId: 'stale-manual' }, 'custom-modules/commit')).status).toBe(409);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

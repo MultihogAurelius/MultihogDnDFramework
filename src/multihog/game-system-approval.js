@@ -144,6 +144,7 @@ export function applyGameSystemDraft(settings, result, existingSystemId = null, 
                 BLOCK_ORDER.includes(tag);
             const finalTag = uniqueTag(result.trackerTag, isTaken);
             field = {
+                id: crypto.randomUUID(),
                 tag: finalTag,
                 label: result.trackerLabel,
                 icon: result.trackerIcon,

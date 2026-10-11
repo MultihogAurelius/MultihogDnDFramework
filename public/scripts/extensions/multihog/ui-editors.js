@@ -1,10 +1,12 @@
-import { getSettings, getNpcRelationshipMaxDefault, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, removeChatSetupCatalogEntries, getChatSetupItemScope, setChatSetupItemScope, setChatSetupItemEnabled } from './state-manager.js';
+import { getSettings, getNpcRelationshipMaxDefault, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, removeChatSetupCatalogEntries, getChatSetupItemScope } from './state-manager.js';
+import { getChatViewSignal } from '../../chat-state-client.js';
 import { generateModuleRevision } from '../../multihog/module-generation-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
+import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent, commitCampaignValues, manageGameSystemValues } from './src/state/sqlite-state-store.js';
 import { 
     refreshRenderedView, 
     setUse24hTime, 
@@ -23,15 +25,6 @@ import {
 import { renderMemoAsCards } from './renderer.js';
 import { moveDisplayGroupInOrder, normalizeDisplayGroups } from './src/features/display-groups.js';
 
-const CUSTOM_MODULE_FIELDS = [
-    'customFields', 'modulePageSizes', 'blockOrder', 'displayGroups', 'categoryRenderOptions',
-    'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase',
-    'customSyspromptLibrary', 'setup',
-];
-const CHAT_SETUP_ITEM_FIELDS = [
-    'customFields', 'gameSystems', 'customSyspromptLibrary',
-    'gameSystemDatabase', 'syspromptSnippetDatabase', 'trackerModuleDatabase',
-];
 
 function reportEditorSaveError(label, error) {
     console.error(`[Multihog] Could not save ${label}:`, error);
@@ -372,32 +365,18 @@ function buildRowTypeSelect(selectedVal) {
         `</select>`;
 }
 
-/**
- * Re-resolve a custom field after catalog sync may have recloned `customFields`.
- * Alt-tab / saveSettings → syncChatSetupCatalogs replaces array identities; a
- * closure-captured field object becomes an orphan. Mutating it + removing the
- * old tag then deletes the live module.
- * @param {string} openedTag
- * @param {number} openedIndex
- */
-function resolveLiveCustomField(openedTag, openedIndex) {
-    const live = getSettings();
-    const fields = Array.isArray(live.customFields) ? live.customFields : [];
-    const want = String(openedTag || '').toUpperCase();
-    let liveIndex = fields.findIndex(f => String(f?.tag || '').toUpperCase() === want);
-    if (liveIndex < 0 && openedIndex >= 0 && openedIndex < fields.length) {
-        liveIndex = openedIndex;
-    }
-    return { live, liveIndex, liveField: liveIndex >= 0 ? fields[liveIndex] : null };
-}
 
 export function openCustomFieldEditor(index) {
     const isSmallScreen = window.innerWidth <= 700;
     const s = getSettings();
-    const field = s.customFields[index];
-    // Tag identity at open time. saveSettings → syncChatSetupCatalogs reclones
-    // customFields (e.g. alt-tab visibility flush), so the closed-over `field`
-    // object can become an orphan. Always re-resolve by this tag before mutate.
+    let editor;
+    try {
+        const id = s.customFields[index]?.id;
+        if (!id) throw new Error('The selected module has no immutable identity.');
+        editor = createCustomModuleEditor(id);
+    }
+    catch (error) { reportEditorSaveError('Custom module', error); return; }
+    const field = editor.field;
     const openedTag = String(field?.tag || '').toUpperCase();
     const overlay = document.createElement('div');
     overlay.id = 'rt_cfe_overlay';
@@ -539,12 +518,11 @@ export function openCustomFieldEditor(index) {
         }
     };
 
-    /** Live customFields entry for this editor — never the possibly-orphaned open-time object. */
+    /** Export only the inspected UUID's acknowledged definition, never an index/name replacement. */
     const resolveLiveField = () => {
-        const live = getSettings();
-        const fields = live.customFields || [];
-        const liveIndex = fields.findIndex(f => String(f?.tag || '').toUpperCase() === openedTag);
-        return { live, liveIndex, liveField: liveIndex >= 0 ? fields[liveIndex] : null };
+        const fields = readStateComponent('global-config', { fields: ['trackerModuleDatabase'] }).value.trackerModuleDatabase || [];
+        const liveIndex = fields.findIndex(row => row.id === field.id);
+        return { liveIndex, liveField: liveIndex >= 0 ? fields[liveIndex] : null };
     };
 
     const updatePreview = () => renderPreviewInto(null);
@@ -569,96 +547,26 @@ export function openCustomFieldEditor(index) {
         overlay.remove();
     };
 
-    document.getElementById('rt_cfe_save').onclick = async () => {
-        const rawTag = tagEl.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
-        if (!rawTag) { toastr['warning']('Module Tag cannot be empty.'); return; }
-        const rawLabel = labelEl.value.trim();
-
-        const { live, liveIndex, liveField } = resolveLiveField();
-        if (!liveField || liveIndex < 0) {
-            toastr['warning']('This module is no longer in settings (another save may have removed it). Close and reopen the editor.');
-            return;
-        }
-
-        const duplicate = (live.customFields || []).some((f, i) => i !== liveIndex && String(f.tag || '').toUpperCase() === rawTag);
-        if (duplicate) {
-            toastr['warning'](`A module with tag [${rawTag}] already exists.`);
-            return;
-        }
-
-        // Rename on the live object FIRST, then prune the old catalog key.
-        // removeChatSetupCatalogEntries filters by tag — after rename it won't
-        // delete the live entry (only the stale database/chat-state FOO key).
-        const oldTag = String(liveField.tag || '').toUpperCase();
-        liveField.icon = iconEl.value.trim() || '📄';
-        liveField.tag = rawTag;
-        liveField.label = rawLabel || rawTag;
-        liveField.prompt = promptEl.value;
-        liveField.template = templateEl.value;
-
-        if (!live.modulePageSizes) live.modulePageSizes = {};
-        const ps = parseInt(pageSizeEl.value, 10);
-        if (!isNaN(ps) && ps >= 1) {
-            live.modulePageSizes[rawTag] = ps;
-        }
-
-        if (oldTag !== rawTag) {
-            removeChatSetupCatalogEntries(live, { customFieldTags: [oldTag] });
-            for (const gameSystem of live.gameSystems || []) {
-                if (String(gameSystem.customFieldTag || '').toUpperCase() === oldTag) {
-                    gameSystem.customFieldTag = rawTag;
-                }
-            }
-            if (live.blockOrder) {
-                const idx = live.blockOrder.indexOf(oldTag);
-                if (idx !== -1) live.blockOrder[idx] = rawTag;
-            }
-            // Display Groups are global render metadata keyed by module tag.
-            // Renaming a module updates references without touching group behavior.
-            for (const group of live.displayGroups || []) {
-                if (!Array.isArray(group.members)) continue;
-                group.members = group.members.map(tag => String(tag).toUpperCase() === oldTag ? rawTag : tag);
-            }
-            if (live.modulePageSizes && live.modulePageSizes[oldTag]) {
-                live.modulePageSizes[rawTag] = live.modulePageSizes[oldTag];
-                delete live.modulePageSizes[oldTag];
-            }
-            // Migrate any category render options
-            if (live.categoryRenderOptions && live.categoryRenderOptions[oldTag]) {
-                live.categoryRenderOptions[rawTag] = live.categoryRenderOptions[oldTag];
-                delete live.categoryRenderOptions[oldTag];
-            }
-        }
-
-        const saved = await persistEditorFields(CUSTOM_MODULE_FIELDS, 'Custom module');
-        if (!saved) return;
-        refreshOrderList();
-        refreshRenderedView();
-        toastr['success'](`Module "${liveField.label}" updated.`);
-        close();
+    const commitEditor = async operation => {
+        for (const id of ['rt_cfe_save', 'rt_cfe_delete']) document.getElementById(id).disabled = true;
+        try {
+            const result = await editor.submit(operation);
+            if (result.detached || !overlay.isConnected) return;
+            refreshOrderList(); refreshRenderedView(); close();
+            toastr.success('Custom module change committed.', 'Multihog');
+        } catch (error) { if (overlay.isConnected) reportEditorSaveError('Custom module', error); }
+        finally { if (overlay.isConnected) for (const id of ['rt_cfe_save', 'rt_cfe_delete']) document.getElementById(id).disabled = false; }
     };
-
+    document.getElementById('rt_cfe_save').onclick = async () => {
+        const tag = tagEl.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+        if (!tag) { toastr.warning('Module Tag cannot be empty.'); return; }
+        await commitEditor({ type: 'edit', moduleId: field.id, pageSize: Number(pageSizeEl.value),
+            field: { tag, label: labelEl.value.trim() || tag, icon: iconEl.value.trim() || '📄',
+                prompt: promptEl.value, template: templateEl.value } });
+    };
     document.getElementById('rt_cfe_delete').onclick = async () => {
-        const { live, liveIndex, liveField } = resolveLiveField();
-        const label = liveField?.label || liveField?.tag || openedTag || 'module';
-        if (!liveField || liveIndex < 0) {
-            toastr['warning']('This module is no longer in settings. Close the editor.');
-            close();
-            return;
-        }
-        if (confirm(`Delete the custom module "${label}"? This cannot be undone.`)) {
-            const deletedTag = liveField.tag;
-            live.customFields.splice(liveIndex, 1);
-            if (live.blockOrder) {
-                live.blockOrder = live.blockOrder.filter(t => t.toUpperCase() !== String(deletedTag).toUpperCase());
-            }
-            removeChatSetupCatalogEntries(live, { customFieldTags: [deletedTag] });
-            const saved = await persistEditorFields(CUSTOM_MODULE_FIELDS, 'Custom module');
-            if (!saved) return;
-            refreshOrderList();
-            refreshRenderedView();
-            toastr['info'](`Module "${label}" deleted.`);
-            close();
+        if (confirm(`Delete the custom module "${field.label}"? This cannot be undone.`)) {
+            await commitEditor({ type: 'delete', moduleId: field.id });
         }
     };
 
@@ -1337,6 +1245,13 @@ export function refreshOrderList() {
         const isStock = BLOCK_ORDER.includes(tag);
         const customIndex = s.customFields.findIndex(f => f.tag.toUpperCase() === tag);
         const field = isStock ? null : s.customFields[customIndex];
+        let moduleEditor = null;
+        if (field?.id) {
+            try { moduleEditor = createCustomModuleEditor(field.id); }
+            catch (error) { console.warn('[Multihog] Module control is unavailable:', error); }
+        }
+        const moduleContext = !isStock ? captureUtilityEditorContext({ globalFields: [] }) : null;
+        if (moduleContext) moduleContext.viewSignal = getChatViewSignal();
 
         const isEnabled = isStock ? (s.modules[tag.toLowerCase()] ?? false) : (field?.enabled ?? false);
 
@@ -1353,27 +1268,29 @@ export function refreshOrderList() {
         cb.checked = isEnabled;
         cb.style.margin = '0 5px';
         cb.onchange = async () => {
-            if (isStock) {
-                s.modules[tag.toLowerCase()] = cb.checked;
-                // Benched Party is a sub-module of PARTY — the two toggles stay coupled.
-                if (tag === 'PARTY' && !cb.checked && (s.modules['benched party'] ?? true)) {
-                    s.modules['benched party'] = false;
-                    if (!s.syspromptModules) s.syspromptModules = {};
-                    s.syspromptModules.party_bench = false;
+            cb.disabled = true;
+            try {
+                if (isStock) {
+                    s.modules[tag.toLowerCase()] = cb.checked;
+                    if (tag === 'PARTY' && !cb.checked && (s.modules['benched party'] ?? true)) {
+                        s.modules['benched party'] = false;
+                        s.syspromptModules ||= {};
+                        s.syspromptModules.party_bench = false;
+                    }
+                    const saved = await persistEditorFields(tag === 'PARTY' && !cb.checked ? ['modules', 'syspromptModules'] : ['modules'], 'Module');
+                    if (!saved) return;
+                } else {
+                    if (!linkedGameSystem && !moduleEditor) throw new Error('The selected module UUID is unavailable. Reopen the panel.');
+                    const result = linkedGameSystem
+                        ? await manageGameSystemValues({ type: 'enabled', systemId: linkedGameSystem.id, enabled: cb.checked }, { context: moduleContext })
+                        : await moduleEditor.submit({ type: 'enabled', moduleId: field.id, enabled: cb.checked });
+                    if (result.detached) return;
                 }
-            } else {
-                setChatSetupItemEnabled(s, 'customField', field, cb.checked);
-            }
-            const saved = await persistEditorFields(
-                isStock
-                    ? (tag === 'PARTY' && !cb.checked ? ['modules', 'syspromptModules'] : ['modules'])
-                    : CHAT_SETUP_ITEM_FIELDS,
-                'Module',
-            );
-            if (!saved) return;
-            refreshOrderList();
-            refreshRenderedView();
-            if (linkedGameSystem) await autoApplySysprompt(true);
+                refreshOrderList();
+                refreshRenderedView();
+                if (linkedGameSystem) await autoApplySysprompt(true);
+            } catch (error) { cb.checked = isEnabled; reportEditorSaveError('Module activation', error); }
+            finally { cb.disabled = false; }
         };
 
         const label = document.createElement('span');
@@ -1428,10 +1345,13 @@ export function refreshOrderList() {
                 scopeControl.innerHTML = '<option value="chat">CHAT-BOUND</option><option value="global">GLOBAL</option>';
                 scopeControl.value = scope;
                 scopeControl.onchange = async () => {
-                    setChatSetupItemScope(s, 'customField', field, scopeControl.value);
-                    const saved = await persistEditorFields(CHAT_SETUP_ITEM_FIELDS, 'Module scope');
-                    if (!saved) return;
-                    refreshOrderList();
+                    scopeControl.disabled = true;
+                    try {
+                        if (!moduleEditor) throw new Error('The selected module UUID is unavailable. Reopen the panel.');
+                        const result = await moduleEditor.submit({ type: 'scope', moduleId: field.id, scope: scopeControl.value });
+                        if (!result.detached) refreshOrderList();
+                    } catch (error) { scopeControl.value = scope; reportEditorSaveError('Module scope', error); }
+                    finally { scopeControl.disabled = false; }
                 };
             }
         }

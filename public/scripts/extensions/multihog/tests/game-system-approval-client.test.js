@@ -35,12 +35,36 @@ describe('atomic acknowledged Game System approval client', () => {
                 return json({ ok: true, chatId: body.chatId, fieldId, fieldTag: body.field.tag,
                     revisions: { 'global-config': 5, 'campaign-config': 3 } });
             }
+            if (url === '/api/multihog/custom-modules/commit') {
+                posted.push(structuredClone(body));
+                const id = 'e0c9ee79-f0ed-4da4-8d81-d68698903dc7';
+                global = { revision: 5, value: { trackerModuleDatabase: [{ id, ...body.operations[0].field }] } };
+                campaign = { revision: 3, value: { setup: { customFieldStates: { COURAGE: true } } } };
+                return json({ ok: true, chatId: body.chatId, created: [{ id, tag: body.operations[0].field.tag }],
+                    affectedModuleIds: [id], revisions: { 'global-config': 5, 'campaign-config': 3 } });
+            }
             throw new Error(`Unexpected request: ${url}`);
         });
         store = await import('../src/state/sqlite-state-store.js');
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('manual module approval uses strict operations and validates created UUID acknowledgements', async () => {
+        const operations = [{ type: 'create', field: { tag: 'COURAGE', label: 'Courage' }, enabled: true, scope: 'chat' }];
+        const result = await store.commitCustomModuleValues(operations, { context: context(), mutationId: 'manual-module' });
+        expect(result.created[0].tag).toBe('COURAGE');
+        expect(posted[0]).toEqual({ operations, chatId: 'original', expectedChatRevision: 8,
+            expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'manual-module' });
+        expect(store.readStateComponent('global-config', { fields: ['trackerModuleDatabase'] }).value.trackerModuleDatabase[0].tag).toBe('COURAGE');
+    });
+    it('manual module acknowledgement cannot substitute a target or omit affected UUIDs', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/custom-modules/commit'
+            ? json({ ok: true, chatId: 'other', created: [], affectedModuleIds: [], revisions: { 'global-config': 5, 'campaign-config': 3 } }) : original(url, body));
+        await expect(store.commitCustomModuleValues([{ type: 'delete', moduleId: 'e0c9ee79-f0ed-4da4-8d81-d68698903dc7' }], { context: context() }))
+            .rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+    });
     it('custom-field approval sends a strict captured intent and installs only acknowledged values', async () => {
         const field = { tag: 'COURAGE', label: 'Courage' };
         const pending = store.approveCustomFieldValue(field, { context: context(), mutationId: 'custom-field' });

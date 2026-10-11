@@ -2069,18 +2069,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:opencustomfieldeditor:refreshRenderedView:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "openCustomFieldEditor",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "bridge-call:ui-editors-js:savehandler:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",

@@ -124,6 +124,8 @@ describe('server-owned Game Systems Wizard', () => {
         const global = repository.getComponent('global', 'current', 'global-config');
         const campaign = repository.getComponent('campaign', chat.chatId, 'campaign-config');
         const system = global.value.gameSystemDatabase.find(item => item.id === result.systemId);
+        expect(global.value.trackerModuleDatabase.find(item => item.tag === system.customFieldTag).id)
+            .toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
         expect(system).toMatchObject({ customFieldTag: 'REPUTATION', scope: 'chat' });
         expect(system.syspromptLibraryId).toMatch(/^[0-9a-f-]{36}$/);
         expect(campaign.value.setup.gameSystemStates[result.systemId]).toBe(true);

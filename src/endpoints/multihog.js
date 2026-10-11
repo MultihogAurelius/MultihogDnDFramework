@@ -97,6 +97,11 @@ router.post('/game-systems/approve', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/custom-modules/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitCustomModules(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/custom-fields/approve', (request, response) => {
     try { response.json(repositoryFor(request).approveCustomField(request.body || {})); }
     catch (error) { sendError(response, error); }

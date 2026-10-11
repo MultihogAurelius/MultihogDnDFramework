@@ -34,6 +34,7 @@ import { applyVisualReference, projectVisualReferences, validateVisualReferences
 import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { applyCustomFieldDraft } from './custom-field-approval.js';
+import { applyCustomModuleOperations, remapCustomModuleReferences, validateCustomModuleOperations } from './custom-module-actions.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
@@ -646,6 +647,16 @@ export class MultihogRepository {
             UNION SELECT memo_checksum FROM campaign_redo UNION SELECT map_checksum FROM campaign_redo WHERE map_checksum IS NOT NULL)`);
     }
 
+    commitCustomModules(input) {
+        if (!input || Object.keys(input).some(key => !['chatId', 'expectedChatRevision', 'expectedGlobalRevision',
+            'expectedCampaignRevision', 'mutationId', 'operations'].includes(key))) {
+            throw new MultihogStateError('Strict module intent revisions are required.', 'INVALID_CUSTOM_MODULE_OPERATION', 400);
+        }
+        const { operations, ...contract } = input;
+        validateCustomModuleOperations(operations);
+        return this.#mutateGameSystem({ ...contract, moduleOperations: operations });
+    }
+
     approveCustomField(input) {
         if (!input || Object.keys(input).some(key => !['chatId', 'expectedChatRevision', 'expectedGlobalRevision',
             'expectedCampaignRevision', 'mutationId', 'field'].includes(key)) || !input.field) {
@@ -679,7 +690,7 @@ export class MultihogRepository {
         return this.#mutateGameSystem({ ...contract, controlOperations: operations });
     }
 
-    #mutateGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, operation, controlOperations, customField, mutationId }) {
+    #mutateGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, operation, controlOperations, customField, moduleOperations, mutationId }) {
         if (!mutationId || typeof chatId !== 'string' || (chatId && !/^[0-9a-f-]{36}$/i.test(chatId))
             || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
             || (chatId && (!Number.isSafeInteger(expectedCampaignRevision) || expectedCampaignRevision < 0
@@ -687,8 +698,8 @@ export class MultihogRepository {
             || (existingSystemId !== null && (typeof existingSystemId !== 'string' || !existingSystemId || existingSystemId.length > 160))) {
             throw new MultihogStateError('Reviewed revisions, immutable targets and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
-        return commitGenerationMutation(this, { mutationId, request: { action: customField ? 'custom-field-approve' : controlOperations ? 'control-room' : operation ? 'game-system-manage' : 'game-system-approve', chatId, expectedChatRevision,
-            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft, operation, controlOperations, customField }, apply: () => {
+        return commitGenerationMutation(this, { mutationId, request: { action: moduleOperations ? 'custom-modules' : customField ? 'custom-field-approve' : controlOperations ? 'control-room' : operation ? 'game-system-manage' : 'game-system-approve', chatId, expectedChatRevision,
+            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft, operation, controlOperations, customField, moduleOperations }, apply: () => {
             const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
             if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
             const campaign = chatId ? this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) : null;
@@ -703,7 +714,9 @@ export class MultihogRepository {
             const before = structuredClone(settings);
             let removed = [];
             let createdField;
-            if (customField) createdField = applyCustomFieldDraft(settings, customField, chatId);
+            let moduleResult;
+            if (moduleOperations) moduleResult = applyCustomModuleOperations(settings, moduleOperations, chatId);
+            else if (customField) createdField = applyCustomFieldDraft(settings, customField, chatId);
             else if (controlOperations) {
                 const file = settings.diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
                 const raw = fs.readFileSync(new URL(`../../public/scripts/extensions/multihog/${file}`, import.meta.url), 'utf8');
@@ -712,8 +725,10 @@ export class MultihogRepository {
                 const target = applyGameSystemAction(settings, operation, { chatId });
                 if (target) removed.push(target);
             } else applyGameSystemDraft(settings, draft, existingSystemId, { scope: chatId ? 'chat' : 'global' });
-            const globalFields = controlOperations ? CONTROL_ROOM_GLOBAL_FIELDS : CONTROL_ROOM_GLOBAL_FIELDS.filter(field => field !== 'customSysprompt');
-            const campaignFields = controlOperations ? CONTROL_ROOM_CAMPAIGN_FIELDS : ['setup', 'blockOrder', 'syspromptSectionOrder'];
+            const globalFields = moduleOperations ? [...CONTROL_ROOM_GLOBAL_FIELDS.filter(field => field !== 'customSysprompt'), 'displayGroups', 'categoryRenderOptions']
+                : controlOperations ? CONTROL_ROOM_GLOBAL_FIELDS : CONTROL_ROOM_GLOBAL_FIELDS.filter(field => field !== 'customSysprompt');
+            const campaignFields = moduleOperations ? ['setup', 'blockOrder', 'modulePageSizes']
+                : controlOperations ? CONTROL_ROOM_CAMPAIGN_FIELDS : ['setup', 'blockOrder', 'syspromptSectionOrder'];
             const writes = [{ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID, component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, current: global, fields: globalFields },
                 ...(campaign ? [{ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, current: campaign, fields: campaignFields }] : [])];
             const revisions = {}; const now = Date.now();
@@ -724,12 +739,13 @@ export class MultihogRepository {
                     mutationId, operations }, now).revision : write.current.revision;
             }
             const affectedCampaigns = [];
-            if (removed.length) {
+            if (removed.length || moduleResult?.changes.length) {
                 const rows = this.database.prepare("SELECT scope_id FROM multihog_components WHERE scope_type = 'campaign' AND component_name = 'campaign-config' AND scope_id <> ?").all(chatId);
                 for (const row of rows) {
                     const current = this.getComponent(CAMPAIGN_SCOPE, row.scope_id, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
                     const value = structuredClone(current.value);
                     for (const target of removed) removeGameSystemReferences(value, target);
+                    if (moduleResult) remapCustomModuleReferences(value, moduleResult.changes);
                     const operations = campaignFields.filter(field => JSON.stringify(current.value[field]) !== JSON.stringify(value[field]))
                         .map(path => ({ type: 'set', path, value: value[path] }));
                     if (!operations.length) continue;
@@ -739,7 +755,9 @@ export class MultihogRepository {
                     affectedCampaigns.push({ chatId: row.scope_id, revision: result.revision });
                 }
             }
-            return { ok: true, chatId, revisions, affectedCampaigns, ...createdField, ...(!controlOperations && !customField ? { systemId: operation?.systemId || existingSystemId
+            return { ok: true, chatId, revisions, affectedCampaigns, ...createdField,
+                ...(moduleResult ? { created: moduleResult.created, affectedModuleIds: moduleResult.affectedModuleIds } : {}),
+                ...(!controlOperations && !customField && !moduleOperations ? { systemId: operation?.systemId || existingSystemId
                 || settings.gameSystems.find(item => !before.gameSystems.some(prior => prior.id === item.id))?.id } : {}) };
         } });
     }

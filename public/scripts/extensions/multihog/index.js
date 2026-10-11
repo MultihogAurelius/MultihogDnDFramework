@@ -92,6 +92,7 @@ import { runtimeState } from './src/app/runtime-state.js';
 import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
 import { renderCustomFieldPreview } from './renderer.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
+import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
 import {
     getDungeonMapHistoryEntry,
 } from './src/state/dungeon-map-history.js';
@@ -5289,28 +5290,30 @@ export const multihogReady = (async function init() {
                 .catch(error => toastr.error(error.message, 'Display Groups'));
         });
 
-        $('#rpg_tracker_add_custom_field').on('click', function () {
+        $('#rpg_tracker_add_custom_field').on('click', async function () {
             const settings = getSettings();
             if (!settings.customFields) settings.customFields = [];
 
             let newTag = 'NEW_FIELD';
             let counter = 1;
-            const isTagTaken = (tag) => BLOCK_ORDER.includes(tag) || settings.customFields.some(f => f.tag.toUpperCase() === tag);
+            const catalog = readStateComponent('global-config', { fields: ['trackerModuleDatabase'] }).value.trackerModuleDatabase;
+            const isTagTaken = (tag) => BLOCK_ORDER.includes(tag) || catalog.some(f => f.tag.toUpperCase() === tag);
 
             while (isTagTaken(counter === 1 ? newTag : `${newTag}_${counter}`)) {
                 counter++;
             }
             if (counter > 1) newTag = `${newTag}_${counter}`;
 
-            settings.customFields.push({
-                tag: newTag, label: 'New Field', icon: '📝',
-                prompt: '',
-                template: EXAMPLES + '\n\n' + COLOR_EXAMPLES,
-                enabled: true,
-                scope: 'chat'
-            });
-            queueUiFields(['customFields']);
-            refreshOrderList();
+            $(this).prop('disabled', true);
+            try {
+                const editor = createCustomModuleEditor();
+                const result = await editor.submit({ type: 'create', field: {
+                    tag: newTag, label: 'New Field', icon: '📝', prompt: '',
+                    template: EXAMPLES + '\n\n' + COLOR_EXAMPLES,
+                }, enabled: true, scope: getActiveDatabaseCampaignId() ? 'chat' : 'global' });
+                if (!result.detached) refreshOrderList();
+            } catch (error) { toastr.error('Module was not saved: ' + error.message, 'Multihog'); }
+            finally { $(this).prop('disabled', false); }
         });
 
         // ── AI Custom Field Creator ──

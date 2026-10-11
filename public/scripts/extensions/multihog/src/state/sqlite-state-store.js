@@ -861,6 +861,10 @@ export async function approveCustomFieldValue(field, { context, mutationId = cry
     return writeGameSystemIntent('/api/multihog/custom-fields/approve', { field: clone(field) }, context, mutationId);
 }
 
+export async function commitCustomModuleValues(operations, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/custom-modules/commit', { operations: clone(operations) }, context, mutationId);
+}
+
 export async function manageGameSystemValues(operation, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/game-systems/commit', { operation: clone(operation) }, context, mutationId);
 }
@@ -889,6 +893,21 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     globalQueue = queued;
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
     const result = await queued;
+    if (route === '/api/multihog/custom-modules/commit') {
+        const ids = result.affectedModuleIds, created = result.created;
+        const expectedCreated = intent.operations.filter(op => op.type === 'create');
+        const knownIds = intent.operations.filter(op => op.type !== 'create').map(op => op.moduleId);
+        if (result.ok !== true || result.chatId !== chatId || !Array.isArray(ids) || !ids.length
+            || new Set(ids).size !== ids.length || ids.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
+            || !Array.isArray(created) || created.length !== expectedCreated.length
+            || created.some((row, index) => row.tag !== expectedCreated[index].field.tag || !ids.includes(row.id))
+            || knownIds.some(id => !ids.includes(id)) || ids.some(id => !knownIds.includes(id) && !created.some(row => row.id === id))
+            || !Number.isSafeInteger(result.revisions?.['global-config']) || result.revisions['global-config'] < context.globalView.revision
+            || (chatId && (!Number.isSafeInteger(result.revisions?.['campaign-config']) || result.revisions['campaign-config'] < context.campaignView.revision))) {
+            revisionConflict = Object.assign(new Error('Module acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+            throw revisionConflict;
+        }
+    }
     if (route === '/api/multihog/custom-fields/approve' && (result.chatId !== chatId
         || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.fieldId)
         || result.fieldTag !== intent.field.tag

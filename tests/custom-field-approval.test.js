@@ -25,6 +25,74 @@ describe('atomic custom-field approval', () => {
     afterEach(() => { repo?.close(); chats?.close(); lore?.close(); app?.close(); fs.rmSync(root, { recursive: true, force: true }); });
     const request = () => ({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedGlobalRevision: 0,
         expectedCampaignRevision: 0, mutationId: 'approve', field });
+    const modules = (operations, mutationId) => ({ chatId: chat.chatId, expectedChatRevision: chat.revision,
+        expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+        expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision, mutationId, operations });
+    test('manual module edits preserve UUIDs and atomically remap all campaign configuration references', () => {
+        const create = modules([{ type: 'create', field: { ...field, prompt: '', template: '' }, scope: 'chat', enabled: true }], 'manual');
+        const result = repo.commitCustomModules(create), id = result.created[0].id;
+        expect(repo.commitCustomModules(create)).toEqual(result);
+        repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: repo.getComponent('global', 'current', 'global-config').revision, mutationId: 'render-metadata', operations: [
+                { type: 'set', path: 'displayGroups', value: [{ id: 'group', name: 'Details', members: ['CORRUPTION', 'OTHER'] }] },
+                { type: 'set', path: 'categoryRenderOptions', value: { CORRUPTION: { color: '#abc' }, OTHER: { color: '#def' } } },
+            ] });
+        const other = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Other', mutationId: 'other' });
+        repo.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'other-config', operations: [
+                { type: 'set', path: 'setup', value: { version: 4, customFieldStates: { CORRUPTION: false, OTHER: true } } },
+                { type: 'set', path: 'blockOrder', value: ['CHARACTER', 'CORRUPTION', 'OTHER'] },
+                { type: 'set', path: 'modulePageSizes', value: { CORRUPTION: 7, OTHER: 9 } },
+            ] });
+        const input = modules([{ type: 'edit', moduleId: id, field: { ...field, tag: 'COURAGE', label: 'Courage' }, pageSize: 6 }], 'rename');
+        const renamed = repo.commitCustomModules(input);
+        expect(repo.commitCustomModules(input)).toEqual(renamed);
+        expect(renamed.affectedCampaigns.map(row => row.chatId)).toContain(other.chatId);
+        expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase.find(row => row.id === id).tag).toBe('COURAGE');
+        const rendering = repo.getComponent('global', 'current', 'global-config').value;
+        expect(rendering.displayGroups[0].members).toEqual(['COURAGE', 'OTHER']);
+        expect(rendering.categoryRenderOptions).toEqual({ COURAGE: { color: '#abc' }, OTHER: { color: '#def' } });
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.setup.customFieldStates.COURAGE).toBe(true);
+        expect(repo.getComponent('campaign', other.chatId, 'campaign-config').value).toMatchObject({
+            setup: { customFieldStates: { COURAGE: false, OTHER: true } }, blockOrder: ['CHARACTER', 'COURAGE', 'OTHER'],
+            modulePageSizes: { COURAGE: 7, OTHER: 9 },
+        });
+        const before = repo.getComponent('campaign', other.chatId, 'campaign-config');
+        repo.testHooks.beforeCommit = () => { throw new Error('Injected failure'); };
+        expect(() => repo.commitCustomModules(modules([{ type: 'delete', moduleId: id }], 'failed-delete'))).toThrow('Injected failure');
+        delete repo.testHooks.beforeCommit;
+        expect(repo.getComponent('campaign', other.chatId, 'campaign-config')).toEqual(before);
+        repo.commitCustomModules(modules([{ type: 'delete', moduleId: id }], 'delete'));
+        const remaining = repo.getComponent('campaign', other.chatId, 'campaign-config').value;
+        expect(remaining.setup.customFieldStates).toEqual({ OTHER: true });
+        expect(remaining.blockOrder).toEqual(['CHARACTER', 'OTHER']);
+        expect(remaining.modulePageSizes).toEqual({ OTHER: 9 });
+    });
+    test('manual batches are strict and one duplicate rolls back every creation', () => {
+        const operation = { type: 'create', field, scope: 'chat', enabled: true };
+        expect(() => repo.commitCustomModules(modules([operation, operation], 'duplicate'))).toThrow('unused module tag');
+        expect(repo.getComponent('global', 'current', 'global-config').revision).toBe(0);
+        expect(() => repo.commitCustomModules(modules([{ ...operation, field: { ...field, id: 'forged' } }], 'forged'))).toThrow();
+        expect(() => repo.commitCustomModules({ ...modules([operation], 'snapshot'), customFields: [] })).toThrow();
+    });
+    test('manual activation and scope use the same UUID without enabling another campaign', () => {
+        const result = repo.commitCustomModules(modules([{ type: 'create', field, scope: 'chat', enabled: true }], 'create-module'));
+        const moduleId = result.created[0].id;
+        repo.commitCustomModules(modules([{ type: 'enabled', moduleId, enabled: false }], 'disable-module'));
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.setup.customFieldStates.CORRUPTION).toBe(false);
+        repo.commitCustomModules(modules([{ type: 'scope', moduleId, scope: 'global' }], 'global-module'));
+        expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase.find(row => row.id === moduleId))
+            .toMatchObject({ scope: 'global', globalEnabled: false });
+        const input = modules([{ type: 'enabled', moduleId, enabled: true }], 'enable-global');
+        repo.commitCustomModules(input);
+        expect(() => repo.commitCustomModules({ ...input, mutationId: 'stale-module' }))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        repo.commitCustomModules(modules([{ type: 'scope', moduleId, scope: 'chat' }], 'chat-module'));
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.setup.customFieldStates.CORRUPTION).toBe(true);
+        const other = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Other', mutationId: 'other' });
+        expect(repo.getComponent('campaign', other.chatId, 'campaign-config').value.setup?.customFieldStates?.CORRUPTION).not.toBe(true);
+        expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase.find(row => row.id === moduleId).scope).toBe('chat');
+    });
     test('obsolete setup bypass writes are rejected by field ownership', () => {
         expect(() => repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
             expectedRevision: 0, mutationId: 'bypass', operations: [{ type: 'set', path: 'chatSetupLinkEnabled', value: false }] }))

@@ -218,6 +218,8 @@ describe('Display Group rendering', () => {
         expect(managerSource).not.toContain('SillyTavern.getContext');
         expect(managerSource).not.toContain('setTimeout(');
         expect(managerSource).not.toContain('rt-dg-editor-cancel');
-        expect(editorSource).toContain('group.members = group.members.map');
+        expect(editorSource).toContain('createCustomModuleEditor(id)');
+        const moduleActions = readFileSync(new URL('../../../../../src/multihog/custom-module-actions.js', import.meta.url), 'utf8');
+        expect(moduleActions).toContain('group.members = group.members.map');
     });
 });

@@ -32,14 +32,14 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
             });
             return { status: response.status, body: await response.json() };
         };
-        repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
-            mutationId: 'stored-cartridge', operations: [{ type: 'set', path: 'gameCartridges',
-                value: [{ id: 'stored', payload: { systemPromptTemplate: 'Stored custom extractor', npcRelationshipBars: true } }] }] });
+        const stored = repo.commitCartridge({ expectedGlobalRevision: 0, mutationId: 'stored-cartridge',
+            operation: { type: 'import', cartridge: { format: 'multihog-game-cartridge', version: 1, name: 'Stored', description: '', icon: 'G',
+                payload: { systemPromptTemplate: 'Stored custom extractor', npcRelationshipBars: true } } } });
         const input = { chatId: chat.chatId, expectedChatRevision: chat.revision, expectedGlobalRevision: 1,
-            expectedCampaignRevision: 0, mutationId: 'load-stored', cartridgeId: 'stored', groups: ['stateTracker', 'characterSheets'] };
+            expectedCampaignRevision: 0, mutationId: 'load-stored', cartridgeId: stored.cartridgeId, groups: ['stateTracker', 'characterSheets'] };
         const result = await post(input);
         expect(result.status).toBe(200);
-        expect(result.body).toMatchObject({ ok: true, cartridgeId: 'stored', chatId: chat.chatId });
+        expect(result.body).toMatchObject({ ok: true, cartridgeId: stored.cartridgeId, chatId: chat.chatId });
         expect(await post(input)).toEqual(result);
         const global = repo.getComponent('global', 'current', 'global-config');
         const campaign = repo.getComponent('campaign', chat.chatId, 'campaign-config');

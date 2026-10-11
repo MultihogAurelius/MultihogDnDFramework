@@ -10,14 +10,17 @@
 // the pack that ships in the box.
 // ─────────────────────────────────────────────────────────────────────────
 
-import { getSettings, getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from './state-manager.js';
+import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from './src/state/factory-and-diff.js';
 import { escapeHtml } from './memo-processor.js';
+import { Popup } from '../../popup.js';
 import { refreshOrderList } from './ui-editors.js';
 import {
     refreshRenderedView,
     autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { readStateComponent } from './src/state/sqlite-state-store.js';
+import { inspectCartridgeOperation } from '../../multihog/cartridge-library-control.js';
+import { getChatViewSignal } from '../../chat-state-client.js';
 import { inspectCartridgeLoad } from '../../multihog/cartridge-load-control.js';
 import { syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { runtimeState } from './src/app/runtime-state.js';
@@ -27,35 +30,11 @@ const CARTRIDGE_FORMAT = 'multihog-game-cartridge';
 const CARTRIDGE_VERSION = 1;
 const GC_POPUP_LARGE = { wide: true, large: true, allowVerticalScrolling: true };
 export const STOCK_CARTRIDGE_ID = '__stock__';
-const MAX_CARTRIDGES = 32;
-const MAX_CARTRIDGE_BYTES = 2 * 1024 * 1024;
-const MAX_CARTRIDGES_BYTES = 16 * 1024 * 1024;
-
-function persistCartridgeLibrary() {
-    void saveGlobalFields('gameCartridges').catch(error => {
-        console.error('[Multihog] Game Cartridge save failed:', error);
-    });
-}
-
-const encodedBytes = value => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
 function sparsePayload(payload, factory = getFactoryCartridgePayload()) {
     payload = stripRetiredConnections(payload);
     if (credentialConfigPaths(payload).length) throw new TypeError('Cartridges cannot contain credentials.');
-    const result = {};
-    for (const [key, value] of Object.entries(payload || {})) {
-        if (JSON.stringify(value) !== JSON.stringify(factory[key])) result[key] = JSON.parse(JSON.stringify(value));
-    }
-    return result;
-}
-
-function assertCartridgeLimits(settings, candidate, replacingId = null) {
-    const cartridges = (settings.gameCartridges || []).filter(item => item.id !== replacingId);
-    if (cartridges.length >= MAX_CARTRIDGES) throw new Error(`At most ${MAX_CARTRIDGES} Game Cartridges may be stored.`);
-    const candidateBytes = encodedBytes(candidate);
-    if (candidateBytes > MAX_CARTRIDGE_BYTES) throw new Error('This Game Cartridge exceeds the 2 MB limit.');
-    const total = candidateBytes + cartridges.reduce((sum, item) => sum + encodedBytes(item), 0);
-    if (total > MAX_CARTRIDGES_BYTES) throw new Error('Stored Game Cartridges exceed the 16 MB total limit.');
+    return Object.fromEntries(Object.entries(payload || {}).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(factory[key])));
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -71,17 +50,6 @@ function slugify(str) {
     return (str || 'cartridge').toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'cartridge';
 }
 
-function uniqueCartridgeName(base, settings, excludeId = null) {
-    const taken = new Set((settings.gameCartridges || []).filter(c => c.id !== excludeId).map(c => c.name));
-    if (!taken.has(base)) return base;
-    let counter = 2;
-    let candidate = `${base} (${counter})`;
-    while (taken.has(candidate)) {
-        counter++;
-        candidate = `${base} (${counter})`;
-    }
-    return candidate;
-}
 
 function formatCartridgeDate(ts) {
     if (!ts) return '';
@@ -108,23 +76,6 @@ function getStockCartridge() {
 // Payload build / apply — the actual "save state" / "load state" logic
 // ─────────────────────────────────────────────────────────────────────────
 
-/**
- * Deep-clones every Game-Cartridge payload field off the live settings
- * object. Falls back to a factory default for any field that's somehow
- * missing (defensive — should not normally happen on live settings).
- * @param {object} settings
- * @returns {object}
- */
-export function buildCartridgePayload(settings) {
-    const factory = getFactoryCartridgePayload();
-    const payload = {};
-    for (const key of Object.keys(factory)) {
-        const val = settings[key];
-        const resolved = val === undefined ? factory[key] : val;
-        if (JSON.stringify(resolved) !== JSON.stringify(factory[key])) payload[key] = JSON.parse(JSON.stringify(resolved));
-    }
-    return payload;
-}
 
 
 /**
@@ -148,35 +99,17 @@ function isGroupChangedFromDefaults(groupDef, payload) {
 // Create / update / load / delete
 // ─────────────────────────────────────────────────────────────────────────
 
-export function createCartridgeFromCurrent(name, description, icon) {
-    const settings = getSettings();
-    if (!settings.gameCartridges) settings.gameCartridges = [];
-    const finalName = uniqueCartridgeName((name || 'My Cartridge').trim() || 'My Cartridge', settings);
-    const cartridge = {
-        id: Date.now().toString(),
-        name: finalName,
-        description: (description || '').trim(),
-        icon: sanitizeCartridgeIcon(icon),
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        format: CARTRIDGE_FORMAT,
-        version: CARTRIDGE_VERSION,
-        payload: buildCartridgePayload(settings),
-    };
-    assertCartridgeLimits(settings, cartridge);
-    settings.gameCartridges.push(cartridge);
-    persistCartridgeLibrary();
-    toastr['success'](`Cartridge "${finalName}" saved! 💾`, 'Game Cartridges');
-    return cartridge;
+export async function createCartridgeFromCurrent(name, description, icon, review = inspectCartridgeOperation('create')) {
+    const result = await review.submit({ metadata: { name: (name || 'My Cartridge').trim(), description: (description || '').trim(), icon: sanitizeCartridgeIcon(icon) } });
+    if (result.detached) return null;
+    toastr.success(`Cartridge "${result.cartridge.name}" saved! 💾`, 'Game Cartridges');
+    return result.cartridge;
 }
 
-export function updateCartridgeFromCurrent(cartridge) {
-    const settings = getSettings();
-    const next = { ...cartridge, payload: buildCartridgePayload(settings), updatedAt: Date.now() };
-    assertCartridgeLimits(settings, next, cartridge.id);
-    Object.assign(cartridge, next);
-    persistCartridgeLibrary();
-    toastr['success'](`Cartridge "${cartridge.name}" updated! 💾`, 'Game Cartridges');
+export async function updateCartridgeFromCurrent(cartridge, review = inspectCartridgeOperation('update', cartridge.id)) {
+    const result = await review.submit();
+    if (result.detached) return;
+    toastr.success(`Cartridge "${result.cartridge.name}" updated! 💾`, 'Game Cartridges');
 }
 
 /**
@@ -188,7 +121,6 @@ export function updateCartridgeFromCurrent(cartridge) {
  * @returns {Promise<boolean>}
  */
 export async function loadCartridge(cartridge) {
-    const { Popup } = SillyTavern.getContext();
     const review = inspectCartridgeLoad(cartridge.id);
 
     // Pre-compute modified status for every group so we can render badges.
@@ -283,12 +215,12 @@ export async function loadCartridge(cartridge) {
     return true;
 }
 
-export function deleteCartridgeWithConfirm(cartridge) {
+export async function deleteCartridgeWithConfirm(cartridge) {
+    const review = inspectCartridgeOperation('delete', cartridge.id);
     if (!confirm(`Delete the cartridge "${cartridge.name}"? This cannot be undone.`)) return false;
-    const settings = getSettings();
-    settings.gameCartridges = (settings.gameCartridges || []).filter(c => c.id !== cartridge.id);
-    persistCartridgeLibrary();
-    toastr['info'](`Cartridge "${cartridge.name}" deleted.`, 'Game Cartridges');
+    const result = await review.submit();
+    if (result.detached) return false;
+    toastr.info(`Cartridge "${cartridge.name}" deleted.`, 'Game Cartridges');
     return true;
 }
 
@@ -309,7 +241,6 @@ function buildCartridgeExportObject(cartridge) {
 }
 
 function showCartridgeSharePopup(jsonString, cartridgeName) {
-    const { Popup } = SillyTavern.getContext();
     const escaped = jsonString
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -403,7 +334,6 @@ export function exportCartridgeToJson(cartridge) {
 
 /** @returns {Promise<string|null>} Raw pasted/loaded text, or null if cancelled. */
 async function showCartridgeImportPopup() {
-    const { Popup } = SillyTavern.getContext();
     let pastedValue = '';
 
     // Attach the file input directly to body so the OS file picker doesn't
@@ -429,104 +359,50 @@ async function showCartridgeImportPopup() {
             </div>
         `;
 
-    setTimeout(() => {
-        const fileBtn = document.getElementById('rt_gc_import_file_btn');
-        const textarea = /** @type {HTMLTextAreaElement} */ (document.getElementById('rt_gc_import_blob'));
-
-        if (textarea) {
-            textarea.addEventListener('input', () => {
-                pastedValue = textarea.value;
-            });
-        }
-
-        if (fileBtn) {
-            fileBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                fileInput.click();
-            });
-        }
-
-        fileInput.addEventListener('change', () => {
-            const file = fileInput.files?.[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                const text = String(ev.target?.result || '');
-                pastedValue = text;
-                if (textarea) textarea.value = text;
-            };
-            reader.readAsText(file);
-            fileInput.value = ''; // allow re-selecting same file
-        });
-    }, 100);
-
-    const result = await Popup.show.confirm('📥 Import Game Cartridge', content, { okButton: 'Import', cancelButton: 'Cancel' });
-    document.body.removeChild(fileInput);
+    const dialog = document.createElement('div');
+    dialog.innerHTML = content;
+    const textarea = dialog.querySelector('#rt_gc_import_blob'), fileBtn = dialog.querySelector('#rt_gc_import_file_btn');
+    let reader, alive = true;
+    textarea.addEventListener('input', () => { pastedValue = textarea.value; });
+    fileBtn.addEventListener('click', event => { event.stopPropagation(); fileInput.click(); });
+    fileInput.addEventListener('change', () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        if (file.size > 2 * 1024 * 1024) { toastr.error('Cartridge files are limited to 2 MB.', 'Game Cartridges'); return; }
+        if (reader?.readyState === FileReader.LOADING) reader.abort();
+        reader = new FileReader();
+        reader.onload = event => {
+            if (!alive) return;
+            pastedValue = String(event.target?.result || ''); textarea.value = pastedValue;
+        };
+        reader.readAsText(file); fileInput.value = '';
+    });
+    let result;
+    try { result = await Popup.show.confirm('📥 Import Game Cartridge', dialog, { okButton: 'Import', cancelButton: 'Cancel' }); }
+    finally {
+        alive = false; if (reader?.readyState === FileReader.LOADING) reader.abort(); fileInput.remove();
+    }
 
     if (!result || !pastedValue.trim()) return null;
     return pastedValue;
 }
 
 /**
- * Parses/validates a cartridge JSON blob, backfills any missing payload
- * fields from factory defaults, and stores it as a new entry in
- * settings.gameCartridges (auto-suffixing the name on collision). Offers to
- * load it immediately once saved.
+ * Review an export and submit it to the owning library transaction. The server
+ * validates and reallocates identities before acknowledging the stored record.
  */
 export async function importCartridgeFromJson() {
+    const review = inspectCartridgeOperation('import');
     const text = await showCartridgeImportPopup();
     if (!text) return;
-
     let parsed;
-    try {
-        parsed = JSON.parse(text.trim());
-    } catch (err) {
-        toastr['error']('Could not parse that as JSON.', 'Game Cartridges');
-        return;
-    }
-
-    if (!parsed || parsed.format !== CARTRIDGE_FORMAT) {
-        toastr['error'](`Not a recognized Game Cartridge (expected format "${CARTRIDGE_FORMAT}").`, 'Game Cartridges');
-        return;
-    }
-
-    const settings = getSettings();
-    if (!settings.gameCartridges) settings.gameCartridges = [];
-
-    const factory = getFactoryCartridgePayload();
-    const expandedPayload = {};
-    for (const key of Object.keys(factory)) {
-        expandedPayload[key] = (parsed.payload && parsed.payload[key] !== undefined) ? parsed.payload[key] : factory[key];
-    }
-    let payload;
-    try { payload = sparsePayload(expandedPayload, factory); }
-    catch (error) { toastr['error'](error.message, 'Game Cartridges'); return; }
-
-    const name = uniqueCartridgeName((parsed.name || 'Imported Cartridge').trim() || 'Imported Cartridge', settings);
-    const cartridge = {
-        id: Date.now().toString(),
-        name,
-        description: (parsed.description || '').trim(),
-        icon: sanitizeCartridgeIcon(parsed.icon),
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        format: CARTRIDGE_FORMAT,
-        version: CARTRIDGE_VERSION,
-        payload,
-    };
-    try {
-        assertCartridgeLimits(settings, cartridge);
-    } catch (error) {
-        toastr['error'](error.message, 'Game Cartridges');
-        return;
-    }
-    settings.gameCartridges.push(cartridge);
-    persistCartridgeLibrary();
-    toastr['success'](`Cartridge "${name}" imported! ✅`, 'Game Cartridges');
-
-    if (confirm(`Load "${name}" into your current configuration now?`)) {
-        await loadCartridge(cartridge);
-    }
+    try { parsed = JSON.parse(text.trim()); }
+    catch { toastr.error('Could not parse that as JSON.', 'Game Cartridges'); return; }
+    const result = await review.submit({ cartridge: parsed });
+    if (result.detached) return;
+    const cartridge = result.cartridge;
+    toastr.success(`Cartridge "${cartridge.name}" imported! ✅`, 'Game Cartridges');
+    if (confirm(`Load "${cartridge.name}" into your current configuration now?`)) await loadCartridge(cartridge);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -535,7 +411,6 @@ export async function importCartridgeFromJson() {
 // ─────────────────────────────────────────────────────────────────────────
 
 async function promptCartridgeMeta({ title, okButton, initialName = '', initialDescription = '', initialIcon = '🎮' }) {
-    const { Popup } = SillyTavern.getContext();
     const content = `
         <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box; text-align:left;">
             <div>
@@ -554,16 +429,18 @@ async function promptCartridgeMeta({ title, okButton, initialName = '', initialD
     `;
 
     const values = { name: initialName, description: initialDescription, icon: initialIcon };
-    setTimeout(() => {
-        const nameEl = /** @type {HTMLInputElement} */ (document.getElementById('rt_gc_meta_name'));
-        const descEl = /** @type {HTMLTextAreaElement} */ (document.getElementById('rt_gc_meta_desc'));
-        const iconEl = /** @type {HTMLInputElement} */ (document.getElementById('rt_gc_meta_icon'));
+    const dialog = document.createElement('div');
+    dialog.innerHTML = content;
+    {
+        const nameEl = dialog.querySelector('#rt_gc_meta_name');
+        const descEl = dialog.querySelector('#rt_gc_meta_desc');
+        const iconEl = dialog.querySelector('#rt_gc_meta_icon');
         if (nameEl) nameEl.addEventListener('input', () => { values.name = nameEl.value; });
         if (descEl) descEl.addEventListener('input', () => { values.description = descEl.value; });
         if (iconEl) iconEl.addEventListener('input', () => { values.icon = iconEl.value; });
-    }, 100);
+    }
 
-    const result = await Popup.show.confirm(title, content, { okButton, cancelButton: 'Cancel', wide: true });
+    const result = await Popup.show.confirm(title, dialog, { okButton, cancelButton: 'Cancel', wide: true });
     if (!result) return null;
     if (!values.name.trim()) {
         toastr['warning']('Please enter a name for the cartridge.', 'Game Cartridges');
@@ -573,9 +450,10 @@ async function promptCartridgeMeta({ title, okButton, initialName = '', initialD
 }
 
 async function createCartridgeViaPrompt() {
+    const review = inspectCartridgeOperation('create');
     const values = await promptCartridgeMeta({ title: '💾 Save Current as New Cartridge', okButton: 'Save' });
     if (!values) return;
-    createCartridgeFromCurrent(values.name, values.description, values.icon);
+    await createCartridgeFromCurrent(values.name, values.description, values.icon, review);
 }
 
 /**
@@ -585,6 +463,7 @@ async function createCartridgeViaPrompt() {
  * @returns {Promise<object|null>} The saved cartridge, or null if cancelled / invalid name.
  */
 export async function promptAndSaveCurrentAsCartridge(opts = {}) {
+    const review = inspectCartridgeOperation('create');
     const values = await promptCartridgeMeta({
         title: opts.title || '💾 Save Current as New Cartridge',
         okButton: opts.okButton || 'Save',
@@ -593,25 +472,17 @@ export async function promptAndSaveCurrentAsCartridge(opts = {}) {
         initialIcon: opts.initialIcon || '🎮',
     });
     if (!values) return null;
-    return createCartridgeFromCurrent(values.name, values.description, values.icon);
+    return createCartridgeFromCurrent(values.name, values.description, values.icon, review);
 }
 
 async function editCartridgeMeta(cartridge) {
-    const settings = getSettings();
-    const values = await promptCartridgeMeta({
-        title: '✏️ Edit Cartridge Details',
-        okButton: 'Save',
-        initialName: cartridge.name,
-        initialDescription: cartridge.description || '',
-        initialIcon: cartridge.icon || '🎮',
-    });
+    const review = inspectCartridgeOperation('metadata', cartridge.id);
+    const values = await promptCartridgeMeta({ title: '✏️ Edit Cartridge Details', okButton: 'Save',
+        initialName: cartridge.name, initialDescription: cartridge.description || '', initialIcon: cartridge.icon || '🎮' });
     if (!values) return;
-    cartridge.name = uniqueCartridgeName(values.name.trim(), settings, cartridge.id);
-    cartridge.description = values.description.trim();
-    cartridge.icon = sanitizeCartridgeIcon(values.icon);
-    cartridge.updatedAt = Date.now();
-    persistCartridgeLibrary();
-    toastr['success'](`Cartridge "${cartridge.name}" updated.`, 'Game Cartridges');
+    const result = await review.submit({ metadata: values });
+    if (result.detached) return;
+    toastr.success(`Cartridge "${result.cartridge.name}" updated.`, 'Game Cartridges');
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -619,15 +490,13 @@ async function editCartridgeMeta(cartridge) {
 // ─────────────────────────────────────────────────────────────────────────
 
 export async function openManageGameCartridges() {
-    const { Popup } = SillyTavern.getContext();
-    const settings = getSettings();
-    if (!settings.gameCartridges) settings.gameCartridges = [];
+    const signal = getChatViewSignal();
+    const library = () => readStateComponent('global-config', { fields: ['gameCartridges'] }).value.gameCartridges || [];
 
     const generateListHtml = () => {
-        const rows = [getStockCartridge(), ...settings.gameCartridges];
+        const rows = [getStockCartridge(), ...library()];
         return '<div style="display:flex; flex-direction:column; gap:8px;">' + rows.map((c, idx) => {
             const isStock = !!c.isStock;
-            const realIndex = idx - 1; // -1 for the stock row, which has no real index
             return `
             <div class="rt-gc-item" style="display:flex; align-items:center; gap:10px; border:1px solid rgba(255,255,255,0.1); border-radius:6px; background:rgba(0,0,0,0.2); padding:10px;">
                 <div style="font-size:18px; width:26px; text-align:center;">${escapeHtml(c.icon || (isStock ? '📦' : '🎮'))}</div>
@@ -636,12 +505,12 @@ export async function openManageGameCartridges() {
                     <div style="font-size:10px; opacity:0.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(c.description || '')}">${escapeHtml(c.description || '')}</div>
                     ${!isStock && c.updatedAt ? `<div style="font-size:9px; opacity:0.45;">Updated ${formatCartridgeDate(c.updatedAt)}</div>` : ''}
                 </div>
-                <button class="rt-gc-load menu_button interactable" data-index="${isStock ? 'stock' : realIndex}" style="font-size:11px; padding:2px 10px; white-space:nowrap; background:rgba(80,180,120,0.15); border-color:rgba(80,180,120,0.4);">Load</button>
+                <button class="rt-gc-load menu_button interactable" data-id="${escapeHtml(c.id)}" style="font-size:11px; padding:2px 10px; white-space:nowrap; background:rgba(80,180,120,0.15); border-color:rgba(80,180,120,0.4);">Load</button>
                 ${!isStock ? `
-                <button class="rt-gc-rename" data-index="${realIndex}" style="background:none; border:none; color:#88bbff; cursor:pointer; padding:4px;" title="Rename / Edit Details"><i class="fa-solid fa-pen-to-square"></i></button>
-                <button class="rt-gc-save-current" data-index="${realIndex}" style="background:none; border:none; color:#ffb43c; cursor:pointer; padding:4px;" title="Overwrite with current configuration"><i class="fa-solid fa-floppy-disk"></i></button>
-                <button class="rt-gc-export" data-index="${realIndex}" style="background:none; border:none; color:#aaddff; cursor:pointer; padding:4px;" title="Export"><i class="fa-solid fa-file-export"></i></button>
-                <button class="rt-gc-delete" data-index="${realIndex}" style="background:none; border:none; color:#ff5555; cursor:pointer; padding:4px;" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
+                <button class="rt-gc-rename" data-id="${escapeHtml(c.id)}" style="background:none; border:none; color:#88bbff; cursor:pointer; padding:4px;" title="Rename / Edit Details"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button class="rt-gc-save-current" data-id="${escapeHtml(c.id)}" style="background:none; border:none; color:#ffb43c; cursor:pointer; padding:4px;" title="Overwrite with current configuration"><i class="fa-solid fa-floppy-disk"></i></button>
+                <button class="rt-gc-export" data-id="${escapeHtml(c.id)}" style="background:none; border:none; color:#aaddff; cursor:pointer; padding:4px;" title="Export"><i class="fa-solid fa-file-export"></i></button>
+                <button class="rt-gc-delete" data-id="${escapeHtml(c.id)}" style="background:none; border:none; color:#ff5555; cursor:pointer; padding:4px;" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
                 ` : ''}
             </div>
         `;
@@ -667,88 +536,36 @@ export async function openManageGameCartridges() {
         </div>
     `;
 
-    setTimeout(() => {
-        const container = document.getElementById('rt-gc-manage-container');
-        if (!container) return;
-
-        const bindEvents = () => {
-            const wrap = document.getElementById('rt-gc-manage-list-wrap');
-            if (!wrap) return;
-
-            wrap.querySelectorAll('.rt-gc-load').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const idx = e.currentTarget.dataset.index;
-                    const cartridge = idx === 'stock' ? getStockCartridge() : settings.gameCartridges[parseInt(idx)];
-                    if (!cartridge) return;
-                    await loadCartridge(cartridge);
-                });
-            });
-
-            wrap.querySelectorAll('.rt-gc-rename').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const idx = parseInt(e.currentTarget.dataset.index);
-                    const cartridge = settings.gameCartridges[idx];
-                    if (!cartridge) return;
-                    await editCartridgeMeta(cartridge);
-                    const w = document.getElementById('rt-gc-manage-list-wrap');
-                    if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-                });
-            });
-
-            wrap.querySelectorAll('.rt-gc-save-current').forEach(el => {
-                el.addEventListener('click', async (e) => {
-                    const idx = parseInt(e.currentTarget.dataset.index);
-                    const cartridge = settings.gameCartridges[idx];
-                    if (!cartridge) return;
-                    if (!confirm(`Overwrite "${cartridge.name}" with your CURRENT configuration? This cannot be undone.`)) return;
-                    updateCartridgeFromCurrent(cartridge);
-                    const w = document.getElementById('rt-gc-manage-list-wrap');
-                    if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-                });
-            });
-
-            wrap.querySelectorAll('.rt-gc-export').forEach(el => {
-                el.addEventListener('click', (e) => {
-                    const idx = parseInt(e.currentTarget.dataset.index);
-                    const cartridge = settings.gameCartridges[idx];
-                    if (!cartridge) return;
-                    exportCartridgeToJson(cartridge);
-                });
-            });
-
-            wrap.querySelectorAll('.rt-gc-delete').forEach(el => {
-                el.addEventListener('click', (e) => {
-                    const idx = parseInt(e.currentTarget.dataset.index);
-                    const cartridge = settings.gameCartridges[idx];
-                    if (!cartridge) return;
-                    const deleted = deleteCartridgeWithConfirm(cartridge);
-                    if (!deleted) return;
-                    const w = document.getElementById('rt-gc-manage-list-wrap');
-                    if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-                });
-            });
-        };
-        bindEvents();
-
-        const saveNewBtn = document.getElementById('rt_gc_btn_save_new');
-        if (saveNewBtn) {
-            saveNewBtn.addEventListener('click', async () => {
-                await createCartridgeViaPrompt();
-                const w = document.getElementById('rt-gc-manage-list-wrap');
-                if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-            });
+    const dialog = document.createElement('div');
+    dialog.innerHTML = html;
+    const wrap = dialog.querySelector('#rt-gc-manage-list-wrap');
+    let busy = false;
+    dialog.addEventListener('click', async event => {
+        const button = event.target.closest('button');
+        if (!button || !dialog.contains(button) || busy || signal?.aborted) return;
+        const id = button.dataset.id;
+        const cartridge = id === STOCK_CARTRIDGE_ID ? getStockCartridge() : library().find(row => row.id === id);
+        busy = true;
+        dialog.querySelectorAll('button').forEach(item => { item.disabled = true; });
+        try {
+            if (button.id === 'rt_gc_btn_save_new') await createCartridgeViaPrompt();
+            else if (button.id === 'rt_gc_btn_import') await importCartridgeFromJson();
+            else if (!cartridge) throw new Error('The reviewed cartridge no longer exists.');
+            else if (button.classList.contains('rt-gc-load')) await loadCartridge(cartridge);
+            else if (button.classList.contains('rt-gc-rename')) await editCartridgeMeta(cartridge);
+            else if (button.classList.contains('rt-gc-save-current')) {
+                const review = inspectCartridgeOperation('update', cartridge.id);
+                if (confirm(`Overwrite "${cartridge.name}" with your CURRENT configuration? This cannot be undone.`)) await updateCartridgeFromCurrent(cartridge, review);
+            } else if (button.classList.contains('rt-gc-export')) exportCartridgeToJson(cartridge);
+            else if (button.classList.contains('rt-gc-delete')) await deleteCartridgeWithConfirm(cartridge);
+            if (!signal?.aborted) wrap.innerHTML = generateListHtml();
+        } catch (error) {
+            if (!signal?.aborted && !error.detached) toastr.error(error.message, 'Game Cartridges');
+        } finally {
+            busy = false;
+            dialog.querySelectorAll('button').forEach(item => { item.disabled = !!signal?.aborted; });
         }
-
-        const importBtn = document.getElementById('rt_gc_btn_import');
-        if (importBtn) {
-            importBtn.addEventListener('click', async () => {
-                await importCartridgeFromJson();
-                const w = document.getElementById('rt-gc-manage-list-wrap');
-                if (w) { w.innerHTML = generateListHtml(); bindEvents(); }
-            });
-        }
-    }, 100);
-
-    await Popup.show.confirm('🎮 Manage Game Cartridges', html, { okButton: 'Close', cancelButton: false, ...GC_POPUP_LARGE });
-    runtimeState.syncSettingsUi();
+    });
+    await Popup.show.confirm('🎮 Manage Game Cartridges', dialog, { okButton: 'Close', cancelButton: false, ...GC_POPUP_LARGE });
+    if (!signal?.aborted) runtimeState.syncSettingsUi();
 }

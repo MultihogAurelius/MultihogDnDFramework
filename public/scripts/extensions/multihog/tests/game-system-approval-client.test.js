@@ -57,6 +57,33 @@ describe('atomic acknowledged Game System approval client', () => {
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('cartridge library operations send no configuration and publish the refreshed canonical record', async () => {
+        const original = service.post.getMockImplementation(), id = '5568a559-814e-426d-a1fb-079d2f19650d';
+        service.post.mockImplementation((url, body) => {
+            if (url !== '/api/multihog/cartridges/commit') return original(url, body);
+            posted.push(structuredClone(body));
+            global = { revision: 5, value: { gameCartridges: [{ id, name: 'Canonical', payload: {} }] } };
+            return Promise.resolve(json({ ok: true, chatId: body.chatId, cartridgeId: id, cartridge: { id, name: 'Response preview' },
+                revisions: { 'global-config': 5, 'campaign-config': 2 } }));
+        });
+        const result = await store.commitCartridgeValues({ type: 'create', metadata: { name: 'Rules', description: '', icon: 'G' } },
+            { context: context(), mutationId: 'library-create' });
+        expect(result.cartridge.name).toBe('Canonical');
+        expect(posted).toEqual([{ operation: { type: 'create', metadata: { name: 'Rules', description: '', icon: 'G' } }, chatId: 'original',
+            expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'library-create' }]);
+    });
+    it('an acknowledged library mutation absent from the refreshed authority blocks further writes', async () => {
+        const original = service.post.getMockImplementation(), id = '5568a559-814e-426d-a1fb-079d2f19650d';
+        service.post.mockImplementation((url, body) => {
+            if (url !== '/api/multihog/cartridges/commit') return original(url, body);
+            global = { revision: 5, value: { gameCartridges: [] } };
+            return Promise.resolve(json({ ok: true, chatId: body.chatId, cartridgeId: id, cartridge: { id },
+                revisions: { 'global-config': 5, 'campaign-config': 2 } }));
+        });
+        await expect(store.commitCartridgeValues({ type: 'create', metadata: { name: 'Rules', description: '', icon: 'G' } },
+            { context: context(), mutationId: 'library-create' })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 5 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+    });
     it('cartridge loading sends only stored identity and groups, then installs acknowledged components', async () => {
         const original = service.post.getMockImplementation();
         service.post.mockImplementation((url, body) => {

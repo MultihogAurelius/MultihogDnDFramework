@@ -40,7 +40,7 @@ describe('inspected cartridge loading', () => {
     });
     it('loads without whole-settings writes or delayed popup binding', () => {
         const source = readFileSync(new URL('../game-cartridges.js', import.meta.url), 'utf8');
-        const load = source.slice(source.indexOf('export async function loadCartridge('), source.indexOf('export function deleteCartridgeWithConfirm'));
+        const load = source.slice(source.indexOf('export async function loadCartridge('), source.indexOf('export async function deleteCartridgeWithConfirm'));
         expect(load).toContain('await review.submit(');
         expect(load).not.toMatch(/getSettings\(|saveSettingsFields\(|applyCartridgePayloadKeys\(|setTimeout\(/);
     });

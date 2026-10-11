@@ -882,6 +882,10 @@ export async function loadCartridgeValues(cartridgeId, groups, { context, mutati
     return writeGameSystemIntent('/api/multihog/cartridges/load', { cartridgeId, groups: clone(groups) }, context, mutationId);
 }
 
+export async function commitCartridgeValues(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/cartridges/commit', { operation: clone(operation) }, context, mutationId);
+}
+
 async function writeGameSystemIntent(route, intent, context, mutationId) {
     const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
     const clearsModules = route === '/api/multihog/custom-modules/clear';
@@ -905,6 +909,15 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
     if (clearsModules && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
     const result = await queued;
+    if (route === '/api/multihog/cartridges/commit' && (result.ok !== true || result.chatId !== chatId
+        || (['create', 'import'].includes(intent.operation.type) && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.cartridgeId))
+        || (intent.operation.cartridgeId && result.cartridgeId !== intent.operation.cartridgeId)
+        || (intent.operation.type !== 'delete' && result.cartridge?.id !== result.cartridgeId)
+        || !Number.isSafeInteger(result.revisions?.['global-config']) || result.revisions['global-config'] <= context.globalView.revision
+        || (chatId && result.revisions?.['campaign-config'] !== context.campaignView.revision))) {
+        revisionConflict = Object.assign(new Error('Cartridge library acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
     if (route === '/api/multihog/cartridges/load' && (result.ok !== true || result.chatId !== chatId
         || result.cartridgeId !== intent.cartridgeId || JSON.stringify(result.groups) !== JSON.stringify(intent.groups)
         || !Number.isSafeInteger(result.revisions?.['global-config']) || result.revisions['global-config'] < context.globalView.revision
@@ -954,6 +967,14 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
         throw revisionConflict;
     }
     if (epoch !== campaignLoadEpoch || chatId !== activeCampaignId) return { ...result, detached: true };
+    if (route === '/api/multihog/cartridges/commit') {
+        const record = readStateComponent('global-config', { fields: ['gameCartridges'] }).value.gameCartridges?.find(row => row.id === result.cartridgeId);
+        if ((intent.operation.type === 'delete') ? !!record : !record) {
+            revisionConflict = Object.assign(new Error('The refreshed cartridge library does not confirm its acknowledgement. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+            throw revisionConflict;
+        }
+        return { ...result, ...(record ? { cartridge: record } : {}) };
+    }
     return result;
 }
 

@@ -97,6 +97,11 @@ router.post('/cartridges/load', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/cartridges/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitCartridge(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/game-systems/approve', (request, response) => {
     try { response.json(repositoryFor(request).approveGameSystem(request.body || {})); }
     catch (error) { sendError(response, error); }

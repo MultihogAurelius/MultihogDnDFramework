@@ -14,6 +14,15 @@ test('all shipped cartridge groups remain loadable without modifying stored payl
     expect(settings.cyoaVisualConfig.buttonColor).toBeDefined();
 });
 
+test('nested sparse overrides recover all omitted factory values without rewriting stored data', () => {
+    const settings = resolvePromptSettings({}), payload = { cyoaConfig: { buttonColor: '#123456' } }, before = structuredClone(payload);
+    applyCartridgeLoad(settings, { payload }, ['cyoa']);
+    expect(settings.cyoaVisualConfig.buttonColor).toBe('#123456');
+    expect(settings.cyoaVisualConfig.buttonOpacity).toBeDefined();
+    expect(Object.keys(settings.cyoaConfig).length).toBeGreaterThan(1);
+    expect(payload).toEqual(before);
+});
+
 test('unknown, duplicate groups and incoming snapshots fail closed', () => {
     const base = { cartridgeId: 'stored', groups: ['cyoa'] };
     expect(() => validateCartridgeLoad(base)).not.toThrow();

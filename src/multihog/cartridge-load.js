@@ -4,6 +4,7 @@ import { credentialConfigPaths } from '../../public/scripts/multihog/configurati
 import { MultihogStateError } from './errors.js';
 import { remapCustomModuleReferences } from './custom-module-actions.js';
 import { removeGameSystemReferences } from './game-system-approval.js';
+import { resolveCatalogSettings } from '../../public/scripts/multihog/managed-main.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_LOAD', 400); };
 const catalogs = { customFields: 'trackerModuleDatabase', customSyspromptLibrary: 'syspromptSnippetDatabase', gameSystems: 'gameSystemDatabase' };
@@ -24,13 +25,14 @@ export function applyCartridgeLoad(settings, stored, groups) {
         || credentialConfigPaths(payload).length || Object.keys(payload).some(key => !Object.hasOwn(factory, key))) fail('The stored cartridge payload is invalid.');
     const keys = [...new Set(groups.flatMap(id => CARTRIDGE_PAYLOAD_GROUPS.find(group => group.id === id).keys))];
     const before = structuredClone(settings);
+    const expanded = resolveCatalogSettings(payload);
     for (const key of keys) {
         const value = Object.hasOwn(payload, key) ? payload[key] : factory[key];
         const expected = factory[key];
         if (value === null || Array.isArray(value) !== Array.isArray(expected) || typeof value !== typeof expected
             || (Array.isArray(value) && value.length > 1000)
             || (typeof value === 'number' && !Number.isFinite(value))) fail(`Invalid stored cartridge field: ${key}.`);
-        settings[key] = structuredClone(value);
+        settings[key] = structuredClone(expanded[key]);
     }
     const removed = { modules: [], snippets: [], systems: [] };
     for (const [field, database] of Object.entries(catalogs)) {

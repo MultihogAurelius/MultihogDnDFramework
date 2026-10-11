@@ -35,6 +35,7 @@ import { validateUtilityIntentRequest } from './utility-intents.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { applyCustomFieldDraft } from './custom-field-approval.js';
 import { applyCartridgeLoad, validateCartridgeLoad } from './cartridge-load.js';
+import { applyCartridgeOperation, validateCartridgeOperation } from './cartridge-library.js';
 import { getFactoryCartridgePayload } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { removeChatSetupCatalogEntries } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomModuleMemoBlocks, validateCustomModuleOperations } from './custom-module-actions.js';
@@ -790,6 +791,35 @@ export class MultihogRepository {
         } });
     }
 
+    commitCartridge(input) {
+        validateCartridgeOperation(input);
+        const { chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, mutationId, operation } = input;
+        if (typeof mutationId !== 'string' || !mutationId || typeof chatId !== 'string'
+            || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
+            || (chatId && (!/^[0-9a-f-]{36}$/i.test(chatId) || [expectedChatRevision, expectedCampaignRevision].some(value => !Number.isSafeInteger(value) || value < 0)))) {
+            throw new MultihogStateError('Reviewed configuration revisions and mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'cartridge-library', ...input }, apply: () => {
+            const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
+            const campaign = chatId ? this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) : null;
+            if (chatId) {
+                const chat = this.database.prepare('SELECT revision FROM chats WHERE id=? AND deleted_at IS NULL').get(chatId);
+                if (!chat) throw new MultihogStateError('The reviewed campaign no longer exists.', 'CHAT_NOT_FOUND', 404);
+                if (Number(chat.revision) !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, Number(chat.revision));
+                if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
+                this.#assertCampaignIdle(chatId);
+            }
+            const now = Date.now(), settings = resolvePromptSettings({ ...global.value, ...campaign?.value });
+            const { library, ...result } = applyCartridgeOperation(global.value.gameCartridges, settings, operation, now);
+            const committed = this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID,
+                component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision: global.revision, mutationId,
+                operations: [{ type: 'set', path: 'gameCartridges', value: library }] }, now);
+            return { ok: true, chatId, ...result, revisions: { 'global-config': committed.revision,
+                ...(campaign ? { 'campaign-config': campaign.revision } : {}) } };
+        } });
+    }
+
     loadCartridge(input) {
         validateCartridgeLoad(input);
         const { chatId, expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, mutationId, cartridgeId, groups } = input;
@@ -1148,6 +1178,11 @@ export class MultihogRepository {
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
             && operations.some(operation => pathParts(operation.path)[0] === 'npcLibrary')) {
             throw new MultihogStateError('NPC library writes require immutable record intents.', 'NPC_LIBRARY_INTENT_REQUIRED', 410);
+        }
+        if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
+            && operations.some(operation => pathParts(operation.path)[0] === 'gameCartridges')) {
+            if (credentialConfigPaths(operations).length) throw new MultihogStateError('Credentials cannot enter configuration.', 'SECRET_VALUE_REJECTED', 400);
+            throw new MultihogStateError('Game Cartridges require inspected library operations.', 'CARTRIDGE_INTENT_REQUIRED', 410);
         }
         if (variantId && scope !== CAMPAIGN_SCOPE) {
             throw new MultihogStateError('A message variant can own only campaign state.',

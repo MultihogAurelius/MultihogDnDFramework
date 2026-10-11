@@ -16,7 +16,11 @@ function normalizeEntityName(name) {
 export { normalizeEntityName };
 
 /** Resolve a stored portrait ref for an entity label (handles HTML entities + class suffix). */
-export function lookupCustomPortraitSrc(settings, entityName, portraitsMap, entryId = null, actorId = null) {
+export function lookupCustomPortraitSrc(settings, entityName, portraitsMap, entryId = null, actorId = null, kind = null) {
+    if (kind === 'player') {
+        const records = Object.values(settings?.visualReferencesBySubjectId || {}).filter(record => record.available && record.category === 'PLAYER');
+        return records.length === 1 ? resolvePortraitDisplaySrc(records[0].reference) : '';
+    }
     // An explicit lore identity never falls back to a same-named entity's image.
     if (entryId !== null) {
         const record = settings?.visualReferencesByEntryId?.[entryId];

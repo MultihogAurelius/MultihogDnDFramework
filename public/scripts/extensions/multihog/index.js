@@ -2309,7 +2309,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
         options.entryId ? { kind: 'npc', entryId: options.entryId } : options.actorId ? { kind: 'actor', actorId: options.actorId }
             : options.kind === 'player' ? { kind: 'player' } : null);
     const actorRename = options.actorId ? createMemoActorRename(options.actorId) : null;
-    const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName, undefined, options.entryId ?? null, options.actorId ?? null) || '');
+    const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName, undefined, options.entryId ?? null, options.actorId ?? null, options.kind) || '');
     const safeCurrentSrc = escapeHtml(currentSrc);
     const zoomWrapperId = `rt-portrait-zoom-wrap-${Date.now()}`;
     const zoomImgId     = `rt-portrait-zoom-img-${Date.now()}`;
@@ -2695,8 +2695,12 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
                 }
                 imageGenToast('info', `Generating image for ${entityName}…`, 'RPG Tracker');
                 const dataUrl = await generatePortraitDirect(aiPrompt, entityName, { context: imageContext });
-                const scaled = await scaleImageTo512Square(dataUrl);
-                await localApply(scaled);
+                if (imageContext.target) {
+                    if (!imageViewSignal.aborted && getChatIdentity().chatId === imageContext.chatId) refresh();
+                } else {
+                    const scaled = await scaleImageTo512Square(dataUrl);
+                    await localApply(scaled);
+                }
                 imageGenToast('success', `Portrait auto-generated and applied for ${entityName}!`, 'RPG Tracker');
             } else {
                 imageGenToast('info', 'Generating portrait prompt…', 'RPG Tracker');

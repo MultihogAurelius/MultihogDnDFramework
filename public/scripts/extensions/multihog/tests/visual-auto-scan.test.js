@@ -1,17 +1,18 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-const services = vi.hoisted(() => ({ settings: {}, chatId: '', entries: {}, resolve: vi.fn(), read: vi.fn() }));
+const services = vi.hoisted(() => ({ settings: {}, chatId: '', entries: {}, blocks: {}, resolve: vi.fn(), read: vi.fn(), image: vi.fn(), refresh: vi.fn() }));
 vi.mock('../state-manager.js', () => ({ getSettings: () => services.settings, getActiveChatId: () => services.chatId }));
 vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: () => services.settings, readVisualChatId: () => services.chatId }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: services.chatId, revision: 1 }) }));
 vi.mock('../../../multihog/visual-catalog.js', () => ({ captureVisualScan: () => () => {}, readScopedVisualCatalog: services.read }));
 vi.mock('../../../multihog/visual-subject-client.js', () => ({ resolveImageSubjectContext: services.resolve }));
-vi.mock('../renderer.js', () => ({ parseMemoBlocks: () => ({}) }));
-vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn(), refreshDatabaseCampaign: vi.fn(), saveGlobalFields: vi.fn(), commitCampaignValues: vi.fn() }));
+vi.mock('../renderer.js', () => ({ parseMemoBlocks: () => services.blocks }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn(), refreshDatabaseCampaign: services.refresh, saveGlobalFields: vi.fn(), commitCampaignValues: vi.fn() }));
+vi.mock('../../../multihog/image-generation-client.js', () => ({ runImageGeneration: services.image }));
 vi.mock('../../../multihog/portrait-generation-client.js', () => ({ generateVisualPrompt: vi.fn() }));
 vi.mock('../../../multihog/visual-reference-editor.js', () => ({ createVisualReferenceEditor: vi.fn() }));
-vi.mock('../../../secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {}, writeSecret: vi.fn() }));
+vi.mock('../../../secrets.js', () => ({ SECRET_KEYS: { POLLINATIONS: 'pollinations' }, secret_state: { pollinations: true }, writeSecret: vi.fn() }));
 import { checkAndTriggerAutoGenerations, forceCheckAutoGenerations, resetAutoGenerationTracking,
-    triggerBackgroundLocationGeneration, isLocationImageGenerating } from '../portraits.js';
+    triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect } from '../portraits.js';
 
 describe('automatic art scheduling from scoped catalog identities', () => {
     let sequence = 0;
@@ -19,6 +20,7 @@ describe('automatic art scheduling from scoped catalog identities', () => {
     const location = (id, label) => ({ id, label, selector: { kind: 'location', entryId: id } });
     beforeEach(() => {
         vi.resetAllMocks();
+        services.blocks = {};
         services.chatId = `scan-${++sequence}`;
         services.settings = { enablePortraits: true, portraitAutoGenerateNpcs: true, npcPortraits: true,
             portraitAutoGenerateLocations: true, locationImages: true, currentMemo: '', customPortraits: {}, customLocationImages: {} };
@@ -31,6 +33,37 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         resetAutoGenerationTracking();
     });
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+    it('keys roster scheduling by UUID across rename and namesake replacement, separate from lore NPCs', async () => {
+        const actorId = '11111111-1111-4111-8111-111111111111';
+        const nextId = '22222222-2222-4222-8222-222222222222';
+        Object.assign(services.settings, { currentMemo: 'roster', portraitAutoGenerateParty: true,
+            memoActorBindings: { [actorId]: { label: 'Sera' } } });
+        services.blocks = { PARTY: 'Sera: 10/12 HP' };
+        await checkAndTriggerAutoGenerations(vi.fn());
+        services.settings.memoActorBindings[actorId].label = 'Captain';
+        services.blocks.PARTY = 'Captain: 10/12 HP';
+        await checkAndTriggerAutoGenerations(vi.fn());
+        expect(services.resolve).not.toHaveBeenCalled();
+        services.settings.memoActorBindings = { [nextId]: { label: 'Sera' } };
+        services.blocks.PARTY = 'Sera: 10/12 HP';
+        await checkAndTriggerAutoGenerations(vi.fn());
+        expect(services.resolve).toHaveBeenCalledWith({ kind: 'actor', actorId: nextId });
+        services.entries.NPC.push(npc('NPC:99', 'Sera'));
+        await checkAndTriggerAutoGenerations(vi.fn());
+        expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:99' });
+    });
+    it('generates previews without assigning the inspected subject or refreshing its component', async () => {
+        vi.stubGlobal('SillyTavern', { getContext: () => ({ getRequestHeaders: () => ({}) }) });
+        services.image.mockResolvedValue({ output: { reference: 'managed-preview' } });
+        const context = { chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 5,
+            target: { subjectId: 'original-subject', subjectChecksum: 'a'.repeat(64) }, source: 'pollinations', model: 'flux' };
+        await expect(generatePortraitDirect('portrait', 'Sera', { context, preview: true })).resolves.toBe('managed-preview');
+        expect(services.image).toHaveBeenCalledWith(expect.objectContaining({ target: null, expectedVisualRevision: null, chatId: services.chatId }));
+        expect(services.refresh).not.toHaveBeenCalled();
+        await generatePortraitDirect('portrait', 'Sera', { context });
+        expect(services.image).toHaveBeenLastCalledWith(expect.objectContaining({ target: context.target, expectedVisualRevision: 5 }));
+        expect(services.refresh).toHaveBeenCalledWith(services.chatId);
+    });
     it('seeds existing IDs on reload, then schedules each new scoped subject once despite missing art or failure', async () => {
         await checkAndTriggerAutoGenerations(vi.fn());
         expect(services.resolve).not.toHaveBeenCalled();

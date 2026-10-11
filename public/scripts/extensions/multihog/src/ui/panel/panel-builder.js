@@ -1371,7 +1371,7 @@ export function createPanel(dependencies) {
             const existing = findLibraryNpcByName(s, name);
             if (existing && !confirm(`"${name}" is already in the Library. Overwrite it?`)) return;
             try {
-                const campaignPortrait = resolvePortraitSrcForPlayerCharacter(s, name) || lookupCustomPortraitSrc(s, name) || '';
+                const campaignPortrait = resolvePortraitSrcForPlayerCharacter(s, name) || '';
                 await saveNpcToLibrary({
                     name,
                     content: extractLibraryIdentityContent(item.content || ''),

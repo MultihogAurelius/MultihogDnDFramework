@@ -11,3 +11,10 @@ export function findMemoActorId(bindings, label) {
         uuid.test(id) && typeof record?.label === 'string' && actorName(record.label) === name);
     return matches.length === 1 ? matches[0][0] : null;
 }
+
+/** Roster producers must resolve their committed UUID before any asynchronous work. */
+export function memoActorSelector(bindings, label) {
+    const actorId = findMemoActorId(bindings, label);
+    if (!actorId) throw Object.assign(new Error('Save this roster before generating its portrait.'), { code: 'MEMO_ACTOR_IDENTITY_REQUIRED' });
+    return Object.freeze({ kind: 'actor', actorId });
+}

@@ -1,5 +1,6 @@
 import { readVisualState, readVisualChatId as getActiveChatId } from '../../multihog/visual-state.js';
 import { normalizeLocationPath } from '../../multihog/location-path.js';
+import { findMemoActorId, memoActorSelector } from '../../multihog/memo-actor-identity.js';
 import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
 import { refreshDatabaseCampaign } from './src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../../chat-state-client.js';
@@ -203,9 +204,9 @@ export async function generatePortraitDirect(prompt, entityName, opts = {}) {
 
     if (isNative) throw new Error('Native browser image generation is not supported. Select the server Pollinations image service.');
     if (!await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
-    const job = await runImageGeneration({ ...context, prompt, allowFallback, signal: externalSignal,
+    const job = await runImageGeneration({ ...context, ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
         headers: SillyTavern.getContext().getRequestHeaders() });
-    if (context.target) await refreshDatabaseCampaign(context.chatId);
+    if (context.target && !opts.preview) await refreshDatabaseCampaign(context.chatId);
     return job.output.reference;
 }
 
@@ -305,7 +306,7 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
 
         // Fire generation immediately or use pre-generated/cropped URL
         const genPromise = preGeneratedUrl ? Promise.resolve(preGeneratedUrl)
-            : generatePortraitDirect(prompt, entityName, { context: { ...context, model: currentModel } });
+            : generatePortraitDirect(prompt, entityName, { context: { ...context, model: currentModel }, preview: true });
         genPromise.then(dataUrl => {
             const img = document.getElementById(imgId);
             const spinner = document.getElementById(spinnerId);
@@ -444,26 +445,14 @@ export function getPrimaryCharacterBlockName(settings) {
 }
 
 /**
- * Resolve a portrait for the Lorebook Agent PC card by checking the linked PC name
- * and any [CHARACTER] block name(s) in the state memo (alias / inheritance).
+ * Resolve only the campaign's immutable player subject, never a label alias.
  * @param {object} [settings]
  * @param {string} [pcName]
  * @returns {string} display-ready src or ''
  */
 export function resolvePortraitSrcForPlayerCharacter(settings, pcName) {
     const s = settings || readVisualState();
-    const candidates = [];
-    if (pcName) candidates.push(pcName);
-    for (const memoName of getCharacterBlockNames(s)) {
-        if (!candidates.some(c => normalizeCharacterLabel(c) === normalizeCharacterLabel(memoName))) {
-            candidates.push(memoName);
-        }
-    }
-    for (const name of candidates) {
-        const src = lookupCustomPortraitSrc(s, name);
-        if (src) return src;
-    }
-    return '';
+    return lookupCustomPortraitSrc(s, pcName, undefined, null, null, 'player');
 }
 
 /**
@@ -499,9 +488,9 @@ export function getPartyMembers() {
  */
 function seedPlayerCharacterKnownEntities(settings) {
     const charName = getPrimaryCharacterBlockName(settings);
-    if (charName) knownEntities.add(charName.toUpperCase());
+    if (charName) knownEntities.add('player');
     const pc = getLinkedPlayerCharacter(settings);
-    if (pc) knownEntities.add(pc.name.toUpperCase());
+    if (pc) knownEntities.add('player');
 }
 
 function triggerPlayerPortraitAutoGenIfNeeded(settings, refresh, opts = {}) {
@@ -513,7 +502,7 @@ function triggerPlayerPortraitAutoGenIfNeeded(settings, refresh, opts = {}) {
         return;
     }
     seedPlayerCharacterKnownEntities(settings);
-    triggerBackgroundPortraitGeneration(charName, refresh);
+    triggerBackgroundPortraitGeneration(charName, refresh, { kind: 'player' });
 }
 
 /**
@@ -529,14 +518,14 @@ export async function autoGeneratePartyPortraits(refresh) {
     }
 
     const blocks = parseMemoBlocks(s.currentMemo);
-    const namesSet = new Set();
+    const targets = new Map();
     
     // Include player character (from CHARACTER block)
     const charBlock = blocks['CHARACTER'] || '';
     for (const line of charBlock.split('\n')) {
         const cleanLine = line.trim().replace(/^\s*[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
         const hpMatch = cleanLine.match(/^(.+?):\s*([\d,]+)(?:\/([\d,]+))?\s*HP/i);
-        if (hpMatch) namesSet.add(hpMatch[1].trim());
+        if (hpMatch) targets.set('player', { name: hpMatch[1].trim(), selector: { kind: 'player' } });
     }
 
     // Include party members
@@ -544,17 +533,21 @@ export async function autoGeneratePartyPortraits(refresh) {
     for (const line of partyBlock.split('\n')) {
         const cleanLine = line.trim().replace(/^\s*[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
         const hpMatch = cleanLine.match(/^(.+?):\s*([\d,]+)(?:\/([\d,]+))?\s*HP/i);
-        if (hpMatch) namesSet.add(hpMatch[1].trim());
+        if (hpMatch) {
+            const name = hpMatch[1].trim();
+            const selector = memoActorSelector(s.memoActorBindings, name);
+            targets.set(selector.actorId, { name, selector });
+        }
     }
 
-    const partyMembers = Array.from(namesSet);
+    const partyMembers = Array.from(targets.values());
     if (partyMembers.length === 0) {
         toastr['warning']('No party members or characters found in the current state memo.', 'RPG Tracker');
         return;
     }
 
     // Filter out those who already have a portrait
-    const toGenerate = partyMembers.filter(name => !hasPortrait(name));
+    const toGenerate = partyMembers.filter(({ name, selector }) => !hasPortrait(name, selector, s));
     if (toGenerate.length === 0) {
         imageGenToast('info', 'All party members and characters already have portraits.', 'RPG Tracker');
         return;
@@ -564,11 +557,13 @@ export async function autoGeneratePartyPortraits(refresh) {
     let successCount = 0;
 
     const sourceChatId = getActiveChatId();
-    for (const name of toGenerate) {
+    const assertCurrent = captureVisualScan();
+    for (const { name, selector } of toGenerate) {
+        assertCurrent?.();
         if (getActiveChatId() !== sourceChatId) break;
         imageGenToast('info', `Generating for ${name}...`, 'RPG Tracker');
         try {
-            const context = await resolveImageSubjectContext({ kind: 'character', label: name });
+            const context = await resolveImageSubjectContext(selector);
             const prompt = await generatePortraitPrompt(name, context);
             await generatePortraitDirect(prompt, name, { context });
             successCount++;
@@ -589,6 +584,7 @@ export async function autoGeneratePartyPortraits(refresh) {
  * @param {function} refresh - callback to refresh the UI
  */
 export async function autoGenerateEnemyPortraits(refresh) {
+    const s = readVisualState();
     const enemies = getEnemyEntities();
     if (enemies.length === 0) {
         toastr['warning']('No enemies found in the current COMBAT block.', 'RPG Tracker');
@@ -596,7 +592,8 @@ export async function autoGenerateEnemyPortraits(refresh) {
     }
 
     // Filter out those who already have a portrait
-    const toGenerate = enemies.filter(name => !hasPortrait(name));
+    const toGenerate = enemies.map(name => ({ name, selector: memoActorSelector(s.memoActorBindings, name) }))
+        .filter(({ name, selector }) => !hasPortrait(name, selector, s));
     if (toGenerate.length === 0) {
         imageGenToast('info', 'All enemies already have portraits.', 'RPG Tracker');
         return;
@@ -606,11 +603,13 @@ export async function autoGenerateEnemyPortraits(refresh) {
     let successCount = 0;
 
     const sourceChatId = getActiveChatId();
-    for (const name of toGenerate) {
+    const assertCurrent = captureVisualScan();
+    for (const { name, selector } of toGenerate) {
+        assertCurrent?.();
         if (getActiveChatId() !== sourceChatId) break;
         imageGenToast('info', `Generating for enemy ${name}...`, 'RPG Tracker');
         try {
-            const context = await resolveImageSubjectContext({ kind: 'character', label: name });
+            const context = await resolveImageSubjectContext(selector);
             const prompt = await generatePortraitPrompt(name, context);
             await generatePortraitDirect(prompt, name, { context });
             successCount++;
@@ -644,8 +643,11 @@ const activeGenerations = new Set();
  * @param {string} name
  * @returns {boolean}
  */
-export function hasPortrait(name) {
-    return !!lookupCustomPortraitSrc(readVisualState(), name);
+export function hasPortrait(name, selector = null, settings = readVisualState()) {
+    if (selector?.kind === 'player') {
+        return !!lookupCustomPortraitSrc(settings, name, undefined, null, null, 'player');
+    }
+    return !!lookupCustomPortraitSrc(settings, name, undefined, selector?.entryId ?? null, selector?.actorId ?? null);
 }
 
 /**
@@ -695,8 +697,11 @@ export function getEnemyEntities() {
  * @param {function} refresh - callback to refresh the UI on success
  */
 export function triggerBackgroundPortraitGeneration(name, refresh, selector = null) {
-    const alreadyHas = hasPortrait(name);
-    const generationKey = `${getChatIdentity().chatId}:${selector?.entryId || name}`;
+    const s = readVisualState();
+    try { selector ||= memoActorSelector(s.memoActorBindings, name); }
+    catch (error) { console.warn('[Multihog] Portrait target unavailable:', error.message); return; }
+    const alreadyHas = hasPortrait(name, selector, s);
+    const generationKey = `${getChatIdentity().chatId}:${selector.kind}:${selector.entryId || selector.actorId || 'player'}`;
     const alreadyGenerating = activeGenerations.has(generationKey);
     console.log(`[RPG Tracker] triggerBackgroundPortraitGeneration for "${name}". alreadyHasPortrait:`, alreadyHas, `alreadyGenerating:`, alreadyGenerating);
     if (alreadyHas) return;
@@ -706,7 +711,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
     imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
     void (async () => {
         try {
-            const context = await resolveImageSubjectContext(selector || { kind: 'character', label: name });
+            const context = await resolveImageSubjectContext(selector);
             const prompt = selector?.kind === 'npc'
                 ? await generateNpcPortraitPrompt(name, context)
                 : await generatePortraitPrompt(name, context);
@@ -772,8 +777,9 @@ export async function forceCheckAutoGenerations(refresh) {
         const party = getPartyMembers();
         console.log('[RPG Tracker] forceCheckAutoGenerations: checking party:', party);
         for (const name of party) {
-            knownEntities.add(name.toUpperCase());
-            triggerBackgroundPortraitGeneration(name, refresh);
+            const actorId = findMemoActorId(s.memoActorBindings, name);
+            if (actorId) knownEntities.add(actorId);
+            if (actorId) triggerBackgroundPortraitGeneration(name, refresh, { kind: 'actor', actorId });
         }
     }
 
@@ -783,8 +789,9 @@ export async function forceCheckAutoGenerations(refresh) {
         const enemies = getEnemyEntities();
         console.log('[RPG Tracker] forceCheckAutoGenerations: checking enemies:', enemies);
         for (const name of enemies) {
-            knownEntities.add(name.toUpperCase());
-            triggerBackgroundPortraitGeneration(name, refresh);
+            const actorId = findMemoActorId(s.memoActorBindings, name);
+            if (actorId) knownEntities.add(actorId);
+            if (actorId) triggerBackgroundPortraitGeneration(name, refresh, { kind: 'actor', actorId });
         }
     }
 
@@ -835,11 +842,13 @@ export async function checkAndTriggerAutoGenerations(refresh) {
         console.log('[RPG Tracker] checkAndTriggerAutoGenerations: isFirstCheck is true. Registering existing entities to knownEntities Set without generating.');
         isFirstCheck = false;
         for (const name of currentParty) {
-            knownEntities.add(name.toUpperCase());
+            const actorId = findMemoActorId(s.memoActorBindings, name);
+            if (actorId) knownEntities.add(actorId);
         }
         triggerPlayerPortraitAutoGenIfNeeded(s, refresh, { seedKnownOnly: true });
         for (const name of currentEnemies) {
-            knownEntities.add(name.toUpperCase());
+            const actorId = findMemoActorId(s.memoActorBindings, name);
+            if (actorId) knownEntities.add(actorId);
         }
         for (const entry of npcEntries) {
             knownEntities.add(entry.id);
@@ -853,29 +862,31 @@ export async function checkAndTriggerAutoGenerations(refresh) {
 
     if (s.portraitAutoGenerateParty) {
         for (const name of currentParty) {
-            const key = name.toUpperCase();
+            const key = findMemoActorId(s.memoActorBindings, name);
+            if (!key) continue;
             if (!knownEntities.has(key)) {
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: New party member detected:', name);
                 knownEntities.add(key);
-                triggerBackgroundPortraitGeneration(name, refresh);
+                triggerBackgroundPortraitGeneration(name, refresh, { kind: 'actor', actorId: key });
             } else {
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: Party member already known:', name);
             }
         }
     } else {
         for (const name of currentParty) {
-            knownEntities.add(name.toUpperCase());
+            const actorId = findMemoActorId(s.memoActorBindings, name);
+            if (actorId) knownEntities.add(actorId);
         }
     }
 
     if (s.portraitAutoGeneratePlayer) {
         const charName = getPrimaryCharacterBlockName(s);
         if (charName) {
-            const key = charName.toUpperCase();
+            const key = 'player';
             if (!knownEntities.has(key)) {
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: [CHARACTER] block name detected:', charName);
                 seedPlayerCharacterKnownEntities(s);
-                triggerBackgroundPortraitGeneration(charName, refresh);
+                triggerBackgroundPortraitGeneration(charName, refresh, { kind: 'player' });
             }
         }
     } else {
@@ -884,25 +895,27 @@ export async function checkAndTriggerAutoGenerations(refresh) {
 
     if (s.portraitAutoGenerateEnemies) {
         for (const name of currentEnemies) {
-            const key = name.toUpperCase();
+            const key = findMemoActorId(s.memoActorBindings, name);
+            if (!key) continue;
             if (!knownEntities.has(key)) {
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: New enemy detected:', name);
                 knownEntities.add(key);
-                triggerBackgroundPortraitGeneration(name, refresh);
+                triggerBackgroundPortraitGeneration(name, refresh, { kind: 'actor', actorId: key });
             } else {
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: Enemy already known:', name);
             }
         }
     } else {
         for (const name of currentEnemies) {
-            knownEntities.add(name.toUpperCase());
+            const actorId = findMemoActorId(s.memoActorBindings, name);
+            if (actorId) knownEntities.add(actorId);
         }
     }
 
     if (s.portraitAutoGenerateNpcs && s.npcPortraits !== false) {
         for (const entry of npcEntries) {
             const name = entry.label;
-            if (!knownEntities.has(entry.id) && !hasPortrait(name)) {
+            if (!knownEntities.has(entry.id) && !hasPortrait(name, entry.selector, s)) {
                 knownEntities.add(entry.id);
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: NPC has no portrait, triggering generation:', name);
                 triggerBackgroundPortraitGeneration(name, refresh, entry.selector);

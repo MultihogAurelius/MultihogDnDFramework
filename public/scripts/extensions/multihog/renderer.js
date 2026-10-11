@@ -1195,9 +1195,9 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
  * @param {string} entityName
  * @returns {string}
  */
-function renderPortraitHtml(entityName) {
+function renderPortraitHtml(entityName, kind = null) {
     const s = getSettings();
-    const src = lookupCustomPortraitSrc(s, entityName);
+    const src = lookupCustomPortraitSrc(s, entityName, undefined, null, null, kind);
     if (src) {
         return `<img class="rt-entity-portrait" src="${escapeHtml(src)}" alt="${escapeHtml(entityName)}" />`;
     }
@@ -1216,7 +1216,7 @@ function wrapEntityHtml(entityName, contentHtml, kind = 'actor') {
     const actorId = kind === 'actor' ? findMemoActorId(getSettings().memoActorBindings, entityName) : null;
     return `<div class="rt-entity-container" data-entity-name="${escapeHtml(entityName)}" data-visual-kind="${kind}" data-actor-id="${actorId || ''}">
         <div class="rt-entity-portrait-container" title="Drop image here or click to set portrait">
-            ${renderPortraitHtml(entityName)}
+            ${renderPortraitHtml(entityName, kind)}
         </div>
         <div class="rt-entity-content">${contentHtml}</div>
     </div>`;

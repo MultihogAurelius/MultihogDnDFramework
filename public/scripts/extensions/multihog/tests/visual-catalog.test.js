@@ -50,7 +50,8 @@ describe('scoped visual catalog scans', () => {
         expect(source).not.toMatch(/getEffectiveRouterCampaignPrefix|updateWorldInfoList|loadWorldInfo\(|loadLocationLorebookMap/);
         expect(source).toContain("readScopedVisualCatalog('NPC')");
         expect(source).toContain("readScopedVisualCatalog('LOC')");
-        expect(source).toContain('resolveImageSubjectContext(selector ||');
+        expect(source).toContain('resolveImageSubjectContext(selector)');
+        expect(source).not.toContain("resolveImageSubjectContext({ kind: 'character', label: name })");
         expect(source).toContain('knownEntities.add(entry.id)');
         expect(source).not.toContain('entry.content');
     });

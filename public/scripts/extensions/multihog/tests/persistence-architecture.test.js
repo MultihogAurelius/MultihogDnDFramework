@@ -193,6 +193,9 @@ describe('SQLite-only persistence architecture', () => {
         expect(editors).toContain('expectedRevision: editView.revision');
         expect(editors).toContain('createCustomModuleEditor(id)');
         expect(editors).not.toContain('CUSTOM_MODULE_FIELDS');
+        expect(editors).toContain('inspectCustomModuleImport(jsonString)');
+        expect(editors).not.toContain("persistEditorFields(['customFields', 'blockOrder']");
+        expect(editors).not.toContain("persistEditorFields(['blockOrder', 'customFields']");
         expect(editors).toContain("persistEditorFields([presetsKey, _activeKey], 'Section preset')");
         expect(editors).toContain("persistEditorFields([settingsKey, 'routerModules']");
     });

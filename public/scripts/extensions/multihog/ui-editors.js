@@ -3,6 +3,7 @@ import { getChatViewSignal } from '../../chat-state-client.js';
 import { generateModuleRevision } from '../../multihog/module-generation-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
+import { inspectCustomModuleImport } from '../../multihog/custom-module-import.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
@@ -995,98 +996,23 @@ function openShareModal(jsonString) {
 }
 
 export async function importModulesFromJson(jsonString) {
-    const STOCK_TAGS = new Set(['COMBAT', 'CHARACTER', 'PARTY', 'INVENTORY', 'ABILITIES', 'SPELLS', 'XP', 'TIME']);
-
-    let parsed;
     try {
-        parsed = JSON.parse(jsonString.trim());
-    } catch {
-        toastr['error']('Invalid JSON. Please paste a valid module export.', 'Multihog Framework');
-        return;
-    }
-
-    if (parsed?.format !== 'multihog-custom-module' && parsed?.format !== 'fatbody-custom-module' || !Array.isArray(parsed?.modules)) {
-        toastr['error']("This doesn't look like a Multihog module export.", 'Multihog Framework');
-        return;
-    }
-
-    const incoming = parsed.modules.filter(m => {
-        if (!m.tag || typeof m.tag !== 'string') return false;
-        m.tag = m.tag.replace(/[^a-zA-Z0-9_]/g, '').toUpperCase();
-        return m.tag.length > 0;
-    });
-
-    if (incoming.length === 0) {
-        toastr['warning']('No valid modules found in the export.', 'Multihog Framework');
-        return;
-    }
-
-    const s = getSettings();
-    const existingTags = new Set((s.customFields || []).map(f => f.tag.toUpperCase()));
-
-    const stockConflicts = incoming.filter(m => STOCK_TAGS.has(m.tag));
-    if (stockConflicts.length > 0) {
-        toastr['error'](
-            `Cannot import: [${stockConflicts.map(m => m.tag).join('], [')}] clash with built-in stock modules.`,
-            'Multihog Framework'
-        );
-        return;
-    }
-
-    const softConflicts = incoming.filter(m => existingTags.has(m.tag));
-    let overwriteConflicts = false;
-
-    if (softConflicts.length > 0) {
-        const { Popup } = SillyTavern.getContext();
-        const tagList = softConflicts.map(m => `<b>[${m.tag}]</b>`).join(', ');
-        const choice = await Popup.show.confirm(
-            '⚠️ Import Conflicts',
-            `<p>${softConflicts.length} module(s) already exist: ${tagList}</p><p>What would you like to do?</p>`,
-            { okButton: 'Overwrite Existing', cancelButton: 'Skip Conflicts' }
-        );
-        if (choice === null || choice === undefined) return;
-        overwriteConflicts = (choice === 1);
-    }
-
-    if (!s.blockOrder) s.blockOrder = ['COMBAT', 'CHARACTER', 'PARTY', 'INVENTORY', 'ABILITIES', 'SPELLS', 'XP', 'TIME'];
-
-    let importedCount = 0;
-    for (const m of incoming) {
-        const isConflict = existingTags.has(m.tag);
-        if (isConflict && !overwriteConflicts) continue;
-        const existingField = isConflict
-            ? s.customFields.find(f => f.tag.toUpperCase() === m.tag)
-            : null;
-
-        const newField = {
-            icon: m.icon || '📄',
-            tag: m.tag,
-            label: m.label || m.tag,
-            prompt: m.prompt || '',
-            template: '',
-            enabled: true,
-            scope: existingField?.scope || 'chat',
-        };
-
-        if (isConflict) {
-            const idx = s.customFields.findIndex(f => f.tag.toUpperCase() === m.tag);
-            if (idx !== -1) s.customFields[idx] = newField;
-        } else {
-            s.customFields.push(newField);
-            if (!s.blockOrder.includes(m.tag)) s.blockOrder.push(m.tag);
+        const review = inspectCustomModuleImport(jsonString);
+        let overwrite = false;
+        if (review.conflicts.length) {
+            const { Popup } = SillyTavern.getContext();
+            const choice = await Popup.show.confirm('Import Conflicts',
+                `<p>These definitions already exist: ${review.conflicts.map(tag => '[' + tag + ']').join(', ')}.</p><p>Overwrite their definitions or skip them? Existing identity, scope and activation are retained.</p>`,
+                { okButton: 'Overwrite Existing', cancelButton: 'Skip Conflicts' });
+            if (choice === null || choice === undefined) return;
+            overwrite = choice === 1;
         }
-        importedCount++;
-    }
-
-    if (importedCount === 0) {
-        toastr['info']('No modules were imported (all conflicts were skipped).', 'Multihog Framework');
-        return;
-    }
-
-    refreshOrderList();
-    syncMemoView();
-    const saved = await persistEditorFields(['customFields', 'blockOrder'], 'Custom modules');
-    if (saved) toastr['success'](`Imported ${importedCount} custom module(s).`, 'Multihog Framework');
+        const result = await review.submit(overwrite);
+        if (result.detached) return;
+        if (!result.count) { toastr.info('No modules were imported (all conflicts were skipped).', 'Multihog'); return; }
+        refreshOrderList(); syncMemoView();
+        toastr.success(`Imported ${result.count} custom module(s).`, 'Multihog');
+    } catch (error) { reportEditorSaveError('Custom module import', error); }
 }
 
 export async function syncSettingsAndUI(updateFn, fields = []) {
@@ -1158,7 +1084,7 @@ export async function syncSettingsAndUI(updateFn, fields = []) {
     refreshQuestPrompt(fresh);
     refreshOrderList();
     const saved = await persistEditorFields(
-        [...new Set([].concat(fields, ['stockPrompts', 'customFields', 'blockOrder']))],
+        [...new Set([].concat(fields, ['stockPrompts', 'blockOrder']))],
         'Settings',
     );
     if (saved && !document.querySelector('.rt-empty')) {
@@ -1417,7 +1343,7 @@ export function refreshOrderList() {
             [newOrder[previousIndex], newOrder[index]] = [newOrder[index], newOrder[previousIndex]];
             s.blockOrder = newOrder;
             refreshOrderList();
-            const saved = await persistEditorFields(['blockOrder', 'customFields'], 'Module order');
+            const saved = await persistEditorFields(['blockOrder'], 'Module order');
             if (saved) refreshRenderedView();
         };
 
@@ -1432,7 +1358,7 @@ export function refreshOrderList() {
             [newOrder[nextIndex], newOrder[index]] = [newOrder[index], newOrder[nextIndex]];
             s.blockOrder = newOrder;
             refreshOrderList();
-            const saved = await persistEditorFields(['blockOrder', 'customFields'], 'Module order');
+            const saved = await persistEditorFields(['blockOrder'], 'Module order');
             if (saved) refreshRenderedView();
         };
 
@@ -1523,7 +1449,7 @@ function buildDisplayGroupOrderRow(settings, order, group) {
     const move = async (direction) => {
         settings.blockOrder = moveDisplayGroupInOrder(order, group.members, direction);
         refreshOrderList();
-        const saved = await persistEditorFields(['blockOrder', 'customFields'], 'Display group order');
+        const saved = await persistEditorFields(['blockOrder'], 'Display group order');
         if (saved) refreshRenderedView();
     };
     const upBtn = document.createElement('button');

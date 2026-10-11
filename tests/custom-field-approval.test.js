@@ -32,6 +32,7 @@ describe('atomic custom-field approval', () => {
         const create = modules([{ type: 'create', field: { ...field, prompt: '', template: '' }, scope: 'chat', enabled: true }], 'manual');
         const result = repo.commitCustomModules(create), id = result.created[0].id;
         expect(repo.commitCustomModules(create)).toEqual(result);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.blockOrder).toContain('CORRUPTION');
         repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
             expectedRevision: repo.getComponent('global', 'current', 'global-config').revision, mutationId: 'render-metadata', operations: [
                 { type: 'set', path: 'displayGroups', value: [{ id: 'group', name: 'Details', members: ['CORRUPTION', 'OTHER'] }] },

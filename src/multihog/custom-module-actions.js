@@ -66,6 +66,10 @@ export function applyCustomModuleOperations(settings, operations, chatId) {
             target = { ...op.field, id: crypto.randomUUID(), enabled: op.enabled, scope: op.scope };
             settings.customFields.push(target);
             setChatSetupItemEnabled(settings, 'customField', target, op.enabled);
+            if (chatId) {
+                settings.blockOrder ||= [];
+                if (!settings.blockOrder.includes(target.tag)) settings.blockOrder.push(target.tag);
+            }
             created.push({ id: target.id, tag: target.tag });
         } else if (op.type === 'edit') {
             uniqueTag(op.field.tag, target.id);

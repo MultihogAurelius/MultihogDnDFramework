@@ -10,9 +10,10 @@ vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn
 vi.mock('../../../multihog/image-generation-client.js', () => ({ runImageGeneration: services.image }));
 vi.mock('../../../multihog/portrait-generation-client.js', () => ({ generateVisualPrompt: vi.fn() }));
 vi.mock('../../../multihog/visual-reference-editor.js', () => ({ createVisualReferenceEditor: vi.fn() }));
+vi.mock('../../../multihog/visual-preferences.js', () => ({ createVisualPreferencesEditor: () => ({ value: { pollinationsModel: 'flux' }, commit: vi.fn() }) }));
 vi.mock('../../../secrets.js', () => ({ SECRET_KEYS: { POLLINATIONS: 'pollinations' }, secret_state: { pollinations: true }, writeSecret: vi.fn() }));
 import { checkAndTriggerAutoGenerations, forceCheckAutoGenerations, resetAutoGenerationTracking,
-    triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect } from '../portraits.js';
+    triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect, generateWithPollinations } from '../portraits.js';
 
 describe('automatic art scheduling from scoped catalog identities', () => {
     let sequence = 0;
@@ -33,6 +34,26 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         resetAutoGenerationTracking();
     });
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+    it.each([false, true])('preview approval=%s never assigns before consent and writes once only on Apply', async approved => {
+        vi.useFakeTimers();
+        const apply = vi.fn(async () => {}), refresh = vi.fn();
+        vi.stubGlobal('document', { getElementById: () => null });
+        vi.stubGlobal('SillyTavern', { getContext: () => ({ getRequestHeaders: () => ({}), POPUP_TYPE: { CONFIRM: 1 },
+            callGenericPopup: async () => approved }) });
+        services.image.mockResolvedValue({ output: { reference: 'managed-preview' } });
+        const context = { chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 5,
+            target: { subjectId: 'original-subject', subjectChecksum: 'a'.repeat(64) }, source: 'pollinations', model: 'flux' };
+        try {
+            await generateWithPollinations('portrait', 'Sera', apply, refresh, context);
+            expect(services.image).toHaveBeenCalledTimes(1);
+            expect(services.image).toHaveBeenCalledWith(expect.objectContaining({ target: null }));
+            expect(apply).toHaveBeenCalledTimes(approved ? 1 : 0);
+            expect(refresh).toHaveBeenCalledTimes(approved ? 1 : 0);
+            expect(services.refresh).not.toHaveBeenCalled();
+            if (approved) expect(apply).toHaveBeenCalledWith('managed-preview');
+            await vi.runOnlyPendingTimersAsync();
+        } finally { vi.useRealTimers(); }
+    });
     it('keys roster scheduling by UUID across rename and namesake replacement, separate from lore NPCs', async () => {
         const actorId = '11111111-1111-4111-8111-111111111111';
         const nextId = '22222222-2222-4222-8222-222222222222';

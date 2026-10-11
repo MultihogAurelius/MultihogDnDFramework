@@ -11,6 +11,60 @@ const { initializeMultihogRoot, closeMultihogRepository } = await import('../src
 const { closeLorebookRepository } = await import('../src/lorebooks/registry.js');
 const { router } = await import('../src/endpoints/multihog.js');
 
+test('actor rename HTTP contract preserves UUID portraits, receipts and atomic revision conflicts', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'actor-rename-http-'));
+    const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+    for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+    let server;
+    try {
+        initializeAppStateRoot(root);
+        const chats = initializeChatStateRoot(directories);
+        const repo = initializeMultihogRoot(root, { directories, chats });
+        const chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Original', mutationId: 'actor-http-chat' });
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'actor-http-memo', operations: [{ type: 'set', path: 'currentMemo', value: '[PARTY]\nSera: 10/12 HP\n[/PARTY]' }] });
+        const actorId = Object.keys(repo.getStoredComponent('campaign', chat.chatId, 'tracker').value.memoActorBindings)[0];
+        const subject = chats.resolveVisualSubject({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            selector: { kind: 'actor', actorId }, mutationId: 'actor-http-subject' }).subject;
+        repo.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
+            target: { subjectId: subject.id, subjectChecksum: subject.checksum }, reference: 'https://example.invalid/actor.png', mutationId: 'actor-http-image' });
+        const app = express(); app.use(express.json());
+        app.use((request, _response, next) => { request.user = { directories }; next(); });
+        app.use('/api/multihog', router);
+        server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+        const post = async body => {
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/tracker/actors/rename`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        const input = { chatId: chat.chatId, actorId, label: 'Captain Venn', expectedChatRevision: chat.revision,
+            expectedTrackerRevision: 1, mutationId: 'actor-http-rename' };
+        expect((await post({ ...input, operations: [] })).status).toBe(428);
+        expect((await post({ ...input, expectedTrackerRevision: undefined })).status).toBe(428);
+        expect((await post({ ...input, label: 'Bad\nName', mutationId: 'actor-http-invalid' })).status).toBe(400);
+        const renamed = await post(input);
+        expect(renamed.status).toBe(200);
+        expect(renamed.body).toMatchObject({ chatId: chat.chatId, actorId, label: 'Captain Venn', componentRevisions: { tracker: 2 } });
+        expect(await post(input)).toEqual(renamed);
+        const tracker = repo.getStoredComponent('campaign', chat.chatId, 'tracker');
+        const visual = repo.getComponent('campaign', chat.chatId, 'visual');
+        expect(visual.value.visualReferencesByActorId[actorId]).toMatchObject({ subjectId: subject.id, actorId, label: 'Captain Venn',
+            reference: 'https://example.invalid/actor.png', available: true });
+        const stale = await post({ ...input, mutationId: 'actor-http-stale', label: 'Overwrite' });
+        expect(stale.status).toBe(409);
+        expect(stale.body.code).toBe('REVISION_CONFLICT');
+        expect(repo.getStoredComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+        expect(repo.getComponent('campaign', chat.chatId, 'visual')).toEqual(visual);
+        expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(repo.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+        closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);
+        if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test('real image HTTP routes survive subscriber loss, rename, cancellation and a late upstream response', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'image-http-'));
     const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),

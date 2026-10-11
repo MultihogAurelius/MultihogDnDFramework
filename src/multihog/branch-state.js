@@ -125,17 +125,25 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         usedNames.add(next.toLowerCase()); usedFiles.add(sanitize(`${next}.json`).toLowerCase()); bookMap[original] = next;
     }
     const subjectMap = Object.fromEntries((baseline.subjects || []).map(subject => [subject.id, crypto.randomUUID()]));
+    const actorIds = new Set(Object.keys(baseline.components.find(component => component.name === 'tracker')?.value.memoActorBindings || {}));
+    for (const subject of baseline.subjects || []) if (subject.source_kind === 'memo') actorIds.add(subject.source_key);
+    for (const row of baseline.effects) for (const [path, field] of Object.entries(row.effect?.components?.tracker?.fields || {})) {
+        if (path === 'memoActorBindings') for (const leaf of [field.before, field.after]) {
+            for (const id of Object.keys(leaf?.value || {})) actorIds.add(id);
+        }
+    }
+    const actorMap = Object.fromEntries([...actorIds].map(id => [id, crypto.randomUUID()]));
     const visualPathMap = Object.fromEntries(Object.entries(subjectMap).map(([source, target]) =>
         [`visualReferences.${source}`, `visualReferences.${target}`]));
     for (const subject of baseline.subjects || []) {
         database.prepare('INSERT INTO multihog_visual_subjects(id, chat_id, source_kind, source_key, created_at) VALUES (?, ?, ?, ?, ?)')
-            .run(subjectMap[subject.id], targetChatId, subject.source_kind, entryMap[subject.source_key] || subject.source_key, now);
+            .run(subjectMap[subject.id], targetChatId, subject.source_kind, entryMap[subject.source_key] || actorMap[subject.source_key] || subject.source_key, now);
     }
     const remap = value => {
-        if (typeof value === 'string') return entryMap[value] || bookMap[value] || messageMap[value] || subjectMap[value]
+        if (typeof value === 'string') return entryMap[value] || bookMap[value] || messageMap[value] || subjectMap[value] || actorMap[value]
             || ([baseline.scopeId, baseline.chatId].includes(value) ? targetChatId : value.replace(/\b[A-Z][A-Z0-9_]{0,31}:[1-9]\d*\b/g, id => entryMap[id] || id));
         if (Array.isArray(value)) return value.map(remap);
-        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || subjectMap[key] || visualPathMap[key] || key, remap(item)]));
+        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || subjectMap[key] || actorMap[key] || visualPathMap[key] || key, remap(item)]));
         return value;
     };
     for (const book of baseline.books) {

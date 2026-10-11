@@ -33,6 +33,7 @@ const COMPONENT_KEYS = Object.freeze({
     [MULTIHOG_COMPONENTS.TRACKER]: Object.freeze([
         'currentMemo', 'combatDefeatedUi', 'lastDelta', 'quests', 'historyIndex',
         'playerCharacter', 'npcRelationshipMax', 'npcRelationshipValues', 'npcRelationshipLog',
+        'memoActorBindings',
     ]),
     [MULTIHOG_COMPONENTS.SCHEDULER]: Object.freeze([
         'routerLastRunChatLength', 'routerLastRunAt', 'routerCompletedPasses', 'mapUpdaterLastRunChatLength',

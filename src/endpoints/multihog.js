@@ -226,6 +226,11 @@ router.post('/media/store', (request, response) => {
     } catch (error) { return sendError(response, error); }
 });
 
+router.post('/tracker/actors/rename', (request, response) => {
+    try { response.json(repositoryFor(request).renameMemoActor(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/images/reference/commit', (request, response) => {
     try { response.json(repositoryFor(request).commitVisualReference(request.body || {})); }
     catch (error) { sendError(response, error); }

@@ -151,6 +151,80 @@ describe('immutable campaign visual subjects', () => {
         expect(() => resolve({ kind: 'character', label: 'Sera', content: 'Forged' }, 'forged')).toThrow(expect.objectContaining({ code: 'INVALID_VISUAL_SUBJECT' }));
     });
 
+    test('memo actor labels can change explicitly without changing actor, subject or portrait identity; undo and redo restore bindings', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'actor-memo',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[PARTY]\nSera: 10/12 HP\n[/PARTY]\n[COMBAT]\nSera: 10/12 HP\n[/COMBAT]' }] });
+        const subject = resolve({ kind: 'character', label: 'Sera' }).subject;
+        expect(subject.actorId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(multihog.database.prepare('SELECT source_key FROM multihog_visual_subjects WHERE id = ?').get(subject.id).source_key).toBe(subject.actorId);
+        multihog.commitVisualReference({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
+            mutationId: 'actor-image', target: { subjectId: subject.id, subjectChecksum: subject.checksum }, reference: 'https://example.invalid/actor.png' });
+        const request = { chatId: chat.chatId, actorId: subject.actorId, label: 'Captain Venn', expectedChatRevision: chat.revision,
+            expectedTrackerRevision: 1, mutationId: 'actor-rename' };
+        multihog.testHooks.beforeCommit = () => { throw new Error('Actor rename rollback'); };
+        expect(() => multihog.renameMemoActor(request)).toThrow('Actor rename rollback'); delete multihog.testHooks.beforeCommit;
+        expect(readVisualSubject(multihog.database, chat.chatId, subject.id).label).toBe('Sera');
+        const renamed = multihog.renameMemoActor(request);
+        expect(multihog.renameMemoActor(request)).toEqual(renamed);
+        const current = readVisualSubject(multihog.database, chat.chatId, subject.id);
+        expect(current).toMatchObject({ id: subject.id, actorId: subject.actorId, label: 'Captain Venn' });
+        expect(current.checksum).not.toBe(subject.checksum);
+        expect(resolve({ kind: 'actor', actorId: subject.actorId }, 'typed-actor').subject.id).toBe(subject.id);
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').value.customPortraits['captain venn']).toBe('https://example.invalid/actor.png');
+        const undo = multihog.listTrackerHistory(chat.chatId);
+        multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: undo.revision, token: undo.token, action: 'undo', mutationId: 'actor-undo' });
+        expect(readVisualSubject(multihog.database, chat.chatId, subject.id).label).toBe('Sera');
+        const redo = multihog.listTrackerHistory(chat.chatId);
+        multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: redo.revision, token: redo.token, action: 'redo', mutationId: 'actor-redo' });
+        expect(readVisualSubject(multihog.database, chat.chatId, subject.id).label).toBe('Captain Venn');
+        expect(() => multihog.renameMemoActor({ ...request, mutationId: 'stale-rename' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    });
+
+    test('actor rename and identity metadata survive recovery from a corrupted primary database', async () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'recover-actor-memo',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[PARTY]\nSera: 10/12 HP\n[/PARTY]' }] });
+        const subject = resolve({ kind: 'character', label: 'Sera' }).subject;
+        await maintainRecoveryBases(chats);
+        const request = { chatId: chat.chatId, actorId: subject.actorId, label: 'Captain Venn', expectedChatRevision: chat.revision,
+            expectedTrackerRevision: 1, mutationId: 'recover-actor-rename' };
+        const response = multihog.renameMemoActor(request);
+        multihog.close(); multihog = null; chats.close(); chats = null; lore.close(); lore = null; app.close(); app = null;
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'Damaged disposable actor fixture');
+        recoverUserStateDatabase(directories);
+        app = new AppStateRepository(directories.root); lore = new LorebookRepository(directories.root);
+        chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false }); multihog = new MultihogRepository(directories.root);
+        expect(readVisualSubject(multihog.database, chat.chatId, subject.id)).toMatchObject({ id: subject.id, actorId: subject.actorId, label: 'Captain Venn' });
+        expect(multihog.renameMemoActor(request)).toEqual(response);
+        expect(multihog.listTrackerHistory(chat.chatId).history.memoHistory[0]).toContain('Sera: 10/12 HP');
+        expect(multihog.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
+
+    test('an actor returning after removal receives a new ID; case and section moves keep a live ID', () => {
+        const write = (memo, mutationId) => multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: multihog.getStoredComponent('campaign', chat.chatId, 'tracker').revision, mutationId,
+            operations: [{ type: 'set', path: 'currentMemo', value: memo }] });
+        write('[PARTY]\nSera: 10/12 HP\n[/PARTY]', 'live-actor');
+        const original = resolve({ kind: 'character', label: 'Sera' }).subject;
+        write('[BENCHED PARTY]\nSERA: 9/12 HP\n[/BENCHED PARTY]', 'bench-actor');
+        expect(resolve({ kind: 'actor', actorId: original.actorId }, 'bench-subject').subject.id).toBe(original.id);
+        write('[PARTY]\n[/PARTY]', 'remove-actor');
+        expect(() => readVisualSubject(multihog.database, chat.chatId, original.id)).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_UNAVAILABLE' }));
+        write('[PARTY]\nSera: 10/12 HP\n[/PARTY]', 'new-namesake');
+        expect(resolve({ kind: 'character', label: 'Sera' }, 'new-subject').subject.actorId).not.toBe(original.actorId);
+        expect(() => multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 4, mutationId: 'forge',
+            operations: [{ type: 'set', path: 'memoActorBindings', value: {} }] })).toThrow(expect.objectContaining({ code: 'MEMO_ACTOR_INTENT_REQUIRED' }));
+    });
+
+    test('memo actor / lore NPC names never choose an arbitrary identity', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'namesake-memo',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[PARTY]\nSera: 10/12 HP\n[/PARTY]' }] });
+        const actorId = Object.keys(multihog.getStoredComponent('campaign', chat.chatId, 'tracker').value.memoActorBindings)[0];
+        const npc = seedNpc();
+        expect(() => resolve({ kind: 'character', label: 'Sera' })).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_AMBIGUOUS' }));
+        expect(resolve({ kind: 'actor', actorId }, 'actor-namesake').subject.kind).toBe('memo');
+        expect(resolve({ kind: 'npc', entryId: npc }, 'npc-namesake').subject.kind).toBe('lore');
+    });
+
     test('scoped compact IDs and unambiguous aliases resolve one immutable subject', () => {
         const id = seedNpc();
         const first = resolve({ kind: 'npc', entryId: id });

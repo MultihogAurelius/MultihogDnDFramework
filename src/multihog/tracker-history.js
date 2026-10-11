@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { memoHistoryValue } from './memo-actors.js';
 
 import { extractDungeonMapSection, replaceDungeonMapSection, stripDungeonMapSection, DUNGEON_MAP_OPERATION_IDS_KEY }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -103,7 +104,9 @@ export function restoreTrackerMaps(database, chatId, snapshot, now) {
 
 export function recordTrackerHistory(database, chatId, priorMemo, now, limit) {
     let row;
-    try { row = storeHistoryPair(database, priorMemo ?? '', captureTrackerMaps(database, chatId), now); }
+    const stored = database.prepare("SELECT payload FROM multihog_components WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'").get(chatId);
+    const tracker = { ...JSON.parse(stored?.payload || '{}'), currentMemo: priorMemo ?? '' };
+    try { row = storeHistoryPair(database, memoHistoryValue(tracker), captureTrackerMaps(database, chatId), now); }
     catch (error) {
         if (error.code !== 'HISTORY_TOO_LARGE') throw error;
         replaceHistoryRows(database, chatId, []);

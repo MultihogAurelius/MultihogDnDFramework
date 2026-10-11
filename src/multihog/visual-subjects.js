@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
+import { memoActors, actorName, validateMemoActorBindings } from './memo-actors.js';
+export { visualMemoBlocks } from './memo-actors.js';
 
 const invalid = (message, code = 'INVALID_VISUAL_SUBJECT', status = 400) => { throw new MultihogStateError(message, code, status); };
 const normalized = text => String(text || '').normalize('NFKC').replace(/\s*::\s*/g, ' :: ').trim().toLocaleLowerCase();
@@ -27,27 +29,6 @@ export function visualCampaign(database, chatId) {
     return { components, configuration, tracker, scopeId: String(configuration.value.lorebookScopeId || chatId) };
 }
 
-export function visualMemoBlocks(memo) {
-    return Object.fromEntries([...String(memo || '').matchAll(/\[([A-Z][A-Z0-9_ ]*)\]([\s\S]*?)\[\/\1\]/gi)]
-        .map(match => [match[1].toUpperCase(), match[2].trim()]));
-}
-
-function memoActors(tracker) {
-    const blocks = visualMemoBlocks(tracker.currentMemo);
-    const actors = [];
-    for (const tag of ['CHARACTER', 'PARTY', 'BENCHED PARTY', 'COMBAT']) {
-        const lines = String(blocks[tag] || '').split('\n');
-        for (const [index, original] of lines.entries()) {
-            const line = original.trim().replace(/^[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
-            const hp = line.match(/^(.+?):\s*[\d,]+(?:\/[\d,]+)?\s*HP\b/i);
-            const primary = tag === 'CHARACTER' && index === lines.findIndex(value => value.trim())
-                ? line.match(/^(?:Name:\s*)?([^:\n]+)(?::.*)?$/i)?.[1] : null;
-            const name = hp?.[1] || primary;
-            if (name?.trim()) actors.push({ label: name.trim(), tag, content: blocks[tag] });
-        }
-    }
-    return actors;
-}
 
 function scopedEntry(database, scopeId, entryId) {
     return database.prepare(`SELECT e.public_id, e.label, e.category, e.content, e.revision, b.revision AS book_revision
@@ -74,10 +55,11 @@ function inspectSource(database, chatId, sourceKind, sourceKey) {
         return { ...campaign, label, content: String(card?.bio || memo?.content || ''), category: 'PLAYER', field: 'customPortraits', key: portraitKey(label) };
     }
     if (sourceKind === 'memo') {
-        const matches = actors.filter(actor => normalized(actor.label) === sourceKey);
+        const binding = validateMemoActorBindings(campaign.tracker.value.memoActorBindings || {})[sourceKey];
+        const matches = binding ? actors.filter(actor => actor.tag !== 'CHARACTER' && actorName(actor.label) === actorName(binding.label)) : [];
         if (!matches.length) invalid('The memo actor is no longer present in the committed roster.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
         return { ...campaign, label: matches[0].label, content: [...new Set(matches.map(actor => `[${actor.tag}]\n${actor.content}`))].join('\n\n'),
-            category: 'ACTOR', field: 'customPortraits', key: portraitKey(matches[0].label) };
+            category: 'ACTOR', actorId: sourceKey, field: 'customPortraits', key: portraitKey(matches[0].label) };
     }
     invalid('Unsupported visual source.');
 }
@@ -85,12 +67,15 @@ function inspectSource(database, chatId, sourceKind, sourceKey) {
 /** Read-only preflight. A later writer must resolve again inside its owning transaction. */
 export function inspectVisualSelector(database, chatId, selector) {
     if (!selector || typeof selector !== 'object' || Array.isArray(selector)
-        || !['character', 'npc', 'location', 'player'].includes(selector.kind)
-        || Object.keys(selector).some(key => !['kind', 'entryId', 'label'].includes(key))
+        || !['character', 'npc', 'location', 'player', 'actor'].includes(selector.kind)
+        || Object.keys(selector).some(key => !['kind', 'entryId', 'label', 'actorId'].includes(key))
+        || (selector.kind === 'actor' ? !uuid.test(selector.actorId || '') || selector.label !== undefined || selector.entryId !== undefined : selector.actorId !== undefined)
         || (selector.kind === 'player' && (selector.label !== undefined || selector.entryId !== undefined))
         || (selector.label !== undefined && (typeof selector.label !== 'string' || !selector.label.trim() || selector.label.length > 500))
         || (selector.entryId !== undefined && (typeof selector.entryId !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(selector.entryId)))) invalid('A bounded visual selector is required.');
     const campaign = visualCampaign(database, chatId);
+    if (selector.kind === 'actor') return { sourceKind: 'memo', sourceKey: selector.actorId,
+        source: inspectSource(database, chatId, 'memo', selector.actorId) };
     let sourceKind, sourceKey;
     const entries = selector.entryId ? [scopedEntry(database, campaign.scopeId, selector.entryId)].filter(Boolean)
         : database.prepare(`SELECT e.public_id, e.label, e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
@@ -110,13 +95,19 @@ export function inspectVisualSelector(database, chatId, selector) {
     const isPlayer = selector.kind === 'player' || (selector.kind === 'character' && !selector.entryId
         && playerNames.some(name => actorLabel(name) === actorLabel(selector.label)));
     if (isPlayer && candidates.length && selector.kind !== 'player') invalid('The player and an NPC share this name. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
+    if (selector.kind === 'character' && !selector.entryId && candidates.length
+        && Object.values(validateMemoActorBindings(campaign.tracker.value.memoActorBindings || {}))
+            .some(binding => actorName(binding.label) === actorName(selector.label))) invalid('A memo actor and an NPC share this name. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
     if (candidates.length > 1) invalid('Several scoped lore entries share this label. Select a compact ID.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
     if (isPlayer) { sourceKind = 'player'; sourceKey = 'player'; }
     else if (candidates.length) { sourceKind = 'lore'; sourceKey = candidates[0].public_id; }
     else if (selector.kind === 'character' && actors.some(actor => actorLabel(actor.label) === actorLabel(selector.label))) {
         const matches = actors.filter(actor => actorLabel(actor.label) === actorLabel(selector.label));
         if (new Set(matches.map(actor => normalized(actor.label))).size > 1) invalid('Several roster actors share this display label. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
-        sourceKind = 'memo'; sourceKey = normalized(matches[0].label);
+        const bindings = Object.entries(validateMemoActorBindings(campaign.tracker.value.memoActorBindings || {}))
+            .filter(([, binding]) => actorName(binding.label) === actorName(matches[0].label));
+        if (bindings.length !== 1) invalid('Save this roster before assigning its actor identity.', 'MEMO_ACTOR_IDENTITY_REQUIRED', 409);
+        sourceKind = 'memo'; sourceKey = bindings[0][0];
     } else invalid('No committed visual subject matches this selector.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
     const source = inspectSource(database, chatId, sourceKind, sourceKey);
     return { sourceKind, sourceKey, source };
@@ -137,6 +128,7 @@ export function registerVisualSubject(database, chatId, selector) {
 function publicSubject(id, kind, sourceKey, source) {
     if (['__proto__', 'prototype', 'constructor'].includes(source.key)) invalid('The visual display key is reserved. Rename this subject before generating art.');
     return { id, kind, label: source.label, category: source.category, field: source.field, key: source.key,
+        ...(source.actorId ? { actorId: source.actorId } : {}),
         scopeId: source.scopeId, trackerRevision: source.tracker.revision, campaignRevision: source.configuration.revision,
         ...(source.entryId ? { entryId: source.entryId, entryRevision: source.entryRevision, bookRevision: source.bookRevision } : {}),
         checksum: checksum({ kind, sourceKey, category: source.category, content: source.content }) };

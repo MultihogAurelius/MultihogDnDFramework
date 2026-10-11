@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { reconcileMemoActorBindings, memoHistoryValue, memoHistoryText, decodeMemoHistory, prepareMemoActorRename, validateMemoActorBindings } from './memo-actors.js';
 import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, saveCompanionProgress } from './companion-run.js';
 import { releaseAbortedNarratorToolEffects } from './narrator-tool-store.js';
 import fs from 'node:fs';
@@ -369,7 +370,7 @@ export class MultihogRepository {
             WHERE h.campaign_key = ? ORDER BY h.position`).all(chatId);
         return {
             historyIndex: -1,
-            memoHistory: rows.map(row => this.#readHistoryBlob(row.memo_payload, row.memo_bytes, row.memo_checksum)),
+            memoHistory: rows.map(row => memoHistoryText(this.#readHistoryBlob(row.memo_payload, row.memo_bytes, row.memo_checksum))),
             dungeonMapHistory: rows.map(row => row.map_checksum
                 ? this.#readHistoryBlob(row.map_payload, row.map_bytes, row.map_checksum) : null),
         };
@@ -419,16 +420,17 @@ export class MultihogRepository {
                     const row = this.database.prepare('SELECT compressed_payload, raw_bytes FROM history_blobs WHERE checksum = ?').get(hash);
                     return this.#readHistoryBlob(row?.compressed_payload, row?.raw_bytes, hash);
                 };
-                const memo = read(target.memo_checksum);
-                if (typeof memo !== 'string') throw new MultihogStateError('Invalid historical memo.', 'HISTORY_CORRUPT', 503);
+                const restored = decodeMemoHistory(read(target.memo_checksum));
+                const memo = restored.memo;
                 const maps = read(target.map_checksum);
-                const live = storeHistoryPair(this.database, current.value.currentMemo ?? '', captureTrackerMaps(this.database, chatId), now);
+                const live = storeHistoryPair(this.database, memoHistoryValue(current.value), captureTrackerMaps(this.database, chatId), now);
                 const result = restoreTrackerMaps(this.database, chatId, maps, now);
                 replaceHistoryRows(this.database, chatId, rows.slice(index + 1), redo);
                 replaceHistoryRows(this.database, chatId,
                     [...rows.slice(0, index).reverse(), live, ...historyRows(this.database, chatId, !redo)], !redo);
                 pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
-                const value = { ...current.value, currentMemo: memo, lastDelta: '', historyIndex: -1 };
+                const value = { ...current.value, currentMemo: memo, memoActorBindings: restored.memoActorBindings, lastDelta: '', historyIndex: -1 };
+                if (!Object.keys(restored.memoActorBindings).length) delete value.memoActorBindings;
                 const revision = current.revision + 1;
                 this.database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = ?, mutation_id = ?, updated_at = ?
                     WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`)
@@ -772,7 +774,7 @@ export class MultihogRepository {
     }
 
     /** Apply validated owning-field writes inside the caller's synchronous transaction. */
-    #applyComponentWrite({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }, now) {
+    #applyComponentWrite({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null, actorBindingsOverride = null }, now) {
         this.#assertTarget(scope, scopeId, component);
         if (variantId && scope !== CAMPAIGN_SCOPE) {
             throw new MultihogStateError('A message variant can own only campaign state.',
@@ -799,6 +801,11 @@ export class MultihogRepository {
                 'SECRET_VALUE_REJECTED', 400);
         }
         const value = applyOperations(stripRetiredConnections(stored?.value || {}), operations);
+        if (component === MULTIHOG_COMPONENTS.TRACKER && operations.some(operation => pathParts(operation.path)[0] === 'currentMemo')) {
+            const bindings = actorBindingsOverride ? validateMemoActorBindings(actorBindingsOverride) : reconcileMemoActorBindings(stored?.value || {}, value.currentMemo);
+            if (Object.keys(bindings).length) value.memoActorBindings = bindings;
+            else delete value.memoActorBindings;
+        }
         if (serialize(value) !== serialize(stripRetiredConnections(value))) {
             throw new MultihogStateError('Direct-provider connection fields are retired. Use a saved generation profile.',
                 'RETIRED_CONNECTION_FIELD', 400);
@@ -862,12 +869,35 @@ export class MultihogRepository {
         if (variantId && scope === CAMPAIGN_SCOPE) {
             recordComponentEffect(this.database, {
                 variantId, chatId: scopeId, component, before: priorValue, after: value,
-                paths: operations.map(operation => operation.path), now,
+                paths: [...operations.map(operation => operation.path),
+                    ...(component === MULTIHOG_COMPONENTS.TRACKER && operations.some(operation => pathParts(operation.path)[0] === 'currentMemo') ? ['memoActorBindings'] : [])], now,
             });
         }
         const response = { scope, scopeId, component, revision, checksum: payloadChecksum, value, committedAt: now, idempotent: false,
             ...(component === MULTIHOG_COMPONENTS.TRACKER ? { undoAvailable } : {}) };
         return component === MULTIHOG_COMPONENTS.VISUAL ? this.#componentView(response) : response;
+    }
+
+    renameMemoActor({ chatId, actorId, label, expectedChatRevision, expectedTrackerRevision, mutationId, ...extra }) {
+        if (Object.keys(extra).length || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1
+            || !Number.isSafeInteger(expectedTrackerRevision) || expectedTrackerRevision < 1) {
+            throw new MultihogStateError('Inspected chat and tracker revisions are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId,
+            request: { action: 'memo-actor.rename', chatId, actorId, label, expectedChatRevision, expectedTrackerRevision }, apply: () => {
+                this.#assertTarget(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
+                this.#assertCampaignIdle(chatId);
+                const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(chatId);
+                if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
+                const tracker = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
+                if (tracker.revision !== expectedTrackerRevision) throw new MultihogRevisionConflictError(expectedTrackerRevision, tracker.revision);
+                const prepared = prepareMemoActorRename(tracker.value, actorId, label);
+                const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+                    expectedRevision: expectedTrackerRevision, mutationId, operations: [{ type: 'set', path: 'currentMemo', value: prepared.memo }],
+                    actorBindingsOverride: prepared.bindings }, Date.now());
+                return { chatId, chatRevision: chat.revision, actorId, label: prepared.bindings[actorId].label,
+                    componentRevisions: { tracker: result.revision }, undoAvailable: result.undoAvailable };
+            } });
     }
 
     commitNpcLibrary({ expectedRevision, mutationId, operations }) {
@@ -994,6 +1024,10 @@ export class MultihogRepository {
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
+        if (component === MULTIHOG_COMPONENTS.TRACKER && Array.isArray(operations)
+            && operations.some(operation => pathParts(operation.path)[0] === 'memoActorBindings')) {
+            throw new MultihogStateError('Memo actor bindings belong to the owning memo writer.', 'MEMO_ACTOR_INTENT_REQUIRED', 410);
+        }
         if (component === MULTIHOG_COMPONENTS.VISUAL && Array.isArray(operations)
             && operations.some(operation => ['visualReferences', 'unassignedVisualReferences', 'customPortraits', 'customLocationImages',
                 'visualReferencesByEntryId', 'visualReferencesBySubjectId'].includes(pathParts(operation.path)[0]))) {

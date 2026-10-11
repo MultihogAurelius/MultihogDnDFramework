@@ -93,6 +93,26 @@ describe('historical isolated campaign branches', () => {
         expect(lore.readEntries([npcId])[0].entry.content).toBe('Future biography.');
         expect(lore.verifySearchIndex()).toBe(true);
     });
+    test('branches remap memo actor UUIDs with their bound visual subjects and variant effects', () => {
+        field('tracker', 'currentMemo', '[PARTY]\nAsh: 8/10 HP\n[/PARTY]', secondVariant, 'memo-actor-baseline');
+        const subject = chats.resolveVisualSubject({ chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken,
+            selector: { kind: 'character', label: 'Ash' }, mutationId: 'memo-actor-subject' }).subject;
+        multihog.commitVisualReference({ chatId: source.chatId, expectedChatRevision: source.revision, expectedVisualRevision: 0,
+            mutationId: 'memo-actor-image', variantId: secondVariant, target: { subjectId: subject.id, subjectChecksum: subject.checksum }, reference: 'https://example.invalid/ash.png' });
+        const result = chats.branchChat(request({ throughMessageId: second.message_id }));
+        const tracker = multihog.getStoredComponent('campaign', result.chatId, 'tracker');
+        const actorId = Object.keys(tracker.value.memoActorBindings)[0];
+        expect(actorId).not.toBe(subject.actorId);
+        const row = multihog.database.prepare("SELECT id,source_key FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = 'memo'").get(result.chatId);
+        expect(row.source_key).toBe(actorId); expect(row.id).not.toBe(subject.id);
+        expect(readVisualSubject(multihog.database, result.chatId, row.id)).toMatchObject({ actorId, label: 'Ash' });
+        expect(multihog.getComponent('campaign', result.chatId, 'visual').value.customPortraits.ash).toBe('https://example.invalid/ash.png');
+        const message = chats.getChat(result.chatId).messages.at(-1);
+        const variantId = chats.listMessageVariants({ chatId: result.chatId, messageId: message.message_id }).selectedVariantId;
+        const effect = JSON.stringify(readVariantEffect(multihog.database, variantId));
+        expect(effect).toContain(actorId); expect(effect).not.toContain(subject.actorId);
+    });
+
     test('branches clone immutable visual subjects and remap UUID-keyed references and effects together', async () => {
         const subject = chats.resolveVisualSubject({ chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken,
             selector: { kind: 'npc', entryId: npcId }, mutationId: 'source-visual-subject' }).subject;

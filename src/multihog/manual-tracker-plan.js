@@ -10,6 +10,7 @@ import { measurePromptText } from './prompt-accounting.js';
 import { ChatStateError } from '../chat-state/errors.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
 import { readHistoryBlob } from './tracker-history.js';
+import { memoHistoryText } from './memo-actors.js';
 
 const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 
@@ -103,7 +104,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
     const priorMemos = options.mode === 'update' && historyCount ? database.prepare(`SELECT b.compressed_payload,
         b.raw_bytes, h.memo_checksum FROM campaign_history h LEFT JOIN history_blobs b ON b.checksum = h.memo_checksum
         WHERE h.campaign_key = ? ORDER BY h.position LIMIT ?`).all(chatId, historyCount)
-        .map(row => readHistoryBlob(row.compressed_payload, row.raw_bytes, row.memo_checksum)).reverse() : [];
+        .map(row => memoHistoryText(readHistoryBlob(row.compressed_payload, row.raw_bytes, row.memo_checksum))).reverse() : [];
     const plan = { system, lore, chunks, options, contextTokens, priorMemos,
         relationshipMax: getNpcRelationshipMax(settings), scopeId,
         suffix: settings.fullReviewStateMode ? FULL_REVIEW_USER_PROMPT_SUFFIX : settings.userPromptSuffix,

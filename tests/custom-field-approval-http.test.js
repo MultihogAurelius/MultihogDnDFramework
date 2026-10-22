@@ -67,7 +67,7 @@ test('custom-field HTTP approval rejects snapshots and stale reviews, with one a
         expect((await post({ ...clear, currentMemo: '' }, 'custom-modules/clear')).status).toBe(400);
         const cleared = await post(clear, 'custom-modules/clear');
         expect(cleared.status).toBe(200);
-        expect(cleared.body.affectedModuleIds.sort()).toEqual([...clear.moduleIds].sort());
+        expect([...cleared.body.affectedModuleIds].sort()).toEqual([...clear.moduleIds].sort());
         expect(await post(clear, 'custom-modules/clear')).toEqual(cleared);
         expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase).toEqual([]);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');

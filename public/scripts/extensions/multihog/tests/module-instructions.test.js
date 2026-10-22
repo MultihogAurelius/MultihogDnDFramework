@@ -15,6 +15,8 @@ import { testExtensionSettings } from './setup.js';
 import { DEFAULT_STOCK_PROMPTS } from '../constants.js';
 import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
+import { buildDefaultSettings } from '../src/state/defaults.js';
+import { readFileSync } from 'node:fs';
 
 beforeEach(() => {
     const runtime = getRuntimeSettings();
@@ -23,6 +25,26 @@ beforeEach(() => {
 });
 
 describe('module instruction builders', () => {
+    it('keeps factory instructions independent of mutable live settings', () => {
+        const before = buildDefaultSettings().routerModules;
+        const settings = getSettings();
+        settings.npcCoreSections = [{ name: 'PrivateCustomSection', description: 'Only in this campaign.' }];
+        settings.useDdMmYyFormat = true; settings.npcRelationshipBars = true; settings.npcRelationshipMax = 999;
+        expect(buildDefaultSettings().routerModules).toEqual(before);
+        expect(buildNpcInstruction()).not.toContain('PrivateCustomSection');
+        expect(buildLocInstruction()).not.toContain('PrivateCustomSection');
+        expect(buildFacInstruction()).not.toContain('PrivateCustomSection');
+        expect(buildNpcInstruction(225, 135, false, settings)).toContain('PrivateCustomSection');
+        expect(buildLocInstruction(settings)).toContain('PrivateCustomSection');
+        expect(buildFacInstruction(settings)).toContain('PrivateCustomSection');
+        expect(buildLocInstruction(settings)).toContain('DD/MM/YYYY');
+    });
+    it('does not use a late-bound settings reader or dynamic factory instruction getters', () => {
+        const source = readFileSync(new URL('../src/state/module-instructions.js', import.meta.url), 'utf8');
+        const factory = readFileSync(new URL('../src/state/default-modules.js', import.meta.url), 'utf8');
+        expect(source).not.toMatch(/settings-ref|getSettings\(/);
+        expect(factory).not.toMatch(/get instruction\(/);
+    });
     it('keeps CHARACTER and PARTY blocks free of biography fields', () => {
         expect(DEFAULT_STOCK_PROMPTS.character).toContain(
             'MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [CHARACTER].',

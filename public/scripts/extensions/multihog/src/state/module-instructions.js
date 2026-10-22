@@ -2,7 +2,6 @@
  * NPC / LOC / FAC module instruction builders + rebuild helper.
  */
 
-import { getSettings } from './settings-ref.js';
 import { DEFAULT_NPC_SECTIONS } from './schema-sections.js';
 import { getNpcRelationshipMax } from './relationship-math.js';
 import { buildNpcRelationshipInstruction } from './relationship-prompts.js';
@@ -11,12 +10,7 @@ import { buildNpcRelationshipInstruction } from './relationship-prompts.js';
 export const LOREBOOK_FULL_AUDIT_INSTRUCTION = 'FULL AUDIT: Reconstruct lore from this history chunk. Preserve existing <font color=...> tags and hex color codes already stored in [CORE] (including custom color sections). When writing color markup, use unquoted hex only: <font color=#RRGGBB>text</font> — never color="#RRGGBB" (quoted attributes break JSON tool calls). Do not strip color markup down to plain text.';
 
 export function buildNpcInstruction(majorWords = 225, minorWords = 135, ignoreLimits = false, passedSettings = null) {
-    let settings = passedSettings || {};
-    if (!passedSettings) {
-        try {
-            settings = getSettings() || {};
-        } catch (_) {}
-    }
+    const settings = passedSettings || {};
     let useDdMmYy = !!settings.useDdMmYyFormat;
     
     let coreSections = settings.npcCoreSections;
@@ -95,12 +89,7 @@ PLACEMENT — Combat Profile is IDENTITY data, not a chronicle event. It belongs
  * @returns {string}
  */
 export function buildLocInstruction(passedSettings = null) {
-    let settings = passedSettings || {};
-    if (!passedSettings) {
-        try {
-            settings = getSettings() || {};
-        } catch (_) {}
-    }
+    const settings = passedSettings || {};
     let useDdMmYy = !!settings.useDdMmYyFormat;
     let coreSections = DEFAULT_NPC_SECTIONS;
     if (settings.npcCoreSections && Array.isArray(settings.npcCoreSections) && settings.npcCoreSections.length > 0) {
@@ -135,12 +124,7 @@ After \`[/CORE]\`, append timestamped deltas when the place changes ([${useDdMmY
  * @returns {string}
  */
 export function buildFacInstruction(passedSettings = null) {
-    let settings = passedSettings || {};
-    if (!passedSettings) {
-        try {
-            settings = getSettings() || {};
-        } catch (_) {}
-    }
+    const settings = passedSettings || {};
     let useDdMmYy = !!settings.useDdMmYyFormat;
     let coreSections = DEFAULT_NPC_SECTIONS;
     if (settings.npcCoreSections && Array.isArray(settings.npcCoreSections) && settings.npcCoreSections.length > 0) {

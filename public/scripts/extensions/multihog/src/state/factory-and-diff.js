@@ -12,9 +12,8 @@ import { buildNarrativePacingSection } from './narrative-pacing.js';
 
 /**
  * Factory-only settings bag for shipped module-instruction snapshots.
- * Must NOT read live getSettings() — DEFAULT_MODULES getters do, and that made the
- * Prompt Defaults Updated fingerprint flip when user toggles (e.g. relationship bars)
- * or when getSettings was not bound yet during init.
+ * Must NOT read live settings. Historical late-bound module getters made the
+ * Prompt Defaults Updated fingerprint depend on user toggles and startup order.
  * @param {ReturnType<typeof buildDefaultSettings>} defaults
  */
 function factoryInstructionSettings(defaults) {

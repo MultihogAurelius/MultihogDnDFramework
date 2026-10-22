@@ -1,6 +1,6 @@
 /**
  * Vitest setup — mocks host APIs before state-manager (and friends) load.
- * DEFAULT_MODULES init calls buildNpcInstruction() → getSettings() → SillyTavern.getContext().
+ * Factory module instructions are pure; only actual host integrations need mocks.
  */
 
 const localStore = Object.create(null);

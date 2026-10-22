@@ -1,3 +1,4 @@
+import { changeLoreHistory } from './lore-history-intent.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -65,9 +66,9 @@ describe('atomic scoped Skeleton generation', () => {
         expect(lore.getBook(book).customBook).toBe('keep'); expect(lore.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual([]);
         expect(chats.getChat(chat.chatId)).toEqual(beforeChat); expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(map);
         expect(lore.listHistory(chat.chatId)).toHaveLength(1); expect(lore.verifySearchIndex()).toBe(true);
-        lore.undoHistory(chat.chatId); expect(lore.getBook(book).entries).toEqual(oldBook.entries);
+        changeLoreHistory(lore, 'undo', chat.chatId); expect(lore.getBook(book).entries).toEqual(oldBook.entries);
         expect(lore.getScopeState(chat.chatId).value).toEqual(oldScope.value);
-        lore.redoHistory(chat.chatId); expect(seeds()).toHaveLength(3); expect(lore.verifySearchIndex()).toBe(true);
+        changeLoreHistory(lore, 'redo', chat.chatId); expect(seeds()).toHaveLength(3); expect(lore.verifySearchIndex()).toBe(true);
     });
     test('append retains compact seed IDs and optionally reads existing descriptions without global activation', async () => {
         field('worldProgressionSkeletonUseExisting', true);
@@ -85,8 +86,8 @@ describe('atomic scoped Skeleton generation', () => {
         expect(state.getGenerationRun(queued.runId).jobs[0].output.book).toBe(`Campaign_Skeleton (${chat.chatId})`);
         expect(seeds()).toHaveLength(3); expect(lore.getBook('Campaign_Skeleton')).toEqual(foreign);
         expect(lore.listScopeBooks(chat.chatId)).toEqual([`Campaign_Skeleton (${chat.chatId})`]);
-        lore.undoHistory(chat.chatId); expect(seeds()).toEqual([]); expect(lore.listScopeBooks(chat.chatId)).toEqual([]);
-        lore.redoHistory(chat.chatId); expect(seeds()).toHaveLength(3);
+        changeLoreHistory(lore, 'undo', chat.chatId); expect(seeds()).toEqual([]); expect(lore.listScopeBooks(chat.chatId)).toEqual([]);
+        changeLoreHistory(lore, 'redo', chat.chatId); expect(seeds()).toHaveLength(3);
     });
     test.each(['map', 'book', 'association'])('rejects inspected %s drift during provider dispatch without deleting seeds', async kind => {
         chats.queueWorldTask(request()); const job = state.claimNextJob({ kinds: ['world-progression'] });

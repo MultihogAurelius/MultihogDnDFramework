@@ -51,6 +51,15 @@ describe('durable server Companion loop', () => {
             expectedCompanionRevision: state.getComponent('campaign', chat.chatId, 'companion').revision,
             intent: { kind: 'companion-turn', text, profiles }, mutationId: 'companion', ...options });
     }
+    test('lore history cannot rewind an unfinished Companion turn', () => {
+        const request = { scopeId: chat.chatId, expectedRevision: lore.inspectHistory(chat.chatId).revision,
+            action: 'undo', mutationId: 'companion-blocked-lore-history' };
+        queue();
+        expect(() => lore.commitHistory(request)).toThrow('Companion request');
+        expect(lore.readEntries([npc])).toHaveLength(1);
+        expect(lore.database.prepare('SELECT 1 FROM mutation_receipts WHERE mutation_id = ?').get(request.mutationId)).toBeUndefined();
+    });
+
     function model(action, captures = []) {
         let turns = 0;
         return { async *dispatch(request) {

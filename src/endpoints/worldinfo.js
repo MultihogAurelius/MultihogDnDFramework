@@ -228,29 +228,28 @@ router.post('/entries/commit', (request, response) => {
 router.post('/history/list', (request, response) => {
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
-        return response.json({ history: repository.listHistory(request.body?.scopeId),
-            scopeState: repository.getScopeState(request.body?.scopeId) });
+        return response.json(repository.inspectHistory(request.body?.scopeId));
     } catch (error) { return sendLorebookError(response, error); }
 });
 
 router.post('/history/undo', (request, response) => {
     try {
         return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
-            .undoHistory(request.body?.scopeId));
+            .commitHistory({ ...request.body, action: 'undo' }));
     } catch (error) { return sendLorebookError(response, error); }
 });
 
 router.post('/history/redo', (request, response) => {
     try {
         return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
-            .redoHistory(request.body?.scopeId));
+            .commitHistory({ ...request.body, action: 'redo' }));
     } catch (error) { return sendLorebookError(response, error); }
 });
 
 router.post('/history/clear', (request, response) => {
     try {
         return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
-            .clearHistory(request.body?.scopeId));
+            .commitHistory({ ...request.body, action: 'clear' }));
     } catch (error) { return sendLorebookError(response, error); }
 });
 

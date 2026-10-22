@@ -332,6 +332,36 @@ describe('durable generation bookkeeping', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The acknowledged reply.');
     });
 
+    test('revisioned lore undo and its receipt survive primary corruption and restart', async () => {
+        const created = lore.replaceBook('History People', { entries: { 0: { uid: 0, comment: 'Sera', key: ['Sera'],
+            content: 'Original', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
+        const id = created.data.entries[0].extensions.multihogStableId;
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'lore-pass', operations: [{ op: 'replace', id, content: 'Changed' }] });
+        await maintainRecoveryBases(chats);
+        const request = { scopeId: chat.chatId, action: 'undo', expectedRevision: lore.inspectHistory(chat.chatId).revision,
+            mutationId: 'covered-lore-undo' };
+        const result = lore.commitHistory(request);
+        const state = lore.inspectHistory(chat.chatId);
+        close(); fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable lore history DB');
+        recoverUserStateDatabase(directories); open();
+        expect(lore.inspectHistory(chat.chatId)).toEqual(state);
+        expect(lore.readEntries([id])[0].entry.content).toBe('Original');
+        expect(lore.commitHistory(request)).toMatchObject({ idempotent: true, revision: result.revision, historyId: result.historyId });
+        expect(lore.verifySearchIndex()).toBe(true);
+        expect(lore.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
+    test('lore history cannot rewind a campaign with unfinished durable work', () => {
+        const created = lore.replaceBook('History People', { entries: { 0: { comment: 'Sera', content: 'Original' } } }, { scopeId: chat.chatId });
+        const id = created.data.entries[0].extensions.multihogStableId;
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'idle-lore-pass', operations: [{ op: 'replace', id, content: 'Changed' }] });
+        const request = { scopeId: chat.chatId, action: 'undo', expectedRevision: lore.inspectHistory(chat.chatId).revision, mutationId: 'blocked-undo' };
+        queue();
+        expect(() => lore.commitHistory(request)).toThrow('Finish or cancel');
+        expect(lore.readEntries([id])[0].entry.content).toBe('Changed');
+        expect(lore.database.prepare('SELECT 1 FROM mutation_receipts WHERE mutation_id = ?').get('blocked-undo')).toBeUndefined();
+    });
+
     test('acknowledged Tracker undo restores both lore maps and history after primary corruption', async () => {
         lore.replaceBook('Arbitrary map title', { entries: { 0: { comment: '[LOC] Mine',
             content: '[CORE]Keep this.[/CORE]\n[MAP]\nold occupancy\n[/MAP]' } } }, { scopeId: chat.chatId });

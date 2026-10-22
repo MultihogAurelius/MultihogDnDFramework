@@ -1,3 +1,4 @@
+import { changeLoreHistory } from './lore-history-intent.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -185,11 +186,11 @@ describe('atomic scoped World consolidation', () => {
         chats.queueWorldTask(request()); await new GenerationCoordinator(state, { chats, lore, directories,
             provider: provider(), readSecret: () => 'fixture-secret' }).waitForIdle();
         expect(lore.verifySearchIndex()).toBe(true);
-        expect(lore.undoHistory(chat.chatId)).toMatchObject({ changed: true });
+        expect(changeLoreHistory(lore, 'undo', chat.chatId)).toMatchObject({ changed: true });
         expect(lore.getBook(book).entries).toEqual(before.entries);
         expect(lore.getScopeState(chat.chatId).value).toEqual(scopeBefore);
         expect(lore.verifySearchIndex()).toBe(true);
-        expect(lore.redoHistory(chat.chatId)).toMatchObject({ changed: true });
+        expect(changeLoreHistory(lore, 'redo', chat.chatId)).toMatchObject({ changed: true });
         expect(lore.readEntries([ids[1]])).toEqual([]);
         expect(lore.readEntries([ids[0]])[0].entry.content).toContain('Tariffs changed, then reversed');
         expect(lore.getBook(book).entries[3]).toEqual(before.entries[3]);

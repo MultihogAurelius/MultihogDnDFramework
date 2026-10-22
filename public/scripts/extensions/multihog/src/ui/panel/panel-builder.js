@@ -548,7 +548,6 @@ export function createPanel(dependencies) {
         buildLocationPath,
         buildNpcInstruction,
         canResizePanels,
-        captureRouterLoreState,
         checkAndTriggerAutoGenerations,
         clampFloatingPanelToViewport,
         resolveViewportClampedGeometry,
@@ -590,7 +589,6 @@ export function createPanel(dependencies) {
         openPcSectionEditor,
         parseInWorldTime,
         persistLorebookScopeState,
-        reapplyRouterPass,
         saveMemoDocument,
         refreshAgentManifestNow,
         refreshAll,
@@ -605,7 +603,6 @@ export function createPanel(dependencies) {
         renderRelTierRow,
         resolveLocationImageWithMeta,
         resolvePortraitSrcForPlayerCharacter,
-        rollbackRouterPass,
         runMapEvolutionPass,
         listMappedEvolutionSites,
         sanitizeLorebookRecordContent,
@@ -5580,12 +5577,9 @@ export function createPanel(dependencies) {
     // ── Lorebook Agent History Nav (← [LIVE] →) ─────────────────────────
     const agentActivity = wireAgentActivity({
         agentPanel,
-        captureRouterLoreState,
         getChat: () => SillyTavern.getContext().chat || [],
         renderRouter,
-        reapplyRouterPass,
         refreshManifest,
-        rollbackRouterPass,
     });
     const { syncAgentNav, syncLastRunDisplay, updateUndoLabel } = agentActivity;
 

@@ -7,9 +7,6 @@ import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { readCampaignLoreManifest } from '../../multihog/lore-catalog.js';
 import {
     commitLorebookScopeState,
-    listLorebookHistory,
-    redoLorebookHistory,
-    undoLorebookHistory,
 } from './src/state/lorebook-api.js';
 import { isLorebookAgentRuntimeActive } from './src/state/section-enabled.js';
 import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocuments, resolveScopedActiveMap } from './src/state/scoped-map-context.js';
@@ -358,11 +355,6 @@ export async function deleteDungeonMapFromLocationEntry(id) {
     } catch (error) { return { ok: false, error: error.message || 'Map removal failed.' }; }
 }
 
-/** List bounded database-owned lore changes; no browser snapshot is captured. */
-export async function captureRouterLoreState() {
-    return listLorebookHistory(ensureLorebookScopeId());
-}
-
 /** Load the Locations book plus the active mapped-site context, if any. */
 export async function loadActiveDungeonMapContext() {
     const ctx = SillyTavern.getContext();
@@ -577,33 +569,6 @@ export async function applyActiveDungeonMapCommit(transaction, expectedContext, 
     return applyDungeonMapCommit(transaction, expectedContext, allBooks, currentTime, { requireActive: true });
 }
 
-/** Undo the newest applied database-owned Lorebook Agent change set. */
-export async function rollbackRouterPass() {
-    try {
-        const result = await undoLorebookHistory(ensureLorebookScopeId());
-        applyLorebookScopeState(result);
-        if (!result.changed) return false;
-        document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'rollback' } }));
-        return true;
-    } catch (error) {
-        console.error('[RPG Tracker] Lorebook database undo failed:', error);
-        return false;
-    }
-}
-
-/** Redo the next database-owned Lorebook Agent change set. */
-export async function reapplyRouterPass() {
-    try {
-        const result = await redoLorebookHistory(ensureLorebookScopeId());
-        applyLorebookScopeState(result);
-        if (!result.changed) return false;
-        document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { source: 'redo' } }));
-        return true;
-    } catch (error) {
-        console.error('[RPG Tracker] Lorebook database redo failed:', error);
-        return false;
-    }
-}
 async function addLorebookEntry(lorebookName, entryData) {
     const ctx = SillyTavern.getContext();
     let bookData = await loadWorldInfoFresh(lorebookName);

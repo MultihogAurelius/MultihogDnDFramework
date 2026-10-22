@@ -1,24 +1,26 @@
 import { getChatViewSignal } from '../../../../../chat-state-client.js';
 import { readAgentActivityState, readAgentKeysCollapsed, saveAgentKeysCollapsed } from '../../../../../multihog/agent-activity-state.js';
+import { inspectLoreHistory, undoLoreHistory, redoLoreHistory } from '../../../../../multihog/lore-history-controller.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { lorebookAgentTurnsUntilDue, mapUpdaterMessagesUntilDue } from '../../features/generation/agent-cadence.js';
 
 /** Wires Lorebook Agent history, active-key refresh, and last-run status controls. */
 export function wireAgentActivity({
     agentPanel,
-    captureRouterLoreState,
+    inspectHistory = inspectLoreHistory,
     getChat,
     readActivity = readAgentActivityState,
     getViewSignal = getChatViewSignal,
     renderRouter,
-    reapplyRouterPass,
+    redoHistory = redoLoreHistory,
     refreshManifest,
-    rollbackRouterPass,
+    undoHistory = undoLoreHistory,
 }) {
     const agentNavBack = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-back'));
     const agentNavFwd = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-fwd'));
     const agentNavLabel = /** @type {HTMLElement|null} */ (agentPanel.querySelector('#rt-agent-nav-label'));
     let history = [];
+    let historyInspection = null;
     let historyBusy = false;
 
     const renderAgentNav = () => {
@@ -43,9 +45,11 @@ export function wireAgentActivity({
         const request = ++historyRequest;
         const signal = getViewSignal();
         history = [];
-        void captureRouterLoreState().then(result => {
+        historyInspection = null;
+        void inspectHistory().then(result => {
             if (signal.aborted || request !== historyRequest) return;
             history = Array.isArray(result?.history) ? result.history : [];
+            historyInspection = result;
             renderAgentNav();
         }).catch(error => {
             if (signal.aborted || request !== historyRequest) return;
@@ -62,9 +66,9 @@ export function wireAgentActivity({
         if (signal.aborted) return;
         historyBusy = true; renderAgentNav();
         try {
-            const ok = await mutate();
-            if (signal.aborted) return;
-            if (!ok) toastr.error('No Lorebook Agent pass was available for this operation.', 'Lorebook Agent');
+            const result = await mutate(historyInspection);
+            if (signal.aborted || result.detached) return;
+            if (!result.changed) toastr.error('No Lorebook Agent pass was available for this operation.', 'Lorebook Agent');
             await refreshManifest(source);
         } catch (error) {
             console.error(`[Multihog] Lorebook ${source} failed:`, error);
@@ -75,8 +79,8 @@ export function wireAgentActivity({
             if (!signal.aborted) syncAgentNav();
         }
     }
-    agentNavBack?.addEventListener('click', () => changeHistory(true, rollbackRouterPass, 'rollback'));
-    agentNavFwd?.addEventListener('click', () => changeHistory(false, reapplyRouterPass, 'redo'));
+    agentNavBack?.addEventListener('click', () => changeHistory(true, undoHistory, 'rollback'));
+    agentNavFwd?.addEventListener('click', () => changeHistory(false, redoHistory, 'redo'));
 
     // updateUndoLabel kept as alias so existing call-sites still compile
     const updateUndoLabel = syncAgentNav;

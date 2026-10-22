@@ -1,3 +1,4 @@
+import { changeLoreHistory } from './lore-history-intent.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -251,7 +252,7 @@ describe('SQLite lorebook repository', () => {
         const entry = repository.readEntries([id])[0].entry;
         expect(entry.extensions).not.toHaveProperty('removeMe');
         expect(entry).toMatchObject({ disable: false, extensions: { multihogStableId: id, keepMe: { retained: true } } });
-        repository.undoHistory('scope-a');
+        changeLoreHistory(repository, 'undo', 'scope-a');
         expect(repository.readEntries([id])[0].entry.extensions.removeMe).toEqual({ old: true });
     });
 
@@ -266,12 +267,12 @@ describe('SQLite lorebook repository', () => {
         expect(committed).toMatchObject({ undoAvailable: true, affectedIds: [id] });
         expect(repository.readEntries([id])[0].entry.content).toBe('Changed');
 
-        const undone = repository.undoHistory('scope-a');
+        const undone = changeLoreHistory(repository, 'undo', 'scope-a');
         expect(undone).toMatchObject({ changed: true, direction: 'undo', affectedIds: [id] });
         expect(repository.readEntries([id])[0].entry.content).toBe('Original');
         expect(repository.getScopeState('scope-a').value).toEqual({});
 
-        const redone = repository.redoHistory('scope-a');
+        const redone = changeLoreHistory(repository, 'redo', 'scope-a');
         expect(redone).toMatchObject({ changed: true, direction: 'redo', affectedIds: [id] });
         expect(repository.readEntries([id])[0].entry.content).toBe('Changed');
         expect(repository.getScopeState('scope-a').value).toEqual({ activeRouterKeys: [id], pinnedRouterKeys: [] });
@@ -300,10 +301,10 @@ describe('SQLite lorebook repository', () => {
             pinnedRouterKeys: [createdId],
             routerLog: [{ record: [createdId] }],
         });
-        repository.undoHistory('scope-created');
+        changeLoreHistory(repository, 'undo', 'scope-created');
         expect(repository.readEntries([createdId])).toEqual([]);
         expect(repository.getScopeState('scope-created').value).toEqual({});
-        repository.redoHistory('scope-created');
+        changeLoreHistory(repository, 'redo', 'scope-created');
         expect(repository.readEntries([createdId])).toHaveLength(1);
         expect(repository.getScopeState('scope-created').value.activeRouterKeys).toEqual([createdId]);
     });
@@ -367,7 +368,7 @@ describe('SQLite lorebook repository', () => {
             });
         }
         expect(repository.listHistory('scope-a')).toHaveLength(5);
-        repository.undoHistory('scope-a');
+        changeLoreHistory(repository, 'undo', 'scope-a');
         expect(repository.listHistory('scope-a').some(item => !item.applied)).toBe(true);
         repository.commitEntries({
             scopeId: 'scope-a', mutationId: 'new-tail', operations: [{ op: 'replace', id, content: 'new' }],

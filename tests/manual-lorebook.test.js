@@ -1,3 +1,4 @@
+import { changeLoreHistory } from './lore-history-intent.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -92,10 +93,10 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(2);
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-        lore.undoHistory(chat.chatId);
+        changeLoreHistory(lore, 'undo', chat.chatId);
         expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(1);
         expect(lore.getScopeState(chat.chatId).value.activeRouterKeys || []).not.toContain(created);
-        lore.redoHistory(chat.chatId);
+        changeLoreHistory(lore, 'redo', chat.chatId);
         expect(lore.readEntries([created])[0].entry.content).toContain('northern gate');
         expect(lore.getScopeState(chat.chatId).value.activeRouterKeys).toContain(created);
     });
@@ -335,13 +336,13 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(lore.getScopeState(chat.chatId)).toEqual(scope);
         expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
-        lore.undoHistory(chat.chatId);
+        changeLoreHistory(lore, 'undo', chat.chatId);
         expect(lore.verifySearchIndex()).toBe(true);
         expect(lore.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(lore.readEntries([duplicate])).toHaveLength(1);
         expect(lore.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual([duplicate]);
-        lore.redoHistory(chat.chatId);
+        changeLoreHistory(lore, 'redo', chat.chatId);
         expect(lore.verifySearchIndex()).toBe(true);
         expect(lore.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(lore.readEntries([duplicate])).toEqual([]);

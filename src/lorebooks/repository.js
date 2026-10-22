@@ -8,6 +8,7 @@ import { userStateDatabasePath } from '../user-state/paths.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { isSelectedVariantForChat, recordLoreEffect } from '../multihog/variant-effects.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
+import { assertNoCompanionRun } from '../multihog/companion-run.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from './scope-state.js';
 
 import sanitize from 'sanitize-filename';
@@ -981,16 +982,39 @@ export class LorebookRepository {
         }));
     }
 
-    clearHistory(scopeId = 'global') {
-        const scope = String(scopeId || 'global');
-        const mutationId = `lore:history-clear:${crypto.randomUUID()}`;
-        const response = this.#recoveryTransaction(() => {
-            const result = this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scope);
-            if (Number(result.changes)) this.#recordLoreChange({ scopeId: scope, mutationId, action: 'history.clear', now: Date.now() });
-            return { cleared: Number(result.changes) };
-        }, mutationId);
-        this.database.exec('PRAGMA incremental_vacuum');
-        return response;
+    /** Opaque revision covers the history cursor, live scope and associated book revisions. */
+    inspectHistory(scopeId) {
+        const scope = String(scopeId || '').trim();
+        if (!scope) throw new LorebookError('An explicit lore scope is required.', 'SCOPE_REQUIRED', 400);
+        const history = this.listHistory(scope);
+        const scopeRevision = Number(this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scope)?.revision || 0);
+        const books = this.database.prepare(`SELECT b.id, b.name, b.revision FROM scope_books s
+            JOIN lorebooks b ON b.id = s.lorebook_id WHERE s.scope_id = ? ORDER BY b.id`).all(scope);
+        return { scopeId: scope, revision: checksum(json({ history, scopeRevision, books })), history, scopeRevision };
+    }
+
+    /** Public history intents never infer a scope, cursor or retry identity. */
+    commitHistory({ scopeId, action, expectedRevision, mutationId } = {}) {
+        const scope = typeof scopeId === 'string' ? scopeId.trim() : '';
+        if (!scope) throw new LorebookError('An explicit lore scope is required.', 'SCOPE_REQUIRED', 400);
+        if (!['undo', 'redo', 'clear'].includes(action)) throw new LorebookError('Unknown history action.', 'INVALID_HISTORY_ACTION', 400);
+        if (typeof expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(expectedRevision)
+            || typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200) {
+            throw new LorebookError('An inspected history revision and mutation ID are required.', 'REVISION_REQUIRED', 428);
+        }
+        const requestChecksum = checksum(json({ action, expectedRevision }));
+        const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
+            WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
+        if (receipt) {
+            if (receipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            this.#ensureRecoveryCommit(mutationId);
+            if (this.getStatus().dirtyBooks || this.getStatus().tombstones) this.reconcileProjections();
+            return { ...JSON.parse(receipt.response_json), idempotent: true, projection: this.getStatus() };
+        }
+        this.#assertWritable();
+        const result = this.#applyHistory(scope, action === 'redo', { action, expectedRevision, mutationId, requestChecksum });
+        if (action === 'clear' && !this.#transactionDatabase) this.database.exec('PRAGMA incremental_vacuum');
+        return result;
     }
 
     deleteScope(scopeId) {
@@ -1011,33 +1035,50 @@ export class LorebookRepository {
         }, mutationId);
     }
 
-    undoHistory(scopeId = 'global') {
-        return this.#applyHistory(String(scopeId || 'global'), false);
-    }
-
-    redoHistory(scopeId = 'global') {
-        return this.#applyHistory(String(scopeId || 'global'), true);
-    }
-
-    #applyHistory(scopeId, redo) {
+    #applyHistory(scopeId, redo, request) {
         this.#assertWritable();
-        const row = this.database.prepare(`SELECT * FROM lore_change_sets WHERE scope_id = ? AND applied = ?
-            ORDER BY id ${redo ? 'ASC' : 'DESC'} LIMIT 1`).get(scopeId, redo ? 0 : 1);
-        if (!row) return {
-            ok: true,
-            changed: false,
-            undoAvailable: this.listHistory(scopeId).some(item => item.applied),
-            scopeState: this.getScopeState(scopeId),
-        };
-        const changeSet = JSON.parse(zlib.gunzipSync(row.compressed_payload).toString('utf8'));
-        const target = redo ? changeSet.after : changeSet.before;
         const affected = new Set();
         const now = Date.now();
-        const eventDetails = { action: redo ? 'history.redo' : 'history.undo', bookIds: new Set(),
-            scopeIds: new Set([scopeId]), entryIds: new Set([
-                ...Object.keys(changeSet.before.entries || {}), ...Object.keys(changeSet.after.entries || {}),
-            ]) };
+        const eventDetails = { action: `history.${request.action}`, bookIds: new Set(),
+            scopeIds: new Set([scopeId]), entryIds: new Set() };
         const result = this.#projectedTransaction(() => {
+            if (this.inspectHistory(scopeId).revision !== request.expectedRevision) {
+                throw new LorebookRevisionConflictError(request.expectedRevision, this.inspectHistory(scopeId).revision);
+            }
+            if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_utility_runs'").get()) {
+                try { assertNoCompanionRun(this.database, scopeId); }
+                catch (error) { throw new LorebookError(error.message, error.code, error.status, error.details); }
+            }
+            if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_generation_runs'").get()
+                && (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
+                    AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(scopeId)
+                || this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
+                    AND status NOT IN ('succeeded', 'waived', 'cancelled') LIMIT 1`).get(scopeId))) {
+                throw new LorebookError('Finish or cancel this campaign\'s jobs before changing lore history.', 'GENERATION_IN_PROGRESS', 409);
+            }
+            const complete = value => {
+                const { scopeState: _scopeState, ...summary } = value;
+                const response = { ...summary, ...this.inspectHistory(scopeId), mutationId: request.mutationId,
+                    action: request.action, idempotent: false };
+                this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
+                    response_json, committed_at) VALUES (?, ?, ?, ?, ?)`).run(scopeId, request.mutationId,
+                    request.requestChecksum, json(response), now);
+                this.#pruneReceiptsWithinTransaction(scopeId, now);
+                return response;
+            };
+            if (request.action === 'clear') {
+                const removed = this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scopeId);
+                return complete({ ok: true, changed: Number(removed.changes) > 0, cleared: Number(removed.changes) });
+            }
+            const row = this.database.prepare(`SELECT * FROM lore_change_sets WHERE scope_id = ? AND applied = ?
+                ORDER BY id ${redo ? 'ASC' : 'DESC'} LIMIT 1`).get(scopeId, redo ? 0 : 1);
+            if (!row) return complete({ ok: true, changed: false,
+                undoAvailable: this.listHistory(scopeId).some(item => item.applied), scopeState: this.getScopeState(scopeId) });
+            const changeSet = JSON.parse(zlib.gunzipSync(row.compressed_payload).toString('utf8'));
+            const target = redo ? changeSet.after : changeSet.before;
+            const source = redo ? changeSet.before : changeSet.after;
+            eventDetails.entryIds = new Set([...Object.keys(changeSet.before.entries || {}), ...Object.keys(changeSet.after.entries || {})]);
+            this.#assertHistoryPicture(scopeId, source, target, eventDetails.entryIds);
             const bookNames = new Set([
                 ...Object.keys(changeSet.before.books || {}), ...Object.keys(changeSet.after.books || {}),
             ]);
@@ -1066,7 +1107,7 @@ export class LorebookRepository {
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`)
                         .run(snapshot.id, snapshot.publicId, snapshot.idPrefix, book.id, snapshot.uid, snapshot.category,
                             snapshot.label, normalize(snapshot.label), snapshot.content, snapshot.extraJson,
-                            Math.max(1, Number(snapshot.revision) + 1), snapshot.createdAt || now, now);
+                            Math.max(1, Number(snapshot.revision) + 1, Number(current?.revision || 0) + 1), snapshot.createdAt || now, now);
                     const insertKeyword = this.database.prepare(`INSERT INTO entry_keywords(
                         entry_id, kind, ordinal, value, normalized_value) VALUES (?, ?, ?, ?, ?)`);
                     for (const keyword of snapshot.keywords || []) {
@@ -1093,13 +1134,39 @@ export class LorebookRepository {
             this.#writeScopeStateWithinTransaction(scopeId, target.scopeState || {}, now);
             this.#touchBooks(affected, now);
             this.database.prepare('UPDATE lore_change_sets SET applied = ? WHERE id = ?').run(redo ? 1 : 0, row.id);
-            return {
+            return complete({
                 ok: true, changed: true, historyId: Number(row.id), direction: redo ? 'redo' : 'undo',
                 affectedIds: [...entryIds], undoAvailable: true,
                 scopeState: this.getScopeState(scopeId),
-            };
-        }, affected, '', eventDetails);
+            });
+        }, affected, request.mutationId, eventDetails);
         return result;
+    }
+
+    #assertHistoryPicture(scopeId, source, target, entryIds) {
+        const comparable = snapshot => {
+            if (!snapshot) return null;
+            const { revision: _revision, createdAt: _createdAt, ...value } = snapshot;
+            return value;
+        };
+        const conflict = () => { throw new LorebookError('Live lore no longer matches this history pass. Reload and review it.',
+            'HISTORY_PICTURE_CONFLICT', 409); };
+        for (const id of entryIds) {
+            const row = this.database.prepare('SELECT * FROM entries WHERE public_id = ? COLLATE NOCASE').get(id);
+            if (json(comparable(this.#snapshotEntry(row))) !== json(comparable(source.entries?.[id]))) conflict();
+        }
+        for (const [name, snapshot] of Object.entries(source.books || {})) {
+            if (json(comparable(this.#snapshotBookByName(name))) !== json(comparable(snapshot))) conflict();
+            if (!target.books?.[name] && snapshot) {
+                const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+                if (this.database.prepare('SELECT public_id FROM entries WHERE lorebook_id = ?').all(book.id)
+                    .some(row => !entryIds.has(row.public_id))) conflict();
+                if (this.database.prepare('SELECT 1 FROM scope_books WHERE lorebook_id = ? AND scope_id != ? LIMIT 1')
+                    .get(book.id, scopeId)) conflict();
+            }
+        }
+        if (json(this.getScopeState(scopeId).value) !== json(source.scopeState || {})
+            || json(this.#scopeBookNames(scopeId)) !== json(source.scopeBooks || [])) conflict();
     }
 
     moveEntry({ id, targetBook, copy = false, targetUid, scopeId = '' }) {

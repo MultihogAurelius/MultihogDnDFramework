@@ -17,9 +17,9 @@ function controls() {
 
 function wire(history, options = {}) {
     const ui = controls();
-    const captureRouterLoreState = vi.fn().mockResolvedValue({ history });
-    const rollbackRouterPass = vi.fn().mockResolvedValue(true);
-    const reapplyRouterPass = vi.fn().mockResolvedValue(true);
+    const inspectHistory = vi.fn().mockResolvedValue({ history });
+    const undoHistory = vi.fn().mockResolvedValue({ changed: true });
+    const redoHistory = vi.fn().mockResolvedValue({ changed: true });
     const refreshManifest = vi.fn().mockResolvedValue(undefined);
     globalThis.document = { addEventListener: vi.fn() };
     globalThis.toastr = { error: vi.fn() };
@@ -29,15 +29,15 @@ function wire(history, options = {}) {
             '#rt-agent-nav-fwd': ui.forward,
             '#rt-agent-nav-label': ui.label,
         }[selector] || null) },
-        captureRouterLoreState,
+        inspectHistory,
         getChat: () => [],
         readActivity: () => ({}),
-        reapplyRouterPass,
+        redoHistory,
         refreshManifest,
-        rollbackRouterPass,
+        undoHistory,
         ...options,
     });
-    return { ...ui, activity, captureRouterLoreState, rollbackRouterPass, reapplyRouterPass, refreshManifest };
+    return { ...ui, activity, inspectHistory, undoHistory, redoHistory, refreshManifest };
 }
 
 describe('database-owned Lorebook Agent history controls', () => {
@@ -52,10 +52,10 @@ describe('database-owned Lorebook Agent history controls', () => {
         globalThis.document = { addEventListener: vi.fn() };
         const activity = wireAgentActivity({
             agentPanel: { querySelector: () => null },
-            captureRouterLoreState: vi.fn().mockResolvedValue({ history: [] }),
+            inspectHistory: vi.fn().mockResolvedValue({ history: [] }),
             getChat: () => [],
             readActivity: () => ({}),
-            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
+            redoHistory: vi.fn(), refreshManifest: vi.fn(), undoHistory: vi.fn(),
         });
         expect(typeof activity.syncAgentNav).toBe('function');
         expect(globalThis.document.addEventListener).toHaveBeenCalledWith('rt_lore_agent_updated', expect.any(Function));
@@ -69,10 +69,10 @@ describe('database-owned Lorebook Agent history controls', () => {
         const settings = { routerRunEvery: 2, routerLastRunChatLength: 2, routerLastRunAt: Date.now(), mapUpdaterEnabled: false };
         wireAgentActivity({
             agentPanel: { querySelector: selector => (selector === '#rt-agent-last-run' ? lastRun : null) },
-            captureRouterLoreState: vi.fn().mockResolvedValue({ history: [] }),
+            inspectHistory: vi.fn().mockResolvedValue({ history: [] }),
             getChat: () => chat,
             readActivity: () => settings,
-            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
+            redoHistory: vi.fn(), refreshManifest: vi.fn(), undoHistory: vi.fn(),
         });
         expect(lastRun.textContent).toBe('Last run: just now · Next in: 2 msgs');
         chat.push({ is_user: true }, { is_user: false });
@@ -84,13 +84,13 @@ describe('database-owned Lorebook Agent history controls', () => {
         const undo = wire([{ applied: true }]);
         await vi.waitFor(() => expect(undo.back.disabled).toBe(false));
         await undo.handlers.back();
-        expect(undo.rollbackRouterPass).toHaveBeenCalledWith();
+        expect(undo.undoHistory).toHaveBeenCalledWith({ history: [{ applied: true }] });
         expect(undo.refreshManifest).toHaveBeenCalledWith('rollback');
 
         const redo = wire([{ applied: false }]);
         await vi.waitFor(() => expect(redo.forward.disabled).toBe(false));
         await redo.handlers.forward();
-        expect(redo.reapplyRouterPass).toHaveBeenCalledWith();
+        expect(redo.redoHistory).toHaveBeenCalledWith({ history: [{ applied: false }] });
         expect(redo.refreshManifest).toHaveBeenCalledWith('redo');
     });
 
@@ -99,17 +99,17 @@ describe('database-owned Lorebook Agent history controls', () => {
         const ui = controls();
         globalThis.document = { addEventListener: (name, fn) => { listeners[name] = fn; } };
         globalThis.toastr = { error: vi.fn() };
-        const captureRouterLoreState = vi.fn()
+        const inspectHistory = vi.fn()
             .mockResolvedValueOnce({ history: [] })
             .mockResolvedValueOnce({ history: [{ applied: true }] });
         wireAgentActivity({
             agentPanel: { querySelector: selector => ({
                 '#rt-agent-nav-back': ui.back, '#rt-agent-nav-fwd': ui.forward, '#rt-agent-nav-label': ui.label,
             }[selector] || null) },
-            captureRouterLoreState,
+            inspectHistory,
             getChat: () => [],
             readActivity: () => ({}),
-            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
+            redoHistory: vi.fn(), refreshManifest: vi.fn(), undoHistory: vi.fn(),
         });
         await vi.waitFor(() => expect(ui.back.disabled).toBe(true));
         listeners.rt_lore_history_changed();
@@ -123,17 +123,17 @@ describe('database-owned Lorebook Agent history controls', () => {
         globalThis.document = { addEventListener: (name, fn) => { listeners[name] = fn; } };
         globalThis.toastr = { error: vi.fn() };
         let resolveStartup;
-        const captureRouterLoreState = vi.fn()
+        const inspectHistory = vi.fn()
             .mockReturnValueOnce(new Promise(resolve => { resolveStartup = resolve; }))
             .mockResolvedValueOnce({ history: [{ applied: true }] });
         wireAgentActivity({
             agentPanel: { querySelector: selector => ({
                 '#rt-agent-nav-back': ui.back, '#rt-agent-nav-fwd': ui.forward, '#rt-agent-nav-label': ui.label,
             }[selector] || null) },
-            captureRouterLoreState,
+            inspectHistory,
             getChat: () => [],
             readActivity: () => ({}),
-            reapplyRouterPass: vi.fn(), refreshManifest: vi.fn(), rollbackRouterPass: vi.fn(),
+            redoHistory: vi.fn(), refreshManifest: vi.fn(), undoHistory: vi.fn(),
         });
         listeners.rt_lore_history_changed();
         await vi.waitFor(() => expect(ui.back.disabled).toBe(false));
@@ -144,7 +144,7 @@ describe('database-owned Lorebook Agent history controls', () => {
 
     it('disables both controls when the database has no history', async () => {
         const ui = wire([]);
-        await vi.waitFor(() => expect(ui.captureRouterLoreState).toHaveBeenCalled());
+        await vi.waitFor(() => expect(ui.inspectHistory).toHaveBeenCalled());
         expect(ui.back.disabled).toBe(true);
         expect(ui.forward.disabled).toBe(true);
     });
@@ -152,7 +152,7 @@ describe('database-owned Lorebook Agent history controls', () => {
     it('does not publish history from a previous view even without a second history request', async () => {
         const view = new AbortController(); let resolve;
         const ui = wire([], { getViewSignal: () => view.signal,
-            captureRouterLoreState: () => new Promise(done => { resolve = done; }) });
+            inspectHistory: () => new Promise(done => { resolve = done; }) });
         view.abort(); resolve({ history: [{ applied: true }] });
         await new Promise(done => setTimeout(done, 0));
         expect(ui.back.disabled).toBe(true);
@@ -160,16 +160,16 @@ describe('database-owned Lorebook Agent history controls', () => {
 
     it('serializes history clicks even if a lifecycle refresh re-enables history', async () => {
         let resolve; const mutate = vi.fn(() => new Promise(done => { resolve = done; }));
-        const ui = wire([{ applied: true }], { rollbackRouterPass: mutate });
+        const ui = wire([{ applied: true }], { undoHistory: mutate });
         await vi.waitFor(() => expect(ui.back.disabled).toBe(false));
         const first = ui.handlers.back(); ui.activity.syncAgentNav();
         await new Promise(done => setTimeout(done, 0));
         expect(ui.back.disabled).toBe(true); await ui.handlers.back();
-        expect(mutate).toHaveBeenCalledTimes(1); resolve(true); await first;
+        expect(mutate).toHaveBeenCalledTimes(1); resolve({ changed: true }); await first;
     });
 
     it('handles a failed redo and restores controls without an unhandled rejection', async () => {
-        const ui = wire([{ applied: false }], { reapplyRouterPass: vi.fn().mockRejectedValue(new Error('Conflict')) });
+        const ui = wire([{ applied: false }], { redoHistory: vi.fn().mockRejectedValue(new Error('Conflict')) });
         await vi.waitFor(() => expect(ui.forward.disabled).toBe(false));
         await ui.handlers.forward();
         await vi.waitFor(() => expect(ui.forward.disabled).toBe(false));
@@ -179,21 +179,21 @@ describe('database-owned Lorebook Agent history controls', () => {
     it('does not refresh or toast into a different chat after a history mutation', async () => {
         const view = new AbortController(); let resolve;
         const ui = wire([{ applied: true }], { getViewSignal: () => view.signal,
-            rollbackRouterPass: () => new Promise(done => { resolve = done; }) });
+            undoHistory: () => new Promise(done => { resolve = done; }) });
         await vi.waitFor(() => expect(ui.back.disabled).toBe(false));
-        const pending = ui.handlers.back(); view.abort(); resolve(false); await pending;
+        const pending = ui.handlers.back(); view.abort(); resolve({ changed: false }); await pending;
         expect(ui.refreshManifest).not.toHaveBeenCalled(); expect(toastr.error).not.toHaveBeenCalled();
     });
 
     it('unlocks the new view history after an old view mutation finishes', async () => {
         let view = new AbortController(), resolve;
         const ui = wire([{ applied: true }], { getViewSignal: () => view.signal,
-            rollbackRouterPass: () => new Promise(done => { resolve = done; }) });
+            undoHistory: () => new Promise(done => { resolve = done; }) });
         await vi.waitFor(() => expect(ui.back.disabled).toBe(false));
         const pending = ui.handlers.back(); view.abort(); view = new AbortController();
         ui.activity.syncAgentNav(); await new Promise(done => setTimeout(done, 0));
         expect(ui.back.disabled).toBe(true);
-        resolve(true); await pending;
+        resolve({ changed: true }); await pending;
         expect(ui.back.disabled).toBe(false); expect(ui.refreshManifest).not.toHaveBeenCalled();
     });
 
@@ -204,7 +204,7 @@ describe('database-owned Lorebook Agent history controls', () => {
         globalThis.document = { addEventListener: vi.fn() }; globalThis.toastr = { error: vi.fn() };
         const refreshManifest = vi.fn();
         wireAgentActivity({ agentPanel: { querySelector: selector => selector === '#rt-agent-keys-refresh' ? refresh : null },
-            captureRouterLoreState: async () => ({ history: [] }), readActivity: () => null, getChat: () => [],
+            inspectHistory: async () => ({ history: [] }), readActivity: () => null, getChat: () => [],
             renderRouter: vi.fn().mockRejectedValue(new Error('Read failed')), refreshManifest });
         await click({ stopPropagation() {} });
         expect(refresh.disabled).toBe(false); expect(spin.remove).toHaveBeenCalledWith('fa-spin');

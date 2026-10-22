@@ -1,3 +1,4 @@
+import { changeLoreHistory } from './lore-history-intent.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -304,7 +305,7 @@ describe('server-owned utility generation', () => {
         expect(after.unknown).toBe('preserve');
         expect(after.key).toEqual(before.key); expect(after.keysecondary).toEqual(before.keysecondary);
         expect(() => chats.commitNpcEditorEntry({ ...commit, mutationId: 'stale-npc-edit' }, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
-        lore.undoHistory(chat.chatId);
+        changeLoreHistory(lore, 'undo', chat.chatId);
         expect(lore.readEntries([read.entryId])[0].entry.content).toBe(before.content);
     });
 

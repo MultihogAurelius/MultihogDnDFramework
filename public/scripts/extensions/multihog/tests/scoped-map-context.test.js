@@ -55,7 +55,10 @@ describe('immutable-scope map context', () => {
         const source = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
         expect(source).not.toContain('syncDungeonMapsToLocationLorebook');
         expect(source).not.toContain('entryUidFromCompositeId');
-        const deletion = source.slice(source.indexOf('export async function deleteDungeonMapFromLocationEntry'), source.indexOf('export async function captureRouterLoreState'));
+        const start = source.indexOf('export async function deleteDungeonMapFromLocationEntry');
+        const end = source.indexOf('export async function loadActiveDungeonMapContext', start);
+        expect(start).toBeGreaterThanOrEqual(0); expect(end).toBeGreaterThan(start);
+        const deletion = source.slice(start, end);
         expect(deletion).toContain('isCompactLorebookId(raw)');
         expect(deletion).toContain('loadScopedLorebookSnapshots()');
         expect(deletion).toContain("commitEvolutionSandboxCommand({ type: 'detach-map' }");

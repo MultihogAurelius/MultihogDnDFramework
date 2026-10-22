@@ -1,3 +1,4 @@
+import { changeLoreHistory } from './lore-history-intent.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -169,11 +170,11 @@ describe('committed first-party lifecycle events', () => {
         });
         const pass = lore.commitEntries({ scopeId: created.chatId, chatId: created.chatId, mutationId: 'undo-pass',
             expectedScopeRevision: 0, operations: [{ op: 'create', book: 'Events', category: 'EVENT', label: 'Arrival', content: 'Arrived.' }] });
-        lore.undoHistory(created.chatId);
+        changeLoreHistory(lore, 'undo', created.chatId);
         expect(multihog.listEvents({ chatId: created.chatId }).at(-1)).toMatchObject({
             type: 'lore:changed', payload: { action: 'history.undo', affectedIds: [pass.created[0].id] },
         });
-        lore.redoHistory(created.chatId);
+        changeLoreHistory(lore, 'redo', created.chatId);
         expect(multihog.listEvents({ chatId: created.chatId }).at(-1)).toMatchObject({
             type: 'lore:changed', payload: { action: 'history.redo', affectedIds: [pass.created[0].id] },
         });

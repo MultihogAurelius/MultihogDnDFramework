@@ -27,7 +27,7 @@ export function createLoreHistoryController({ identity = getChatIdentity, viewSi
     }
     async function inspect() {
         const chat = identity(), signal = viewSignal();
-        if (chat.state !== 'loaded' || !chat.chatId) throw changed();
+        if (chat.state !== 'loaded' || !chat.chatId) throw Object.assign(new Error('No chat is loaded for lore history.'), { code: 'CHAT_NOT_LOADED' });
         const context = { chatId: chat.chatId, signal, pending: null, completed: null };
         await flush(); assertView(context);
         const campaign = read('campaign-config', { chatId: chat.chatId, fields: ['lorebookScopeId'] });

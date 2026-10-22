@@ -53,7 +53,7 @@ export function wireAgentActivity({
             renderAgentNav();
         }).catch(error => {
             if (signal.aborted || request !== historyRequest) return;
-            console.warn('[RPG Tracker] Could not refresh lorebook history:', error);
+            if (error.code !== 'CHAT_NOT_LOADED') console.warn('[RPG Tracker] Could not refresh lorebook history:', error);
             history = [];
             renderAgentNav();
         });
@@ -72,7 +72,7 @@ export function wireAgentActivity({
             await refreshManifest(source);
         } catch (error) {
             console.error(`[Multihog] Lorebook ${source} failed:`, error);
-            if (!signal.aborted) toastr.error(`Lorebook ${source} failed.`, 'Lorebook Agent');
+            if (!signal.aborted) toastr.error(error.message || `Lorebook ${source} failed.`, 'Lorebook Agent');
         } finally {
             historyBusy = false;
             renderAgentNav();

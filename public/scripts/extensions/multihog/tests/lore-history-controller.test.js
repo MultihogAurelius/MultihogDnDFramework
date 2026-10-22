@@ -36,6 +36,12 @@ describe('owned lore history review and retry envelopes', () => {
         await expect(f.controller.mutate('undo', review)).rejects.toMatchObject({ code: 'CHAT_CHANGED' });
         expect(f.undo).not.toHaveBeenCalled();
     });
+    it('does not query history during global-only startup', async () => {
+        const list = vi.fn(), flush = vi.fn();
+        const controller = createLoreHistoryController({ list, flush, identity: () => ({ state: 'idle' }) });
+        await expect(controller.inspect()).rejects.toMatchObject({ code: 'CHAT_NOT_LOADED' });
+        expect(list).not.toHaveBeenCalled(); expect(flush).not.toHaveBeenCalled();
+    });
     it.each(['redo', 'clear'])('uses the same owned revision contract for %s', async action => {
         const f = fixture(); const review = await f.controller.inspect();
         await f.controller.mutate(action, review);

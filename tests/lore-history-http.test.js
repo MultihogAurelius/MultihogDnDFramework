@@ -86,6 +86,23 @@ describe('revisioned lore history HTTP intents', () => {
         expect(await post('undo', intent(revision))).toMatchObject({ status: 409, body: { code: 'HISTORY_PICTURE_CONFLICT' } });
         expect(repository.readEntries([id])[0].entry.content).toBe('Hand edited');
     });
+    test('undo preserves independent later scope leaves and redo restores references cleaned by undo', async () => {
+        repository.saveScopeState({ scopeId: 'scope-a', expectedRevision: 0, mutationId: 'scope-baseline',
+            state: { activeRouterKeys: [id], keywordActivatedKeys: [] } });
+        const created = repository.commitEntries({ scopeId: 'scope-a', mutationId: 'new-person', operations: [
+            { op: 'create', book: 'People', category: 'NPC', label: 'Cooper', content: 'A dockmaster.' },
+        ], scopeState: { activeRouterKeys: [id, '$created:0'], keywordActivatedKeys: [] } }).created[0].id;
+        repository.saveScopeState({ scopeId: 'scope-a', expectedRevision: repository.getScopeState('scope-a').revision,
+            mutationId: 'later-keyword-scan', state: { activeRouterKeys: [id, created], keywordActivatedKeys: [id, created], activeWorldKeys: [id] } });
+        const undone = await post('undo', intent(repository.inspectHistory('scope-a').revision, 'leaf-undo'));
+        expect(undone.status).toBe(200);
+        expect(repository.getScopeState('scope-a').value).toEqual({ activeRouterKeys: [id], keywordActivatedKeys: [id], activeWorldKeys: [id] });
+        expect(repository.readEntries([created])).toEqual([]);
+        const redone = await post('redo', intent(undone.body.revision, 'leaf-redo'));
+        expect(redone.status).toBe(200);
+        expect(repository.getScopeState('scope-a').value).toEqual({ activeRouterKeys: [id, created], keywordActivatedKeys: [id, created], activeWorldKeys: [id] });
+        expect(repository.readEntries([created])).toHaveLength(1);
+    });
     test('clear is revisioned, idempotent and does not change lore bodies or scope', async () => {
         const before = repository.getScopeState('scope-a'); const { revision } = repository.inspectHistory('scope-a');
         const body = intent(revision, 'clear');

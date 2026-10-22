@@ -1077,8 +1077,15 @@ export class LorebookRepository {
             const changeSet = JSON.parse(zlib.gunzipSync(row.compressed_payload).toString('utf8'));
             const target = redo ? changeSet.after : changeSet.before;
             const source = redo ? changeSet.before : changeSet.after;
+            const leaf = (value, key) => Object.hasOwn(value || {}, key) ? { exists: true, value: value[key] } : { exists: false };
+            const scopeChanges = changeSet.scopeChanges || Object.fromEntries([...new Set([
+                ...Object.keys(changeSet.before.scopeState || {}), ...Object.keys(changeSet.after.scopeState || {}),
+            ])].flatMap(key => {
+                const before = leaf(changeSet.before.scopeState, key), after = leaf(changeSet.after.scopeState, key);
+                return json(before) === json(after) ? [] : [[key, { before, after }]];
+            }));
             eventDetails.entryIds = new Set([...Object.keys(changeSet.before.entries || {}), ...Object.keys(changeSet.after.entries || {})]);
-            this.#assertHistoryPicture(scopeId, source, target, eventDetails.entryIds);
+            this.#assertHistoryPicture(scopeId, source, target, eventDetails.entryIds, scopeChanges, redo);
             const bookNames = new Set([
                 ...Object.keys(changeSet.before.books || {}), ...Object.keys(changeSet.after.books || {}),
             ]);
@@ -1131,7 +1138,31 @@ export class LorebookRepository {
                 const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
                 if (book) this.#attachScopeWithinTransaction(scopeId, Number(book.id), now);
             }
-            this.#writeScopeStateWithinTransaction(scopeId, target.scopeState || {}, now);
+            const liveScope = this.getScopeState(scopeId).value;
+            const restoredScope = structuredClone(liveScope);
+            for (const [key, change] of Object.entries(scopeChanges)) {
+                const targetLeaf = redo ? change.after : change.before;
+                if (targetLeaf.exists) restoredScope[key] = structuredClone(targetLeaf.value);
+                else delete restoredScope[key];
+            }
+            const deletedIds = new Set([...entryIds].filter(id => !target.entries?.[id]));
+            for (const key of ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys']) {
+                if (!Array.isArray(restoredScope[key])) continue;
+                const cleaned = restoredScope[key].filter(id => !deletedIds.has(id));
+                if (cleaned.length === restoredScope[key].length) continue;
+                restoredScope[key] = cleaned;
+                scopeChanges[key] ||= { before: leaf(liveScope, key), after: leaf(liveScope, key) };
+                scopeChanges[key][redo ? 'after' : 'before'] = leaf(restoredScope, key);
+            }
+            changeSet.scopeChanges = scopeChanges;
+            const serialized = json(changeSet), compressed = zlib.gzipSync(serialized);
+            const historyBytes = Number(this.database.prepare('SELECT coalesce(sum(length(compressed_payload)), 0) n FROM lore_change_sets').get().n);
+            if (historyBytes - row.compressed_payload.length + compressed.length > HISTORY_RETENTION_BYTES) {
+                throw new LorebookError('History reference cleanup exceeds the undo budget. Clear older history before retrying.', 'HISTORY_LIMIT', 409);
+            }
+            this.database.prepare('UPDATE lore_change_sets SET compressed_payload = ?, raw_bytes = ? WHERE id = ?')
+                .run(compressed, Buffer.byteLength(serialized), row.id);
+            this.#writeScopeStateWithinTransaction(scopeId, restoredScope, now);
             this.#touchBooks(affected, now);
             this.database.prepare('UPDATE lore_change_sets SET applied = ? WHERE id = ?').run(redo ? 1 : 0, row.id);
             return complete({
@@ -1143,7 +1174,7 @@ export class LorebookRepository {
         return result;
     }
 
-    #assertHistoryPicture(scopeId, source, target, entryIds) {
+    #assertHistoryPicture(scopeId, source, target, entryIds, scopeChanges, redo) {
         const comparable = snapshot => {
             if (!snapshot) return null;
             const { revision: _revision, createdAt: _createdAt, ...value } = snapshot;
@@ -1165,8 +1196,12 @@ export class LorebookRepository {
                     .get(book.id, scopeId)) conflict();
             }
         }
-        if (json(this.getScopeState(scopeId).value) !== json(source.scopeState || {})
-            || json(this.#scopeBookNames(scopeId)) !== json(source.scopeBooks || [])) conflict();
+        const liveScope = this.getScopeState(scopeId).value;
+        for (const [key, change] of Object.entries(scopeChanges)) {
+            const actual = Object.hasOwn(liveScope, key) ? { exists: true, value: liveScope[key] } : { exists: false };
+            if (json(actual) !== json(redo ? change.before : change.after)) conflict();
+        }
+        if (json(this.#scopeBookNames(scopeId)) !== json(source.scopeBooks || [])) conflict();
     }
 
     moveEntry({ id, targetBook, copy = false, targetUid, scopeId = '' }) {

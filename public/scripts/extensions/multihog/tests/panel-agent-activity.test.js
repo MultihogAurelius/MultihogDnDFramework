@@ -173,7 +173,7 @@ describe('database-owned Lorebook Agent history controls', () => {
         await vi.waitFor(() => expect(ui.forward.disabled).toBe(false));
         await ui.handlers.forward();
         await vi.waitFor(() => expect(ui.forward.disabled).toBe(false));
-        expect(toastr.error).toHaveBeenCalledWith('Lorebook redo failed.', 'Lorebook Agent');
+        expect(toastr.error).toHaveBeenCalledWith('Conflict', 'Lorebook Agent');
     });
 
     it('does not refresh or toast into a different chat after a history mutation', async () => {

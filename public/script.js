@@ -188,6 +188,7 @@ import {
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 import { appStateClient } from './scripts/app-state-client.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
+import { createNativeSettingsSaveScheduler, registerNativeSettingsFlusher } from './scripts/native-settings-source.js';
 import {
     beginChatLoad,
     createSqliteChat,
@@ -505,7 +506,16 @@ export const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
 /** @type {debounce_timeout} The debounce timeout used for printing. debounce_timeout.quick: 100 ms */
 export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
 
-export const saveSettingsDebounced = debounce(() => void saveSettings(), DEFAULT_SAVE_EDIT_TIMEOUT);
+const nativeSettingsScheduler = createNativeSettingsSaveScheduler({
+    save: () => saveSettings(), getQueue: () => nativeSettingsSaveQueue,
+    isReady: () => settingsReady && appStateClient.writable && !!nativeSettingsSaveQueue && !TempResponseLength.isCustomized(),
+    delay: DEFAULT_SAVE_EDIT_TIMEOUT,
+    onError: error => console.error('Native settings save could not complete:', error),
+});
+export const saveSettingsDebounced = nativeSettingsScheduler.schedule;
+export const flushNativeSettings = nativeSettingsScheduler.flush;
+registerNativeSettingsFlusher(flushNativeSettings);
+appStateClient.onStartupReady(() => flushNativeSettings());
 export const saveCharacterDebounced = debounce(() => $('#create_button').trigger('click'), DEFAULT_SAVE_EDIT_TIMEOUT);
 
 /**
@@ -1941,6 +1951,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
     const signal = getChatViewSignal();
     let profileId, agentProfileIds;
     try {
+        await flushNativeSettings();
         await flushFirstPartyMultihogState();
         if (signal.aborted) return { detached: true };
         const multihogSettings = await getFirstPartyMultihogSettings();

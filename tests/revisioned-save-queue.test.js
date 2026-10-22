@@ -1,6 +1,28 @@
 import { RevisionedSaveQueue } from '../public/scripts/revisioned-save-queue.js';
 
 describe('RevisionedSaveQueue', () => {
+    test('flush waits for a new immediate write queued as the previous drain settles', async () => {
+        let releaseFirst, releaseSecond, startedSecond;
+        const secondStarted = new Promise(resolve => { startedSecond = resolve; });
+        const queue = new RevisionedSaveQueue({ initialRevision: 1, commit: async request => {
+            if (request.snapshot.value === 'first') await new Promise(resolve => { releaseFirst = resolve; });
+            else { startedSecond(); await new Promise(resolve => { releaseSecond = resolve; }); }
+            return { revision: request.expectedRevision + 1 };
+        } });
+        const first = queue.enqueue({ value: 'first' });
+        const second = first.then(() => queue.enqueue({ value: 'second' }));
+        let flushed = false; const pending = queue.flush().then(() => { flushed = true; });
+        releaseFirst(); await secondStarted; await new Promise(setImmediate);
+        try { expect(flushed).toBe(false); } finally { releaseSecond(); }
+        await Promise.all([second, pending]); expect(queue.revision).toBe(3); expect(queue.pending).toBe(false);
+    });
+    test('flush cannot report success after a failed immediate write has settled', async () => {
+        let calls = 0;
+        const queue = new RevisionedSaveQueue({ initialRevision: 1, commit: async () => { calls++; throw new Error('Failed'); } });
+        await expect(queue.enqueue({ value: 'Unacknowledged' })).rejects.toThrow('Failed');
+        await expect(queue.flush()).rejects.toMatchObject({ code: 'DOCUMENT_UNACKNOWLEDGED' });
+        expect(calls).toBe(1); expect(queue.revision).toBe(1);
+    });
     test('never overlaps writes and commits the newest snapshot after an in-flight change', async () => {
         let releaseFirst;
         let active = 0;

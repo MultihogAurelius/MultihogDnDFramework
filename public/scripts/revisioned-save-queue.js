@@ -34,7 +34,9 @@ export class RevisionedSaveQueue {
     }
 
     async flush() {
-        if (this.#drainPromise) await this.#drainPromise;
+        while (this.#drainPromise) await this.#drainPromise;
+        if (this.pending) throw Object.assign(new Error('The document still has unacknowledged changes. Reload before continuing.'),
+            { code: 'DOCUMENT_UNACKNOWLEDGED' });
     }
 
     async #drain() {

@@ -54,9 +54,48 @@ Local screenshot artifact: `data/stage1d-provider-verified.png` (not committed).
   provider-specific option.
 - Live restart during generation, manual failure/waiver paths, historical/pruned
   variants and comprehensive cross-feature corruption/growth acceptance.
-- Native prompt-source pending-save barriers. Core submission currently drains
-  Multihog writes, but the native settings debounce/save queue is not yet drained
-  by that boundary. This remains an implementation gate, not just a testing gap.
+- Native prompt-source pending-save barriers were still missing at this earlier
+  checkpoint. The implementation and live check below supersede that limitation.
 
 The broader flat-state/read-facade and runtime-controller retirement also remains
 open. Existing automated tests do not replace these remaining live requirements.
+
+## 2026-10-22: native prompt-source save barrier
+
+Core now registers its native settings scheduler as a required source barrier.
+Profile resolution and new Narrator, manual-agent and utility requests await
+scheduled edits and the revisioned native write queue. No pending native edit
+means no extra settings snapshot/save. Existing server-owned runs/retries retain
+their frozen inputs rather than adopting later browser edits.
+
+The scheduler coalesces changes during an acknowledgement wait, serializes
+concurrent flushes and retains save failures as a generation blocker. The queue
+also waits for a new immediate drain started as a prior drain settles, and cannot
+report a failed unacknowledged write as clean. Request envelopes are detached
+before waiting; navigation during the barrier cannot redirect dispatch.
+
+### Live observation
+
+The current persona description was edited through Persona Management to include
+`NATIVE-BARRIER-20261022`, then Send was clicked immediately without waiting for
+the native debounce. The short Narrator turn queued successfully.
+
+- Run: `04b354d4-793e-4a00-afc4-6dac5b867d28`.
+- Native revision before the edit: **659**.
+- Native revision at queueing and initial post-turn inspection: **660**.
+- Frozen prompt `nativeSettingsRevision`: **660**, containing the marker.
+- Finalized; all 13 jobs succeeded on their first attempt, no required pending
+  work remained, and client warnings/errors for the test interval were empty.
+- A subsequent reload retained the committed reply and started cleanly with the
+  final queue-drain implementation. Native revision after reload was 663; this
+  is separate from the observed single save for the edit-and-send sequence.
+- SQLite quick_check returned ok and foreign-key violations were zero.
+
+The persona description edit remains in place under the disposable-data testing
+authorization. Local screenshot: `data/stage1d-native-source-verified.png`.
+The earlier provider/fault/growth limitations still apply; this is not completion
+of Stage 1D.
+
+Final automated verification: core Jest **98 suites / 1,738 tests passed**;
+Multihog Vitest **198 files / 1,396 tests passed**. Changed runtime modules pass
+Node syntax checks, and the patch passes whitespace validation.

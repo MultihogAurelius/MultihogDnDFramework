@@ -1,4 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { registerNativeSettingsFlusher } from '../../../native-settings-source.js';
+let releaseNative;
+beforeEach(() => { releaseNative = registerNativeSettingsFlusher(async () => 1); });
+afterEach(() => releaseNative());
 
 import { applyRunSnapshotToMessages, startServerGeneration } from '../../../generation-client.js';
 import { clearChatIdentity, setLoadedChatIdentity } from '../../../chat-state-client.js';

@@ -1,4 +1,5 @@
-import { getChatIdentity } from '../chat-state-client.js';
+import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
+import { flushNativeSettingsSource } from '../native-settings-source.js';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -56,6 +57,7 @@ export async function startUtilityGeneration({
     mutationId = crypto.randomUUID(),
     headers = {},
     fetchImpl = globalThis.fetch,
+    signal,
 } = {}) {
     if (scope === 'campaign' && (!chatId || !expectedChatRevision)) {
         const identity = getChatIdentity();
@@ -67,13 +69,22 @@ export async function startUtilityGeneration({
         chatId ||= identity.chatId;
         expectedChatRevision ||= identity.revision;
     }
+    const body = structuredClone({
+        callerId, purpose, scope, chatId: scope === 'campaign' ? chatId : null,
+        expectedChatRevision: scope === 'campaign' ? expectedChatRevision : null,
+        profileId, expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision,
+        expectedTrackerRevision, expectedVisualRevision, expectedCompanionRevision, mutationId,
+    });
+    const view = getChatIdentity(), viewSignal = getChatViewSignal();
+    await flushNativeSettingsSource();
+    signal?.throwIfAborted();
+    if (scope === 'campaign' && view.state === 'loaded' && view.chatId === chatId
+        && (viewSignal.aborted || getChatIdentity().chatId !== chatId || getChatIdentity().revision !== expectedChatRevision)) {
+        throw Object.assign(new Error('The campaign changed while saving native prompt sources.'), { code: 'CHAT_CHANGED' });
+    }
     return requestJson('/api/multihog/utility/start', {
         method: 'POST', headers, fetchImpl,
-        body: {
-            callerId, purpose, scope, chatId: scope === 'campaign' ? chatId : null,
-            expectedChatRevision: scope === 'campaign' ? expectedChatRevision : null,
-            profileId, expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, expectedVisualRevision, expectedCompanionRevision, mutationId,
-        },
+        body,
     });
 }
 

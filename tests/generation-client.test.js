@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { registerNativeSettingsFlusher } from '../public/scripts/native-settings-source.js';
 
 import {
     applyRunSnapshotToMessages,
@@ -65,7 +66,10 @@ function jsonResponse(status, body) {
 }
 
 describe('browser generation subscriber', () => {
+    let releaseNative;
+    beforeEach(() => { releaseNative = registerNativeSettingsFlusher(async () => 1); });
     afterEach(() => {
+        releaseNative();
         clearChatIdentity();
         fakeEventSource.last = null;
     });
@@ -119,10 +123,12 @@ describe('browser generation subscriber', () => {
         const identity = { chatId: 'chat-1', revision: 2, loadToken: 'token-2' };
         setLoadedChatIdentity(identity);
         const originalSignal = getChatViewSignal();
-        let acknowledge;
+        let acknowledge, started;
+        const dispatched = new Promise(resolve => { started = resolve; });
         const pending = startServerGeneration({ text: 'Wait', signal: originalSignal,
-            fetchImpl: () => new Promise(resolve => { acknowledge = resolve; }),
+            fetchImpl: () => new Promise(resolve => { acknowledge = resolve; started(); }),
             eventSourceFactory: () => { throw new Error('A detached viewer must not subscribe.'); } });
+        await dispatched;
         beginChatLoad('B', 'chat-2');
         setLoadedChatIdentity({ chatId: 'chat-2', revision: 1, loadToken: 'token-B' });
         beginChatLoad('A', 'chat-1');

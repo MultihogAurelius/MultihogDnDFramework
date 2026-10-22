@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { registerNativeSettingsFlusher } from '../public/scripts/native-settings-source.js';
 
 import { clearChatIdentity, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
 import { runUtilityGeneration, startUtilityGeneration } from '../public/scripts/multihog/utility-generation-client.js';
@@ -8,7 +9,9 @@ function response(status, body) {
 }
 
 describe('utility generation browser client', () => {
-    afterEach(() => clearChatIdentity());
+    let releaseNative;
+    beforeEach(() => { releaseNative = registerNativeSettingsFlusher(async () => 1); });
+    afterEach(() => { releaseNative(); clearChatIdentity(); });
 
     test('forwards Companion component revision without sending a client prompt', async () => {
         let body;

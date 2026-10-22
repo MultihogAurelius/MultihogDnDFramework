@@ -2,6 +2,7 @@ import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './cha
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
 import { isCombatMemoActive } from './multihog/combat-state.js';
 import { readCompletionModel } from './multihog/completion-model.js';
+import { flushNativeSettingsSource } from './native-settings-source.js';
 
 const TERMINAL_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
 const EVENT_TYPES = Object.freeze([
@@ -215,6 +216,7 @@ export async function resolvePreferredProfileId({
     connection,
     mutationId,
 } = {}) {
+    await flushNativeSettingsSource();
     const draft = connection ? buildGenerationProfileDraft(connection) : null;
     const response = await fetchImpl('/api/multihog/profiles', { headers });
     const result = await readJson(response);
@@ -370,6 +372,7 @@ export async function resolveUtilityGenerationProfile({
     settings = {}, context = globalThis.SillyTavern?.getContext?.(), headers,
     fetchImpl = globalThis.fetch, profileKey = 'utility',
 } = {}) {
+    await flushNativeSettingsSource();
     const requestHeaders = headers || context?.getRequestHeaders?.() || {};
     const source = String(settings.connectionSource || 'default');
     const selectedId = String(settings.connectionProfileId || '');
@@ -472,6 +475,7 @@ export function applyCompletionPreset(baseConfig = {}, preset = {}) {
 export async function resolveNarratorGenerationProfile({
     settings = {}, connection, presetsByName = {}, headers = {}, fetchImpl = globalThis.fetch,
 } = {}) {
+    await flushNativeSettingsSource();
     const combatRequested = settings.enabled === true && settings.paused !== true
         && settings.combatProfileAutoSwitch === true && isCombatMemoActive(settings.currentMemo);
     if (!combatRequested) return resolvePreferredProfileId({ headers, fetchImpl, connection });
@@ -496,6 +500,7 @@ export async function resolveNarratorGenerationProfile({
 export async function syncAgentGenerationProfiles({
     settings = {}, connection, presetsByName = {}, headers = {}, fetchImpl = globalThis.fetch,
 } = {}) {
+    await flushNativeSettingsSource();
     const requested = Object.entries(AGENT_CONNECTION_BINDINGS).map(([kind, [sourceKey, profileKey, presetKey]]) => {
         const presetName = String(settings[presetKey] || '');
         return { kind, source: String(settings[sourceKey] || 'default'), profileId: String(settings[profileKey] || ''),
@@ -683,11 +688,13 @@ export async function startServerGeneration({
         loadToken: identity.loadToken,
         mutationId,
         profileId,
-        ...(Object.keys(asObject(agentProfileIds)).length ? { agentProfileIds } : {}),
+        ...(Object.keys(asObject(agentProfileIds)).length ? { agentProfileIds: structuredClone(agentProfileIds) } : {}),
         ...(mode === 'swipe' ? { mode, targetMessageId } : {
             userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
         }),
     };
+    await flushNativeSettingsSource();
+    assertBarrierTarget(body, signal);
     let queued;
     try {
         queued = await postJson('/api/generation/start', body, { headers, fetchImpl });
@@ -750,7 +757,8 @@ async function startServerManualTask(queueUrl, { profileId, expectedProfileRevis
     if (!canStartServerGeneration(identity)) throw Object.assign(new Error('A loaded chat is required to run the agent.'),
         { code: 'LOAD_TOKEN_REQUIRED' });
     const body = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
-        mutationId, profileId, expectedProfileRevision, options };
+        mutationId, profileId, expectedProfileRevision, options: structuredClone(options) };
+    await flushNativeSettingsSource();
     assertBarrierTarget(body, signal);
     let queued;
     try { queued = await postJson(queueUrl, body, { headers, fetchImpl }); }

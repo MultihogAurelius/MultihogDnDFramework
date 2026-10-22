@@ -333,8 +333,10 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         await saveDirectPromptDraft('routerDirectPrompt', 'hello');
         await saveDirectPromptDraft('routerDirectPrompt', 'hello world');
+        expect(getRuntimeSettings().routerDirectPrompt).toBe('');
         expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
         await flushStateSaves();
+        expect(getRuntimeSettings().routerDirectPrompt).toBe('hello world');
         const commits = requests.filter(request => request.url.endsWith('/commit'));
         expect(commits).toHaveLength(1);
         expect(commits[0]).toMatchObject({
@@ -344,6 +346,17 @@ describe('tracker-only memo persistence', () => {
                 operations: [{ type: 'set', path: 'routerDirectPrompt', value: 'hello world' }],
             },
         });
+    });
+
+    it('rejects detached and wrong-campaign direct draft controls before queueing', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-uuid' });
+        const controller = new AbortController(); controller.abort();
+        expect(() => saveDirectPromptDraft('routerDirectPrompt', 'Detached', 0,
+            { chatId: 'chat-uuid', viewSignal: controller.signal })).toThrow('campaign changed');
+        expect(() => saveDirectPromptDraft('routerDirectPrompt', 'Foreign', 0,
+            { chatId: 'another-chat' })).toThrow('campaign changed');
+        await flushStateSaves();
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
     });
 
     it('cancels an unsaved direct-prompt draft when the prompt is cleared', async () => {

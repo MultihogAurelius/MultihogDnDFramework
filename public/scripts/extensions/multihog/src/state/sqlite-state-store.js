@@ -400,6 +400,10 @@ function ensureDraftDrain() {
                         : { present: true, value: field.value },
                 ]));
                 await enqueueCampaignFieldOperations(chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, snapshot);
+                if (chatId === activeCampaignId) {
+                    const acknowledged = campaignValues[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG] || {};
+                    for (const [key] of batch) runtimeSettings[key] = clone(acknowledged[key] ?? defaults[key]);
+                }
             } catch (error) {
                 for (const [key, field] of batch) {
                     if (!pendingDraftFields.has(key)) pendingDraftFields.set(key, field);
@@ -502,14 +506,16 @@ export function saveMemoDocument(value, delay = 600) {
 }
 
 /** Debounce only a campaign-owned direct-prompt draft, never a whole settings snapshot. */
-export function saveDirectPromptDraft(key, value, delay = 600) {
+export function saveDirectPromptDraft(key, value, delay = 600, { chatId = activeCampaignId, viewSignal } = {}) {
     if (!['stateTrackerDirectPrompt', 'routerDirectPrompt', 'mapUpdaterDirectPrompt',
         'mapEvolutionDirectPrompt', 'mapArchitectDirectPrompt'].includes(key)) {
         throw new TypeError(`No direct-prompt draft field named ${key}.`);
     }
-    if (!activeCampaignId) return Promise.resolve();
+    if (viewSignal?.aborted || !chatId || chatId !== activeCampaignId) {
+        throw Object.assign(new Error('The direct-prompt campaign changed. Reopen its terminal before editing.'), { code: 'CAMPAIGN_NOT_LOADED' });
+    }
     dirty = true;
-    pendingDraftFields.set(key, { chatId: activeCampaignId, value: String(value ?? '') });
+    pendingDraftFields.set(key, { chatId, value: String(value ?? '') });
     if (draftTimer) clearTimeout(draftTimer);
     if (delay > 0) {
         draftTimer = setTimeout(() => {

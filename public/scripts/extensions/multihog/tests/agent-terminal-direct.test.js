@@ -49,7 +49,8 @@ describe('agent terminal direct prompts', () => {
         expect(defaults).toContain('mapEvolutionDirectLookback: 10');
         expect(defaults).toContain("mapArchitectDirectPrompt: ''");
         expect(defaults).toContain('mapArchitectDirectLookback: 10');
-        expect(direct).toContain('saveDirectPromptDraft(key, value, delay)');
+        expect(direct).toContain('saveDirectPromptDraft(key, value, delay, view)');
+        expect(direct).not.toMatch(/getSettings|saveSettingsFields/);
         expect(direct).not.toMatch(/\bsaveSettings\s*\(/);
     });
 });

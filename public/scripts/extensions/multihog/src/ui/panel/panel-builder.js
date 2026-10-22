@@ -5709,7 +5709,6 @@ export function createPanel(dependencies) {
 
     wireAgentTerminalDirectPrompts({
         agentPanel,
-        getSettings,
         agentsBusy: () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning(),
         sendDirectPrompt,
         runMapEvolutionPass,

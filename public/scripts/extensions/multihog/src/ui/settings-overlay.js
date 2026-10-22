@@ -8,12 +8,11 @@
  * The extensions-panel stub keeps a short entry point; the full settings.html
  * markup is injected here once at init — before index.js binds controls by ID.
  *
- * Imports: state-manager.js, FOLDER_NAME via deps
+ * Imports: owning first-party global configuration, FOLDER_NAME via deps
  * Imported by: index.js
  */
 
-import { getSettings } from '../../state-manager.js';
-import { saveGlobalFields } from '../state/sqlite-state-store.js';
+import { readStateComponent, commitGlobalValues } from '../state/sqlite-state-store.js';
 import {
     clearSettingsSearch,
     handleSettingsSearchKeydown,
@@ -34,12 +33,14 @@ const TAB_DEFS = [
 
 let _lastTab = 'general';
 let _folderName = 'SillyTavern-MultihogDnDFramework';
+let appearanceSaving = false;
 
 /**
  * @returns {'dark'|'light'}
  */
 export function getSettingsOverlayAppearance() {
-    const raw = String(getSettings()?.settingsOverlayAppearance || 'light').toLowerCase();
+    const view = readStateComponent('global-config', { fields: ['settingsOverlayAppearance'] });
+    const raw = String(view.value.settingsOverlayAppearance || 'light').toLowerCase();
     return raw === 'dark' ? 'dark' : 'light';
 }
 
@@ -62,12 +63,22 @@ export function applySettingsOverlayAppearance(mode) {
  * Persist + apply locked settings-window appearance.
  * @param {'dark'|'light'} mode
  */
-export function setSettingsOverlayAppearance(mode) {
-    const resolved = mode === 'light' ? 'light' : 'dark';
-    const s = getSettings();
-    s.settingsOverlayAppearance = resolved;
-    applySettingsOverlayAppearance(resolved);
-    void saveGlobalFields('settingsOverlayAppearance').catch(() => {});
+export async function setSettingsOverlayAppearance(mode) {
+    if (mode !== 'light' && mode !== 'dark') throw new TypeError('Choose Light or Dark settings appearance.');
+    if (appearanceSaving) throw new Error('Settings appearance is already saving.');
+    const view = readStateComponent('global-config', { fields: ['settingsOverlayAppearance'] });
+    const overlay = document.getElementById('rt-settings-overlay');
+    const buttons = [...(overlay?.querySelectorAll('.rt-so-appearance-btn') || [])].map(button => [button, button.disabled]);
+    appearanceSaving = true;
+    for (const [button] of buttons) button.disabled = true;
+    try {
+        const acknowledged = await commitGlobalValues({ settingsOverlayAppearance: mode }, { expectedRevision: view.revision });
+        if (document.getElementById('rt-settings-overlay') === overlay) applySettingsOverlayAppearance(mode);
+        return acknowledged;
+    } finally {
+        appearanceSaving = false;
+        for (const [button, disabled] of buttons) button.disabled = disabled;
+    }
 }
 
 /**
@@ -94,7 +105,10 @@ function installAppearanceToggle(tabsHost) {
 
     bar.querySelectorAll('.rt-so-appearance-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-            setSettingsOverlayAppearance(btn.dataset.mode === 'light' ? 'light' : 'dark');
+            void setSettingsOverlayAppearance(btn.dataset.mode === 'light' ? 'light' : 'dark').catch(error => {
+                console.error('[Multihog] Settings appearance was not saved:', error);
+                globalThis.toastr?.error('Settings appearance was not saved. Reload before retrying.', 'Settings');
+            });
         });
     });
     applySettingsOverlayAppearance(getSettingsOverlayAppearance());

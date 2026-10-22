@@ -128,3 +128,61 @@ broader facade retirement and the earlier live/fault/growth gates remain open.
 Final verification: full core **98 suites / 1,738 tests passed**, full browser
 **199 files / 1,406 tests passed**; changed runtime modules pass syntax checks
 and the patch passes whitespace validation.
+
+## 2026-10-22: revisioned first-party lore history
+
+Implementation commits: `74dfced7e` and `040f34960` (local/unpushed).
+
+History list requires an explicit scope and returns an opaque inspected revision
+covering the history cursor, scope revision and attached-book revisions. Undo,
+redo and clear require that revision and a mutation ID. Stale/unrevisioned writes
+fail closed; retries return the stored receipt rather than advancing again.
+Receipts contain compact history metadata, not scope logs or lore payloads.
+
+The transaction validates affected entry/book pictures and changed scope leaves.
+Independent later scope fields survive. Deleting an entry removes its references;
+the cleanup leaves are retained for redo. A changed affected leaf, unrelated new
+entry in a book about to be removed, foreign book association, unfinished required
+jobs or unfinished Companion work rejects the operation. Projection replacement
+and deletion failures reconcile through idempotent retries. History expansion
+cannot exceed the existing 16 MB per-user undo budget.
+
+The panel imports the owning controller directly. Old router wrappers and
+unrevisioned repository undo/redo/clear methods are deleted. Inspections capture
+immutable chat/scope/view identity, drain owned writes, retain a failed request's
+exact retry envelope and adopt acknowledged component state through the store.
+Global-only startup does not request history or log a false load warning.
+
+### Live evidence
+
+- Deployed `040f34960`, production Node server PID 31640, after validating the
+  previous server identity, healthy database and idle jobs before restarting.
+- The first attempted undo of older history 27 correctly rejected: that pass
+  changed the keyword pool and a later scan changed the same field. No history
+  cursor or scope revision was advanced by the rejected request.
+- A fresh authorized real-provider manual Lorebook Agent pass, run
+  `4362ae6c-029a-43ea-b16c-a07f7c10b029`, finalized with one succeeded job and one
+  attempt. It created history 28 and changed activation, not a new chat turn.
+- UI undo displayed `[-1]` and NPC activation changed 2/3 to 3/3. UI redo displayed
+  `[LIVE]` and restored 2/3. Scope revisions were 13 → 14 → 15; history 28 is
+  applied again. The two stored history receipts are 1,097 and 1,096 bytes.
+- Final-build startup and the successful pass/undo/redo interval have no console
+  warnings/errors. SQLite quick_check is ok, foreign-key violations are zero and
+  lore projections are clean. Chat messages were not changed by this test.
+- Reload after redo reopened the same campaign at `[LIVE]`, NPC activation 2/3,
+  with redo disabled and no new console warnings/errors.
+- Screenshots: `data/stage1d-lore-undo-verified.png` and
+  `data/stage1d-lore-redo-verified.png` (local artifacts, not committed).
+
+The legacy active-key renderer still displays `0t` despite four authoritative
+active IDs. Catalog counts and history acknowledgements reflect SQLite correctly;
+the remaining router-view read-facade cutover must fix that separate rendering
+gap. This checkpoint does not close the broader provider/fault/growth or Stage 1D
+acceptance gates.
+
+Final automated verification: core **99 suites / 1,753 tests passed**, browser
+**200 files / 1,417 tests passed**, plus the affected repository/manual/world
+history fixtures rerun through the sole revisioned intent protocol. Coverage
+includes stale races, lost-ack retry identity, pre-commit rollback, failed
+projection publication/deletion and corrupt-primary recovery of acknowledged
+undo and its receipt. Syntax/whitespace checks pass.

@@ -1,17 +1,20 @@
 import { BLOCK_ICONS } from '../../../constants.js';
 import { canResizePanels, makeDraggable } from '../../../ui-geometry.js';
-import { getRuntimeActions } from '../../app/runtime-bridge.js';
+import { readStateComponent } from '../../state/sqlite-state-store.js';
+import { loadDetached, saveDetached } from '../../../../../multihog/detached-panel-state.js';
+import { escapeHtml } from '../../../memo-processor.js';
 
-export function createDetachedPanel(tag) {
-    const { getSettings, loadDetached, refreshRenderedView, saveDetached } = getRuntimeActions();
+export function createDetachedPanel(tag, { refresh, read = readStateComponent } = {}) {
+    if (typeof refresh !== 'function') throw new TypeError('A detached-panel render callback is required.');
+    if (typeof tag !== 'string' || !tag || tag.length > 128 || /[\x00-\x1f]/.test(tag)) throw new TypeError('A bounded panel tag is required.');
 
     if (document.getElementById(`rt-detached-panel-${tag}`)) return;
 
-    const customField = (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
+    const settings = read('global-config', { fields: ['trackerModuleDatabase', 'trackerTheme'] }).value;
+    const customField = (settings.trackerModuleDatabase || []).find(f => String(f.tag || '').toUpperCase() === tag);
     const icon = customField?.icon || BLOCK_ICONS[tag] || '📄';
     const displayName = customField?.label || tag;
 
-    const settings = getSettings();
     const panel = document.createElement('div');
     panel.id = `rt-detached-panel-${tag}`;
     panel.className = `rpg-tracker-panel rpg-tracker-detached-panel rt-detached-panel ${settings.trackerTheme || 'rt-theme-native'}`;
@@ -19,10 +22,10 @@ export function createDetachedPanel(tag) {
     panel.innerHTML = `
             <div class="rpg-tracker-header rt-detached-header">
                 <div class="rpg-tracker-header-left">
-                    <span>${icon} ${displayName}</span>
+                    <span>${escapeHtml(icon)} ${escapeHtml(displayName)}</span>
                 </div>
                 <div class="rpg-tracker-header-right">
-                    <button class="rpg-tracker-icon-btn rt-reattach-btn" data-tag="${tag}" title="Re-attach">✕</button>
+                    <button class="rpg-tracker-icon-btn rt-reattach-btn" data-tag="${escapeHtml(tag)}" title="Re-attach">✕</button>
                 </div>
             </div>
             <div class="rpg-tracker-content rpg-tracker-detached-body">
@@ -147,9 +150,10 @@ export function createDetachedPanel(tag) {
         detached.delete(tag);
         saveDetached(detached);
         panel.remove();
-        refreshRenderedView();
+        refresh();
     });
 
     // Trigger an initial render to fill its body
-    refreshRenderedView();
+    try { refresh(); }
+    catch (error) { panel.remove(); throw error; }
 }

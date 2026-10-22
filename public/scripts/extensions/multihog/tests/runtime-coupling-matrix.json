@@ -400,7 +400,6 @@
         "buildOnboardingTimeHint",
         "buildOnboardingXpHint",
         "buildStartingGearHint",
-        "createDetachedPanel",
         "createOrSelectGameMasterCard",
         "extractCharNameFromMemo",
         "fileToDataUrl",
@@ -538,7 +537,6 @@
         "buildOnboardingTimeHint",
         "buildOnboardingXpHint",
         "buildStartingGearHint",
-        "createDetachedPanel",
         "createOrSelectGameMasterCard",
         "extractCharNameFromMemo",
         "fileToDataUrl",
@@ -1583,18 +1581,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:createDetachedPanel:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "createDetachedPanel",
-      "role": "reader",
-      "feature": "Rendered-card events: Create a detached tracker panel",
-      "owningController": "tracker-panel",
-      "sourceMatch": "createDetachedPanel(tag)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:loadDetached:reader:1",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1737,120 +1723,6 @@
       "owningController": "portraits",
       "sourceMatch": "showPortraitSettingsMenu(entityName, refresh, null, { actorId, kind })",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:src-ui-panel-detached-panel-js:module:getRuntimeActions:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "(module)",
-      "symbol": "getRuntimeActions",
-      "role": "import",
-      "feature": "Detached tracker panels: Lazy runtime-action proxy",
-      "owningController": "app-entry",
-      "sourceMatch": "getRuntimeActions",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:createdetachedpanel:getRuntimeActions:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "createDetachedPanel",
-      "symbol": "getRuntimeActions",
-      "role": "reader",
-      "feature": "Detached tracker panels: Lazy runtime-action proxy",
-      "owningController": "app-entry",
-      "sourceMatch": "getRuntimeActions()",
-      "occurrenceIndex": 0,
-      "boundSymbols": [
-        "getSettings",
-        "loadDetached",
-        "refreshRenderedView",
-        "saveDetached"
-      ]
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:customfield:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "customField",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Detached tracker panels: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:customfield:getSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "customField",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Detached tracker panels: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:createdetachedpanel:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "createDetachedPanel",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Detached tracker panels: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:createdetachedpanel:loadDetached:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "createDetachedPanel",
-      "symbol": "loadDetached",
-      "role": "reader",
-      "feature": "Detached tracker panels: Load detached-panel UI state",
-      "owningController": "tracker-panel",
-      "sourceMatch": "loadDetached()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:createdetachedpanel:saveDetached:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "createDetachedPanel",
-      "symbol": "saveDetached",
-      "role": "reader",
-      "feature": "Detached tracker panels: Persist detached-panel UI state",
-      "owningController": "tracker-panel",
-      "sourceMatch": "saveDetached(detached)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:createdetachedpanel:refreshRenderedView:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "createDetachedPanel",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Detached tracker panels: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-detached-panel-js:createdetachedpanel:refreshRenderedView:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/detached-panel.js",
-      "enclosingName": "createDetachedPanel",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Detached tracker panels: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 2
     },
     {
       "id": "bridge-import:ui-editors-js:module:autoApplySysprompt:import:0",
@@ -5629,10 +5501,22 @@
       "enclosingName": "performImmersionRefresh",
       "symbol": "hasActiveDungeonMap",
       "role": "writer",
+      "feature": "Scene / immersion panel: Clear the derived map indicator before a campaign loads",
+      "owningController": "immersion",
+      "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
+      "occurrenceIndex": 0
+    },
+    {
+      "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:writer:1",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
+      "enclosingName": "performImmersionRefresh",
+      "symbol": "hasActiveDungeonMap",
+      "role": "writer",
       "feature": "Scene / immersion panel: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = !!scene.dungeonMap;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:reader:0",
@@ -5659,7 +5543,7 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:writer:1",
+      "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:writer:2",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
       "enclosingName": "performImmersionRefresh",
@@ -5668,7 +5552,7 @@
       "feature": "Scene / immersion panel: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 2
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:createsceneviewcontroller:refreshImmersionView:writer:0",

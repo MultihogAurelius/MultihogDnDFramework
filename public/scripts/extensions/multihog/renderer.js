@@ -8,6 +8,8 @@ import { buildDisplayGroupRenderPlan } from './src/features/display-groups.js';
 import { getTimeOfDayInfo } from './src/features/day-night.js';
 import { MARKER_TYPE_MAP, MARKER_TOKEN_RE, getMarkerLibraryKeys } from '../../multihog/rendering-markers.js';
 export { MARKER_TYPE_MAP, MARKER_TOKEN_RE, getMarkerLibraryKeys };
+import { loadDetached } from '../../multihog/detached-panel-state.js';
+export { loadDetached, saveDetached } from '../../multihog/detached-panel-state.js';
 
 // ── Renderer module: pure HTML string producers, localStorage helpers ──
 // No live DOM mutations. All functions return strings or void (localStorage).
@@ -1127,7 +1129,6 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
     }
 
     const COLLAPSE_KEY = 'rpg_tracker_collapsed';
-    const DETACHED_KEY = 'rpg_tracker_detached';
     const PARTY_COMPACT_KEY = 'rpg_tracker_party_compact';
 
 
@@ -1149,13 +1150,6 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
         localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...set]));
     }
 
-    export function loadDetached() {
-        try { return new Set(JSON.parse(localStorage.getItem(DETACHED_KEY) || '[]')); }
-        catch { return new Set(); }
-    }
-    export function saveDetached(set) {
-        localStorage.setItem(DETACHED_KEY, JSON.stringify([...set]));
-    }
 
     export function loadPartyCompact() {
         try { return localStorage.getItem(PARTY_COMPACT_KEY) === 'true'; }

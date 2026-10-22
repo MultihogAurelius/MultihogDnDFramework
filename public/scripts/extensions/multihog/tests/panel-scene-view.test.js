@@ -31,6 +31,7 @@ function mountController(settings, extra = {}) {
         agentPanel: { querySelector: (selector) => elements.get(selector) || null, style: {} },
         buildImmersionSceneState: async () => ({}),
         readSceneViewState: () => settings,
+        readCampaignId: () => 'chat-a',
         loadLocationEntryByPath: async () => null,
         loadNpcEntryByKey: async () => null,
         renderImmersionViewHtml: () => '',
@@ -41,6 +42,16 @@ function mountController(settings, extra = {}) {
 }
 
 describe('Scene View controller', () => {
+    it('does not request a campaign scene during the global-only startup phase', async () => {
+        const build = vi.fn();
+        const { immersion } = mountController({ locationImages: false, agentImmersionMode: true }, {
+            readCampaignId: () => null, buildImmersionSceneState: build,
+        });
+        immersion.innerHTML = 'Old scene'; runtimeState.hasActiveDungeonMap = true;
+        await runtimeState.refreshImmersionView();
+        expect(build).not.toHaveBeenCalled(); expect(immersion.innerHTML).toBe('');
+        expect(runtimeState.hasActiveDungeonMap).toBe(false);
+    });
     it('does not erase or redraw the new campaign when a previous scene read finishes after navigation', async () => {
         const render = vi.fn();
         const { immersion } = mountController({ locationImages: true, agentImmersionMode: true }, {

@@ -10,12 +10,14 @@ import {
 } from './dungeon-map-panel.js';
 import { createCoalescedRefresh } from './refresh-coalescer.js';
 import { readSceneViewState as readAcknowledgedSceneState } from '../../../../../multihog/scene-state.js';
+import { readVisualChatId } from '../../../../../multihog/visual-state.js';
 
 /** Manages the Lorebook Agent Scene View and its Records/Visuals/Map UI. */
 export function createSceneViewController({
     agentPanel,
     buildImmersionSceneState,
     readSceneViewState = readAcknowledgedSceneState,
+    readCampaignId = readVisualChatId,
     loadLocationEntryByPath,
     loadNpcEntryByKey,
     renderImmersionViewHtml,
@@ -151,6 +153,14 @@ export function createSceneViewController({
 
         const performImmersionRefresh = async () => {
             const s = readSceneViewState();
+            if (!readCampaignId()) {
+                runtimeState.hasActiveDungeonMap = false;
+                syncAgentImmersionUi();
+                if (isDungeonMapDetached()) reattachDungeonMapPanel();
+                const container = agentPanel.querySelector('#rt-agent-immersion-view');
+                if (container) container.innerHTML = '';
+                return;
+            }
             try {
                 const scene = await buildImmersionSceneState();
                 runtimeState.hasActiveDungeonMap = !!scene.dungeonMap;

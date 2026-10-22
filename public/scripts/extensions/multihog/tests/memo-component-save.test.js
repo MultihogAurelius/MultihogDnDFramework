@@ -85,8 +85,8 @@ describe('tracker-only memo persistence', () => {
                     status: 200, headers: { 'Content-Type': 'application/json' },
                 });
             }
-            if (url === '/api/worldinfo/history/list') {
-                return new Response(JSON.stringify({ scopeState: { revision: 0, value: {} } }), {
+            if (url === '/api/worldinfo/scope/get') {
+                return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }), {
                     status: 200, headers: { 'Content-Type': 'application/json' },
                 });
             }
@@ -650,7 +650,7 @@ describe('tracker-only memo persistence', () => {
         getRuntimeSettings().panelBgImage = image;
         await saveSettingsFields(['panelBgImage']);
         expect(requests.map(request => request.url)).toEqual([
-            '/api/multihog/bootstrap', '/api/worldinfo/history/list',
+            '/api/multihog/bootstrap', '/api/worldinfo/scope/get',
             '/api/multihog/media/store', '/api/multihog/global/commit',
         ]);
         expect(globalDocument.panelBgImage).toBe('/user/files/multihog-map-test.png');

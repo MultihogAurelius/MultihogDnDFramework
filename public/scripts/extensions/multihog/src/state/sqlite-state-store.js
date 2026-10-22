@@ -178,10 +178,16 @@ function applyLoreScope(runtime, scopeState) {
 async function fetchLoreScope(runtime) {
     const scopeId = String(runtime.lorebookScopeId || '').trim();
     if (!scopeId) return { value: {}, revision: 0 };
-    const response = await appStateClient.post('/api/worldinfo/history/list', { scopeId });
+    const response = await appStateClient.post('/api/worldinfo/scope/get', { scopeId });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Lorebook scope load failed.');
-    return result.scopeState || { value: {}, revision: 0 };
+    const scope = result.scopeState;
+    if (result.scopeId !== scopeId || !scope || !Number.isSafeInteger(scope.revision) || scope.revision < 0
+        || !scope.value || typeof scope.value !== 'object' || Array.isArray(scope.value)) {
+        throw Object.assign(new Error('The lore scope response is incomplete or belongs to another campaign. Reload before writing.'),
+            { code: 'INVALID_SCOPE_ACK' });
+    }
+    return scope;
 }
 
 async function loadLoreScope(runtime) {

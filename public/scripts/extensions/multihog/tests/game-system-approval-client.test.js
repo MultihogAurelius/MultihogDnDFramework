@@ -10,7 +10,7 @@ describe('atomic acknowledged Game System approval client', () => {
         global = { revision: 4, value: {} }; campaign = { revision: 2, value: {} }; tracker = { revision: 0, value: {} }; posted = [];
         service.post.mockImplementation(async (url, body) => {
             if (url === '/api/multihog/bootstrap') return json({ global: structuredClone(global), campaign: body.chatId ? { 'campaign-config': structuredClone(campaign), tracker: structuredClone(tracker) } : {} });
-            if (url === '/api/worldinfo/history/list') return json({ scopeState: { revision: 0, value: {} } });
+            if (url === '/api/worldinfo/scope/get') return json({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } });
             if (url === '/api/multihog/game-systems/approve') {
                 posted.push(structuredClone(body));
                 global = { revision: 5, value: { gameSystems: [{ id: 'acknowledged-system', name: body.draft.name }] } };

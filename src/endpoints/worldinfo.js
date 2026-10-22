@@ -272,6 +272,18 @@ router.post('/scope/save', (request, response) => {
     } catch (error) { return sendLorebookError(response, error); }
 });
 
+/** Scope bodies are a state read, not an accidental side effect of history inspection. */
+router.post('/scope/get', (request, response) => {
+    const scopeId = request.body?.scopeId;
+    if (typeof scopeId !== 'string' || !scopeId.trim()) {
+        return response.status(400).json({ error: 'An explicit lore scope is required.', code: 'SCOPE_REQUIRED' });
+    }
+    try {
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        return response.json({ scopeId, scopeState: repository.getScopeState(scopeId) });
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
 router.post('/entries/move', (request, response) => {
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);

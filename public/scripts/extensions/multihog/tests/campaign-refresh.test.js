@@ -34,6 +34,27 @@ describe('server-committed campaign refresh', () => {
     let requests;
     let server;
 
+    it.each([
+        {}, { scopeId: 'chat-1' }, { scopeId: 'other', scopeState: { revision: 1, value: {} } },
+        { scopeId: 'chat-1', scopeState: { revision: -1, value: {} } },
+        { scopeId: 'chat-1', scopeState: { revision: 1, value: [] } },
+    ])('refuses incomplete or wrong-scope bodies instead of hydrating empty lore: %j', async invalid => {
+        const post = appStateClient.post.getMockImplementation();
+        appStateClient.post.mockImplementation((url, body) => url === '/api/worldinfo/scope/get' ? json(invalid) : post(url, body));
+        await expect(initializeSqliteStateStore({ chatId: 'chat-1' })).rejects.toMatchObject({ code: 'INVALID_SCOPE_ACK' });
+        expect(requests.some(request => request.url === '/api/worldinfo/scope/save')).toBe(false);
+    });
+
+    it('reads scope bodies independently of metadata-only history and adopts actual activations', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        expect(getRuntimeSettings().activeRouterKeys).toEqual(['NPC:1']);
+        server.loreScope = { revision: 2, value: { activeRouterKeys: ['NPC:2'], keywordActivatedKeys: ['NPC:2'], routerLog: [{ reason: 'Committed' }] } };
+        await refreshDatabaseCampaign('chat-1');
+        expect(getRuntimeSettings().activeRouterKeys).toEqual(['NPC:2']);
+        expect(getRuntimeSettings().routerLog).toEqual([{ reason: 'Committed' }]);
+        expect(requests.some(request => request.url === '/api/worldinfo/history/list')).toBe(false);
+    });
+
     beforeEach(() => {
         requests = [];
         server = {
@@ -60,7 +81,7 @@ describe('server-committed campaign refresh', () => {
                     summary: { campaignCount: 1 },
                 });
             }
-            if (url === '/api/worldinfo/history/list') return json({ scopeState: structuredClone(server.loreScope) });
+            if (url === '/api/worldinfo/scope/get') return json({ scopeId: body.scopeId, scopeState: structuredClone(server.loreScope) });
             if (url === '/api/multihog/campaign/commit') {
                 const document = server.campaign[body.component];
                 if (body.expectedRevision !== document.revision) {

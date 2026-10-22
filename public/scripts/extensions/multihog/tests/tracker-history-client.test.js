@@ -22,7 +22,7 @@ describe('database-owned Tracker history', () => {
             if (url === '/api/multihog/bootstrap') return json({ global: { revision: 0, value: {} },
                 campaign: { tracker: { revision, value: { currentMemo: 'Live' } } },
                 history: { memoHistory: [], dungeonMapHistory: [], historyIndex: -1 }, summary: {} });
-            if (url === '/api/worldinfo/history/list') return json({ scopeState: { revision: 0, value: {} } });
+            if (url === '/api/worldinfo/scope/get') return json({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } });
             if (url === '/api/multihog/tracker/history/list') return json({ chatId: body.chatId, revision,
                 token: 'inspected-history-token', redoCount: 0,
                 history: { memoHistory: ['Prior'], dungeonMapHistory: [{ maps: [] }], historyIndex: -1 } });

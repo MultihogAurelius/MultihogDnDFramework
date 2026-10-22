@@ -1,6 +1,7 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { stripDungeonMapSection } from '../../../dungeon-reality.js';
 import { readLorebookEntryRows } from '../../state/lorebook-api.js';
+import { readAgentKeysCollapsed } from '../../../../../multihog/agent-activity-state.js';
 
 /**
  * Renders the Lorebook Agent's active-key pills, router log, and World Progression status.
@@ -22,10 +23,11 @@ export function createRouterViewRenderer({
         const logContainer = agentPanel.querySelector('#rt-agent-router-log');
         if (!keysContainer || !logContainer) return;
 
-        keysContainer.style.display = s.agentKeysCollapsed ? 'none' : 'flex';
+        const collapsed = readAgentKeysCollapsed();
+        keysContainer.style.display = collapsed ? 'none' : 'flex';
         const chevron = agentPanel.querySelector('#rt-agent-keys-chevron');
         if (chevron) {
-            chevron.style.transform = s.agentKeysCollapsed ? 'rotate(-90deg)' : '';
+            chevron.style.transform = collapsed ? 'rotate(-90deg)' : '';
         }
 
         const activeKeys = s.activeRouterKeys || [];

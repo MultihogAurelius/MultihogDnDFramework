@@ -1,23 +1,16 @@
-import { runtimeState } from '../../app/runtime-state.js';
+import { getChatViewSignal } from '../../../../../chat-state-client.js';
+import { readAgentActivityState, readAgentKeysCollapsed, saveAgentKeysCollapsed } from '../../../../../multihog/agent-activity-state.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { lorebookAgentTurnsUntilDue, mapUpdaterMessagesUntilDue } from '../../features/generation/agent-cadence.js';
-
-function getActiveLoreHistoryScope(settings = {}) {
-    const chatId = runtimeState.currentChatId
-        || (typeof SillyTavern !== 'undefined' ? SillyTavern.getContext()?.chatId : null)
-        || null;
-    return {
-        chatId,
-        campaignPrefix: settings.routerCampaignPrefix || '',
-    };
-}
 
 /** Wires Lorebook Agent history, active-key refresh, and last-run status controls. */
 export function wireAgentActivity({
     agentPanel,
     captureRouterLoreState,
     getChat,
-    getSettings,
+    readActivity = readAgentActivityState,
+    getViewSignal = getChatViewSignal,
+    renderRouter,
     reapplyRouterPass,
     refreshManifest,
     rollbackRouterPass,
@@ -26,12 +19,13 @@ export function wireAgentActivity({
     const agentNavFwd = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-fwd'));
     const agentNavLabel = /** @type {HTMLElement|null} */ (agentPanel.querySelector('#rt-agent-nav-label'));
     let history = [];
+    let historyBusy = false;
 
     const renderAgentNav = () => {
         const undoLen = history.filter(item => item.applied).length;
         const redoLen = history.filter(item => !item.applied).length;
-        if (agentNavBack) agentNavBack.disabled = undoLen === 0;
-        if (agentNavFwd) agentNavFwd.disabled = redoLen === 0;
+        if (agentNavBack) agentNavBack.disabled = historyBusy || undoLen === 0;
+        if (agentNavFwd) agentNavFwd.disabled = historyBusy || redoLen === 0;
         if (agentNavLabel) {
             if (redoLen === 0) {
                 agentNavLabel.textContent = '[ LIVE ]';
@@ -47,12 +41,14 @@ export function wireAgentActivity({
     let historyRequest = 0;
     const syncAgentNav = () => {
         const request = ++historyRequest;
+        const signal = getViewSignal();
+        history = [];
         void captureRouterLoreState().then(result => {
-            if (request !== historyRequest) return;
+            if (signal.aborted || request !== historyRequest) return;
             history = Array.isArray(result?.history) ? result.history : [];
             renderAgentNav();
         }).catch(error => {
-            if (request !== historyRequest) return;
+            if (signal.aborted || request !== historyRequest) return;
             console.warn('[RPG Tracker] Could not refresh lorebook history:', error);
             history = [];
             renderAgentNav();
@@ -60,34 +56,27 @@ export function wireAgentActivity({
         renderAgentNav();
     };
 
-    if (agentNavBack) {
-        agentNavBack.addEventListener('click', async () => {
-            if (!history.some(item => item.applied)) return;
-            agentNavBack.disabled = true;
-            if (agentNavFwd) agentNavFwd.disabled = true;
-            try {
-                const ok = await rollbackRouterPass();
-                if (!ok) toastr.error('No undoable Lorebook Agent pass was available.', 'Lorebook Agent');
-            } catch (error) {
-                console.error('[RPG Tracker] Lorebook undo failed:', error);
-                toastr.error('Lorebook undo failed.', 'Lorebook Agent');
-            }
-            syncAgentNav();
-            await refreshManifest('rollback');
-        });
+    async function changeHistory(applied, mutate, source) {
+        if (historyBusy || !history.some(item => item.applied === applied)) return;
+        const signal = getViewSignal();
+        if (signal.aborted) return;
+        historyBusy = true; renderAgentNav();
+        try {
+            const ok = await mutate();
+            if (signal.aborted) return;
+            if (!ok) toastr.error('No Lorebook Agent pass was available for this operation.', 'Lorebook Agent');
+            await refreshManifest(source);
+        } catch (error) {
+            console.error(`[Multihog] Lorebook ${source} failed:`, error);
+            if (!signal.aborted) toastr.error(`Lorebook ${source} failed.`, 'Lorebook Agent');
+        } finally {
+            historyBusy = false;
+            renderAgentNav();
+            if (!signal.aborted) syncAgentNav();
+        }
     }
-
-    if (agentNavFwd) {
-        agentNavFwd.addEventListener('click', async () => {
-            if (!history.some(item => !item.applied)) return;
-            if (agentNavBack) agentNavBack.disabled = true;
-            agentNavFwd.disabled = true;
-            const ok = await reapplyRouterPass();
-            if (!ok) toastr.error('No Lorebook Agent pass was available to redo.', 'Lorebook Agent');
-            syncAgentNav();
-            await refreshManifest('redo');
-        });
-    }
+    agentNavBack?.addEventListener('click', () => changeHistory(true, rollbackRouterPass, 'rollback'));
+    agentNavFwd?.addEventListener('click', () => changeHistory(false, reapplyRouterPass, 'redo'));
 
     // updateUndoLabel kept as alias so existing call-sites still compile
     const updateUndoLabel = syncAgentNav;
@@ -98,17 +87,16 @@ export function wireAgentActivity({
             if (e.target.closest('#rt-agent-keys-refresh')) {
                 return;
             }
-            const s = getSettings();
-            s.agentKeysCollapsed = !s.agentKeysCollapsed;
-            localStorage.setItem('rpg_tracker_agent_keys_collapsed', String(s.agentKeysCollapsed));
+            const collapsed = !readAgentKeysCollapsed();
+            saveAgentKeysCollapsed(collapsed);
 
             const keysContainer = agentPanel.querySelector('#rt-agent-router-active-keys');
             const chevron = agentPanel.querySelector('#rt-agent-keys-chevron');
             if (keysContainer) {
-                keysContainer.style.display = s.agentKeysCollapsed ? 'none' : 'flex';
+                keysContainer.style.display = collapsed ? 'none' : 'flex';
             }
             if (chevron) {
-                chevron.style.transform = s.agentKeysCollapsed ? 'rotate(-90deg)' : '';
+                chevron.style.transform = collapsed ? 'rotate(-90deg)' : '';
             }
         });
     }
@@ -117,12 +105,20 @@ export function wireAgentActivity({
     if (keysRefreshBtn) {
         keysRefreshBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
+            if (keysRefreshBtn.disabled) return;
+            const signal = getViewSignal();
+            keysRefreshBtn.disabled = true;
             keysRefreshBtn.querySelector('i')?.classList.add('fa-spin');
-            await runtimeState.renderRouterUI();
-            if (typeof runtimeState.refreshAgentManifest === 'function') {
-                await runtimeState.refreshAgentManifest('manual-button');
+            try {
+                await renderRouter();
+                if (!signal.aborted) await refreshManifest('manual-button');
+            } catch (error) {
+                console.error('[Multihog] Lorebook refresh failed:', error);
+                if (!signal.aborted) toastr.error('Lorebook refresh failed.', 'Lorebook Agent');
+            } finally {
+                keysRefreshBtn.disabled = false;
+                keysRefreshBtn.querySelector('i')?.classList.remove('fa-spin');
             }
-            keysRefreshBtn.querySelector('i')?.classList.remove('fa-spin');
         });
     }
 
@@ -142,7 +138,8 @@ export function wireAgentActivity({
     }
     function syncLastRunDisplay() {
         if (!lastRunEl) return;
-        const s = getSettings();
+        const s = readActivity();
+        if (!s) { lastRunEl.textContent = ''; return; }
         const chat = getChat();
         const runEvery = Math.max(1, Number(s.routerRunEvery) || 1);
         const lastRunAt = s.routerLastRunAt || 0;
@@ -168,11 +165,16 @@ export function wireAgentActivity({
         // Rollback/redo requests use the manifest's dedicated disk-authoritative
         // list path. Avoid updateWorldInfoList here: it downloads and parses the
         // user's complete settings payload and made event bursts extremely costly.
-        await runtimeState.renderRouterUI();
-        if (typeof runtimeState.refreshAgentManifest === 'function') {
+        const signal = getViewSignal();
+        try {
+            await renderRouter();
+            if (signal.aborted) return;
             const source = (/** @type {CustomEvent} */ (event)).detail?.source || 'auto';
-            await runtimeState.refreshAgentManifest(source);
+            await refreshManifest(source);
+        } catch (error) {
+            console.error('[Multihog] Lorebook activity refresh failed:', error);
         }
+        if (signal.aborted) return;
         updateUndoLabel();
         syncLastRunDisplay();
     });

@@ -23,7 +23,6 @@ const RETIRED_KEYS = Object.freeze([
 const BOOLEAN_UI_STATE = Object.freeze({
     rpg_tracker_collapsed: 'trackerCollapsed',
     rpg_tracker_agent_collapsed: 'agentCollapsed',
-    rpg_tracker_agent_keys_collapsed: 'agentKeysCollapsed',
     rpg_tracker_rendered_view_active: 'renderedViewActive',
     rpg_tracker_agent_settings_open: 'agentSettingsOpen',
     rpg_tracker_agent_modules_open: 'agentModulesOpen',

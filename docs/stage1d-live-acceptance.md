@@ -99,3 +99,32 @@ of Stage 1D.
 Final automated verification: core Jest **98 suites / 1,738 tests passed**;
 Multihog Vitest **198 files / 1,396 tests passed**. Changed runtime modules pass
 Node syntax checks, and the patch passes whitespace validation.
+
+## 2026-10-22: acknowledged Lorebook activity controller
+
+The activity controller no longer reads the mutable settings facade or runtime
+globals. Its cadence display reads only the owning global, campaign-config and
+scheduler fields for the loaded immutable chat. Global-only startup performs no
+campaign read. Router rendering and manifest refresh are injected explicitly.
+
+Active-key collapse is now read/written solely through the existing browser-local
+UI key, including subsequent router renders. It is no longer hydrated into the
+settings facade or supplied as a factory configuration field.
+
+History controls serialize clicks, reject stale-view history publication, catch
+redo failures, and unlock a newly loaded view when an old mutation finishes.
+Refresh failures always clear the spinner and restore the control.
+
+Live IAB checks: reload, open Lorebook Agent, expand keys, refresh, collapse keys,
+reload and reopen. The collapse choice survived, cadence/history controls
+rendered, and warnings/errors since the first reload were empty. No paid request
+or lore history mutation was needed for this UI checkpoint. Screenshot:
+`data/stage1d-agent-activity-verified.png`.
+
+This does not verify the legacy lore history mutation transport as revisioned or
+idempotent. That server/client contract, remaining router-view state coupling,
+broader facade retirement and the earlier live/fault/growth gates remain open.
+
+Final verification: full core **98 suites / 1,738 tests passed**, full browser
+**199 files / 1,406 tests passed**; changed runtime modules pass syntax checks
+and the patch passes whitespace validation.

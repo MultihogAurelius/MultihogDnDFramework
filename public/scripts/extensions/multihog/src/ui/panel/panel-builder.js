@@ -776,7 +776,7 @@ export function createPanel(dependencies) {
     agentPanel.style.setProperty('--rt-base-size', (settings.agentFontSize || 13) + 'px');
     const agentCloseBtn = /** @type {HTMLElement} */ (document.getElementById('rpg-tracker-agent-close'));
 
-    runtimeState.renderRouterUI = createRouterViewRenderer({
+    const renderRouter = createRouterViewRenderer({
         agentPanel,
         escapeHtml,
         extractCurrentTimeStr,
@@ -785,7 +785,8 @@ export function createPanel(dependencies) {
         parseInWorldTime,
         persistLorebookScopeState,
         setLorebookEntryPinned,
-    })
+    });
+    runtimeState.renderRouterUI = renderRouter;
 
     // Assigned below when the agent panel is wired. Declared here so
     // nav handlers outside the wiring block can always call it safely.
@@ -5581,7 +5582,7 @@ export function createPanel(dependencies) {
         agentPanel,
         captureRouterLoreState,
         getChat: () => SillyTavern.getContext().chat || [],
-        getSettings,
+        renderRouter,
         reapplyRouterPass,
         refreshManifest,
         rollbackRouterPass,

@@ -75,9 +75,9 @@ describe('router.js pin enforcement', () => {
         expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('LEGACY_LOREBOOK_MODE_UNSUPPORTED');
     });
 
-    it('keyword auto-expire and overflow eviction skip pinned ids', () => {
-        expect(routerSource).toContain('if (pinnedSet.has(id)) continue; // user-pinned entries never auto-expire');
-        expect(routerSource).toContain('if (pinnedSet.has(id)) continue; // never evict user-pinned entries');
+    it('has no browser keyword scanner or keyword scope-snapshot write', () => {
+        expect(routerSource).not.toContain('scanAssistantOutputForKeywords');
+        expect(routerSource).not.toContain('settings.lastKeywordTriggeredKeys');
     });
 
     it('delete/consolidate paths strip pinnedRouterKeys', () => {

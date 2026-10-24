@@ -237,6 +237,14 @@ projection publication/deletion and corrupt-primary recovery of acknowledged
 undo and its receipt. Syntax/whitespace checks pass.
 ## 2026-10-24 — captured manifest pin actions (automated only)
 
+Dead-code follow-on: repository-wide production search confirmed the old browser
+keyword scanner has no callers. Removed its shadow activation/expiry/overflow
+implementation and stale transient display comment. Source tests now enforce
+its absence and durable server dispatch, instead of asserting unused code.
+The server keyword executor and selected-variant effect behavior are unchanged.
+Full browser203 / 1,448 passes; preceding core100 / 1,760 remains applicable to
+the unchanged backend. Remaining entry/map/book scope writers are not retired.
+
 Log-clear follow-on: the panel no longer writes a settings-derived scope
 snapshot. `clear-log` is a revisioned/idempotent server leaf intent with bounded
 receipts and existing recovery/busy-work guards; activation, pins and other

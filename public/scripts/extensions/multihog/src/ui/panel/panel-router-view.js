@@ -58,7 +58,6 @@ export function createRouterViewRenderer({
         }
 
         // Use keywordActivatedKeys (persistent pool) for yellow pill coloring.
-        // lastKeywordTriggeredKeys only covers the most recent scan pass and resets immediately.
         const keywordTriggeredSet = new Set(s.keywordActivatedKeys || []);
 
         keysContainer.innerHTML = activeKeys.map(k => {

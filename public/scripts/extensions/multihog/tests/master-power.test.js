@@ -79,10 +79,12 @@ describe('master framework power button', () => {
         expect(hooksSource).not.toMatch(/const routerActive = !!settings\.routerEnabled/);
     });
 
-    it('gates router passes and keyword scans without global book mutations during chat load', () => {
+    it('keeps router passes and keyword scans server-owned without global book mutations during chat load', () => {
         expect(routerSource).toContain('return isLorebookTaskRunning()');
         expect(routerSource).not.toContain('_routerRunning');
-        expect(routerSource).toContain('if (!isLorebookAgentRuntimeActive(settings)) return []');
+        expect(routerSource).not.toContain('scanAssistantOutputForKeywords');
+        const postTurn = readFileSync(new URL('../../../../../src/multihog/post-turn-executor.js', import.meta.url), 'utf8');
+        expect(postTurn).toContain("if (job.kind === 'keyword-activation')");
         expect(companionSource).not.toContain('executeCompanionAction');
         expect(companionSource).toContain('capture: captureCompanionRequest');
         expect(chatLoaderSource).not.toContain('disableManagedEntries');

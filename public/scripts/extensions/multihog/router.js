@@ -1,6 +1,6 @@
 import { getSettings, getEffectiveRouterCampaignPrefix } from './state-manager.js';
 import { getRequestHeaders } from '../../../script.js';
-import { cleanMessageContent, sanitizeLorebookRecordContent } from './memo-processor.js';
+import { cleanMessageContent } from './memo-processor.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { commitEvolutionSandboxCommand } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
@@ -12,7 +12,7 @@ import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocumen
 import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { getEntryReference, isCompactLorebookId, resolveLorebookEntry } from './src/state/lorebook-identifiers.js';
 import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks, narrativeMentionsNpcName } from './src/state/present-now.js';
-import { applyDungeonMapTransaction, dungeonLabelsMatch, dungeonSiteRootsMatch, normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument, DUNGEON_MAP_OPERATION_IDS_KEY } from './dungeon-reality.js';
+import { normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument } from './dungeon-reality.js';
 import { isLorebookTaskRunning, stopLorebookTask } from '../../chat-submission-service.js';
 export { archiveCurrentScene as saveSceneToLorebook } from '../../multihog/scene-archive-client.js';
 
@@ -418,196 +418,6 @@ export function resolveActiveDungeonContext(allBooks, prefix, currentLocation) {
     return context ? { ...context, prefix } : null;
 }
 
-function createMappedChildLocationEntry(uid, rootLabel, areaName, chronicle, settings) {
-    return {
-        uid,
-        key: cleanKeys([areaName, rootLabel]),
-        keysecondary: [],
-        comment: `${rootLabel} :: ${areaName}`,
-        content: `[CORE]\n${areaName} is a location within ${rootLabel}; its permanent details are established through play.\n[/CORE]\n${chronicle}`,
-        constant: false,
-        selective: false,
-        selectiveLogic: 0,
-        addMemo: true,
-        order: settings.routerDefaultOrder ?? 100,
-        position: settings.routerDefaultPosition ?? 0,
-        disable: !settings.routerNativeKeywordActivation,
-        probability: 100,
-        useProbability: false,
-        depth: settings.routerDefaultDepth ?? 4,
-        group: '',
-        groupOverride: false,
-        groupWeight: 100,
-    };
-}
-
-function findMappedChildEntry(entries, rootLabel, areaName) {
-    return Object.values(entries || {}).find(entry => {
-        const label = String(entry?.comment || '').trim();
-        const segments = label.split(/\s*::\s*/).filter(Boolean);
-        if (segments.length > 1) {
-            return locationContainsSiteRoot(label, rootLabel)
-                && dungeonLabelsMatch(segments.at(-1), areaName);
-        }
-        const keys = Array.isArray(entry?.key) ? entry.key : [];
-        return dungeonLabelsMatch(label, areaName) && keys.some(key => dungeonSiteRootsMatch(key, rootLabel));
-    }) || null;
-}
-
-function mapTransactionSignature(value) {
-    const canonicalize = item => {
-        if (Array.isArray(item)) return item.map(canonicalize);
-        if (item && typeof item === 'object') {
-            return Object.fromEntries(Object.keys(item).sort().map(key => [key, canonicalize(item[key])]));
-        }
-        return item;
-    };
-    const source = JSON.stringify(canonicalize(value));
-    let hash = 0x811c9dc5;
-    for (let index = 0; index < source.length; index++) {
-        hash ^= source.charCodeAt(index);
-        hash = Math.imul(hash, 0x01000193);
-    }
-    return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
-function resolveDungeonContextByUid(book, expectedContext) {
-    const rootEntry = book?.entries?.[expectedContext?.uid];
-    const mapBody = extractDungeonMapSection(rootEntry?.content);
-    if (!rootEntry || !mapBody) return null;
-    return {
-        prefix: expectedContext.prefix,
-        bookName: expectedContext.bookName,
-        uid: expectedContext.uid,
-        entryId: expectedContext.entryId,
-        siteRoot: expectedContext.siteRoot,
-        currentLocation: expectedContext.currentLocation,
-        document: parseDungeonMapDocument(mapBody, expectedContext.siteRoot).document,
-    };
-}
-
-/** Save current [MAP] plus observable child chronicles in one Locations-book write. */
-export async function applyDungeonMapCommit(transaction, expectedContext, allBooks, currentTime, options = {}) {
-    const requireActive = options.requireActive !== false;
-    const frozenAreaIds = Array.isArray(options.frozenAreaIds) ? options.frozenAreaIds : [];
-    if (!expectedContext) {
-        return { ok: false, retryable: false, errors: [{ code: 'MAP_NOT_ACTIVE', path: 'map', received: transaction, hint: 'Map commands are unavailable because no mapped site is currently active.' }] };
-    }
-    const ctx = SillyTavern.getContext();
-    const freshBook = await loadWorldInfoFresh(expectedContext.bookName, ctx);
-    if (!freshBook?.entries) {
-        return { ok: false, retryable: false, errors: [{ code: 'MAP_CONTEXT_CHANGED', path: 'map', received: expectedContext.siteRoot, hint: 'The mapped site could not be reloaded. Do not retry this map mutation.' }] };
-    }
-
-    let liveContext;
-    if (requireActive) {
-        const latestLocation = findLatestDungeonLocation(ctx.chat || []) || expectedContext.currentLocation;
-        liveContext = resolveActiveDungeonContext({ [expectedContext.bookName]: freshBook }, expectedContext.prefix, latestLocation);
-        if (!liveContext || liveContext.entryId !== expectedContext.entryId) {
-            return { ok: false, retryable: false, errors: [{ code: 'MAP_CONTEXT_CHANGED', path: 'map', received: latestLocation, hint: 'The active mapped site changed during this pass. Do not retry this map mutation.' }] };
-        }
-    } else {
-        liveContext = resolveDungeonContextByUid(freshBook, expectedContext);
-        if (!liveContext) {
-            return { ok: false, retryable: false, errors: [{ code: 'MAP_ENTRY_MISSING', path: 'map', received: expectedContext.siteRoot, hint: 'The mapped root was removed during this pass. Do not retry this map mutation.' }] };
-        }
-    }
-
-    const rootEntry = freshBook.entries[liveContext.uid];
-    const priorOperations = Array.isArray(rootEntry?.extensions?.[DUNGEON_MAP_OPERATION_IDS_KEY])
-        ? rootEntry.extensions[DUNGEON_MAP_OPERATION_IDS_KEY]
-        : [];
-    const operationId = String(transaction?.operation_id || '').trim();
-    const signature = mapTransactionSignature(transaction);
-    const priorOperation = priorOperations.find(item => (typeof item === 'string' ? item : item?.id) === operationId);
-    if (operationId && priorOperation) {
-        if (typeof priorOperation === 'string' || priorOperation.signature === signature) {
-            return { ok: true, alreadyApplied: true, operationId, createdAssets: [], createdAreas: [], chronicles: [] };
-        }
-        return { ok: false, retryable: true, errors: [{ code: 'OPERATION_ID_CONFLICT', path: 'map.operation_id', received: operationId, hint: 'This ID already belongs to a different successful transaction. Retry this new change with a new operation_id.' }] };
-    }
-
-    const mapBody = extractDungeonMapSection(rootEntry.content);
-    const parsed = parseDungeonMapDocument(mapBody, liveContext.siteRoot);
-    const applied = applyDungeonMapTransaction(parsed.document, transaction, { frozenAreaIds, currentTime });
-    if (!applied.ok) return applied;
-
-    const timestampRegex = /(?:\[Day\s+\d+|\[\d{1,2}\/\d{1,2}\/\d+)\b/i;
-    const timePrefix = currentTime ? `[${currentTime}] ` : '';
-    for (const chronicle of applied.chronicles) {
-        let text = sanitizeLorebookRecordContent(chronicle.text).trim();
-        if (text && timePrefix && !timestampRegex.test(text)) text = `${timePrefix}${text}`;
-        if (!text) continue;
-        const area = applied.document.areas.find(item => item.id === chronicle.areaId);
-        if (area) area.knowledge = 'VISITED';
-        let child = findMappedChildEntry(freshBook.entries, liveContext.siteRoot, chronicle.areaName);
-        if (!child) {
-            const uids = Object.keys(freshBook.entries || {}).map(Number).filter(Number.isFinite);
-            const nextUid = uids.length ? Math.max(...uids) + 1 : 0;
-            child = createMappedChildLocationEntry(nextUid, liveContext.siteRoot, chronicle.areaName, text, getSettings());
-            freshBook.entries[nextUid] = child;
-        } else {
-            const existing = String(child.content || '').trimEnd();
-            const delta = deduplicateContent(existing, text);
-            if (delta) child.content = existing ? `${existing}\n${delta}` : delta;
-        }
-    }
-
-    rootEntry.content = replaceDungeonMapSection(rootEntry.content, serializeDungeonMapDocument(applied.document));
-    rootEntry.extensions = rootEntry.extensions || {};
-    rootEntry.extensions[DUNGEON_MAP_OPERATION_IDS_KEY] = [...priorOperations, { id: applied.operationId, signature }].slice(-100);
-    rootEntry.disable = true;
-    await saveWorldInfoSnapshot(expectedContext.bookName, freshBook, ctx, 'Dungeon map transaction');
-    allBooks[expectedContext.bookName] = freshBook;
-    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-    return { ...applied, document: undefined };
-}
-
-/** Occupancy commits require the party to still be inside the mapped site. */
-export async function applyActiveDungeonMapCommit(transaction, expectedContext, allBooks, currentTime) {
-    return applyDungeonMapCommit(transaction, expectedContext, allBooks, currentTime, { requireActive: true });
-}
-
-async function addLorebookEntry(lorebookName, entryData) {
-    const ctx = SillyTavern.getContext();
-    let bookData = await loadWorldInfoFresh(lorebookName);
-
-    if (!bookData) throw new Error(`Lorebook "${lorebookName}" failed to load. No entry was written.`);
-
-    // Always reload fresh from disk to get accurate existing UIDs
-    // (avoids uid:0 collision when multiple entries are written to a new book in one pass)
-    const freshData = bookData;
-    const existingUids = Object.keys(freshData?.entries || {}).map(Number).filter(n => !isNaN(n));
-    const nextUid = existingUids.length > 0 ? Math.max(...existingUids) + 1 : 0;
-    
-    const writeTarget = freshData || bookData;
-    writeTarget.entries[nextUid] = {
-        uid: nextUid,
-        key: entryData.keys || [entryData.label || entryData.id],
-        keysecondary: [],
-        comment: entryData.label || entryData.id || entryData.category || entryData.comment || 'LORE_GEN',
-        content: entryData.content,
-        constant: false,
-        selective: false,
-        selectiveLogic: 0,
-        addMemo: true,
-        order: 100,
-        position: 0,
-        disable: false,
-        probability: 100,
-        useProbability: false,
-        depth: 4,
-        group: '',
-        groupOverride: false,
-        groupWeight: 100,
-        extensions: { rpgCategory: entryData.category || 'WI' },
-    };
-
-    const savedBook = await saveWorldInfoSnapshot(lorebookName, writeTarget, ctx, 'Lorebook entry creation');
-    rememberCampaignBook(lorebookName);
-    
-    return getEntryReference(lorebookName, nextUid, savedBook.entries[nextUid]);
-}
 
 /** Read the current immutable campaign scope without reconciliation writes. */
 export async function getLorebookManifest() {
@@ -770,24 +580,4 @@ function cleanKeys(keys) {
     if (!Array.isArray(keys)) return [];
     const unique = [...new Set(keys.map(k => k?.trim()).filter(Boolean))];
     return unique.slice(0, 6); // Hard cap: max 6 keywords per entry to prevent keyword bloat
-}
-
-
-/**
- * Given existing lorebook content and a delta the model wants to append,
- * strip any sentences/lines from the delta that are already present in the
- * existing content (the model often echoes the full entry back).
- * Returns only the truly-new content, or an empty string if nothing is new.
- */
-function deduplicateContent(existing, delta) {
-    if (!existing || !delta) return delta || '';
-    const normExisting = existing.toLowerCase();
-    // Split delta on newlines; keep a line only if it's not already in existing
-    const newLines = delta.split('\n').filter(line => {
-        const norm = line.replace(/^\[.*?\]\s*/g, '').trim().toLowerCase();
-        // Short or empty fragments are kept as-is (timestamps, separators, etc.)
-        if (norm.length < 15) return true;
-        return !normExisting.includes(norm);
-    });
-    return newLines.join('\n').trim();
 }

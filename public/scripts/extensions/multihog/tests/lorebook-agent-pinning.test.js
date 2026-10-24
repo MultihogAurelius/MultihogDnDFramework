@@ -39,6 +39,13 @@ describe('pinnedRouterKeys sanitize + budget helper', () => {
 });
 
 describe('router.js pin enforcement', () => {
+    it('has no shadow browser map transaction or unreachable whole-book entry creation path', () => {
+        for (const symbol of ['applyDungeonMapCommit', 'applyActiveDungeonMapCommit', 'mapTransactionSignature',
+            'createMappedChildLocationEntry', 'findMappedChildEntry', 'resolveDungeonContextByUid',
+            'addLorebookEntry', 'deduplicateContent', 'DUNGEON_MAP_OPERATION_IDS_KEY']) {
+            expect(routerSource).not.toContain(symbol);
+        }
+    });
     it('retires the browser scope-snapshot pin helper in favor of server leaf intents', () => {
         expect(routerSource).not.toContain('setLorebookEntryPinned');
         const server = readFileSync(new URL('../../../../../src/lorebooks/repository.js', import.meta.url), 'utf8');

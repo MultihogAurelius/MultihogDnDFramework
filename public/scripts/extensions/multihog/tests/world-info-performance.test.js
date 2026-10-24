@@ -20,7 +20,9 @@ describe('Persistent Maps world-info performance guards', () => {
 
     it('discovers archive and manifest entries from the immutable campaign scope', () => {
         const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-        expect(router).toContain('const scopedRows = await fetchScopedLorebookRows()');
+        const catalog = readFileSync(new URL('../../../multihog/lore-catalog.js', import.meta.url), 'utf8');
+        expect(catalog).toContain("post('/api/worldinfo/catalog', { scopeId: reader.scopeId, includeScopeState: true })");
+        expect(router).not.toContain('scanAssistantOutputForKeywords');
         expect(router).not.toContain('fetchRouterArchiveBooks');
         expect(router).not.toContain('worldInfoCache');
         expect(router).not.toContain('updateWorldInfoList');

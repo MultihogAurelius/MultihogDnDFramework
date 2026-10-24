@@ -332,6 +332,19 @@ describe('durable generation bookkeeping', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The acknowledged reply.');
     });
 
+    test('acknowledged scope log-clear intent and receipt survive primary corruption', async () => {
+        lore.saveScopeState({ scopeId: chat.chatId, expectedRevision: 0, mutationId: 'log-clear-seed',
+            state: { routerLog: [{ reason: 'Log to clear' }], pinnedRouterKeys: ['NPC:42'] } });
+        await maintainRecoveryBases(chats);
+        const request = { scopeId: chat.chatId, action: 'clear-log', expectedRevision: 1, mutationId: 'covered-log-clear' };
+        const result = lore.commitScopeIntent(request);
+        close(); fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable log DB');
+        recoverUserStateDatabase(directories); open();
+        expect(lore.commitScopeIntent(request)).toMatchObject({ revision: result.revision, idempotent: true });
+        expect(lore.getScopeState(chat.chatId).value).toMatchObject({ routerLog: [], pinnedRouterKeys: ['NPC:42'] });
+        expect(lore.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
     test('acknowledged scope activation intent and receipt survive primary corruption', async () => {
         const book = lore.replaceBook('Scope People', { entries: { 0: { comment: 'Sera', content: 'A captain.' } } }, { scopeId: chat.chatId });
         const id = book.data.entries[0].extensions.multihogStableId;

@@ -237,6 +237,18 @@ projection publication/deletion and corrupt-primary recovery of acknowledged
 undo and its receipt. Syntax/whitespace checks pass.
 ## 2026-10-24 — captured manifest pin actions (automated only)
 
+Correction: deletion commit `0e43227ca` initially failed three stale source-fragment
+assertions (1,445 passed / 3 failed); its full-pass statement below was premature.
+The focused 25 checks had passed. Follow-up verification must supersede it.
+
+Final follow-up: the three assertions now target the live scoped catalog or
+enforce browser scanner absence. Complete browser suite: **203 files / 1,448
+passed**. Added disposable SQL-trigger rollback and corrupt-primary recovery
+fixtures for log clear: **2 affected core suites / 43 tests passed**. They prove
+failed writes leave no receipt/state change, exact-intent retry succeeds, and
+acknowledged clearing plus its receipt replays while pins survive. The preceding
+full core100 / 1,760 run predates these two added tests. Production was untouched.
+
 Dead-code follow-on: repository-wide production search confirmed the old browser
 keyword scanner has no callers. Removed its shadow activation/expiry/overflow
 implementation and stale transient display comment. Source tests now enforce

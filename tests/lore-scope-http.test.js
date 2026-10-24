@@ -112,4 +112,15 @@ describe('explicit lore scope state HTTP reads', () => {
         expect(receipt.response_json).not.toContain('Retain me');
         expect(receipt.response_json.length).toBeLessThan(512);
     });
+    test('a failed log clear rolls back state and receipt, then the same intent can retry', async () => {
+        seed(); const before = repository.getScopeState('scope-a');
+        const intent = { scopeId: 'scope-a', action: 'clear-log', expectedRevision: before.revision, mutationId: 'failed-log-clear' };
+        repository.database.exec(`CREATE TEMP TRIGGER reject_log_clear BEFORE UPDATE ON scope_state
+            BEGIN SELECT RAISE(ABORT, 'injected log clear failure'); END`);
+        expect(await post('scope/commit', intent)).toMatchObject({ status: 500 });
+        expect(repository.getScopeState('scope-a')).toEqual(before);
+        expect(repository.database.prepare('SELECT count(*) n FROM mutation_receipts WHERE mutation_id = ?').get(intent.mutationId).n).toBe(0);
+        repository.database.exec('DROP TRIGGER reject_log_clear');
+        expect(await post('scope/commit', intent)).toMatchObject({ status: 200, body: { changed: true, revision: before.revision + 1 } });
+    });
 });

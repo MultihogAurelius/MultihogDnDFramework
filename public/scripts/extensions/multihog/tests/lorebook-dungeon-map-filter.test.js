@@ -29,7 +29,7 @@ The altar is visibly scorched.`,
         const defaultsSource = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
         const updaterSource = readFileSync(new URL('../../../../../src/multihog/map-updater-executor.js', import.meta.url), 'utf8');
         const updaterPrompt = readFileSync(new URL('../map-updater-prompt.js', import.meta.url), 'utf8');
-        expect(routerSource).toContain('getDungeonMapAttachment(entry)');
+        expect(routerSource).not.toContain('scanAssistantOutputForKeywords');
         expect(contextSource).toContain('lorebookVisibleContent(row.entry.content)');
         expect(executorSource).not.toContain("name: 'inspect_map'");
         expect(executorSource).not.toContain('commitProperties.map');

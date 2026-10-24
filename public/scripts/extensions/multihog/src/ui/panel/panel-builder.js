@@ -625,7 +625,6 @@ export function createPanel(dependencies) {
         updateAgentStatusIndicator,
         updateChatLinkUI,
         updateLorebookEntry,
-        rememberCampaignBook,
         updatePanelStatus,
     } = dependencies;
 

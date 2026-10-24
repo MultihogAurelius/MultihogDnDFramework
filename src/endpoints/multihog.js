@@ -51,6 +51,11 @@ router.post('/world/history/purge', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/maps/inspect', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectManualMap(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/evolution/sandbox/commit', (request, response) => {
     try {
         response.json(repositoryFor(request).commitEvolutionSandbox(request.body || {},

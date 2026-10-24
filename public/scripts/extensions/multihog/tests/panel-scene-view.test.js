@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/scene-state.js', () => ({ readSceneViewState: vi.fn() }));
 import { readFileSync } from 'node:fs';

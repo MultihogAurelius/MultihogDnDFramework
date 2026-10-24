@@ -6,8 +6,9 @@ import { buildDungeonMapGraph, renderDungeonMapGraphSvg, renderDungeonMapReadabl
 import { renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml, ensureDungeonMapKindArtStyles } from '../../../dungeon-map-icons.js';
 import { serializeDungeonMapDocument, parseEditableDungeonMapJson } from '../../../dungeon-reality.js';
 import { describeEvolutionBacklog, formatEvolutionElapsedMinutes, stripEvolutionDigestSitePrefix } from '../../../map-evolution-lib.js';
-import { loadMappedEvolutionSite, runMapEvolutionPass } from '../../../map-evolution.js';
+import { runMapEvolutionPass } from '../../../map-evolution.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
+import { createManualMapEditor } from '../../../../../multihog/manual-map-editor.js';
 
 export const DUNGEON_MAP_DETACHED_KEY = 'rpg_tracker_dungeon_map_detached';
 export const DUNGEON_MAP_GEOMETRY_KEY = 'rpg_tracker_geometry_dungeon_map';
@@ -486,8 +487,14 @@ export function renderMapEvolutionHistoryHtml(backlogBySite, siteId, { revealAll
 export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', siteLabel = '', currentLocation = '' } = {}) {
     const ctx = globalThis.SillyTavern?.getContext?.();
     if (!ctx?.callGenericPopup || !mapDocument) return;
+    let mapEditor;
+    try { mapEditor = await createManualMapEditor(siteId); }
+    catch (error) {
+        if (error.code !== 'CHAT_CHANGED') globalThis.toastr?.error?.(error.message, 'Map Inspector');
+        return;
+    }
     const site = siteLabel || mapDocument.site || 'Site map';
-    let currentDocument = mapDocument;
+    let currentDocument = mapEditor.document;
     let revealAll = isDungeonMapRevealAll();
     let currentView = 'readable';
     let rawDirty = false;
@@ -589,8 +596,11 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         if (!revealAll && currentView === 'raw') setMapView('readable');
     };
     const reloadInspectorFromLiveMap = async ({ resetRaw = true } = {}) => {
-        const fresh = await loadMappedEvolutionSite(siteId);
-        if (fresh?.document) currentDocument = fresh.document;
+        mapEditor.assertCurrent();
+        const fresh = await createManualMapEditor(siteId);
+        mapEditor.assertCurrent();
+        mapEditor = fresh;
+        currentDocument = mapEditor.document;
         if (resetRaw) rawDirty = false;
         paint();
         refreshDungeonMapViews();
@@ -598,8 +608,6 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
             runtimeState.refreshTrackerViewRef();
         }
     };
-    const live = await loadMappedEvolutionSite(siteId);
-    if (live?.document) currentDocument = live.document;
     paint();
     popupDom.querySelector('.rt-dungeon-map-reveal-all')?.addEventListener('change', (event) => {
         revealAll = !!event.target.checked;
@@ -621,7 +629,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         if (rawStatus) rawStatus.textContent = 'Unsaved changes.';
     });
     rawSave?.addEventListener('click', async () => {
-        if (!revealAll || !raw) return;
+        if (!revealAll || !raw || rawSave.disabled) return;
         const parsed = parseEditableDungeonMapJson(raw.value, site);
         if (!parsed.ok) {
             if (rawStatus) rawStatus.textContent = parsed.errors.join(' ');
@@ -633,17 +641,17 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         rawSave.disabled = true;
         if (rawStatus) rawStatus.textContent = 'Saving…';
         try {
-            const routerSpec = '../../../router.js';
-            const { persistManualDungeonMapDocument } = await import(routerSpec);
-            await persistManualDungeonMapDocument(site, parsed.document);
-            currentDocument = parsed.document;
+            const result = await mapEditor.save(parsed.document);
+            if (result.detached || !mapEditor.isCurrent() || !popupDom.isConnected) return;
             rawDirty = false;
+            await reloadInspectorFromLiveMap({ resetRaw: true });
+            if (!mapEditor.isCurrent() || !popupDom.isConnected) return;
             if (rawStatus) rawStatus.textContent = 'Saved.';
             if (typeof globalThis.toastr?.success === 'function') {
                 globalThis.toastr.success(`Map JSON saved for ${site}.`, 'Map Inspector', { timeOut: 4000 });
             }
-            await reloadInspectorFromLiveMap({ resetRaw: true });
         } catch (error) {
+            if (error.code === 'CHAT_CHANGED' || !mapEditor.isCurrent() || !popupDom.isConnected) return;
             const message = String(error?.message || error);
             if (rawStatus) rawStatus.textContent = message;
             if (typeof globalThis.toastr?.error === 'function') {

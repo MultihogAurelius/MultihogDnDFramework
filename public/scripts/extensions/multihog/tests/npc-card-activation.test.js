@@ -39,7 +39,7 @@ describe('NPC card / lore activation after a newly created entry', () => {
         expect(catalog).toContain("post('/api/worldinfo/entries/read', { ids })");
         expect(router).toContain('async function loadWorldInfoFresh');
         expect(router).not.toContain('worldInfoCache');
-        expect(router).toContain('export function rememberCampaignBook');
+        expect(router).not.toContain('rememberCampaignBook');
         expect(router).not.toContain('scanAssistantOutputForKeywords');
     });
 });

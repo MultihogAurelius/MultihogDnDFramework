@@ -5,14 +5,11 @@ import { runtimeState } from './src/app/runtime-state.js';
 import { commitEvolutionSandboxCommand } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { readCampaignLoreManifest } from '../../multihog/lore-catalog.js';
-import {
-    commitLorebookScopeState,
-} from './src/state/lorebook-api.js';
-import { collectScopedMappedSites, findScopedMappedSite, listScopedMappedDocuments, resolveScopedActiveMap } from './src/state/scoped-map-context.js';
+import { collectScopedMappedSites, listScopedMappedDocuments, resolveScopedActiveMap } from './src/state/scoped-map-context.js';
 import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { getEntryReference, isCompactLorebookId, resolveLorebookEntry } from './src/state/lorebook-identifiers.js';
 import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks, narrativeMentionsNpcName } from './src/state/present-now.js';
-import { normalizeDungeonLabel, normalizeMapSiteKind, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot, getDungeonMapAttachment, migrateDungeonMapAttachmentToContent, parseDungeonMapDocument, reconcileDungeonMapAreaKnowledge, replaceDungeonMapSection, serializeDungeonMapDocument } from './dungeon-reality.js';
+import { normalizeDungeonLabel, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot } from './dungeon-reality.js';
 import { isLorebookTaskRunning, stopLorebookTask } from '../../chat-submission-service.js';
 export { archiveCurrentScene as saveSceneToLorebook } from '../../multihog/scene-archive-client.js';
 
@@ -159,28 +156,8 @@ const LORE_SCOPE_KEYS = Object.freeze([
     'activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys',
     'campaignBooks', 'routerLog',
 ]);
-let loreScopeWriteQueue = Promise.resolve();
-
 function snapshotLorebookScopeState(settings = getSettings()) {
     return Object.fromEntries(LORE_SCOPE_KEYS.map(key => [key, cloneRouterValue(settings[key], [])]));
-}
-
-/** Serialize scope-only changes so an older UI action cannot overwrite a newer one. */
-export function persistLorebookScopeState() {
-    loreScopeWriteQueue = loreScopeWriteQueue.then(async () => {
-        const settings = getSettings();
-        const result = await commitLorebookScopeState(
-            ensureLorebookScopeId(), snapshotLorebookScopeState(settings),
-            Number(settings.__lorebookScopeRevision || 0),
-        );
-        applyLorebookScopeState(result);
-        return result;
-    });
-    return loreScopeWriteQueue;
-}
-
-async function flushLorebookScopeWrites() {
-    await loreScopeWriteQueue;
 }
 
 function applyLorebookScopeState(result, settings = getSettings()) {
@@ -197,25 +174,6 @@ function applyLorebookScopeState(result, settings = getSettings()) {
     }
 }
 
-/**
- * Record a lorebook in the active scope's compatibility name list. Ownership is
- * stored by the database association; this list is never used for activation.
- * @param {string} bookName
- * @param {object} [settings]
- * @returns {boolean} true when the list changed
- */
-export function rememberCampaignBook(bookName, settings = getSettings()) {
-    if (!bookName) return false;
-    const chatId = getRouterChatId();
-    if (!chatId) return false;
-    const existing = new Set(settings.campaignBooks || []);
-    const before = existing.size;
-    existing.add(bookName);
-    settings.campaignBooks = [...existing];
-    const changed = existing.size !== before;
-    if (changed) void persistLorebookScopeState();
-    return changed;
-}
 
 /** Loads the authoritative SQLite book snapshot. */
 async function loadWorldInfoFresh(bookName) {
@@ -239,29 +197,6 @@ async function loadWorldInfoFresh(bookName) {
     }
 }
 
-async function saveWorldInfoSnapshot(bookName, bookData, ctx, operationLabel) {
-    const target = lorebookSnapshotTargets.get(bookData);
-    if (!target || target.name !== bookName || target.scopeId !== ensureLorebookScopeId()
-        || target.chatId !== getRouterChatId()) {
-        throw new Error(`${operationLabel}: reload the campaign's lore before editing. No mutation was made.`);
-    }
-    const response = await fetch('/api/worldinfo/edit', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: bookName, data: bookData, scopeId: target.scopeId,
-            expectedRevision: target.revision, mutationId: crypto.randomUUID() }),
-    });
-    if (!response.ok) {
-        throw new Error(`${operationLabel}: failed to restore ${bookName}: HTTP ${response.status}`);
-    }
-    const result = await response.json();
-    if (target.scopeId !== ensureLorebookScopeId() || target.chatId !== getRouterChatId()) {
-        throw new Error(`${operationLabel}: saved to the original campaign; the active campaign changed before acknowledgement.`);
-    }
-    const canonical = result?.data || bookData;
-    lorebookSnapshotTargets.set(canonical, { ...target, revision: Number(result.revision) });
-    return canonical;
-}
 
 /** Read committed scoped maps. Rendering and manual preflight never mutate lore. */
 export async function loadScopedDungeonMaps() {
@@ -270,59 +205,6 @@ export async function loadScopedDungeonMaps() {
 }
 
 
-/**
- * Replace the root Location's [MAP] from manual JSON editing in the map inspector.
- * Does not create new roots or overwrite a site that lost its map attachment.
- */
-export async function persistManualDungeonMapDocument(siteRoot, mapDocument) {
-    const ctx = SillyTavern.getContext();
-    const settings = getSettings();
-    const site = String(siteRoot || '').trim();
-    if (!site) throw new Error('Site root is required.');
-    if (!mapDocument || typeof mapDocument !== 'object') throw new Error('Map document is required.');
-
-    const books = await loadScopedLorebookSnapshots();
-    const context = findScopedMappedSite(books, site);
-    if (!context) throw new Error(`No mapped Location root found for "${site}" in this campaign.`);
-    const bookName = context.bookName;
-    const bookData = books[bookName];
-    const rootEntry = bookData.entries[context.uid];
-    const existingAttachment = getDungeonMapAttachment(rootEntry);
-    if (!existingAttachment) throw new Error(`"${site}" has no private map to edit.`);
-    const existingDocument = parseDungeonMapDocument(existingAttachment.content, existingAttachment.siteRoot).document;
-    const oldHost = String(existingDocument.hostSite || '').trim();
-    const newHost = String(mapDocument.hostSite || '').trim();
-    const oldBrief = String(existingDocument.hostBrief || '').trim();
-    const newBrief = String(mapDocument.hostBrief || '').trim();
-    if (oldHost !== newHost || oldBrief !== newBrief) {
-        throw new Error('hostSite/hostBrief are runtime-owned and cannot be added, removed, edited, or re-hosted in the manual JSON editor.');
-    }
-
-    if (migrateDungeonMapAttachmentToContent(rootEntry)) {
-        // legacy extension blob upgraded to [MAP] in content
-    }
-    rootEntry.content = replaceDungeonMapSection(
-        rootEntry.content,
-        serializeDungeonMapDocument(mapDocument),
-    );
-    reconcileDungeonMapAreaKnowledge(rootEntry, bookData.entries);
-    rootEntry.disable = true;
-
-    const savedBook = await saveWorldInfoSnapshot(bookName, bookData, ctx, 'Manual map JSON edit');
-    const savedRootEntry = savedBook.entries[rootEntry.uid];
-
-    const chatId = getRouterChatId(ctx);
-    if (chatId) {
-        rememberCampaignBook(bookName, settings);
-    }
-    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-
-    return {
-        bookName,
-        entryId: getEntryReference(bookName, rootEntry.uid, savedRootEntry),
-        document: mapDocument,
-    };
-}
 
 
 /**
@@ -428,7 +310,6 @@ export async function getLorebookManifest() {
 export async function deleteLorebookEntry(id) {
     if (!isCompactLorebookId(id)) return false;
     const settings = getSettings();
-    await flushLorebookScopeWrites();
     const scopeState = snapshotLorebookScopeState(settings);
     for (const key of ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys']) {
         scopeState[key] = (scopeState[key] || []).filter(value => value !== id);

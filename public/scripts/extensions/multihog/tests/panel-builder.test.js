@@ -266,7 +266,9 @@ describe('panel builder', () => {
         expect(source).toContain('Raw JSON');
         expect(source).toContain('Save JSON');
         expect(source).toContain('parseEditableDungeonMapJson');
-        expect(source).toContain('persistManualDungeonMapDocument');
+        expect(source).toContain('createManualMapEditor(siteId)');
+        expect(source).not.toContain('persistManualDungeonMapDocument');
+        expect(source).toContain('await mapEditor.save(parsed.document)');
         expect(source).toContain('<textarea class="rt-dungeon-map-raw"');
         const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
         expect(css).toContain('.rt-dungeon-graph-asset-tip');
@@ -286,7 +288,8 @@ describe('panel builder', () => {
         expect(source).toContain('reloadInspectorFromLiveMap');
         expect(source).toContain('await reloadInspectorFromLiveMap()');
         expect(source).toContain('siteIds: [siteId]');
-        expect(source).toContain('await loadMappedEvolutionSite(siteId)');
+        expect(source).toContain('await createManualMapEditor(siteId)');
+        expect(source).not.toContain('loadMappedEvolutionSite');
         expect(source).toContain('mapAssetGlyphFromEventTarget');
         expect(source).toContain('assetTipPinned');
         expect(source).toContain("scroll.addEventListener('click'");

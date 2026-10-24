@@ -14,7 +14,7 @@ import {
     MultihogStateError,
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
-import { EVOLUTION_SANDBOX_COMPONENTS, prepareEvolutionSandbox } from './evolution-sandbox.js';
+import { EVOLUTION_SANDBOX_COMPONENTS, inspectEditableMap, prepareEvolutionSandbox } from './evolution-sandbox.js';
 import { inspectWorldHistory, prepareWorldHistoryPurge, worldHistoryToken } from './world-history.js';
 import { captureEvolutionLeaves, recordEvolutionHistory, listEvolutionHistory, prepareEvolutionHistory } from './evolution-history.js';
 import { commitGenerationMutation } from './generation-transaction.js';
@@ -501,6 +501,8 @@ export class MultihogRepository {
         return result;
     }
 
+    inspectManualMap(request) { return inspectEditableMap(this, request); }
+
     commitEvolutionSandbox({ chatId, expectedRevisions, mutationId, command, siteId, expectedBookRevision }, lore) {
         if (!mutationId || !expectedRevisions || EVOLUTION_SANDBOX_COMPONENTS.some(component =>
             !Number.isInteger(expectedRevisions[component]) || expectedRevisions[component] < 0)) {
@@ -528,7 +530,7 @@ export class MultihogRepository {
                         ...write, mutationId: `sandbox:${mutationId}:${write.component}` }, now);
                     componentRevisions[write.component] = changed.revision;
                 }
-                return { ok: true, chatId, ...prepared.result, componentRevisions,
+                return { ok: true, chatId, mutationId, ...prepared.result, componentRevisions,
                     affectedIds: loreResult?.affectedIds || [], undoAvailable: loreResult?.undoAvailable || false };
             } });
         if (result.affectedIds.length) lore.reconcileProjections();

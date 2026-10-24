@@ -39,21 +39,6 @@ export const undoLorebookHistory = request => postLorebookHistory('undo', reques
 export const redoLorebookHistory = request => postLorebookHistory('redo', request);
 export const clearLorebookHistory = request => postLorebookHistory('clear', request);
 
-export async function commitLorebookScopeState(scopeId, scopeState, expectedRevision) {
-    const response = await fetch('/api/worldinfo/scope/save', {
-        method: 'POST',
-        headers: getLorebookRequestHeaders(),
-        body: JSON.stringify({
-            scopeId: String(scopeId || 'global'),
-            mutationId: globalThis.crypto?.randomUUID?.() || `scope-${Date.now()}-${Math.random()}`,
-            expectedRevision,
-            scopeState,
-        }),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Lorebook scope commit failed (HTTP ${response.status}).`);
-    return result;
-}
 
 export async function deleteLorebookScope(scopeId) {
     const response = await fetch('/api/worldinfo/scope/delete', {

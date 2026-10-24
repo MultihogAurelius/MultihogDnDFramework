@@ -66,8 +66,15 @@ describe('immutable-scope map context', () => {
         expect(deletion).not.toContain('saveWorldInfoSnapshot(');
         expect(deletion).not.toContain('persistMapEvolutionState(');
         expect(deletion).not.toContain("indexOf('::')");
-        expect(source).toContain('expectedRevision: target.revision');
-        expect(source).toContain('target.chatId !== getRouterChatId()');
+        expect(deletion).toContain('expectedBookRevision: target.revision');
+        expect(deletion).toContain('target?.chatId !== identity.chatId');
+        expect(source).not.toContain('saveWorldInfoSnapshot');
+        expect(source).not.toContain('persistManualDungeonMapDocument');
+        expect(source).not.toContain('rememberCampaignBook');
+        expect(source).not.toContain('persistLorebookScopeState');
+        const api = readFileSync(new URL('../src/state/lorebook-api.js', import.meta.url), 'utf8');
+        expect(api).not.toContain('commitLorebookScopeState');
+        expect(api).not.toContain('/api/worldinfo/scope/save');
         for (const relative of ['../../../../../src/multihog/map-updater-executor.js', '../map-evolution.js']) {
             const agent = readFileSync(new URL(relative, import.meta.url), 'utf8');
             expect(agent).not.toContain('swipeSnapshots');

@@ -1,6 +1,7 @@
 import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime, replaceMemoCurrentTime }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { extractDungeonMapSection, stripDungeonMapSection, parseDungeonMapDocument,
+    parseEditableDungeonMapJson, replaceDungeonMapSection, serializeDungeonMapDocument,
     DUNGEON_MAP_EXTENSION_KEY, DUNGEON_MAP_OPERATION_IDS_KEY }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { appendEvolutionBacklogEntry, appendEvolutionThreads, clearEvolutionHistoryForSite,
@@ -13,6 +14,35 @@ export const EVOLUTION_SANDBOX_COMPONENTS = Object.freeze(['tracker', 'map', 'sc
 
 function invalid(message, code = 'INVALID_SANDBOX_COMMAND', status = 400) {
     throw new MultihogStateError(message, code, status);
+}
+
+/** Inspect one canonical map, never a name-selected book or browser settings projection. */
+export function inspectEditableMap(repository, { chatId, siteId } = {}) {
+    const database = repository.database;
+    const ownTransaction = !database.isTransaction;
+    if (ownTransaction) database.exec('BEGIN');
+    try {
+        if (!database.prepare('SELECT 1 FROM chats WHERE id = ? AND deleted_at IS NULL').get(String(chatId || ''))) {
+            invalid('Load an existing campaign before editing.', 'CHAT_NOT_FOUND', 404);
+        }
+        if (!/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(String(siteId || ''))) invalid('A compact mapped entry ID is required.');
+        const scopeId = repository.getComponent('campaign', chatId, 'campaign-config').value.lorebookScopeId || chatId;
+        const row = database.prepare(`SELECT e.content, b.revision FROM entries e
+            JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
+            WHERE e.public_id = ? AND e.category = 'LOC' AND s.scope_id = ?`).get(siteId, scopeId);
+        if (!row) invalid('The mapped location is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
+        const body = extractDungeonMapSection(row.content);
+        const parsed = body && parseDungeonMapDocument(body);
+        if (!parsed?.document) invalid('The selected entry has no valid map.', 'MAP_CONTEXT_CHANGED', 409);
+        const result = { chatId, scopeId, siteId, bookRevision: Number(row.revision), document: parsed.document,
+            expectedRevisions: Object.fromEntries(EVOLUTION_SANDBOX_COMPONENTS.map(component =>
+                [component, repository.getComponent('campaign', chatId, component).revision])) };
+        if (ownTransaction) database.exec('COMMIT');
+        return result;
+    } catch (error) {
+        if (ownTransaction) database.exec('ROLLBACK');
+        throw error;
+    }
 }
 
 /** Prepare deterministic Testing Ground edits inside the caller's unified transaction. */
@@ -48,8 +78,9 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         set('tracker', 'currentMemo', replaceMemoCurrentTime(memo, formatted));
         return { componentWrites: writes, result: { timeLabel: formatted, minutes } };
     }
-    if (!['map-transaction', 'clear-memory', 'detach-map'].includes(command.type)) invalid('Unknown map command.');
-    if (Object.keys(command).some(key => !['type', ...(command.type === 'map-transaction' ? ['transaction'] : [])].includes(key))) {
+    if (!['map-transaction', 'clear-memory', 'detach-map', 'replace-map'].includes(command.type)) invalid('Unknown map command.');
+    const payloadFields = command.type === 'map-transaction' ? ['transaction'] : command.type === 'replace-map' ? ['document'] : [];
+    if (Object.keys(command).some(key => !['type', ...payloadFields].includes(key))) {
         invalid('Unexpected Testing Ground command field.');
     }
     if (!/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(String(siteId || ''))
@@ -57,7 +88,7 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         invalid('A compact map ID and inspected book revision are required.', 'REVISION_CONTRACT_REQUIRED', 428);
     }
     const scopeId = String(documents['campaign-config'].value.lorebookScopeId || chatId);
-    const row = repository.database.prepare(`SELECT e.uid, e.content, b.name, b.revision FROM entries e
+    const row = repository.database.prepare(`SELECT e.uid, e.category, e.content, b.name, b.revision FROM entries e
         JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
         WHERE e.public_id = ? AND s.scope_id = ?`).get(siteId, scopeId);
     if (!row) invalid('The mapped entry is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
@@ -82,9 +113,30 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
                     removeExtensions: [DUNGEON_MAP_EXTENSION_KEY, DUNGEON_MAP_OPERATION_IDS_KEY] },
             ] }, result: { entryId: siteId, bookName: row.name, mapRemoved: true } };
     }
-    const parsed = parseDungeonMapDocument(extractDungeonMapSection(row.content));
+    const mapBody = extractDungeonMapSection(row.content);
+    if (command.type === 'replace-map' && !mapBody) invalid('The selected entry no longer has a map.', 'MAP_CONTEXT_CHANGED', 409);
+    const parsed = parseDungeonMapDocument(mapBody);
     if (!parsed.document) invalid('The selected entry has no valid map.', 'MAP_CONTEXT_CHANGED', 409);
     const siteRoot = parsed.document.site;
+    if (command.type === 'replace-map') {
+        if (row.category !== 'LOC' || !command.document || typeof command.document !== 'object' || Array.isArray(command.document)) {
+            invalid('A mapped location and one map document are required.');
+        }
+        const serialized = JSON.stringify(command.document);
+        if (Buffer.byteLength(serialized, 'utf8') > 1024 * 1024) invalid('The edited map exceeds the 1 MB limit.');
+        const edited = parseEditableDungeonMapJson(serialized, siteRoot);
+        if (!edited.ok) invalid(edited.errors.join(' '), 'MAP_DOCUMENT_INVALID');
+        for (const field of ['hostSite', 'hostBrief']) {
+            if (String(command.document[field] || '').trim() !== String(parsed.document[field] || '').trim()) {
+                invalid('hostSite/hostBrief are runtime-owned and cannot be changed in the manual editor.', 'MAP_HOST_READ_ONLY');
+            }
+        }
+        return { componentWrites: [], loreWrite: { scopeId, expectedBookRevisions: { [row.name]: expectedBookRevision },
+            expectedScopeRevision: lore.getScopeState(scopeId).revision, operations: [
+                { op: 'replace', id: siteId, content: replaceDungeonMapSection(row.content, serializeDungeonMapDocument(edited.document)) },
+                { op: 'patch', id: siteId, disabled: true },
+            ] }, result: { entryId: siteId, siteRoot, mapReplaced: true } };
+    }
     if (command.type === 'clear-memory') {
         const cleared = clearEvolutionHistoryForSite({ backlogBySite: state.mapEvolutionBacklogBySite,
             threadsBySite: state.mapEvolutionThreadsBySite, reportApplicationsBySite: state.mapEvolutionWorldReportApplications }, siteId);

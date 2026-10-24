@@ -64,6 +64,66 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
     });
 
+    test('manual map inspection and replacement own only the captured scoped map payload', () => {
+        const view = state.inspectManualMap({ chatId: chat.chatId, siteId });
+        expect(view).toMatchObject({ chatId: chat.chatId, scopeId: chat.chatId, siteId, bookRevision: 1 });
+        const beforeTracker = state.getComponent('campaign', chat.chatId, 'tracker');
+        const beforeMap = state.getComponent('campaign', chat.chatId, 'map');
+        const beforeScope = lore.getScopeState(chat.chatId);
+        const document = structuredClone(view.document); document.areas[0].geometry = ['A new fountain.'];
+        const input = { chatId: view.chatId, siteId, expectedBookRevision: view.bookRevision, expectedRevisions: view.expectedRevisions,
+            command: { type: 'replace-map', document }, mutationId: 'manual-map' };
+        const result = state.commitEvolutionSandbox(input, lore);
+        expect(result).toMatchObject({ mapReplaced: true, entryId: siteId, mutationId: input.mutationId, undoAvailable: true });
+        expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
+        expect(result.document).toBeUndefined();
+        expect(JSON.stringify(result).length).toBeLessThan(1024);
+        expect(lore.readEntries([siteId])[0].entry).toMatchObject({ custom: 'keep', disable: true, extensions: { custom: 'keep' } });
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('Keep this core.');
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('A new fountain.');
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(beforeTracker);
+        expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(beforeMap);
+        expect(lore.getScopeState(chat.chatId)).toEqual(beforeScope);
+        expect(lore.listHistory(chat.chatId)).toHaveLength(1);
+    });
+
+    test('manual maps reject stale captures, foreign entries, hosting changes and invalid JSON shapes', () => {
+        const view = state.inspectManualMap({ chatId: chat.chatId, siteId });
+        const base = { chatId: chat.chatId, siteId, expectedBookRevision: view.bookRevision, expectedRevisions: view.expectedRevisions,
+            command: { type: 'replace-map', document: view.document }, mutationId: 'invalid-manual-map' };
+        const before = lore.getBook('Human atlas');
+        expect(() => state.inspectManualMap({ chatId: chat.chatId, siteId: 'LOC:999' })).toThrow(expect.objectContaining({ code: 'MAP_SCOPE_CONFLICT' }));
+        expect(() => state.commitEvolutionSandbox({ ...base, expectedBookRevision: 99 }, lore)).toThrow();
+        for (const document of [null, [], { ...view.document, site: 'Different site' },
+            { ...view.document, kind: 'DUNGEON', hostSite: 'Elsewhere', hostBrief: 'Rehosted' },
+            { ...view.document, bloated: 'x'.repeat(1024 * 1024) }]) {
+            expect(() => state.commitEvolutionSandbox({ ...base, command: { type: 'replace-map', document } }, lore)).toThrow();
+        }
+        field('tracker', 'lastDelta', 'Independent edit');
+        expect(() => state.commitEvolutionSandbox(base, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(lore.getBook('Human atlas')).toEqual(before); expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+    });
+
+    test('manual map fault rolls back all rows/history and an acknowledged replacement survives corrupt-primary recovery', async () => {
+        const view = state.inspectManualMap({ chatId: chat.chatId, siteId });
+        const document = structuredClone(view.document); document.areas[0].geometry = ['Recovered fountain.'];
+        const input = { chatId: chat.chatId, siteId, expectedBookRevision: view.bookRevision, expectedRevisions: view.expectedRevisions,
+            mutationId: 'recover-manual-map', command: { type: 'replace-map', document } };
+        const before = lore.getBook('Human atlas');
+        state.testHooks.beforeCommit = () => { throw new Error('injected manual-map fault'); };
+        expect(() => state.commitEvolutionSandbox(input, lore)).toThrow('injected manual-map fault');
+        delete state.testHooks.beforeCommit;
+        expect(lore.getBook('Human atlas')).toEqual(before); expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        await maintainRecoveryBases(chats);
+        const result = state.commitEvolutionSandbox(input, lore);
+        close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupt disposable manual map');
+        recoverUserStateDatabase({ root, worlds: path.join(root, 'worlds'), chats: path.join(root, 'chats'),
+            groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups') }); open();
+        expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
+        expect(lore.readEntries([siteId])[0].entry.content).toContain('Recovered fountain.');
+        expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
     test('a commit fault rolls back map, memory and undo together', () => {
         const before = lore.getBook('Human atlas');
         const memory = state.getComponent('campaign', chat.chatId, 'map');

@@ -96,6 +96,24 @@ describe('tracker-only memo persistence', () => {
 
     afterEach(() => vi.restoreAllMocks());
 
+    it('replays a lost-acknowledgement campaign leaf with the exact mutation ID and clears only its own failure', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-a' });
+        const original = appStateClient.post.getMockImplementation(); let first = true;
+        appStateClient.post.mockImplementation(async (url, body) => {
+            if (url !== '/api/multihog/campaign/commit') return original(url, body);
+            requests.push({ url, body });
+            if (first) { first = false; throw new Error('Lost acknowledgement'); }
+            return new Response(JSON.stringify({ revision: 1, value: { dungeonMapRevealAll: true } }));
+        });
+        const options = { chatId: 'chat-a', component: 'map', expectedRevision: 0, mutationId: 'reveal-retry' };
+        await expect(commitCampaignValues({ dungeonMapRevealAll: true }, options)).rejects.toThrow('Lost acknowledgement');
+        expect(getStateStoreStatus().unsafe).toBe(true);
+        await expect(commitCampaignValues({ dungeonMapRevealAll: true }, options)).resolves.toMatchObject({ scopeId: 'chat-a', revision: 1 });
+        const writes = requests.filter(row => row.url === '/api/multihog/campaign/commit');
+        expect(writes).toHaveLength(2); expect(writes[0].body).toEqual(writes[1].body); expect(writes[0].body.mutationId).toBe('reveal-retry');
+        expect(getStateStoreStatus().unsafe).toBe(false);
+    });
+
     it('sends the strict actor rename contract and refreshes only after a verified acknowledgement', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-a' });
         const request = { chatId: 'chat-a', actorId: 'actor-uuid', label: 'Captain', expectedChatRevision: 8,

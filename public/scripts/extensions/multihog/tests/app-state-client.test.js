@@ -61,4 +61,26 @@ describe('application-state startup barrier', () => {
         await Promise.resolve();
         expect(listener).toHaveBeenCalledTimes(1);
     });
+
+    it('permits only the exact uncertain mutation to retry and acknowledges that retry before reopening writes', async () => {
+        const client = new AppStateClient(); await client.initialize(() => ({})); client.markNativeLoaded(); client.markMultihogLoaded();
+        client.beginWrite({ mutationId: 'original' });
+        client.failWrite(new Error('Lost acknowledgement'), { mutationId: 'original' });
+        expect(client.writable).toBe(false);
+        expect(() => client.beginWrite()).toThrow('blocked');
+        expect(() => client.beginWrite({ mutationId: 'different' })).toThrow('blocked');
+        expect(() => client.beginWrite({ mutationId: 'original' })).not.toThrow();
+        expect(client.writable).toBe(false);
+        client.finishWrite({ mutationId: 'original' }); expect(client.writable).toBe(true);
+    });
+
+    it('never uses the retry allowance to bypass startup or a newer unrelated conflict', async () => {
+        const client = new AppStateClient();
+        client.failWrite(new Error('uncertain'), { mutationId: 'original' });
+        expect(() => client.beginWrite({ mutationId: 'original' })).toThrow('blocked');
+        await client.initialize(() => ({})); client.markNativeLoaded(); client.markMultihogLoaded();
+        client.beginWrite({ mutationId: 'original' }); client.blockWrites(new Error('A different state conflict'));
+        client.finishWrite({ mutationId: 'original' });
+        expect(client.writable).toBe(false); expect(() => client.beginWrite({ mutationId: 'original' })).toThrow('blocked');
+    });
 });

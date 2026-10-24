@@ -63,7 +63,7 @@ describe('SQLite-only persistence architecture', () => {
         const client = readFileSync(new URL('../../../app-state-client.js', import.meta.url), 'utf8');
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
         expect(client).toContain('onStartupReady(listener)');
-        expect(store).toContain('appStateClient.beginWrite()');
+        expect(store).toContain('appStateClient.beginWrite({ mutationId: body.mutationId })');
         for (const retired of ['pendingSnapshot', 'persistSnapshot', 'saveStateDocuments', 'markStateDirty']) {
             expect(store).not.toContain(retired);
         }
@@ -219,7 +219,8 @@ describe('SQLite-only persistence architecture', () => {
 
     it('commits dungeon reveal and map-updater direct fields without a full settings save', () => {
         const panel = readFileSync(new URL('../src/ui/panel/dungeon-map-panel.js', import.meta.url), 'utf8');
-        expect(panel).toContain('persistDungeonRevealState()');
+        expect(panel).toContain('await revealEditor.set(enabled)');
+        expect(panel).not.toContain('persistDungeonRevealState');
         expect(panel).toContain('persistMapUpdaterDirectSettings()');
         expect(panel).not.toContain('saveSettings');
         expect(panel).not.toContain('saveChatState');

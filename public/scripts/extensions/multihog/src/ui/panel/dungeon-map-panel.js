@@ -1,4 +1,5 @@
-import { getSettings, persistDungeonRevealState, persistMapUpdaterDirectSettings } from '../../../state-manager.js';
+import { getSettings, persistMapUpdaterDirectSettings } from '../../../state-manager.js';
+import { createMapRevealEditor, readMapRevealValue } from '../../../../../multihog/map-reveal-control.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { canResizePanels, makeDraggable, makeResizableBR, resolveViewportClampedGeometry } from '../../../ui-geometry.js';
@@ -46,14 +47,8 @@ export function restoreDungeonMapViewport(root, viewport) {
     }
 }
 
-export function isDungeonMapRevealAll(settings = getSettings()) {
-    return !!settings?.dungeonMapRevealAll;
-}
-
-function persistDungeonMapRevealAll(enabled) {
-    const settings = getSettings();
-    settings.dungeonMapRevealAll = !!enabled;
-    persistDungeonRevealState();
+export function isDungeonMapRevealAll(settings) {
+    return settings === undefined ? readMapRevealValue() : !!settings?.dungeonMapRevealAll;
 }
 
 function refreshDungeonMapViews() {
@@ -493,6 +488,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         if (error.code !== 'CHAT_CHANGED') globalThis.toastr?.error?.(error.message, 'Map Inspector');
         return;
     }
+    if (!mapEditor.isCurrent()) return;
     const site = siteLabel || mapDocument.site || 'Site map';
     let currentDocument = mapEditor.document;
     let revealAll = isDungeonMapRevealAll();
@@ -609,11 +605,21 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         }
     };
     paint();
-    popupDom.querySelector('.rt-dungeon-map-reveal-all')?.addEventListener('change', (event) => {
-        revealAll = !!event.target.checked;
-        persistDungeonMapRevealAll(revealAll);
-        paint();
-        refreshDungeonMapViews();
+    const revealEditor = createMapRevealEditor();
+    popupDom.querySelector('.rt-dungeon-map-reveal-all')?.addEventListener('change', async (event) => {
+        const control = event.target, enabled = !!control.checked;
+        control.disabled = true;
+        try {
+            const result = await revealEditor.set(enabled);
+            if (!revealEditor.isCurrent() || result.detached) return;
+            revealAll = revealEditor.value;
+            paint();
+            await reloadInspectorFromLiveMap({ resetRaw: false });
+        } catch (error) {
+            if (!revealEditor.isCurrent()) return;
+            control.checked = revealAll;
+            mapUpdaterToast('error', error.message || 'Reveal All could not be saved.', 'Map');
+        } finally { if (revealEditor.isCurrent()) control.disabled = false; }
     });
     for (const button of popupDom.querySelectorAll('[data-map-view]')) {
         button.addEventListener('click', () => {

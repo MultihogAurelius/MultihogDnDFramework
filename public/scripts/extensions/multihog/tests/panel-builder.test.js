@@ -278,7 +278,8 @@ describe('panel builder', () => {
         expect(source).toContain('Map Evolution: Run Now');
         expect(source).toContain('Testing Ground');
         expect(source).toContain('data-map-graph');
-        expect(source).toContain('persistDungeonMapRevealAll');
+        expect(source).toContain('await revealEditor.set(enabled)');
+        expect(source).not.toContain('persistDungeonMapRevealAll');
         expect(source).toContain('isDungeonMapRevealAll');
         expect(source).toContain('playerFacing: !revealAll');
         expect(source).toContain('openMapEvolutionTestingGround');

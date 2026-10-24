@@ -55,6 +55,7 @@ let ownedFieldDrainPromise = null;
 let ownedFieldGeneration = null;
 let dirty = false;
 let failed = null;
+let failedWrite = null;
 let revisionConflict = null;
 let bootstrapEventCursor = 0;
 let trackerHistoryView = null;
@@ -262,7 +263,7 @@ async function postOperations(url, operations, expectedRevision, extra = {}, mut
 
 async function postStateWrite(url, body) {
     if (revisionConflict) throw revisionConflict;
-    appStateClient.beginWrite();
+    appStateClient.beginWrite({ mutationId: body.mutationId });
     try {
         const response = await appStateClient.post(url, body);
         const result = await response.json().catch(() => ({}));
@@ -272,12 +273,19 @@ async function postStateWrite(url, body) {
             revisionConflict = error;
             throw error;
         }
-        if (!response.ok) throw new Error(result.error || `Multihog save failed with HTTP ${response.status}.`);
-        appStateClient.finishWrite();
+        if (!response.ok) throw Object.assign(new Error(result.error || `Multihog save failed with HTTP ${response.status}.`), { status: response.status });
+        appStateClient.finishWrite({ mutationId: body.mutationId });
+        if (typeof body.mutationId === 'string' && failedWrite?.mutationId === body.mutationId && failed === failedWrite.error) {
+            failed = null;
+            failedWrite = null;
+            statusListener({ unsafe: false });
+        }
         return result;
     } catch (error) {
-        appStateClient.failWrite(error);
+        const retryable = error.code !== 'REVISION_CONFLICT' && (!Number.isInteger(error.status) || error.status >= 500);
+        appStateClient.failWrite(error, { mutationId: retryable ? body.mutationId : undefined });
         failed = error;
+        failedWrite = { mutationId: body.mutationId, error };
         statusListener({ unsafe: true, error: error.message });
         throw error;
     }
@@ -318,7 +326,7 @@ function enqueueGlobalFieldOperations(snapshot, expectedRevision) {
     return globalQueue;
 }
 
-function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision) {
+function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision, mutationId) {
     const queueKey = `${chatId}\u0000${component}`;
     const prior = campaignQueues.get(queueKey) || Promise.resolve();
     const queued = prior.catch(() => {}).then(async () => {
@@ -338,7 +346,7 @@ function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRev
         }
         if (!operations.length) return;
         const result = await postOperations('/api/multihog/campaign/commit', operations,
-            Number(campaignRevisions.get(component) || 0), { chatId, component });
+            Number(campaignRevisions.get(component) || 0), { chatId, component }, mutationId);
         if (activeCampaignId === chatId) {
             campaignRevisions.set(component, Number(result.revision));
             campaignValues[component] = clone(result.value || stored);
@@ -477,6 +485,7 @@ export async function initializeSqliteStateStore(options) {
     runtimeSettings = runtime;
     revisionConflict = null;
     failed = null;
+    failedWrite = null;
     bootstrapEventCursor = Number(data.eventCursor || 0);
     activeCampaignId = requestedChatId;
     globalRevision = Number(data.global.revision);
@@ -752,9 +761,10 @@ export async function commitGlobalValues(values, { expectedRevision } = {}) {
 }
 
 /** Detached, revision-bound values; never capture a mutable whole settings facade. */
-export async function commitCampaignValues(values, { chatId = activeCampaignId, component = MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, expectedRevision } = {}) {
+export async function commitCampaignValues(values, { chatId = activeCampaignId, component = MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, expectedRevision, mutationId } = {}) {
     if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length) throw new TypeError('Campaign values are required.');
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('An inspected campaign component revision is required.');
+    if (mutationId !== undefined && (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128)) throw new TypeError('A valid campaign mutation ID is required.');
     const fields = Object.keys(values);
     const view = readStateComponent(component, { chatId, fields });
     if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG) throw new TypeError('Global values require the global writer.');
@@ -767,7 +777,7 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
         return [key, value === undefined || JSON.stringify(value) === JSON.stringify(baseline)
             ? { present: false } : { present: true, value: clone(value) }];
     }));
-    await enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision);
+    await enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision, mutationId);
     const acknowledged = readStateComponent(component, { chatId, fields });
     for (const key of fields) {
         if (JSON.stringify(runtimeSettings[key]) === JSON.stringify(before[key])) runtimeSettings[key] = clone(acknowledged.value[key]);

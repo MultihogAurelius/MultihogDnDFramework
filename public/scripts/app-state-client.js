@@ -5,6 +5,7 @@ export class AppStateClient {
     #multihogLoaded = false;
     #pendingWrites = 0;
     #failed = false;
+    #failedMutationId = null;
     #banner = null;
     #chatGuard = null;
     #transitionDestination = null;
@@ -80,29 +81,35 @@ export class AppStateClient {
         try { await this.#chatGuard.after?.(destination); } finally { this.#transitionDestination = null; this.#transitionBefore = null; }
     }
 
-    beginWrite() {
-        if (!this.writable) throw new Error('Writes are blocked until database startup is complete.');
+    beginWrite({ mutationId } = {}) {
+        const exactRetry = this.startupReady && this.#failed && typeof mutationId === 'string' && mutationId === this.#failedMutationId;
+        if (!this.writable && !exactRetry) throw new Error('Writes are blocked until database startup is complete.');
         this.#pendingWrites++;
         this.#renderStatus(`Saving ${this.#pendingWrites} change${this.#pendingWrites === 1 ? '' : 's'}…`, 'pending');
     }
 
-    finishWrite() {
+    finishWrite({ mutationId } = {}) {
         this.#pendingWrites = Math.max(0, this.#pendingWrites - 1);
+        if (typeof mutationId === 'string' && mutationId === this.#failedMutationId) {
+            this.#failed = false;
+            this.#failedMutationId = null;
+        }
         if (this.#pendingWrites === 0) this.#renderReadyState();
     }
 
-    failWrite(error) {
+    failWrite(error, options = {}) {
         this.#pendingWrites = Math.max(0, this.#pendingWrites - 1);
-        this.blockWrites(error);
+        this.blockWrites(error, options);
     }
 
     /** Fail closed on a committed-state conflict discovered without attempting a write. */
-    blockWrites(error) {
+    blockWrites(error, { mutationId } = {}) {
         this.#failed = true;
+        this.#failedMutationId = typeof mutationId === 'string' && mutationId ? mutationId : null;
         this.#renderStatus(`Save failed: ${error.message}`, 'error');
     }
 
-    clearWriteFailure() { this.#failed = false; this.#renderReadyState(); }
+    clearWriteFailure() { this.#failed = false; this.#failedMutationId = null; this.#renderReadyState(); }
 
     async post(url, body, options = {}) {
         return fetch(url, {

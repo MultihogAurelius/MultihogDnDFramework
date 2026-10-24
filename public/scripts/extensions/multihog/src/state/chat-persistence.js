@@ -1,4 +1,4 @@
-/** Temporary field-save adapters for the two remaining map-panel controls. */
+/** Temporary field-save adapter for the remaining map-panel direct-prompt controls. */
 import { getActiveDatabaseCampaignId, saveCampaignFields } from './sqlite-state-store.js';
 
 /** Identity accepted by the campaign store, never a name or mutable runtime/context fallback. */
@@ -8,10 +8,6 @@ function persistFields(fields, chatId = getActiveChatId()) {
     const write = saveCampaignFields(fields, { chatId });
     void write.catch(() => { /* Store retains failure; awaited callers still reject. */ });
     return write;
-}
-
-export function persistDungeonRevealState(chatId = getActiveChatId()) {
-    return persistFields('dungeonMapRevealAll', chatId);
 }
 
 export function persistMapUpdaterDirectSettings(chatId = getActiveChatId()) {

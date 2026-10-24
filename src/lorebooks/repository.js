@@ -933,6 +933,81 @@ export class LorebookRepository {
         return { ...response, idempotent: false };
     }
 
+    /** Consistent panel view: scoped active bodies only; inactive entries remain outside this read. */
+    getScopeView(scopeId) {
+        const scope = typeof scopeId === 'string' ? scopeId.trim() : '';
+        if (!scope) throw new LorebookError('An explicit lore scope is required.', 'SCOPE_REQUIRED', 400);
+        const ownTransaction = !this.database.isTransaction;
+        if (ownTransaction) this.database.exec('BEGIN');
+        try {
+            const scopeState = this.getScopeState(scope);
+            const state = scopeState.value;
+            const ids = [...new Set([...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []), ...(state.pinnedRouterKeys || [])])];
+            const scoped = new Set(this.database.prepare(`SELECT e.public_id FROM entries e
+                JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ?`).all(scope).map(row => row.public_id));
+            const result = { scopeId: scope, scopeState, entries: this.readEntries(ids.filter(id => scoped.has(id))) };
+            if (ownTransaction) this.database.exec('COMMIT');
+            return result;
+        } catch (error) {
+            if (ownTransaction) this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    /** Pin/deactivate intents modify server-owned leaves, never accept a browser scope snapshot. */
+    commitScopeIntent({ scopeId, expectedRevision, mutationId, action, id, pinned } = {}) {
+        const scope = typeof scopeId === 'string' ? scopeId.trim() : '';
+        if (!scope || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || typeof mutationId !== 'string' || !mutationId || mutationId.length > 200) {
+            throw new LorebookError('Explicit scope, revision and mutation ID are required.', 'REVISION_REQUIRED', 428);
+        }
+        if (!PUBLIC_ID_PATTERN.test(String(id || '')) || !['set-pin', 'deactivate'].includes(action)
+            || (action === 'set-pin' && typeof pinned !== 'boolean')) {
+            throw new LorebookError('A compact ID and valid scope intent are required.', 'INVALID_SCOPE_INTENT', 400);
+        }
+        const requestChecksum = checksum(json({ action, id, pinned, expectedRevision }));
+        const receipt = this.database.prepare('SELECT request_checksum, response_json FROM mutation_receipts WHERE scope_id = ? AND mutation_id = ?')
+            .get(scope, mutationId);
+        if (receipt) {
+            if (receipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            this.#ensureRecoveryCommit(mutationId);
+            return { ...JSON.parse(receipt.response_json), idempotent: true };
+        }
+        this.#assertWritable();
+        return this.#recoveryTransaction(() => {
+            this.#assertScopeIdle(scope);
+            const before = this.getScopeState(scope);
+            if (before.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, before.revision);
+            const entry = this.database.prepare(`SELECT e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+                WHERE s.scope_id = ? AND e.public_id = ?`).get(scope, id);
+            if (!entry) throw new LorebookNotFoundError(id);
+            const state = structuredClone(before.value);
+            const pins = new Set(state.pinnedRouterKeys || []);
+            if (action === 'deactivate' && pins.has(id)) throw new LorebookError('Unpin this entry before deactivating it.', 'ENTRY_PINNED', 409);
+            if (action === 'set-pin') {
+                if (pinned) {
+                    pins.add(id);
+                    const field = entry.category === 'WORLD' ? 'activeWorldKeys' : 'activeRouterKeys';
+                    state[field] = [...new Set([...(state[field] || []), id])];
+                    state.keywordActivatedKeys = (state.keywordActivatedKeys || []).filter(key => key !== id);
+                } else pins.delete(id);
+                state.pinnedRouterKeys = [...pins];
+            } else for (const field of ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys']) {
+                if (Array.isArray(state[field])) state[field] = state[field].filter(key => key !== id);
+            }
+            const changed = json(state) !== json(before.value), now = Date.now();
+            if (changed) {
+                this.#writeScopeStateWithinTransaction(scope, state, now);
+                this.#recordLoreChange({ scopeId: scope, mutationId, affectedIds: [id], action: `scope.${action}`, now });
+            }
+            const result = { ok: true, changed, scopeId: scope, id, action, mutationId,
+                revision: this.getScopeState(scope).revision, ...(action === 'set-pin' ? { pinned } : {}) };
+            this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum, response_json, committed_at)
+                VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);
+            this.#pruneReceiptsWithinTransaction(scope, now);
+            return { ...result, idempotent: false };
+        }, mutationId);
+    }
+
     saveScopeState({ scopeId, mutationId, expectedRevision, state, variantId = null, chatId = null }) {
         this.#assertWritable();
         const scope = String(scopeId || '').trim();
@@ -1045,17 +1120,7 @@ export class LorebookRepository {
             if (this.inspectHistory(scopeId).revision !== request.expectedRevision) {
                 throw new LorebookRevisionConflictError(request.expectedRevision, this.inspectHistory(scopeId).revision);
             }
-            if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_utility_runs'").get()) {
-                try { assertNoCompanionRun(this.database, scopeId); }
-                catch (error) { throw new LorebookError(error.message, error.code, error.status, error.details); }
-            }
-            if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_generation_runs'").get()
-                && (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
-                    AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(scopeId)
-                || this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
-                    AND status NOT IN ('succeeded', 'waived', 'cancelled') LIMIT 1`).get(scopeId))) {
-                throw new LorebookError('Finish or cancel this campaign\'s jobs before changing lore history.', 'GENERATION_IN_PROGRESS', 409);
-            }
+            this.#assertScopeIdle(scopeId);
             const complete = value => {
                 const { scopeState: _scopeState, ...summary } = value;
                 const response = { ...summary, ...this.inspectHistory(scopeId), mutationId: request.mutationId,
@@ -1172,6 +1237,20 @@ export class LorebookRepository {
             });
         }, affected, request.mutationId, eventDetails);
         return result;
+    }
+
+    #assertScopeIdle(scopeId) {
+        if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_utility_runs'").get()) {
+            try { assertNoCompanionRun(this.database, scopeId); }
+            catch (error) { throw new LorebookError(error.message, error.code, error.status, error.details); }
+        }
+        if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_generation_runs'").get()
+            && (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
+                AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(scopeId)
+            || this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
+                AND status NOT IN ('succeeded', 'waived', 'cancelled') LIMIT 1`).get(scopeId))) {
+            throw new LorebookError('Finish or cancel this campaign\'s jobs before changing lore scope or history.', 'GENERATION_IN_PROGRESS', 409);
+        }
     }
 
     #assertHistoryPicture(scopeId, source, target, entryIds, scopeChanges, redo) {

@@ -46,4 +46,51 @@ describe('explicit lore scope state HTTP reads', () => {
             body: { scopeId: 'empty', scopeState: { revision: 0, value: {} } } });
         expect(repository.database.prepare('SELECT count(*) n FROM scope_state').get().n).toBe(0);
     });
+    function seed() {
+        const book = repository.replaceBook('People', { entries: {
+            0: { comment: 'Sera', content: 'Active body', key: ['Sera'], extensions: { rpgCategory: 'NPC' } },
+            1: { comment: 'Inactive', content: 'Never download this inactive body', extensions: { rpgCategory: 'NPC' } },
+        } }, { scopeId: 'scope-a' });
+        const id = book.data.entries[0].extensions.multihogStableId;
+        repository.saveScopeState({ scopeId: 'scope-a', mutationId: 'scope', expectedRevision: 0,
+            state: { activeRouterKeys: [id], keywordActivatedKeys: [id], routerLog: [{ reason: 'Retain me' }] } });
+        return id;
+    }
+    test('view reads only associated active/pinned bodies and does not write or include inactive content', async () => {
+        const id = seed();
+        const foreign = repository.replaceBook('Foreign', { entries: { 0: { comment: 'Foreign', content: 'Foreign body' } } }, { scopeId: 'scope-b' });
+        const foreignId = foreign.data.entries[0].extensions.multihogStableId;
+        repository.saveScopeState({ scopeId: 'scope-a', mutationId: 'dangling', expectedRevision: 1,
+            state: { activeRouterKeys: [id, foreignId], pinnedRouterKeys: [id] } });
+        const before = repository.getScopeState('scope-a');
+        const result = await post('scope/view', { scopeId: 'scope-a' });
+        expect(result.status).toBe(200); expect(result.body.entries.map(row => row.id)).toEqual([id]);
+        expect(JSON.stringify(result.body)).not.toMatch(/Never download|Foreign body/);
+        expect(result.body.scopeState).toEqual(before); expect(repository.getScopeState('scope-a')).toEqual(before);
+    });
+    test('pin/unpin/deactivate are revisioned leaf intents that retain logs and do not consume Agent undo slots', async () => {
+        const id = seed(); const history = repository.listHistory('scope-a');
+        const pin = { scopeId: 'scope-a', id, action: 'set-pin', pinned: true, expectedRevision: 1, mutationId: 'pin' };
+        expect(await post('scope/commit', pin)).toMatchObject({ status: 200, body: { revision: 2, pinned: true, changed: true } });
+        expect(await post('scope/commit', pin)).toMatchObject({ status: 200, body: { revision: 2, idempotent: true } });
+        expect(repository.getScopeState('scope-a').value).toMatchObject({ activeRouterKeys: [id], pinnedRouterKeys: [id], keywordActivatedKeys: [], routerLog: [{ reason: 'Retain me' }] });
+        expect(await post('scope/commit', { ...pin, mutationId: 'bad-deactivate', action: 'deactivate', expectedRevision: 2 }))
+            .toMatchObject({ status: 409, body: { code: 'ENTRY_PINNED' } });
+        expect(await post('scope/commit', { ...pin, mutationId: 'unpin', pinned: false, expectedRevision: 2 })).toMatchObject({ status: 200, body: { revision: 3 } });
+        expect(await post('scope/commit', { scopeId: 'scope-a', id, action: 'deactivate', expectedRevision: 3, mutationId: 'deactivate' }))
+            .toMatchObject({ status: 200, body: { revision: 4 } });
+        expect(repository.getScopeState('scope-a').value.activeRouterKeys).toEqual([]);
+        expect(repository.getScopeState('scope-a').value.routerLog).toEqual([{ reason: 'Retain me' }]);
+        expect(repository.listHistory('scope-a')).toEqual(history);
+    });
+    test('stale, foreign and reused intents fail closed without changing scope', async () => {
+        const id = seed(), base = { scopeId: 'scope-a', id, action: 'deactivate', expectedRevision: 1, mutationId: 'first' };
+        expect(await post('scope/commit', base)).toMatchObject({ status: 200 });
+        const before = repository.getScopeState('scope-a');
+        expect(await post('scope/commit', { ...base, mutationId: 'stale' })).toMatchObject({ status: 409, body: { code: 'REVISION_CONFLICT' } });
+        expect(await post('scope/commit', { ...base, action: 'set-pin', pinned: true })).toMatchObject({ status: 409, body: { code: 'MUTATION_ID_REUSE' } });
+        expect(await post('scope/commit', { ...base, scopeId: 'foreign', expectedRevision: 0 })).toMatchObject({ status: 404 });
+        expect(await post('scope/commit', { scopeId: 'scope-a', id, action: 'deactivate' })).toMatchObject({ status: 428 });
+        expect(repository.getScopeState('scope-a')).toEqual(before);
+    });
 });

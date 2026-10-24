@@ -196,7 +196,8 @@ export function createSceneViewController({
                 }
             }
         };
-        runtimeState.refreshImmersionView = createCoalescedRefresh(performImmersionRefresh);
+        const refreshImmersionView = createCoalescedRefresh(performImmersionRefresh);
+        runtimeState.refreshImmersionView = refreshImmersionView;
 
         if (isDungeonMapDetached()) {
             const enabled = isLocationMappingEnabled(readSceneViewState());
@@ -207,5 +208,5 @@ export function createSceneViewController({
             }
         }
 
-    return { syncAgentImmersionUi };
+    return { syncAgentImmersionUi, refreshImmersionView };
 }

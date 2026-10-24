@@ -1,7 +1,6 @@
-import { runtimeState } from '../../app/runtime-state.js';
 import { stripDungeonMapSection } from '../../../dungeon-reality.js';
-import { readLorebookEntryRows } from '../../state/lorebook-api.js';
 import { readAgentKeysCollapsed } from '../../../../../multihog/agent-activity-state.js';
+import { inspectLoreScope, changeLoreScope, isLoreScopeCurrent, readRouterStatus } from '../../../../../multihog/lore-scope-controller.js';
 
 /**
  * Renders the Lorebook Agent's active-key pills, router log, and World Progression status.
@@ -11,17 +10,26 @@ export function createRouterViewRenderer({
     escapeHtml,
     extractCurrentTimeStr,
     formatInWorldTime,
-    getSettings,
     parseInWorldTime,
-    persistLorebookScopeState,
-    setLorebookEntryPinned,
-    readLorebookEntries = readLorebookEntryRows,
+    inspect = inspectLoreScope,
+    mutate = changeLoreScope,
+    isCurrent = isLoreScopeCurrent,
+    readStatus = readRouterStatus,
+    refreshManifest,
+    refreshScene,
+    reportError = error => console.error('[Multihog] Lore panel failed:', error),
 }) {
+    let generation = 0;
     return async function renderRouterUI() {
-        const s = getSettings();
+        const renderGeneration = ++generation;
         const keysContainer = agentPanel.querySelector('#rt-agent-router-active-keys');
         const logContainer = agentPanel.querySelector('#rt-agent-router-log');
-        if (!keysContainer || !logContainer) return;
+        if (!keysContainer || !logContainer || agentPanel.isConnected === false) return { ok: true };
+        try {
+        const view = await inspect();
+        if (generation !== renderGeneration || agentPanel.isConnected === false || (view && !isCurrent(view))) return { ok: true, detached: true };
+        const s = view?.scopeState.value || {};
+        const status = readStatus();
 
         const collapsed = readAgentKeysCollapsed();
         keysContainer.style.display = collapsed ? 'none' : 'flex';
@@ -30,14 +38,9 @@ export function createRouterViewRenderer({
             chevron.style.transform = collapsed ? 'rotate(-90deg)' : '';
         }
 
-        const activeKeys = s.activeRouterKeys || [];
+        const activeKeys = [...new Set([...(s.activeRouterKeys || []), ...(s.activeWorldKeys || []), ...(s.pinnedRouterKeys || [])])];
         const pinnedSet = new Set(s.pinnedRouterKeys || []);
-        const activeRows = new Map();
-        if (activeKeys.length) {
-            try {
-                for (const row of await readLorebookEntries(activeKeys)) activeRows.set(row.id, row);
-            } catch (_) { /* render unresolved pills below */ }
-        }
+        const activeRows = new Map((view?.entries || []).map(row => [row.id, row]));
 
         // Match the actual active-lore injection, which never includes a stored
         // [MAP] attachment. Map canon is injected separately while the current
@@ -51,7 +54,7 @@ export function createRouterViewRenderer({
         }
         const activeTokensEl = agentPanel.querySelector('#rt-agent-active-tokens');
         if (activeTokensEl) {
-            activeTokensEl.textContent = `(${activeTokens}t)`;
+            activeTokensEl.textContent = activeRows.size < activeKeys.length ? '(incomplete)' : `(~${activeTokens}t)`;
         }
 
         // Use keywordActivatedKeys (persistent pool) for yellow pill coloring.
@@ -63,7 +66,6 @@ export function createRouterViewRenderer({
             const bookName = row?.book || '';
             const entry = row?.entry;
 
-            const shortBook = bookName.split('_').pop() || bookName;
             let label = k;
             let title = "No entry found.";
             if (entry) {
@@ -88,8 +90,9 @@ export function createRouterViewRenderer({
             // Pinned pills expose Unpin instead of Deactivate — deactivating a still-pinned
             // entry would just get re-activated on the next reconciliation pass.
             const actionHtml = isPinned
-                ? `<span class="rt-router-unpin-key" data-key="${k}" style="cursor:pointer; color: #34a853; font-weight: bold; padding: 0 2px;" title="Unpin">✕</span>`
-                : `<span class="rt-router-kill-key" data-key="${k}" style="cursor:pointer; color: #ff5555; font-weight: bold; padding: 0 2px;" title="Deactivate">✕</span>`;
+                ? `<button type="button" class="rt-router-unpin-key" data-key="${escapeHtml(k)}" style="cursor:pointer; color: #34a853; font-weight: bold; padding: 0 2px;" title="Unpin">✕</button>`
+                : `<button type="button" class="rt-router-pin-key" data-key="${escapeHtml(k)}" title="Pin" aria-label="Pin lore entry" style="cursor:pointer; padding:0 2px;">📌</button>
+                   <button type="button" class="rt-router-kill-key" data-key="${escapeHtml(k)}" style="cursor:pointer; color: #ff5555; font-weight: bold; padding: 0 2px;" title="Deactivate">✕</button>`;
 
             return `<span class="rt-router-pill" style="background: ${pillBg}; padding: 2px 8px; border-radius: 12px; font-size: 0.769em; border: ${pillBorder}; display: inline-flex; align-items: center; gap: 6px; cursor: help; max-width: 120px;" title="${escapeHtml(tooltipPrefix + title)}">
                     ${prefixIcon}
@@ -108,30 +111,37 @@ export function createRouterViewRenderer({
             if (entry.consolidate?.length) diffStr += `<span style="color:#9b59b6; font-weight: bold;" title="Consolidated: ${entry.consolidate.join(', ')}">⎘${entry.consolidate.length}</span> `;
             return `<div style="background: rgba(0,0,0,0.3); padding: 6px; border-radius: 4px; font-size: 0.769em; margin-bottom: 4px; border-left: 2px solid rgba(255,255,255,0.05);">
                     <div style="display:flex; justify-content: space-between; opacity: 0.7; margin-bottom: 2px; font-weight: bold;">
-                        <span>${entry.time}</span>
+                        <span>${escapeHtml(entry.time || '')}</span>
                         <span>${diffStr}</span>
                     </div>
                     <div style="line-height: 1.3;">${escapeHtml(entry.reason)}</div>
                 </div>`;
         }).join('') || '<span style="opacity:0.5; font-size:10px;">No logs yet.</span>';
 
-        // Attach kill handlers (non-pinned)
+        let actionBusy = false;
+        async function applyAction(button, operation) {
+            if (actionBusy || !view || !isCurrent(view) || generation !== renderGeneration) return;
+            actionBusy = true; button.disabled = true;
+            try {
+                const result = await mutate(view, operation);
+                if (result.detached || generation !== renderGeneration || !isCurrent(view)) return;
+                await renderRouterUI();
+                await refreshManifest(operation.action);
+            } catch (error) {
+                if (generation === renderGeneration && isCurrent(view)) {
+                    reportError(error);
+                    if (typeof toastr !== 'undefined') toastr.error(error.message || 'Lore action was not saved.', 'Lorebook Agent');
+                }
+            } finally { actionBusy = false; button.disabled = false; }
+        }
+
+        // Actions own the inspected revision, never the currently visible settings object.
         keysContainer.querySelectorAll('.rt-router-kill-key').forEach(btn => {
             btn.addEventListener('click', async (e) => {
-                const target = /** @type {HTMLElement} */ (e.target);
+                e.stopPropagation();
+                const target = /** @type {HTMLElement} */ (e.currentTarget);
                 const key = target.getAttribute('data-key');
-                const st = getSettings();
-                if (st.activeRouterKeys) {
-                    st.activeRouterKeys = st.activeRouterKeys.filter(k => k !== key);
-                    if (st.keywordActivatedKeys) {
-                        st.keywordActivatedKeys = st.keywordActivatedKeys.filter(k => k !== key);
-                    }
-                    if (st.lastKeywordTriggeredKeys) {
-                        st.lastKeywordTriggeredKeys = st.lastKeywordTriggeredKeys.filter(k => k !== key);
-                    }
-                    await persistLorebookScopeState();
-                    runtimeState.renderRouterUI();
-                }
+                await applyAction(target, { action: 'deactivate', id: key });
             });
         });
 
@@ -141,16 +151,20 @@ export function createRouterViewRenderer({
                 e.stopPropagation();
                 const target = /** @type {HTMLElement} */ (e.currentTarget);
                 const key = target.getAttribute('data-key');
-                if (!key || typeof setLorebookEntryPinned !== 'function') return;
-                await setLorebookEntryPinned(key, false);
-                runtimeState.renderRouterUI();
-                void runtimeState.refreshAgentManifest();
+                await applyAction(target, { action: 'set-pin', id: key, pinned: false });
+            });
+        });
+        keysContainer.querySelectorAll('.rt-router-pin-key').forEach(btn => {
+            btn.addEventListener('click', async event => {
+                event.stopPropagation();
+                const button = event.currentTarget;
+                await applyAction(button, { action: 'set-pin', id: button.getAttribute('data-key'), pinned: true });
             });
         });
 
         // Refresh World Progression status display (reads agentPanel from outer scope)
         {
-            const wpS = getSettings();
+            const wpS = status;
             const wpLabel = wpS.worldProgressionLastFiredPeriodLabel || '';
             const wpMins = wpLabel ? (parseInWorldTime(wpLabel) ?? -1) : -1;
             const wpIntervalMins = (wpS.worldProgressionIntervalHours || 24) * 60;
@@ -180,7 +194,17 @@ export function createRouterViewRenderer({
             }
         }
 
-        void runtimeState.refreshImmersionView().catch(() => { });
-    
+        if (view && isCurrent(view)) {
+            try { await refreshScene(); } catch (error) { reportError(error); }
+        }
+        return { ok: true };
+        } catch (error) {
+            if (generation !== renderGeneration || ['CHAT_CHANGED', 'CAMPAIGN_CHANGED'].includes(error.code)) return { ok: true, detached: true };
+            keysContainer.textContent = 'Lore unavailable — refresh or reload.';
+            const tokens = agentPanel.querySelector('#rt-agent-active-tokens');
+            if (tokens) tokens.textContent = '(unavailable)';
+            reportError(error);
+            return { ok: false, error };
+        }
     };
 }

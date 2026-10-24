@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEditor: vi.fn() }));
 vi.mock('../../../multihog/npc-entry-editor.js', () => ({ createNpcEntryEditor: vi.fn() }));

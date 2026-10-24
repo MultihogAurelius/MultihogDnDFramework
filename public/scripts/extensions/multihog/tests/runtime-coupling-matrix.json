@@ -5195,54 +5195,6 @@
       "occurrenceIndex": 3
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-router-view-js:target:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-router-view.js",
-      "enclosingName": "target",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Lorebook Agent panel view: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-router-view-js:target:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-router-view.js",
-      "enclosingName": "target",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Lorebook Agent panel view: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-router-view-js:target:refreshAgentManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-router-view.js",
-      "enclosingName": "target",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Lorebook Agent panel view: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-router-view-js:renderrouterui:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-router-view.js",
-      "enclosingName": "renderRouterUI",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Lorebook Agent panel view: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:openmappedlocation:openLocationDetail:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
@@ -5479,7 +5431,7 @@
       "role": "writer",
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView = createCoalescedRefresh(performImmersionRefresh);",
+      "sourceMatch": "runtimeState.refreshImmersionView = refreshImmersionView;",
       "occurrenceIndex": 0
     },
     {

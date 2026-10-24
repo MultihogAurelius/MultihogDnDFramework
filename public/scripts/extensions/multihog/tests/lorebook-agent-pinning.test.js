@@ -103,7 +103,8 @@ describe('Lorebook Agent pin UI wiring', () => {
         expect(panelRouterSource).toContain('rt-router-unpin-key');
         expect(panelRouterSource).toContain('📌 Pinned — always active');
         expect(panelRouterSource).toContain("title=\"Unpin\"");
-        expect(panelRouterSource).toContain('setLorebookEntryPinned(key, false)');
+        expect(panelRouterSource).toContain("{ action: 'set-pin', id: key, pinned: false }");
+        expect(panelRouterSource).not.toContain('setLorebookEntryPinned');
         expect(panelRouterSource).toContain('rgba(52, 168, 83, 0.65)');
     });
 });

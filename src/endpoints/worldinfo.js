@@ -284,6 +284,20 @@ router.post('/scope/get', (request, response) => {
     } catch (error) { return sendLorebookError(response, error); }
 });
 
+router.post('/scope/view', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .getScopeView(request.body?.scopeId));
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
+router.post('/scope/commit', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .commitScopeIntent(request.body));
+    } catch (error) { return sendLorebookError(response, error); }
+});
+
 router.post('/entries/move', (request, response) => {
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);

@@ -332,6 +332,19 @@ describe('durable generation bookkeeping', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The acknowledged reply.');
     });
 
+    test('acknowledged scope activation intent and receipt survive primary corruption', async () => {
+        const book = lore.replaceBook('Scope People', { entries: { 0: { comment: 'Sera', content: 'A captain.' } } }, { scopeId: chat.chatId });
+        const id = book.data.entries[0].extensions.multihogStableId;
+        await maintainRecoveryBases(chats);
+        const request = { scopeId: chat.chatId, id, action: 'set-pin', pinned: true, expectedRevision: 0, mutationId: 'covered-pin' };
+        const result = lore.commitScopeIntent(request);
+        close(); fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable scope DB');
+        recoverUserStateDatabase(directories); open();
+        expect(lore.commitScopeIntent(request)).toMatchObject({ revision: result.revision, idempotent: true });
+        expect(lore.getScopeView(chat.chatId).scopeState.value.pinnedRouterKeys).toEqual([id]);
+        expect(lore.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    });
+
     test('revisioned lore undo and its receipt survive primary corruption and restart', async () => {
         const created = lore.replaceBook('History People', { entries: { 0: { uid: 0, comment: 'Sera', key: ['Sera'],
             content: 'Original', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });

@@ -773,15 +773,15 @@ export function createPanel(dependencies) {
     agentPanel.style.setProperty('--rt-base-size', (settings.agentFontSize || 13) + 'px');
     const agentCloseBtn = /** @type {HTMLElement} */ (document.getElementById('rpg-tracker-agent-close'));
 
+    let refreshRouterScene = async () => {};
     const renderRouter = createRouterViewRenderer({
         agentPanel,
         escapeHtml,
         extractCurrentTimeStr,
         formatInWorldTime,
-        getSettings,
         parseInWorldTime,
-        persistLorebookScopeState,
-        setLorebookEntryPinned,
+        refreshManifest: source => refreshManifest(source),
+        refreshScene: () => refreshRouterScene(),
     });
     runtimeState.renderRouterUI = renderRouter;
 
@@ -1353,6 +1353,7 @@ export function createPanel(dependencies) {
             showLocationImageSettingsMenu,
         });
         const syncAgentImmersionUi = sceneView.syncAgentImmersionUi;
+        refreshRouterScene = sceneView.refreshImmersionView;
 
         /**
          * Copy a campaign NPC or Player Card (CORE + portrait) into the global library.

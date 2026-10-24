@@ -43,6 +43,7 @@ import { resolvePromptSettings } from '../../public/scripts/multihog/managed-mai
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { applyLoreEntryIntent, validateLoreEntryIntent } from './lore-entry-intents.js';
+import { readCampaignMaps, readPresentSceneNpcs } from './campaign-lore-views.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -503,6 +504,8 @@ export class MultihogRepository {
     }
 
     inspectManualMap(request) { return inspectEditableMap(this, request); }
+    readCampaignMaps(request) { return readCampaignMaps(this, request); }
+    readPresentSceneNpcs(request) { return readPresentSceneNpcs(this, request); }
 
     commitLoreEntryIntent(request, lore) {
         const input = validateLoreEntryIntent(request);

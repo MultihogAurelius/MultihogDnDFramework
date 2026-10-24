@@ -91,11 +91,13 @@ describe('stripCyoaChoiceBlocks', () => {
 
 describe('Present Now scanner wiring', () => {
     it('reads narrator text via findMostRecentNarratorMessage and does not stop at user turns', () => {
-        const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-        expect(router).toContain("import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks, narrativeMentionsNpcName } from './src/state/present-now.js'");
-        expect(router).toContain('findMostRecentNarratorMessage(chat, { includeHidden })');
-        expect(router).toContain('stripCyoaChoiceBlocks');
-        expect(router).not.toContain('if (msg.is_user) break');
-        expect(router).toContain('User messages are never scanned');
+        const source = readFileSync(new URL('../../../../../src/multihog/campaign-lore-views.js', import.meta.url), 'utf8');
+        expect(source).toContain('findMostRecentNarratorMessage([JSON.parse(row.payload_json)]');
+        expect(source).toContain('stripCyoaChoiceBlocks');
+        expect(source).not.toContain('if (msg.is_user) break');
+        expect(source).not.toContain('getSettings');
+        const scene = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
+        expect(scene).toContain('settings || readSceneViewState()');
+        expect(scene).not.toContain('getSettings');
     });
 });

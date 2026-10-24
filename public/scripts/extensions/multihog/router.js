@@ -1,361 +1,40 @@
-import { getSettings, getEffectiveRouterCampaignPrefix } from './state-manager.js';
-import { getRequestHeaders } from '../../../script.js';
-import { cleanMessageContent } from './memo-processor.js';
-import { runtimeState } from './src/app/runtime-state.js';
-import { commitEvolutionSandboxCommand } from './src/state/sqlite-state-store.js';
-import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { readCampaignLoreManifest } from '../../multihog/lore-catalog.js';
-import { collectScopedMappedSites, listScopedMappedDocuments, resolveScopedActiveMap } from './src/state/scoped-map-context.js';
-import { isSkeletonEntry } from './src/state/lore-entry-role.js';
-import { getEntryReference, isCompactLorebookId, resolveLorebookEntry } from './src/state/lorebook-identifiers.js';
-import { findMostRecentNarratorMessage, stripCyoaChoiceBlocks, narrativeMentionsNpcName } from './src/state/present-now.js';
-import { normalizeDungeonLabel, extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot } from './dungeon-reality.js';
+import { createManualMapEditor } from '../../multihog/manual-map-editor.js';
 import { isLorebookTaskRunning, stopLorebookTask } from '../../chat-submission-service.js';
+
 export { archiveCurrentScene as saveSceneToLorebook } from '../../multihog/scene-archive-client.js';
-
-const lorebookSnapshotTargets = new WeakMap();
-
-/** Returns true while a router pass is actively running. */
+export async function getLorebookManifest() { return readCampaignLoreManifest(); }
 export function isRouterRunning() { return isLorebookTaskRunning(); }
 
-/**
- * Aborts the currently-running Lorebook Agent pass, if any.
- * Only the owning foreground task can stop its durable server run.
- */
 export function stopRouterPass() {
-    if (isLorebookTaskRunning()) {
-        const pending = stopLorebookTask();
-        void pending.catch(error => console.error('[Multihog] Could not stop Lorebook task:', error));
-        return pending;
-    }
-    return Promise.resolve(false);
+    if (!isLorebookTaskRunning()) return Promise.resolve(false);
+    const pending = stopLorebookTask();
+    void pending.catch(error => console.error('[Multihog] Could not stop Lorebook task:', error));
+    return pending;
 }
 
-/**
- * Returns the current campaign prefix (user override in settings, else chat id).
- * Returns '' only if there is no usable prefix.
- */
-function getLivePrefix() {
-    const ctx = SillyTavern.getContext();
-    return getEffectiveRouterCampaignPrefix(ctx.chatId || '');
-}
-
-/** Return the exact books associated with the active immutable campaign scope. */
-async function getScopedLorebookNames() {
-    const result = await fetchLorebookCatalogResult([], []);
-    return result.books;
-}
-
-export async function isWorldInfoBookKnown(bookName) {
-    const wanted = String(bookName || '').trim().toLowerCase();
-    if (!wanted) return false;
-    return (await getScopedLorebookNames()).some(name => String(name || '').toLowerCase() === wanted);
-}
-
-
-function getRouterChatId(ctx = SillyTavern.getContext()) {
-    return runtimeState.currentChatId
-        || ctx?.chatId
-        || null;
-}
-
-function ensureLorebookScopeId(settings = getSettings(), ctx = SillyTavern.getContext()) {
-    const chatId = getRouterChatId(ctx);
-    if (!chatId) return '';
-    return settings.lorebookScopeId || chatId;
-}
-
-async function fetchLorebookCatalogResult(bookNames, activeIds = []) {
-    const response = await fetch('/api/worldinfo/catalog', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({
-            scopeId: ensureLorebookScopeId(),
-            bookNames,
-            excludeIds: activeIds,
-        }),
-    });
-    if (!response.ok) throw new Error(`Lorebook catalog unavailable (HTTP ${response.status}).`);
-    const result = await response.json();
-    return {
-        books: Array.isArray(result?.books) ? result.books : [],
-        entries: Array.isArray(result?.entries) ? result.entries : [],
-    };
-}
-
-async function fetchLorebookCatalog(bookNames, activeIds = []) {
-    return (await fetchLorebookCatalogResult(bookNames, activeIds)).entries;
-}
-
-async function readCompactLorebookEntries(ids) {
-    const response = await fetch('/api/worldinfo/entries/read', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ ids }),
-    });
-    if (!response.ok) throw new Error(`Could not read lore entries (HTTP ${response.status}).`);
-    const result = await response.json();
-    return Array.isArray(result?.entries) ? result.entries : [];
-}
-
-async function fetchScopedLorebookRows() {
-    const catalog = await fetchLorebookCatalog([], []);
-    return readCompactLorebookEntries(catalog.map(row => row.id));
-}
-
-async function loadScopedLorebookSnapshots() {
-    const scopeId = ensureLorebookScopeId();
-    if (!scopeId) throw new Error('No campaign lore scope is loaded.');
-    const books = {};
-    for (const name of await getScopedLorebookNames()) {
-        const snapshot = await loadWorldInfoFresh(name);
-        if (scopeId !== ensureLorebookScopeId()) throw new Error('The campaign changed while loading its lore.');
-        if (!snapshot?.entries || !(lorebookSnapshotTargets.get(snapshot)?.revision > 0)) {
-            throw new Error(`Scoped lorebook "${name}" could not be loaded. No mutation was made.`);
-        }
-        books[name] = snapshot;
-    }
-    if (scopeId !== ensureLorebookScopeId()) throw new Error('The campaign changed while loading its lore.');
-    return books;
-}
-
-
-
-/** Loads the authoritative SQLite book snapshot. */
-async function loadWorldInfoFresh(bookName) {
-    const target = { name: bookName, scopeId: ensureLorebookScopeId(), chatId: getRouterChatId() };
-    try {
-        const response = await fetch('/api/worldinfo/get', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ name: bookName }),
-        });
-        // A completed backend response is authoritative, including "not found".
-        if (!response.ok) return null;
-        const data = await response.json();
-        const header = response.headers.get('X-Lorebook-Revision');
-        if (!data || typeof data !== 'object' || !data.entries || header === null
-            || !Number.isInteger(Number(header)) || Number(header) < 0) return null;
-        lorebookSnapshotTargets.set(data, { ...target, revision: Number(header) });
-        return data;
-    } catch (_) {
-        return null;
-    }
-}
-
-
-/** Read committed scoped maps. Rendering and manual preflight never mutate lore. */
-export async function loadScopedDungeonMaps() {
-    const books = await loadScopedLorebookSnapshots();
-    return { books, sites: collectScopedMappedSites(books) };
-}
-
-
-
-
-/**
- * Remove the private [MAP] from a Locations entry without deleting the lore record.
- * CORE/chronicles stay. Evolution trajectory for that site is dropped so a later
- * map is not biased by the deleted occupancy clock.
- */
+// Only pending, unacknowledged UI intents; navigation discards their view handles.
+const removals = new Map();
 export async function deleteDungeonMapFromLocationEntry(id) {
-    const raw = String(id || '');
-    if (!isCompactLorebookId(raw)) return { ok: false, error: 'An immutable lorebook entry id is required.' };
-    const identity = getChatIdentity(), signal = getChatViewSignal();
-    if (identity.state !== 'loaded') return { ok: false, error: 'Load a campaign before removing its map.' };
+    let pending;
     try {
-        const books = await loadScopedLorebookSnapshots();
-        if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return { ok: false, detached: true };
-        const row = resolveLorebookEntry(raw, books, { allowLabel: false });
-        if (!row || !extractDungeonMapSection(row.entry?.content)) return { ok: false, error: 'The scoped location has no private map.' };
-        const target = lorebookSnapshotTargets.get(books[row.bookName]);
-        if (target?.chatId !== identity.chatId || !(target.revision > 0)) {
-            return { ok: false, error: 'Reload the map before removing it.' };
+        for (const [key, record] of removals) if (record.editor && !record.editor.isCurrent()) removals.delete(key);
+        pending = removals.get(id);
+        if (!pending) {
+            pending = { promise: createManualMapEditor(id) };
+            removals.set(id, pending);
         }
-        const result = await commitEvolutionSandboxCommand({ type: 'detach-map' },
-            { chatId: identity.chatId, siteId: raw, expectedBookRevision: target.revision });
-        if (!result.ok || result.detached || signal.aborted || getChatIdentity().chatId !== identity.chatId) {
-            return { ...result, ok: false };
+        const editor = pending.editor = await pending.promise;
+        const result = await editor.detach();
+        if (result.detached || !editor.isCurrent()) return { ...result, ok: false, detached: true };
+        if (removals.get(id) === pending) removals.delete(id);
+        if (!pending.published) {
+            pending.published = true;
+            document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { chatId: result.chatId, entryId: id } }));
         }
-        document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
         return result;
-    } catch (error) { return { ok: false, error: error.message || 'Map removal failed.' }; }
-}
-
-/** Load the Locations book plus the active mapped-site context, if any. */
-export async function loadActiveDungeonMapContext() {
-    const ctx = SillyTavern.getContext();
-    const prefix = getLivePrefix();
-    const currentLocation = findLatestDungeonLocation(ctx.chat || []);
-    const books = await loadScopedLorebookSnapshots();
-    return {
-        prefix,
-        books,
-        context: resolveActiveDungeonContext(books, prefix, currentLocation),
-        currentLocation,
-    };
-}
-
-/** Load every attached [MAP] in the campaign Locations book. */
-export async function loadAllMappedSiteContexts() {
-    const ctx = SillyTavern.getContext();
-    const prefix = getLivePrefix();
-    const currentLocation = findLatestDungeonLocation(ctx.chat || []);
-    const books = await loadScopedLorebookSnapshots();
-    const sites = listScopedMappedDocuments(books).map(site => ({
-        ...site,
-        bookRevision: lorebookSnapshotTargets.get(books[site.bookName])?.revision,
-        prefix,
-        currentLocation,
-    }));
-    return { prefix, books, sites, currentLocation };
-}
-
-/**
- * Load one mapped site by root label for manual Map Updater / inspector passes.
- * @param {string} siteRoot
- */
-export async function loadDungeonMapContextForSite(siteRoot) {
-    const wanted = normalizeDungeonLabel(siteRoot);
-    if (!wanted) return null;
-    const loaded = await loadAllMappedSiteContexts();
-    if (!loaded) return null;
-    const site = (loaded.sites || []).find(candidate => normalizeDungeonLabel(candidate.siteRoot) === wanted);
-    if (!site) return null;
-    const footer = loaded.currentLocation || '';
-    const isActiveSite = locationContainsSiteRoot(footer, site.siteRoot);
-    return {
-        prefix: loaded.prefix,
-        books: loaded.books,
-        currentLocation: footer,
-        isActiveSite,
-        context: {
-            prefix: loaded.prefix,
-            bookName: site.bookName,
-            uid: site.uid,
-            entryId: site.entryId,
-            siteRoot: site.siteRoot,
-            currentLocation: footer,
-            document: site.document,
-        },
-    };
-}
-
-export function resolveActiveDungeonContext(allBooks, prefix, currentLocation) {
-    const context = resolveScopedActiveMap(allBooks, currentLocation);
-    return context ? { ...context, prefix } : null;
-}
-
-
-/** Read the current immutable campaign scope without reconciliation writes. */
-export async function getLorebookManifest() {
-    return readCampaignLoreManifest();
-}
-
-
-
-/** @param {string} bookName */
-function isNpcBookName(bookName) {
-    const lower = (bookName || '').toLowerCase();
-    return lower.endsWith('_npcs') || lower.endsWith('_npc') || lower === 'npcs' || lower === 'npc';
-}
-
-/**
- * NPC entry IDs newly recorded (not updated) on the latest Lorebook Agent pass.
- * Used to tighten Present-Now matching so agent-created entries need a full-name hit.
- * @param {object} [settings]
- * @returns {Set<string>}
- */
-function getRecentlyRecordedNpcIds(settings) {
-    const log = (settings || getSettings()).routerLog?.[0];
-    if (!log?.record?.length) return new Set();
-    const ids = new Set();
-    for (const item of log.record) {
-        const raw = String(item || '').trim();
-        if (!raw || /\(updated\)/i.test(raw)) continue;
-        const id = raw.replace(/\s*\(.*\)\s*$/g, '').trim();
-        if (id.startsWith('NPC:')) ids.add(id);
+    } catch (error) {
+        if (pending && !pending.editor && removals.get(id) === pending) removals.delete(id);
+        return { ok: false, code: error.code, error: error.message || 'Map removal failed.' };
     }
-    return ids;
-}
-
-/**
- * Most recent single assistant/narrator message only (not the whole multi-message
- * turn block, and never a user input — Present Now must not empty between replies).
- * @param {boolean} [includeHidden]
- * @returns {string}
- */
-function getMostRecentNarrativeText(includeHidden = false) {
-    const { chat } = SillyTavern.getContext();
-    const msg = findMostRecentNarratorMessage(chat, { includeHidden });
-    if (!msg) return '';
-    const raw = String(msg.mes || msg.content || '');
-    const withoutChoices = stripCyoaChoiceBlocks(raw);
-    const mes = cleanMessageContent({ ...msg, mes: withoutChoices, content: withoutChoices });
-    if (!mes) return '';
-    if (mes.startsWith('[Summary') || mes.startsWith('(Summary') || mes.includes('Summary of past events:')) return '';
-    return mes;
-}
-
-/**
- * Present-Now name scanner — separate from the Lorebook Agent keyword scanner.
- * Scans ONLY the latest single narrator message for NPC names (entry comment/label).
- * CYOA choice/button blocks are stripped first so hypothetical
- * names in action options do not count as scene presence.
- * User messages are never scanned: a player turn without explicit NPC names must
- * not clear Present Now. First/last name tokens are enough for established NPCs;
- * NPCs the agent just recorded this pass require a full-name match so loose
- * tokens/keys do not instantly populate Present Now. Lorebook key[] arrays are
- * never scanned.
- *
- * Call immediately before location scene image generation (and when building Present Now UI).
- *
- * @param {string} [narrativeText] Defaults to the latest assistant output.
- * @returns {Promise<Array<{ id: string, label: string, content: string }>>}
- */
-export async function scanRecentOutputForPresentNpcs(narrativeText) {
-    const settings = getSettings();
-    const rawText = (narrativeText != null && narrativeText !== '')
-        ? String(narrativeText)
-        : getMostRecentNarrativeText(!!settings.routerIncludeHidden);
-    const text = stripCyoaChoiceBlocks(rawText);
-    if (!text.trim()) return [];
-
-    const scopedRows = (await fetchScopedLorebookRows())
-        .filter(row => row.category === 'NPC' || isNpcBookName(row.book));
-    if (!scopedRows.length) return [];
-
-    const recentlyRecordedNpcIds = getRecentlyRecordedNpcIds(settings);
-
-    /** @type {Array<{ id: string, label: string, content: string }>} */
-    const matched = [];
-    const seenLabels = new Set();
-
-    for (const row of scopedRows) {
-            const bookName = row.book;
-            const entry = row.entry;
-            const uid = entry.uid;
-            const fullId = getEntryReference(bookName, uid, entry);
-            // Name-only: use the entry label (comment), never lorebook key[] keywords.
-            const label = (entry.comment || '').replace(/^\[.*?\]\s*/i, '').trim();
-            if (!label) continue;
-
-            const requireFullName = recentlyRecordedNpcIds.has(fullId);
-            if (!narrativeMentionsNpcName(text, label, { requireFullName })) continue;
-
-            const labelKey = label.replace(/\s*\(.*?\)/g, '').trim().toLowerCase();
-            if (seenLabels.has(labelKey)) continue;
-            seenLabels.add(labelKey);
-
-            matched.push({
-                id: fullId,
-                label,
-                content: (entry.content || '').trim(),
-            });
-    }
-
-    if (settings.debugMode) {
-        console.log('[RPG Tracker] Present-Now name scan (latest output only):', matched.map(m => m.label));
-    }
-    return matched;
 }

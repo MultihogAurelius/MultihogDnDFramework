@@ -56,18 +56,17 @@ describe('immutable-scope map context', () => {
         expect(source).not.toContain('syncDungeonMapsToLocationLorebook');
         expect(source).not.toContain('entryUidFromCompositeId');
         const start = source.indexOf('export async function deleteDungeonMapFromLocationEntry');
-        const end = source.indexOf('export async function loadActiveDungeonMapContext', start);
-        expect(start).toBeGreaterThanOrEqual(0); expect(end).toBeGreaterThan(start);
-        const deletion = source.slice(start, end);
-        expect(deletion).toContain('isCompactLorebookId(raw)');
-        expect(deletion).toContain('loadScopedLorebookSnapshots()');
-        expect(deletion).toContain("commitEvolutionSandboxCommand({ type: 'detach-map' }");
-        expect(deletion).toContain('signal.aborted');
+        expect(start).toBeGreaterThanOrEqual(0);
+        const deletion = source.slice(start);
+        expect(deletion).toContain('createManualMapEditor(id)');
+        expect(deletion).toContain('editor.detach()');
+        expect(deletion).toContain('editor.isCurrent()');
         expect(deletion).not.toContain('saveWorldInfoSnapshot(');
         expect(deletion).not.toContain('persistMapEvolutionState(');
         expect(deletion).not.toContain("indexOf('::')");
-        expect(deletion).toContain('expectedBookRevision: target.revision');
-        expect(deletion).toContain('target?.chatId !== identity.chatId');
+        for (const obsolete of ['getSettings', 'runtimeState', 'SillyTavern.getContext', 'getLivePrefix', 'loadScopedLorebookSnapshots']) {
+            expect(source).not.toContain(obsolete);
+        }
         expect(source).not.toContain('saveWorldInfoSnapshot');
         expect(source).not.toContain('persistManualDungeonMapDocument');
         expect(source).not.toContain('rememberCampaignBook');

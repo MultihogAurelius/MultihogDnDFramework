@@ -6,7 +6,7 @@ import { isLocationMappingEnabled } from './src/state/section-enabled.js';
 import { evolutionSiteId } from './map-evolution-lib.js';
 import { annotateEvolutionSitePresence } from './map-evolution-lib.js';
 import { normalizeMapSiteKind, pickActiveSiteForLocation } from './dungeon-reality.js';
-import { loadAllMappedSiteContexts } from './router.js';
+import { readCampaignMaps } from '../../multihog/campaign-lore-views.js';
 
 export {
     appendEvolutionBacklogEntry,
@@ -54,7 +54,7 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
     if (!mappingEnabled()) return { ok: false, skipped: 'location_mapping_off' };
     pending = true;
     try {
-        const loaded = await loadAllMappedSiteContexts();
+        const loaded = await readCampaignMaps();
         if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return { ok: false, skipped: 'detached' };
         const sites = loaded?.sites || [];
         const active = pickActiveSiteForLocation(sites, loaded?.currentLocation || '');
@@ -79,7 +79,7 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
 export async function listMappedEvolutionSites() {
     if (getChatIdentity().state !== 'loaded' || !mappingEnabled()) return [];
     const identity = getChatIdentity(), signal = getChatViewSignal();
-    const loaded = await loadAllMappedSiteContexts();
+    const loaded = await readCampaignMaps();
     if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return [];
     const annotated = annotateEvolutionSitePresence(loaded?.sites || [], loaded?.currentLocation || '');
     return annotated.sites.map(site => ({
@@ -94,7 +94,7 @@ export async function loadMappedEvolutionSite(siteId) {
     const identity = getChatIdentity(), signal = getChatViewSignal();
     const wanted = evolutionSiteId(siteId);
     if (!wanted) return null;
-    const loaded = await loadAllMappedSiteContexts();
+    const loaded = await readCampaignMaps();
     if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return null;
     const site = (loaded?.sites || []).find(candidate => candidate.entryId === wanted);
     return site ? { entryId: site.entryId, siteRoot: site.siteRoot, kind: normalizeMapSiteKind(site.document?.kind), document: site.document } : null;

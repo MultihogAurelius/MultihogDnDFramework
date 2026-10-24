@@ -128,7 +128,9 @@ describe('first-party runtime', () => {
         expect(sources).not.toContain('disableManagedEntries');
         expect(sources).not.toMatch(/\/world\s+state=/i);
         expect(sources).not.toMatch(/executeSlashCommandsWithOptions[^\n]*world/i);
-        expect(sources).toContain("fetch('/api/worldinfo/catalog'");
+        const catalog = readFileSync(new URL('../../../multihog/lore-catalog.js', import.meta.url), 'utf8');
+        expect(catalog).toContain('/api/worldinfo/catalog');
+        expect(catalog).toContain('scopeId');
         expect(sources).toContain('scopeId');
     });
 

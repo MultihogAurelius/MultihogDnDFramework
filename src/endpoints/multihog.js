@@ -56,6 +56,16 @@ router.post('/maps/inspect', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/maps/list', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).readCampaignMaps(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/lore/present-npcs', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).readPresentSceneNpcs(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/lore/entries/commit', (request, response) => {
     try { response.json(repositoryFor(request).commitLoreEntryIntent(request.body || {},
         getLorebookRepository(request.user.directories.root, request.user.directories.worlds))); }

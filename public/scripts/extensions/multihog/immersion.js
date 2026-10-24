@@ -1,9 +1,8 @@
-import { getSettings } from './state-manager.js';
 import { escapeHtml } from './memo-processor.js';
 import { normalizeLocationPath, resolveLocationImageWithMeta, getLinkedPlayerCharacter, isLocationImageGenerating, resolvePortraitSrcForPlayerCharacter } from './portraits.js';
 import { resolvePortraitDisplaySrc, lookupCustomPortraitSrc } from './portrait-storage.js';
 import { formatLocationBreadcrumb } from './location-resolver.js';
-import { scanRecentOutputForPresentNpcs } from './router.js';
+import { readPresentSceneNpcs } from '../../multihog/campaign-lore-views.js';
 import { resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, stripDungeonMapSection } from './dungeon-reality.js';
 import { buildDungeonMapGraph, renderDungeonMapEmbedHtml } from './dungeon-map-graph.js';
 import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dungeon-map-panel.js';
@@ -43,8 +42,8 @@ export function getCurrentLocationText(memo, ctx) {
  * @returns {Promise<Array<{ id: string, label: string, portraitSrc: string, entryId: string, content?: string }>>}
  */
 export async function loadActiveSceneNpcs(settings, ctx) {
-    const s = settings || getSettings();
-    const matched = await scanRecentOutputForPresentNpcs();
+    const s = settings || readSceneViewState();
+    const matched = await readPresentSceneNpcs();
     return matched.map(m => ({
         id: m.id,
         entryId: m.id,
@@ -61,7 +60,7 @@ export async function loadActiveSceneNpcs(settings, ctx) {
  * @param {object} ctx
  */
 function prependPlayerCharacterToSceneNpcs(npcs, settings, ctx) {
-    const s = settings || getSettings();
+    const s = settings || readSceneViewState();
     const pc = getLinkedPlayerCharacter(s, ctx);
     if (!pc) return npcs;
     const portraitSrc = resolvePortraitSrcForPlayerCharacter(s, pc.name);

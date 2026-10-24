@@ -22,12 +22,14 @@ test('manual map HTTP inspection freezes ownership/revisions; replacement acknow
         const chats = initializeChatStateRoot(directories);
         initializeMultihogRoot(root, { directories, chats });
         const lore = initializeLorebookRoot(root, directories.worlds);
-        const chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Map editor', mutationId: 'create-map-chat' });
+        const chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Map editor', mutationId: 'create-map-chat',
+            messages: [{ is_user: false, mes: 'Sera waits. (Location: Ward)' }] });
         const document = { version: 3, site: 'Ward', kind: 'SETTLEMENT', areas: [{ id: 'square', name: 'Square',
             knowledge: 'KNOWN', connections: [], geometry: ['Old square.'] }], assets: [] };
         lore.replaceBook('Mutable label', { entries: { 0: { uid: 0, comment: 'Ward', extensions: { rpgCategory: 'LOC' },
             content: '[CORE]\nPreserve me.\n[/CORE]\n[MAP]\n' + JSON.stringify(document) + '\n[/MAP]' } } }, { scopeId: chat.chatId });
         const siteId = lore.catalog({ scopeId: chat.chatId })[0].id;
+        lore.replaceBook('People', { entries: { 0: { uid: 0, comment: 'Sera', content: 'NPC-only body.', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
         const app = express(); app.use(express.json());
         app.use((request, _response, next) => { request.user = { directories }; next(); });
         app.use('/api/multihog', router);
@@ -39,6 +41,12 @@ test('manual map HTTP inspection freezes ownership/revisions; replacement acknow
             return { status: response.status, body: await response.json(), cache: response.headers.get('cache-control') };
         };
         const inspected = await post('maps/inspect', { chatId: chat.chatId, siteId });
+        const maps = await post('maps/list', { chatId: chat.chatId });
+        expect(maps).toMatchObject({ status: 200, cache: 'no-store', body: { currentLocation: 'Ward' } });
+        expect(maps.body.sites.map(row => row.entryId)).toEqual([siteId]); expect(JSON.stringify(maps.body)).not.toContain('NPC-only body');
+        const npcs = await post('lore/present-npcs', { chatId: chat.chatId });
+        expect(npcs).toMatchObject({ status: 200, cache: 'no-store' });
+        expect(npcs.body.entries.map(row => row.label)).toEqual(['Sera']);
         expect(inspected.status).toBe(200); expect(inspected.cache).toBe('no-store');
         expect(inspected.body).toMatchObject({ chatId: chat.chatId, scopeId: chat.chatId, siteId, bookRevision: 1 });
         const edited = structuredClone(inspected.body.document); edited.areas[0].geometry = ['New square.'];

@@ -35,31 +35,34 @@ export async function createManualMapEditor(siteId, { context = readCampaignLore
         throw new Error('Invalid map inspection. No edit can be saved.');
     }
     let pending = null, running = null, acknowledged = null, completed = null;
+    async function perform(command) {
+        assertCurrent();
+        const signature = JSON.stringify(command);
+        if (pending && signature !== pending.signature) throw new Error('Retry the pending map edit or reopen before changing it.');
+        if (completed) return completed;
+        pending ||= { signature, envelope: { chatId: target.chatId, siteId, expectedBookRevision: view.bookRevision,
+            expectedRevisions: structuredClone(view.expectedRevisions), mutationId: mutationId(),
+            command: JSON.parse(signature) } };
+        if (running) return running;
+        running = (async () => {
+            await flush(); assertCurrent();
+            acknowledged ||= await post('/api/multihog/evolution/sandbox/commit', pending.envelope);
+            const flag = command.type === 'replace-map' ? 'mapReplaced' : 'mapRemoved';
+            if (acknowledged.chatId !== target.chatId || acknowledged.entryId !== siteId || acknowledged[flag] !== true
+                || acknowledged.mutationId !== pending.envelope.mutationId || !Array.isArray(acknowledged.affectedIds)
+                || !acknowledged.affectedIds.includes(siteId)) {
+                acknowledged = null;
+                throw new Error('Invalid map acknowledgement. Reopen before continuing.');
+            }
+            if (isCurrent()) await refresh(target.chatId);
+            return completed = { ...acknowledged, detached: !isCurrent() };
+        })().finally(() => { running = null; });
+        return running;
+    }
     return Object.freeze({
         get document() { return structuredClone(view.document); },
         isCurrent, assertCurrent,
-        async save(document) {
-            assertCurrent();
-            const signature = JSON.stringify(document);
-            if (pending && signature !== pending.signature) throw new Error('Retry the pending map edit or reopen before changing it.');
-            if (completed) return completed;
-            pending ||= { signature, envelope: { chatId: target.chatId, siteId, expectedBookRevision: view.bookRevision,
-                expectedRevisions: structuredClone(view.expectedRevisions), mutationId: mutationId(),
-                command: { type: 'replace-map', document: JSON.parse(signature) } } };
-            if (running) return running;
-            running = (async () => {
-                await flush(); assertCurrent();
-                acknowledged ||= await post('/api/multihog/evolution/sandbox/commit', pending.envelope);
-                if (acknowledged.chatId !== target.chatId || acknowledged.entryId !== siteId || acknowledged.mapReplaced !== true
-                    || acknowledged.mutationId !== pending.envelope.mutationId || !Array.isArray(acknowledged.affectedIds)
-                    || !acknowledged.affectedIds.includes(siteId)) {
-                    acknowledged = null;
-                    throw new Error('Invalid map acknowledgement. Reopen before continuing.');
-                }
-                if (isCurrent()) await refresh(target.chatId);
-                return completed = { ...acknowledged, detached: !isCurrent() };
-            })().finally(() => { running = null; });
-            return running;
-        },
+        save: document => perform({ type: 'replace-map', document }),
+        detach: () => perform({ type: 'detach-map' }),
     });
 }

@@ -11,7 +11,7 @@ vi.mock('../../../chat-state-client.js', () => ({
     getChatIdentity: () => mocks.identity,
     getChatViewSignal: () => mocks.controller.signal,
 }));
-vi.mock('../router.js', () => ({ loadAllMappedSiteContexts: mocks.load }));
+vi.mock('../../../multihog/campaign-lore-views.js', () => ({ readCampaignMaps: mocks.load }));
 vi.mock('../../../chat-submission-service.js', () => ({ submitEvolutionTask: mocks.submit, stopEvolutionTask: vi.fn() }));
 vi.mock('../src/state/section-enabled.js', () => ({ isLocationMappingEnabled: () => true }));
 

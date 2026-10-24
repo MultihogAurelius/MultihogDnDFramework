@@ -24,8 +24,8 @@ import {
 } from './map-evolution-lib.js';
 import {
     isRouterRunning,
-    loadAllMappedSiteContexts,
 } from './router.js';
+import { readCampaignMaps } from '../../multihog/campaign-lore-views.js';
 import {
     isMapEvolutionRunning,
     listMappedEvolutionSites,
@@ -78,7 +78,7 @@ export async function describeEvolutionSandbox(siteId = '') {
     const sites = await listMappedEvolutionSites();
     const history = await loadEvolutionHistory();
     const wanted = siteId || sites.find(site => site.current)?.entryId || sites[0]?.entryId || '';
-    const loaded = wanted ? await loadAllMappedSiteContexts() : null;
+    const loaded = wanted ? await readCampaignMaps() : null;
     if (signal.aborted || getChatIdentity().chatId !== identity.chatId) {
         throw new Error('The Evolution campaign changed while reading the Testing Ground.');
     }
@@ -124,7 +124,7 @@ function debugOperationId() {
 async function commitSandboxCommand(siteId, command) {
     const identity = getChatIdentity(), signal = getChatViewSignal();
     try {
-        const loaded = await loadAllMappedSiteContexts();
+        const loaded = await readCampaignMaps();
         if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return { ok: false, skipped: 'detached' };
         const site = (loaded?.sites || []).find(candidate =>
             candidate.entryId === siteId);

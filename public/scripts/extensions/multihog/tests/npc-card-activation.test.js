@@ -32,12 +32,12 @@ describe('NPC card / lore activation after a newly created entry', () => {
     });
 
     it('uses the SQLite catalog as the authoritative full manifest source', () => {
-        expect(router).toContain('const catalog = await fetchLorebookCatalog([], []);');
+        expect(router).not.toContain('fetchLorebookCatalog');
         expect(router).toContain('return readCampaignLoreManifest();');
         const catalog = readFileSync(new URL('../../../multihog/lore-catalog.js', import.meta.url), 'utf8');
         expect(catalog).toContain("post('/api/worldinfo/catalog', { scopeId: reader.scopeId, includeScopeState: true })");
         expect(catalog).toContain("post('/api/worldinfo/entries/read', { ids })");
-        expect(router).toContain('async function loadWorldInfoFresh');
+        expect(router).not.toContain('loadWorldInfoFresh');
         expect(router).not.toContain('worldInfoCache');
         expect(router).not.toContain('rememberCampaignBook');
         expect(router).not.toContain('scanAssistantOutputForKeywords');

@@ -10,12 +10,10 @@ describe('Persistent Maps world-info performance guards', () => {
 
     it('treats the database scope as authoritative instead of frontend registry state', async () => {
         const router = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-        const guardStart = router.indexOf('export async function isWorldInfoBookKnown');
-        const guardEnd = router.indexOf('\n}', guardStart);
-        const guard = router.slice(guardStart, guardEnd);
-        expect(guard).toContain('getScopedLorebookNames()');
-        expect(guard).not.toContain('getWorldInfoNames');
-        expect(guard).not.toContain('campaignBooks');
+        expect(router).not.toContain('isWorldInfoBookKnown');
+        const source = readFileSync(new URL('../../../../../src/multihog/campaign-lore-views.js', import.meta.url), 'utf8');
+        expect(source).toContain('JOIN scope_books');
+        expect(source).not.toContain('campaignBooks');
     });
 
     it('discovers archive and manifest entries from the immutable campaign scope', () => {

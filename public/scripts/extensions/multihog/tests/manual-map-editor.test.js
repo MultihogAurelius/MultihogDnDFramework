@@ -7,13 +7,20 @@ function fixture() {
     const view = { chatId: 'chat-a', scopeId: 'scope-a', siteId: 'LOC:1', bookRevision: 7,
         expectedRevisions: { tracker: 3, map: 2, scheduler: 1, 'campaign-config': 4 }, document: { site: 'Ward', areas: [] } };
     const request = vi.fn(async (url, init) => ({ ok: true, json: async () => url.endsWith('/inspect') ? structuredClone(view)
-        : { ok: true, chatId: 'chat-a', entryId: 'LOC:1', mapReplaced: true, affectedIds: ['LOC:1'],
+        : { ok: true, chatId: 'chat-a', entryId: 'LOC:1',
+            [JSON.parse(init.body).command.type === 'detach-map' ? 'mapRemoved' : 'mapReplaced']: true, affectedIds: ['LOC:1'],
             mutationId: JSON.parse(init.body).mutationId } }));
     const flush = vi.fn(async () => {}), refresh = vi.fn(async () => {});
     return { view, request, flush, refresh, options: { context: () => target, request, flush, refresh, mutationId: () => 'map-edit-1' },
         navigate() { target = { chatId: 'chat-b', scopeId: 'scope-b' }; } };
 }
 describe('captured manual map editor', () => {
+    it('detaches using the same inspected revisions and does not accept a second action on that view', async () => {
+        const f = fixture(), editor = await createManualMapEditor('LOC:1', f.options);
+        expect(await editor.detach()).toMatchObject({ mapRemoved: true });
+        expect(JSON.parse(f.request.mock.calls[1][1].body).command).toEqual({ type: 'detach-map' });
+        await expect(editor.save(editor.document)).rejects.toThrow('pending map edit');
+    });
     it('serializes overlapping retries and freezes the map before yielding to flush', async () => {
         const f = fixture(), editor = await createManualMapEditor('LOC:1', f.options); let finish;
         f.flush.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

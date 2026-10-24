@@ -9,8 +9,9 @@ vi.mock('../src/state/sqlite-state-store.js', () => ({ commitEvolutionSandboxCom
     readStateComponent: (_component, { fields }) => ({ value: Object.fromEntries(fields.map(field => [field, mocks.settings[field]])) }) }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ chatId: 'A' }),
     getChatViewSignal: () => new AbortController().signal }));
-vi.mock('../router.js', () => ({ isRouterRunning: () => false, loadAllMappedSiteContexts: vi.fn(),
+vi.mock('../router.js', () => ({ isRouterRunning: () => false,
     }));
+vi.mock('../../../multihog/campaign-lore-views.js', () => ({ readCampaignMaps: vi.fn() }));
 vi.mock('../map-evolution.js', () => ({ isMapEvolutionRunning: () => false, listMappedEvolutionSites: vi.fn(),
     runMapEvolutionPass: mocks.evolve }));
 

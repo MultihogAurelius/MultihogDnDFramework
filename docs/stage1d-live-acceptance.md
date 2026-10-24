@@ -237,6 +237,16 @@ projection publication/deletion and corrupt-primary recovery of acknowledged
 undo and its receipt. Syntax/whitespace checks pass.
 ## 2026-10-24 — captured manifest pin actions (automated only)
 
+Log-clear follow-on: the panel no longer writes a settings-derived scope
+snapshot. `clear-log` is a revisioned/idempotent server leaf intent with bounded
+receipts and existing recovery/busy-work guards; activation, pins and other
+scope fields survive. Empty logs do not advance scope revision or create undo
+passes. The control awaits acknowledgement, catches refresh failures and cannot
+publish into a detached view. Full core100 / 1,760 and browser203 / 1,448 pass.
+The initial restricted HTTP-fixture run failed on sandbox EACCES/EPERM; the full
+authorized core run passed. Running server has not been restarted for this
+backend addition; no live UI claim, paid call or production mutation was made.
+
 Follow-on router ownership cleanup removes the shared runtime render callback.
 The panel returns its renderer directly; chat loading receives it by injection,
 and committed-state refresh uses the entry point's current panel controller.

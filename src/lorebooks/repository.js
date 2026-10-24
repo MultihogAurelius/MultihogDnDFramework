@@ -954,13 +954,15 @@ export class LorebookRepository {
         }
     }
 
-    /** Pin/deactivate intents modify server-owned leaves, never accept a browser scope snapshot. */
+    /** Scope intents modify server-owned leaves, never accept a browser scope snapshot. */
     commitScopeIntent({ scopeId, expectedRevision, mutationId, action, id, pinned } = {}) {
         const scope = typeof scopeId === 'string' ? scopeId.trim() : '';
         if (!scope || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || typeof mutationId !== 'string' || !mutationId || mutationId.length > 200) {
             throw new LorebookError('Explicit scope, revision and mutation ID are required.', 'REVISION_REQUIRED', 428);
         }
-        if (!PUBLIC_ID_PATTERN.test(String(id || '')) || !['set-pin', 'deactivate'].includes(action)
+        if (!['set-pin', 'deactivate', 'clear-log'].includes(action)
+            || (action !== 'clear-log' && !PUBLIC_ID_PATTERN.test(String(id || '')))
+            || (action === 'clear-log' && (id !== undefined || pinned !== undefined))
             || (action === 'set-pin' && typeof pinned !== 'boolean')) {
             throw new LorebookError('A compact ID and valid scope intent are required.', 'INVALID_SCOPE_INTENT', 400);
         }
@@ -977,13 +979,15 @@ export class LorebookRepository {
             this.#assertScopeIdle(scope);
             const before = this.getScopeState(scope);
             if (before.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, before.revision);
-            const entry = this.database.prepare(`SELECT e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+            const entry = action === 'clear-log' ? null : this.database.prepare(`SELECT e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
                 WHERE s.scope_id = ? AND e.public_id = ?`).get(scope, id);
-            if (!entry) throw new LorebookNotFoundError(id);
+            if (action !== 'clear-log' && !entry) throw new LorebookNotFoundError(id);
             const state = structuredClone(before.value);
             const pins = new Set(state.pinnedRouterKeys || []);
             if (action === 'deactivate' && pins.has(id)) throw new LorebookError('Unpin this entry before deactivating it.', 'ENTRY_PINNED', 409);
-            if (action === 'set-pin') {
+            if (action === 'clear-log') {
+                if (state.routerLog?.length) state.routerLog = [];
+            } else if (action === 'set-pin') {
                 if (pinned) {
                     pins.add(id);
                     const field = entry.category === 'WORLD' ? 'activeWorldKeys' : 'activeRouterKeys';
@@ -997,9 +1001,9 @@ export class LorebookRepository {
             const changed = json(state) !== json(before.value), now = Date.now();
             if (changed) {
                 this.#writeScopeStateWithinTransaction(scope, state, now);
-                this.#recordLoreChange({ scopeId: scope, mutationId, affectedIds: [id], action: `scope.${action}`, now });
+                this.#recordLoreChange({ scopeId: scope, mutationId, affectedIds: id ? [id] : [], action: `scope.${action}`, now });
             }
-            const result = { ok: true, changed, scopeId: scope, id, action, mutationId,
+            const result = { ok: true, changed, scopeId: scope, ...(id ? { id } : {}), action, mutationId,
                 revision: this.getScopeState(scope).revision, ...(action === 'set-pin' ? { pinned } : {}) };
             this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum, response_json, committed_at)
                 VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);

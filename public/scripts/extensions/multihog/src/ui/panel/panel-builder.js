@@ -32,6 +32,7 @@ import { getCardAppearanceSynopsis as buildCardAppearanceSynopsis, getCardLibrar
 import { bindAdventureCompanion, closeAdventureCompanion, refreshAdventureCompanionLayout } from '../../../adventure-companion.js';
 import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { createManifestPinAction } from './manifest-pin-control.js';
+import { bindRouterLogClear } from './router-log-control.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
@@ -589,7 +590,6 @@ export function createPanel(dependencies) {
         openNpcSectionEditor,
         openPcSectionEditor,
         parseInWorldTime,
-        persistLorebookScopeState,
         saveMemoDocument,
         refreshAgentManifestNow,
         refreshAll,
@@ -5674,14 +5674,7 @@ export function createPanel(dependencies) {
         });
     }
 
-    if (logClear) {
-        logClear.addEventListener('click', async () => {
-            const s = getSettings();
-            s.routerLog = [];
-            await persistLorebookScopeState();
-            void renderRouter();
-        });
-    }
+    bindRouterLogClear({ button: logClear, renderRouter });
 
     wireAgentTerminalDirectPrompts({
         agentPanel,

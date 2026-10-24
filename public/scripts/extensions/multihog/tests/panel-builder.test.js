@@ -121,7 +121,8 @@ describe('panel builder', () => {
         expect(source).toContain('s.paused = !s.paused;');
         expect(source).toContain('applyNpcPortraitSetting(updS, newNpcPortraits);');
         expect(source).toContain('applyLocationImageSetting(updS, newLocImages);');
-        expect(source).toContain('await persistLorebookScopeState();');
+        expect(source).toContain('bindRouterLogClear({ button: logClear, renderRouter });');
+        expect(source).not.toContain('persistLorebookScopeState');
         expect(source).toContain("localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));");
         expect(source).not.toContain('s.currentMemo = snapshot;');
         expect(source).not.toContain('clearMemoAndMapHistory(settings);');

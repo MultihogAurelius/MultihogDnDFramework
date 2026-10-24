@@ -37,7 +37,9 @@ export function createLoreScopeController({ context = readCampaignLoreContext, r
         if (!target) return null;
         const pending = pendingView && views.get(pendingView);
         if (pending?.kind === 'active' && pending.intent && !pending.completed && current(pending) && pending.signal === target.signal) return pendingView;
-        const result = await post('/api/worldinfo/scope/view', { scopeId: target.scopeId });
+        let result;
+        try { result = await post('/api/worldinfo/scope/view', { scopeId: target.scopeId }); }
+        catch (error) { assertCurrent(target); throw error; }
         assertCurrent(target);
         if (result.scopeId !== target.scopeId || !Number.isSafeInteger(result.scopeState?.revision) || result.scopeState.revision < 0
             || !result.scopeState?.value || typeof result.scopeState.value !== 'object' || Array.isArray(result.scopeState.value)
@@ -69,13 +71,15 @@ export function createLoreScopeController({ context = readCampaignLoreContext, r
         if (!target) throw new TypeError('An owned lore scope view is required.');
         assertCurrent(target);
         const { action, id, pinned } = operation;
-        if (!view.entries.some(row => row.id === id) || !['set-pin', 'deactivate'].includes(action)
+        if (!['set-pin', 'deactivate', 'clear-log'].includes(action)
+            || (action !== 'clear-log' && !view.entries.some(row => row.id === id))
+            || (action === 'clear-log' && (id !== undefined || pinned !== undefined || target.kind !== 'active'))
             || (action === 'set-pin' && typeof pinned !== 'boolean')) throw new TypeError('A valid scoped activation intent is required.');
         const signature = JSON.stringify({ action, id, pinned });
         if (target.intent && signature !== target.signature) throw new Error('Retry the pending lore action or reload before choosing another.');
         if (target.completed) return target.completed;
         target.signature = signature;
-        target.intent ||= Object.freeze({ scopeId: target.scopeId, expectedRevision: target.revision, mutationId: mutationId(), action, id,
+        target.intent ||= Object.freeze({ scopeId: target.scopeId, expectedRevision: target.revision, mutationId: mutationId(), action, ...(id ? { id } : {}),
             ...(action === 'set-pin' ? { pinned } : {}) });
         pendingView = view;
         if (target.running) return target.running;
@@ -90,7 +94,7 @@ export function createLoreScopeController({ context = readCampaignLoreContext, r
             target.completed = { ...result, detached };
             if (pendingView === view) pendingView = null;
             if (!detached) notify({ chatId: target.chatId, scopeId: target.scopeId, source: action,
-                revision: result.revision, mutationId: result.mutationId, affectedIds: [id] });
+                revision: result.revision, mutationId: result.mutationId, affectedIds: id ? [id] : [] });
             return target.completed;
         })().finally(() => { target.running = null; });
         return target.running;

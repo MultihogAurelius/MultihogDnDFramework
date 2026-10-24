@@ -93,4 +93,23 @@ describe('explicit lore scope state HTTP reads', () => {
         expect(await post('scope/commit', { scopeId: 'scope-a', id, action: 'deactivate' })).toMatchObject({ status: 428 });
         expect(repository.getScopeState('scope-a')).toEqual(before);
     });
+    test('clear-log changes only its leaf, retains its retry receipt and does not create Agent history', async () => {
+        const id = seed(), before = repository.getScopeState('scope-a'), history = repository.listHistory('scope-a');
+        const intent = { scopeId: 'scope-a', action: 'clear-log', expectedRevision: before.revision, mutationId: 'clear-log' };
+        const cleared = await post('scope/commit', intent);
+        expect(cleared).toMatchObject({ status: 200, body: { action: 'clear-log', changed: true, revision: 2 } });
+        expect(cleared.body.id).toBeUndefined();
+        expect(repository.getScopeState('scope-a').value).toEqual({ ...before.value, routerLog: [] });
+        expect(repository.getScopeState('scope-a').value.activeRouterKeys).toEqual([id]);
+        expect(await post('scope/commit', intent)).toMatchObject({ status: 200, body: { revision: 2, idempotent: true } });
+        expect(await post('scope/commit', { ...intent, mutationId: 'stale-clear' })).toMatchObject({ status: 409 });
+        expect(await post('scope/commit', { ...intent, expectedRevision: 2, mutationId: 'no-op' }))
+            .toMatchObject({ status: 200, body: { changed: false, revision: 2 } });
+        expect(await post('scope/commit', { ...intent, expectedRevision: 2, mutationId: 'with-id', id }))
+            .toMatchObject({ status: 400, body: { code: 'INVALID_SCOPE_INTENT' } });
+        expect(repository.listHistory('scope-a')).toEqual(history);
+        const receipt = repository.database.prepare('SELECT response_json FROM mutation_receipts WHERE mutation_id = ?').get(intent.mutationId);
+        expect(receipt.response_json).not.toContain('Retain me');
+        expect(receipt.response_json.length).toBeLessThan(512);
+    });
 });

@@ -19,6 +19,22 @@ function fixture() {
         idle() { target = null; } };
 }
 describe('owned active-lore scope controller', () => {
+    it('marks an inspection failure as detached if its original campaign was left', async () => {
+        const f = fixture(); let fail;
+        f.request.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+        const pending = f.controller.inspect(); f.navigate(); fail(new Error('Read failed late'));
+        await expect(pending).rejects.toMatchObject({ code: 'CHAT_CHANGED' });
+    });
+    it('clears only the log using the inspected scope revision without an entry or a state snapshot', async () => {
+        const f = fixture(), view = await f.controller.inspect();
+        await f.controller.mutate(view, { action: 'clear-log' });
+        expect(JSON.parse(f.request.mock.calls[1][1].body)).toEqual({ scopeId: 'scope-a', expectedRevision: 3,
+            mutationId: 'intent-1', action: 'clear-log' });
+        expect(f.notify).toHaveBeenCalledWith(expect.objectContaining({ source: 'clear-log', affectedIds: [] }));
+        expect(view.scopeState.value.activeRouterKeys).toEqual(['NPC:1']);
+        const manifest = f.controller.fromManifest(f.manifest('NPC:1'));
+        await expect(f.controller.mutate(manifest, { action: 'clear-log' })).rejects.toThrow('valid scoped');
+    });
     it('pins an inactive inspected manifest ID without rereading another scope or copying a body', async () => {
         const f = fixture(), item = f.manifest('NPC:99');
         const view = f.controller.fromManifest(item);

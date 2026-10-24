@@ -630,47 +630,6 @@ export async function deleteLorebookEntry(id) {
 }
 
 /**
- * Pin or unpin a lorebook entry so it stays permanently active for the Lorebook Agent.
- * Pinning always activates the entry immediately. Unpinning only removes the pin —
- * it does not force-deactivate the entry.
- * @param {string} id compact lorebook ID
- * @param {boolean} pinned
- * @returns {boolean}
- */
-export async function setLorebookEntryPinned(id, pinned) {
-    if (!isCompactLorebookId(id)) return false;
-    await flushLorebookScopeWrites();
-    const settings = getSettings();
-    if (!Array.isArray(settings.pinnedRouterKeys)) settings.pinnedRouterKeys = [];
-
-    const isWorld = id.startsWith('WORLD:');
-
-    if (pinned) {
-        if (!settings.pinnedRouterKeys.includes(id)) {
-            settings.pinnedRouterKeys.push(id);
-        }
-        // Pin implies active
-        if (isWorld) {
-            if (!Array.isArray(settings.activeWorldKeys)) settings.activeWorldKeys = [];
-            if (!settings.activeWorldKeys.includes(id)) settings.activeWorldKeys.push(id);
-        } else {
-            if (!Array.isArray(settings.activeRouterKeys)) settings.activeRouterKeys = [];
-            if (!settings.activeRouterKeys.includes(id)) settings.activeRouterKeys.push(id);
-        }
-        // Agent/user ownership — remove from keyword auto-expire pool
-        if (Array.isArray(settings.keywordActivatedKeys)) {
-            settings.keywordActivatedKeys = settings.keywordActivatedKeys.filter(k => k !== id);
-        }
-    } else {
-        settings.pinnedRouterKeys = settings.pinnedRouterKeys.filter(k => k !== id);
-    }
-
-    const result = await commitCompactLorebookOperations([], undefined, snapshotLorebookScopeState(settings));
-    applyLorebookScopeState(result, settings);
-    return true;
-}
-
-/**
  * Updates editable fields on a single lorebook entry in-place.
  * Reads the book first so other fields (disable, extensions, etc.) are preserved.
  * @param {string} id - immutable compact ID

@@ -6,7 +6,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: vi.fn(), getC
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
 import { getChatIdentity, getChatViewSignal } from '../../../chat-state-client.js';
 import { readStateComponent } from '../src/state/sqlite-state-store.js';
-import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog, readCampaignLoreEntry, readCampaignLoreSelection } from '../../../multihog/lore-catalog.js';
+import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog, readCampaignLoreEntry, readCampaignLoreSelection, readManifestPinTarget } from '../../../multihog/lore-catalog.js';
 
 function fixture() {
     let context = { chatId: 'chat-a', scopeId: 'scope-a', signal: new AbortController().signal };
@@ -145,6 +145,15 @@ describe('read-only immutable campaign lore catalog', () => {
         expect(f.state).toEqual(before);
         expect(f.request.mock.calls.map(([endpoint]) => endpoint)).toEqual(['/api/worldinfo/catalog', '/api/worldinfo/entries/read']);
         expect(JSON.parse(f.request.mock.calls[0][1].body)).toEqual({ scopeId: 'scope-a', includeScopeState: true });
+    });
+    it('retains an immutable pin owner across UI spreads without exporting transient metadata', async () => {
+        const f = fixture(), rows = await readCampaignLoreManifest(f.options), copy = { ...rows[0], content: 'Edited display draft' };
+        const target = readManifestPinTarget(copy);
+        expect(target).toMatchObject({ id: 'NPC:1', chatId: 'chat-a', scopeId: 'scope-a', revision: 8 });
+        expect(Object.isFrozen(target)).toBe(true);
+        expect(JSON.stringify(copy)).not.toMatch(/scope-a|chat-a|manifest-scope-target|signal/);
+        expect(readManifestPinTarget({ ...copy, id: 'NPC:999' })).toBeNull();
+        expect(readManifestPinTarget(JSON.parse(JSON.stringify(copy)))).toBeNull();
     });
 
     it('does not query unscoped books when no chat is loaded', async () => {

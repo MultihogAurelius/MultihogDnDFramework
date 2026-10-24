@@ -5,6 +5,13 @@ import { MULTIHOG_COMPONENTS } from './schema-registry.js';
 import { getDungeonMapAttachment } from '../extensions/multihog/dungeon-reality.js';
 import { isSkeletonEntry } from '../extensions/multihog/src/state/lore-entry-role.js';
 
+// Enumerable symbols survive UI object spreads but never JSON exports or persistence.
+const MANIFEST_TARGET = Symbol('manifest-scope-target');
+export function readManifestPinTarget(item) {
+    const target = item?.[MANIFEST_TARGET];
+    return target?.id === item?.id ? target : null;
+}
+
 /** Read acknowledged ownership. Names and pending editor values are not scope selectors. */
 export function readCampaignLoreContext() {
     const identity = getChatIdentity();
@@ -32,7 +39,7 @@ function campaignLoreReader({ getContext = readCampaignLoreContext,
         assertCurrent();
         return result;
     };
-    return { post, scopeId: context.scopeId };
+    return { post, scopeId: context.scopeId, context: Object.freeze({ ...context }) };
 }
 
 /** Counts and selectors inspect labels/roles without downloading inactive bodies. */
@@ -101,6 +108,7 @@ export async function readCampaignLoreManifest(options = {}) {
     const { post } = reader;
     const catalog = await post('/api/worldinfo/catalog', { scopeId: reader.scopeId, includeScopeState: true });
     if (!Array.isArray(catalog.entries) || !catalog.scopeState?.value) throw new Error('Incomplete lore catalog.');
+    if (!Number.isSafeInteger(catalog.scopeState.revision) || catalog.scopeState.revision < 0) throw new Error('Lore manifest has no inspected scope revision.');
     const ids = catalog.entries.map(row => row.id);
     if (new Set(ids).size !== ids.length) throw new Error('Duplicate lore catalog IDs.');
     if (!ids.length) return [];
@@ -119,6 +127,7 @@ export async function readCampaignLoreManifest(options = {}) {
             label: row.entry.comment || row.entry.key?.[0] || id,
             keys: row.entry.key || [], content: row.entry.content,
             is_active: active.has(id), is_pinned: pinned.has(id),
-            has_dungeon_map: Boolean(getDungeonMapAttachment(row.entry)) };
+            has_dungeon_map: Boolean(getDungeonMapAttachment(row.entry)),
+            [MANIFEST_TARGET]: Object.freeze({ ...reader.context, id, revision: catalog.scopeState.revision }) };
     });
 }

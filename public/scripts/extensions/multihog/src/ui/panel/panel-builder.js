@@ -31,6 +31,7 @@ import { createCoalescedRefresh } from './refresh-coalescer.js';
 import { getCardAppearanceSynopsis as buildCardAppearanceSynopsis, getCardLibraryBlurb } from './card-synopsis.js';
 import { bindAdventureCompanion, closeAdventureCompanion, refreshAdventureCompanionLayout } from '../../../adventure-companion.js';
 import { getEntryReference } from '../../state/lorebook-identifiers.js';
+import { createManifestPinAction } from './manifest-pin-control.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
@@ -610,7 +611,6 @@ export function createPanel(dependencies) {
         scaleImageTo512Square,
         scaleImageToLandscape,
         sendDirectPrompt,
-        setLorebookEntryPinned,
         setNpcRelationshipMaxForCurrentChat,
         setupDeltaResize,
         setupResizeObserver,
@@ -784,6 +784,8 @@ export function createPanel(dependencies) {
         refreshScene: () => refreshRouterScene(),
     });
     runtimeState.renderRouterUI = renderRouter;
+
+    const toggleManifestPin = createManifestPinAction({ refreshManifest: source => refreshManifest(source), renderRouter });
 
     // Assigned below when the agent panel is wired. Declared here so
     // nav handlers outside the wiring block can always call it safely.
@@ -1326,18 +1328,7 @@ export function createPanel(dependencies) {
             if (pinBtn) {
                 pinBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
-                    const nextPinned = !item.is_pinned;
-                    const ok = await setLorebookEntryPinned(item.id, nextPinned);
-                    if (ok) {
-                        item.is_pinned = nextPinned;
-                        if (nextPinned) item.is_active = true;
-                        await refreshManifest();
-                        if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
-                        // @ts-ignore
-                        toastr.info(nextPinned
-                            ? `Pinned "${item.label}" — always active`
-                            : `Unpinned "${item.label}"`, 'Lorebook Agent');
-                    }
+                    await toggleManifestPin(pinBtn, item);
                 });
             }
 
@@ -3242,17 +3233,7 @@ export function createPanel(dependencies) {
                                     const pinBtn = card.querySelector('.rt-npc-pin');
                                     if (pinBtn) pinBtn.addEventListener('click', async (e) => {
                                         e.stopPropagation();
-                                        const nextPinned = !item.is_pinned;
-                                        const ok = await setLorebookEntryPinned(item.id, nextPinned);
-                                        if (ok) {
-                                            item.is_pinned = nextPinned;
-                                            if (nextPinned) item.is_active = true;
-                                            await refreshManifest();
-                                            if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
-                                            toastr['info'](nextPinned
-                                                ? `Pinned "${item.label}" — always active`
-                                                : `Unpinned "${item.label}"`, 'Lorebook Agent');
-                                        }
+                                        await toggleManifestPin(pinBtn, item);
                                     });
 
                                     const delBtn = card.querySelector('.rt-npc-delete');

@@ -10,12 +10,37 @@ function fixture() {
     const request = vi.fn(async (url, init) => ({ ok: true, json: async () => url.endsWith('/view') ? structuredClone(snapshot)
         : { ...JSON.parse(init.body), changed: true, revision: 4 } }));
     const flush = vi.fn(async () => {}), refresh = vi.fn(async () => {}), notify = vi.fn();
-    const controller = createLoreScopeController({ context, request, flush, refresh, notify, headers: () => ({}), mutationId: () => 'intent-1' });
+    const controller = createLoreScopeController({ context, request, flush, refresh, notify, headers: () => ({}), mutationId: () => 'intent-1',
+        manifestTarget: item => item.owner });
+    const manifest = id => ({ id, owner: { ...target, id, revision: 3 } });
     return { controller, request, flush, refresh, notify, snapshot,
+        manifest,
         navigate() { target = { chatId: 'chat-b', scopeId: 'scope-b', signal: new AbortController().signal }; },
         idle() { target = null; } };
 }
 describe('owned active-lore scope controller', () => {
+    it('pins an inactive inspected manifest ID without rereading another scope or copying a body', async () => {
+        const f = fixture(), item = f.manifest('NPC:99');
+        const view = f.controller.fromManifest(item);
+        await f.controller.mutate(view, { action: 'set-pin', id: item.id, pinned: true });
+        expect(f.request).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(f.request.mock.calls[0][1].body)).toEqual({ scopeId: 'scope-a', expectedRevision: 3,
+            mutationId: 'intent-1', action: 'set-pin', id: 'NPC:99', pinned: true });
+        expect(f.controller.fromManifest(item)).toBe(view);
+    });
+    it('does not infer missing manifest targets or redirect a stamped target after navigation', async () => {
+        const f = fixture(); expect(() => f.controller.fromManifest({ id: 'NPC:1' })).toThrow('inspected');
+        const item = f.manifest('NPC:1'); f.navigate();
+        expect(() => f.controller.fromManifest(item)).toThrow('campaign changed');
+        expect(f.request).not.toHaveBeenCalled();
+    });
+    it('does not substitute a pending manifest-only target for the active-body view', async () => {
+        const f = fixture(), view = f.controller.fromManifest(f.manifest('NPC:99'));
+        let finish; f.flush.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const pending = f.controller.mutate(view, { action: 'set-pin', id: 'NPC:99', pinned: true });
+        const activeView = await f.controller.inspect();
+        expect(activeView.entries.map(row => row.id)).toEqual(['NPC:1']); finish(); await pending;
+    });
     it('reads active views without whole-state saves and no campaign means no request', async () => {
         const f = fixture(); const view = await f.controller.inspect();
         expect(f.request).toHaveBeenCalledWith('/api/worldinfo/scope/view', expect.objectContaining({ body: '{"scopeId":"scope-a"}' }));

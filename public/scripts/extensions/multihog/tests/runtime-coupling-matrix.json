@@ -4559,30 +4559,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:buildentrybody:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "buildEntryBody",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:buildentrybody:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "buildEntryBody",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:performmanifestrefresh:refreshImmersionView:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -4653,30 +4629,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openLocationDetail = openLocationDetailPopup;",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "lorebookRenderTask",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "lorebookRenderTask",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:refreshAgentManifest:writer:0",

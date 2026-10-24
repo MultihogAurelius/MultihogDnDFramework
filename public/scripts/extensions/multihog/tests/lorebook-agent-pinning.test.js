@@ -39,9 +39,11 @@ describe('pinnedRouterKeys sanitize + budget helper', () => {
 });
 
 describe('router.js pin enforcement', () => {
-    it('exports setLorebookEntryPinned and uses it to activate on pin', () => {
-        expect(routerSource).toContain('export async function setLorebookEntryPinned(id, pinned)');
-        expect(routerSource).toContain('// Pin implies active');
+    it('retires the browser scope-snapshot pin helper in favor of server leaf intents', () => {
+        expect(routerSource).not.toContain('setLorebookEntryPinned');
+        const server = readFileSync(new URL('../../../../../src/lorebooks/repository.js', import.meta.url), 'utf8');
+        expect(server).toContain('commitScopeIntent(');
+        expect(server).toContain("entry.category === 'WORLD' ? 'activeWorldKeys' : 'activeRouterKeys'");
     });
 
     it('getLorebookManifest delegates to the read-only scope catalog', () => {
@@ -91,7 +93,9 @@ describe('Lorebook Agent pin UI wiring', () => {
         expect(panelBuilderSource).toContain('fa-thumbtack');
         expect(panelBuilderSource).toContain("? '#34a853'");
         expect(panelBuilderSource).toContain("? 'Pinned — always active'");
-        expect(panelBuilderSource).toContain('setLorebookEntryPinned(item.id, nextPinned)');
+        expect(panelBuilderSource).toContain('createManifestPinAction(');
+        expect(panelBuilderSource.match(/await toggleManifestPin\(pinBtn, item\)/g)).toHaveLength(2);
+        expect(panelBuilderSource).not.toContain('setLorebookEntryPinned');
     });
 
     it('NPC card grid includes a pin action and pinned status badge', () => {

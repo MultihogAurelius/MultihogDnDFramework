@@ -235,3 +235,20 @@ history fixtures rerun through the sole revisioned intent protocol. Coverage
 includes stale races, lost-ack retry identity, pre-commit rollback, failed
 projection publication/deletion and corrupt-primary recovery of acknowledged
 undo and its receipt. Syntax/whitespace checks pass.
+## 2026-10-24 — captured manifest pin actions (automated only)
+
+Tree and NPC-card pin buttons now share a captured chat/scope/revision intent,
+not a mutable settings snapshot. Display spreads preserve the private ownership
+stamp; JSON exports do not. Unowned or detached rows reject before dispatch.
+Lost-ack retries preserve the envelope, overlapping clicks are disabled, and
+acknowledgement plus view refresh precede success feedback. No row is changed
+optimistically. Typed router refresh failures cannot produce a success toast.
+
+Full core: 100 suites / 1,759 tests passed. Full browser: 202 files / 1,441 tests
+passed. Coverage includes inactive-entry pinning, navigation during dispatch and
+refresh, retry identity, export stamp exclusion and active-view isolation.
+No production-content mutation or paid call was made. Live click-through remains
+unverified: Browser Use refused access under its URL policy. A newly reported
+startup Chat Load Failed toast is awaiting the underlying console exception;
+the generic toast alone does not establish its cause or a loss of stored data.
+

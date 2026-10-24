@@ -1,5 +1,5 @@
 import { getRequestHeaders } from '../../script.js';
-import { readCampaignLoreContext } from './lore-catalog.js';
+import { readCampaignLoreContext, readManifestPinTarget } from './lore-catalog.js';
 import { readStateComponent, refreshDatabaseCampaign, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
 export function readRouterStatus({ read = readStateComponent, context = readCampaignLoreContext } = {}) {
@@ -15,9 +15,10 @@ export function readRouterStatus({ read = readStateComponent, context = readCamp
 /** A view and each retry envelope retain their immutable scope and navigation fence. */
 export function createLoreScopeController({ context = readCampaignLoreContext, request = (...args) => fetch(...args),
     headers = getRequestHeaders, flush = flushStateSaves, refresh = refreshDatabaseCampaign,
-    mutationId = () => crypto.randomUUID(), notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),
+    mutationId = () => crypto.randomUUID(), manifestTarget = readManifestPinTarget,
+    notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),
 } = {}) {
-    const views = new WeakMap(); let pendingView = null;
+    const views = new WeakMap(), manifestViews = new WeakMap(); let pendingView = null;
     const current = target => {
         const live = context();
         return !target.signal?.aborted && live?.chatId === target.chatId && live?.scopeId === target.scopeId;
@@ -35,7 +36,7 @@ export function createLoreScopeController({ context = readCampaignLoreContext, r
         const target = context();
         if (!target) return null;
         const pending = pendingView && views.get(pendingView);
-        if (pending?.intent && !pending.completed && current(pending) && pending.signal === target.signal) return pendingView;
+        if (pending?.kind === 'active' && pending.intent && !pending.completed && current(pending) && pending.signal === target.signal) return pendingView;
         const result = await post('/api/worldinfo/scope/view', { scopeId: target.scopeId });
         assertCurrent(target);
         if (result.scopeId !== target.scopeId || !Number.isSafeInteger(result.scopeState?.revision) || result.scopeState.revision < 0
@@ -48,7 +49,19 @@ export function createLoreScopeController({ context = readCampaignLoreContext, r
         if (new Set(result.entries.map(row => row.id)).size !== result.entries.length
             || result.entries.some(row => !ids.has(row.id) || !row.entry)) throw new Error('Invalid scoped active-entry response.');
         const view = Object.freeze(result);
-        views.set(view, { ...target, revision: result.scopeState.revision, intent: null, running: null, completed: null });
+        views.set(view, { ...target, kind: 'active', revision: result.scopeState.revision, intent: null, running: null, completed: null });
+        return view;
+    }
+    function fromManifest(item) {
+        const target = manifestTarget(item);
+        if (!target || target.id !== item?.id || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(target.id)
+            || !Number.isSafeInteger(target.revision) || target.revision < 0) throw new TypeError('An inspected scoped manifest entry is required.');
+        assertCurrent(target);
+        if (manifestViews.has(item)) return manifestViews.get(item);
+        const view = Object.freeze({ scopeId: target.scopeId, scopeState: { revision: target.revision, value: {} },
+            entries: [{ id: target.id, entry: {} }] });
+        views.set(view, { ...target, kind: 'manifest', intent: null, running: null, completed: null });
+        manifestViews.set(item, view);
         return view;
     }
     async function mutate(view, operation) {
@@ -82,10 +95,14 @@ export function createLoreScopeController({ context = readCampaignLoreContext, r
         })().finally(() => { target.running = null; });
         return target.running;
     }
-    return { inspect, mutate, isCurrent: view => Boolean(view && views.has(view) && current(views.get(view))) };
+    return { inspect, mutate, fromManifest, isCurrent: view => Boolean(view && views.has(view) && current(views.get(view))) };
 }
 
 const scope = createLoreScopeController();
 export const inspectLoreScope = () => scope.inspect();
 export const changeLoreScope = (view, operation) => scope.mutate(view, operation);
 export const isLoreScopeCurrent = view => scope.isCurrent(view);
+export const pinManifestEntry = (item, pinned) => scope.mutate(scope.fromManifest(item), { action: 'set-pin', id: item.id, pinned });
+export function isManifestPinCurrent(item) {
+    try { return scope.isCurrent(scope.fromManifest(item)); } catch { return false; }
+}

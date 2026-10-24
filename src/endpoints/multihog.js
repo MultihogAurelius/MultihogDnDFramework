@@ -56,6 +56,12 @@ router.post('/maps/inspect', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/lore/entries/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitLoreEntryIntent(request.body || {},
+        getLorebookRepository(request.user.directories.root, request.user.directories.worlds))); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/evolution/sandbox/commit', (request, response) => {
     try {
         response.json(repositoryFor(request).commitEvolutionSandbox(request.body || {},

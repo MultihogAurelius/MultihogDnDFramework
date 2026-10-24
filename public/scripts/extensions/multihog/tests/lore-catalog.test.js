@@ -12,12 +12,12 @@ function fixture() {
     let context = { chatId: 'chat-a', scopeId: 'scope-a', signal: new AbortController().signal };
     const state = { activeRouterKeys: ['NPC:1'], activeWorldKeys: [], pinnedRouterKeys: ['LOC:2'] };
     const rows = [
-        { id: 'NPC:1', book: 'Renamed human-readable book', entry: { uid: 0, comment: 'Sera', key: ['Sera'], content: 'Body' } },
-        { id: 'LOC:2', book: 'Unrelated name', entry: { uid: 4, comment: 'Ward', key: [], content: 'Place' } },
+        { id: 'NPC:1', revision: 2, book: 'Renamed human-readable book', entry: { uid: 0, comment: 'Sera', key: ['Sera'], content: 'Body' } },
+        { id: 'LOC:2', revision: 2, book: 'Unrelated name', entry: { uid: 4, comment: 'Ward', key: [], content: 'Place' } },
     ];
     const request = vi.fn(async endpoint => ({ ok: true, json: async () => endpoint.endsWith('/catalog')
         ? { books: [...new Set(rows.map(row => row.book))], entries: rows.map(row => ({ id: row.id })), scopeState: { revision: 8, value: state } }
-        : { entries: rows } }));
+        : { entries: rows, targets: rows.map((row, index) => ({ id: row.id, revision: row.revision, bookId: index + 10, bookRevision: 7 })) } }));
     return { request, state, rows, options: { getContext: () => context, request, headers: () => ({}) },
         navigate(value) { context = value; } };
 }
@@ -149,11 +149,28 @@ describe('read-only immutable campaign lore catalog', () => {
     it('retains an immutable pin owner across UI spreads without exporting transient metadata', async () => {
         const f = fixture(), rows = await readCampaignLoreManifest(f.options), copy = { ...rows[0], content: 'Edited display draft' };
         const target = readManifestPinTarget(copy);
-        expect(target).toMatchObject({ id: 'NPC:1', chatId: 'chat-a', scopeId: 'scope-a', revision: 8 });
+        expect(target).toMatchObject({ id: 'NPC:1', chatId: 'chat-a', scopeId: 'scope-a', revision: 8,
+            entryRevision: 2, bookId: 10, bookRevision: 7 });
         expect(Object.isFrozen(target)).toBe(true);
         expect(JSON.stringify(copy)).not.toMatch(/scope-a|chat-a|manifest-scope-target|signal/);
         expect(readManifestPinTarget({ ...copy, id: 'NPC:999' })).toBeNull();
         expect(readManifestPinTarget(JSON.parse(JSON.stringify(copy)))).toBeNull();
+    });
+    it('rejects missing, duplicated or inconsistent edit revisions instead of inventing writable targets', async () => {
+        for (const mode of ['missing', 'duplicate', 'entry-revision', 'book-id']) {
+            const f = fixture(), original = f.request.getMockImplementation();
+            f.request.mockImplementation(async (...args) => {
+                const response = await original(...args);
+                if (!args[0].endsWith('/read')) return response;
+                const value = await response.json();
+                if (mode === 'missing') delete value.targets;
+                if (mode === 'duplicate') value.targets.push(value.targets[0]);
+                if (mode === 'entry-revision') value.targets[0].revision++;
+                if (mode === 'book-id') value.targets[0].bookId = 0;
+                return { ok: true, json: async () => value };
+            });
+            await expect(readCampaignLoreManifest(f.options)).rejects.toThrow('inspected entry revisions');
+        }
     });
 
     it('does not query unscoped books when no chat is loaded', async () => {

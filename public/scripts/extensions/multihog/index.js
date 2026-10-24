@@ -19,7 +19,7 @@ import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveC
 import { unregisterLogQuestTool } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
-import { getLorebookManifest, deleteLorebookEntry, deleteDungeonMapFromLocationEntry, updateLorebookEntry, isRouterRunning, stopRouterPass } from './router.js';
+import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
@@ -3072,7 +3072,6 @@ function createPanel() {
         resolveViewportClampedGeometry,
         clampRelationshipValue,
         confirmAndPurgeWorldHistory,
-        deleteLorebookEntry,
         deleteDungeonMapFromLocationEntry,
         deleteNpcFromLibrary,
         escapeHtml,
@@ -3143,7 +3142,6 @@ function createPanel() {
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
         updateChatLinkUI,
-        updateLorebookEntry,
         updatePanelStatus,
     });
     return trackerPanel;

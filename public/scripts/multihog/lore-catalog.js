@@ -112,10 +112,16 @@ export async function readCampaignLoreManifest(options = {}) {
     const ids = catalog.entries.map(row => row.id);
     if (new Set(ids).size !== ids.length) throw new Error('Duplicate lore catalog IDs.');
     if (!ids.length) return [];
-    const { entries } = await post('/api/worldinfo/entries/read', { ids });
+    const { entries, targets } = await post('/api/worldinfo/entries/read', { ids, scopeId: reader.scopeId, includeEditTargets: true });
     const rows = new Map((entries || []).map(row => [row.id, row]));
     if (rows.size !== ids.length || entries.length !== ids.length || ids.some(id => !rows.has(id))) {
         throw new Error('Lore entries changed while reading the catalog. Refresh before editing.');
+    }
+    const editTargets = new Map((targets || []).map(target => [target.id, target]));
+    if (!Array.isArray(targets) || editTargets.size !== ids.length || targets.length !== ids.length
+        || ids.some(id => { const target = editTargets.get(id); return !target || target.revision !== rows.get(id).revision
+            || !['revision', 'bookId', 'bookRevision'].every(key => Number.isSafeInteger(target[key]) && target[key] > 0); })) {
+        throw new Error('Lore manifest has no valid inspected entry revisions.');
     }
     const state = catalog.scopeState.value;
     const pinned = new Set(state.pinnedRouterKeys || []);
@@ -128,6 +134,7 @@ export async function readCampaignLoreManifest(options = {}) {
             keys: row.entry.key || [], content: row.entry.content,
             is_active: active.has(id), is_pinned: pinned.has(id),
             has_dungeon_map: Boolean(getDungeonMapAttachment(row.entry)),
-            [MANIFEST_TARGET]: Object.freeze({ ...reader.context, id, revision: catalog.scopeState.revision }) };
+            [MANIFEST_TARGET]: Object.freeze({ ...reader.context, id, revision: catalog.scopeState.revision,
+                entryRevision: editTargets.get(id).revision, bookId: editTargets.get(id).bookId, bookRevision: editTargets.get(id).bookRevision }) };
     });
 }

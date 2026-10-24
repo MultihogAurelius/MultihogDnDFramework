@@ -608,6 +608,29 @@ export class LorebookRepository {
         }));
     }
 
+    readEntriesForEditing(ids, scopeId) {
+        if (typeof scopeId !== 'string' || !scopeId) throw new TypeError('An explicit scope is required for editing targets.');
+        const values = [...new Set((ids || []).map(String))];
+        const ownTransaction = !this.database.isTransaction;
+        if (ownTransaction) this.database.exec('BEGIN');
+        try {
+            const statement = this.database.prepare(`SELECT e.public_id AS id, e.revision, b.id AS bookId, b.revision AS bookRevision
+                FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
+                WHERE e.public_id = ? AND s.scope_id = ?`);
+            const targets = values.map(id => {
+                const row = statement.get(id, scopeId);
+                if (!row) throw new LorebookNotFoundError(id);
+                return { id: row.id, revision: Number(row.revision), bookId: Number(row.bookId), bookRevision: Number(row.bookRevision) };
+            });
+            const result = { entries: this.readEntries(values), targets };
+            if (ownTransaction) this.database.exec('COMMIT');
+            return result;
+        } catch (error) {
+            if (ownTransaction) this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
     readEntries(ids) {
         const values = Array.isArray(ids) ? ids.map(String).filter(Boolean) : [];
         if (!values.length) return [];

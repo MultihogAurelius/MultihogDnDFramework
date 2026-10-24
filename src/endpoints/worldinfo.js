@@ -188,6 +188,12 @@ router.post('/entries/read', (request, response) => {
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
         const ids = Array.isArray(request.body?.ids) ? request.body.ids : [request.body?.id].filter(Boolean);
+        if (request.body?.includeEditTargets) {
+            if (typeof request.body?.scopeId !== 'string' || !request.body.scopeId.trim()) {
+                return response.status(400).json({ error: 'An explicit edit scope is required.', code: 'SCOPE_REQUIRED' });
+            }
+            return response.set('Cache-Control', 'no-store').json(repository.readEntriesForEditing(ids, request.body.scopeId));
+        }
         return response.json({ entries: repository.readEntries(ids) });
     } catch (error) {
         return sendLorebookError(response, error);

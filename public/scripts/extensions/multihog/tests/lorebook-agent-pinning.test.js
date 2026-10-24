@@ -42,7 +42,8 @@ describe('router.js pin enforcement', () => {
     it('has no shadow browser map transaction or unreachable whole-book entry creation path', () => {
         for (const symbol of ['applyDungeonMapCommit', 'applyActiveDungeonMapCommit', 'mapTransactionSignature',
             'createMappedChildLocationEntry', 'findMappedChildEntry', 'resolveDungeonContextByUid',
-            'addLorebookEntry', 'deduplicateContent', 'DUNGEON_MAP_OPERATION_IDS_KEY']) {
+            'addLorebookEntry', 'deduplicateContent', 'DUNGEON_MAP_OPERATION_IDS_KEY', 'updateLorebookEntry',
+            'deleteLorebookEntry', 'commitCompactLorebookOperations', 'snapshotLorebookScopeState', '__lorebookScopeRevision']) {
             expect(routerSource).not.toContain(symbol);
         }
     });

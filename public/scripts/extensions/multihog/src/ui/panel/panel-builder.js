@@ -8,7 +8,6 @@ import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 import { getChatIdentity } from '../../../../../chat-state-client.js';
-import { refreshDatabaseCampaign } from '../../state/sqlite-state-store.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
@@ -32,6 +31,7 @@ import { getCardAppearanceSynopsis as buildCardAppearanceSynopsis, getCardLibrar
 import { bindAdventureCompanion, closeAdventureCompanion, refreshAdventureCompanionLayout } from '../../../adventure-companion.js';
 import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { createManifestPinAction } from './manifest-pin-control.js';
+import { createManifestEntryActions } from './manifest-entry-actions.js';
 import { bindRouterLogClear } from './router-log-control.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
@@ -555,7 +555,6 @@ export function createPanel(dependencies) {
         resolveViewportClampedGeometry,
         clampRelationshipValue,
         confirmAndPurgeWorldHistory,
-        deleteLorebookEntry,
         deleteDungeonMapFromLocationEntry,
         escapeHtml,
         escapeHtmlWithColor,
@@ -624,7 +623,6 @@ export function createPanel(dependencies) {
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
         updateChatLinkUI,
-        updateLorebookEntry,
         updatePanelStatus,
     } = dependencies;
 
@@ -784,6 +782,7 @@ export function createPanel(dependencies) {
     });
 
     const toggleManifestPin = createManifestPinAction({ refreshManifest: source => refreshManifest(source), renderRouter });
+    const entryActions = createManifestEntryActions({ refreshManifest: source => refreshManifest(source), renderRouter });
 
     // Assigned below when the agent panel is wired. Declared here so
     // nav handlers outside the wiring block can always call it safely.
@@ -1253,38 +1252,17 @@ export function createPanel(dependencies) {
                     toastr.warning('Agent is running — wait for it to finish before saving.', 'Lorebook Agent');
                     return;
                 }
-                saveBtn.disabled = true;
-                saveBtn.textContent = '…';
                 const newLabel = titleInp.value;
-                const editedChatId = getChatIdentity().chatId;
                 const rawKeys = keysInp.value.split(',').map(k => k.trim()).filter(Boolean);
-                const ok = await updateLorebookEntry(item.id, {
+                await entryActions.edit(saveBtn, item, {
                     content: contentArea.value,
-                    key: rawKeys,
-                    comment: newLabel,
-                });
-                if (ok) {
-                    // Images follow immutable entry identity; labels are read-only projections.
-                    await refreshDatabaseCampaign(editedChatId);
+                    keys: rawKeys,
+                    label: newLabel,
+                }, { controls: [titleInp, keysInp, contentArea, cancelBtn], onCommitted: () => {
                     _dirtyEntries.delete(item.id);
                     staleBadge.style.display = 'none';
-                    saveBtn.textContent = 'Save';
-                    saveBtn.disabled = false;
-
-                    if (!entryHdr.parentElement) {
-                        _openEntries.delete(item.id);
-                    }
-
-                    document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
-                    await refreshManifest();
-                    // @ts-ignore
-                    toastr.success('Entry saved.', 'Lorebook Agent');
-                } else {
-                    saveBtn.textContent = 'Save';
-                    saveBtn.disabled = false;
-                    // @ts-ignore
-                    toastr.error('Save failed.', 'Lorebook Agent');
-                }
+                    if (!entryHdr.parentElement) _openEntries.delete(item.id);
+                } });
             });
 
             cancelBtn.addEventListener('click', (e) => {
@@ -1311,14 +1289,10 @@ export function createPanel(dependencies) {
                 delBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     if (confirm(`Delete lore entry "${item.label}"?`)) {
-                        const ok = await deleteLorebookEntry(item.id);
-                        if (ok) {
+                        await entryActions.remove(delBtn, item, { onCommitted: () => {
                             _dirtyEntries.delete(item.id);
                             _openEntries.delete(item.id);
-                            await refreshManifest();
-                            // @ts-ignore
-                            toastr.success(`Deleted "${item.label}"`, 'Lorebook Agent');
-                        }
+                        } });
                     }
                 });
             }
@@ -3045,14 +3019,10 @@ export function createPanel(dependencies) {
                                                 toastr.warning('Agent is running — wait for it to finish before saving.', 'Lorebook Agent');
                                                 return;
                                             }
-                                            saveBtn.disabled = true;
-                                            const ok = await updateLorebookEntry(item.id, {
-                                                content: textarea.value,
-                                                key: item.keys,
-                                                comment: item.label,
-                                            });
-                                            if (ok) {
-                                                item.content = textarea.value;
+                                            const content = textarea.value;
+                                            await entryActions.edit(saveBtn, item, { content }, { controls: [textarea, cancelBtn],
+                                                message: 'Location entry saved.', onCommitted: () => {
+                                                item.content = content;
                                                 editPane.style.display = 'none';
                                                 viewPane.style.display = 'block';
                                                 const sectionsDiv = popupDom.querySelector('.rt-loc-popup-sections');
@@ -3060,12 +3030,7 @@ export function createPanel(dependencies) {
                                                     sectionsDiv.innerHTML = renderSectionsHtml(item.content)
                                                         || `<div style="font-size:13px;opacity:0.55;font-style:italic;">${escapeHtml(getLocationDescription(item.content))}</div>`;
                                                 }
-                                                toastr.success('Location entry saved.', 'Lorebook Agent');
-                                                await refreshManifest();
-                                            } else {
-                                                toastr.error('Save failed.', 'Lorebook Agent');
-                                            }
-                                            saveBtn.disabled = false;
+                                            } });
                                         });
                                     }
 
@@ -3238,18 +3203,10 @@ export function createPanel(dependencies) {
                                     if (delBtn) delBtn.addEventListener('click', async (e) => {
                                         e.stopPropagation();
                                         if (confirm(`Delete NPC "${item.label}"?`)) {
-                                            const ok = await deleteLorebookEntry(item.id);
-                                            if (ok) {
+                                            await entryActions.remove(delBtn, item, { onCommitted: () => {
                                                 _dirtyEntries.delete(item.id);
                                                 _openEntries.delete(item.id);
-                                                // Clean up code-owned relationship values for this NPC
-                                                const delSettings = getSettings();
-                                                if (delSettings.npcRelationshipValues) {
-                                                    delete delSettings.npcRelationshipValues[item.id];
-                                                }
-                                                await refreshManifest();
-                                                toastr['success'](`Deleted "${item.label}"`, 'NPCs');
-                                            }
+                                            } });
                                         }
                                     });
 

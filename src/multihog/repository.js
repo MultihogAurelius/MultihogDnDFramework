@@ -42,6 +42,7 @@ import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomM
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
+import { applyLoreEntryIntent, validateLoreEntryIntent } from './lore-entry-intents.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -502,6 +503,20 @@ export class MultihogRepository {
     }
 
     inspectManualMap(request) { return inspectEditableMap(this, request); }
+
+    commitLoreEntryIntent(request, lore) {
+        const input = validateLoreEntryIntent(request);
+        const result = commitGenerationMutation(this, { mutationId: input.mutationId,
+            request: { ...input, domain: 'lore-entry-intent' }, apply: () => {
+                if (!this.database.prepare('SELECT 1 FROM chats WHERE id = ? AND deleted_at IS NULL').get(input.chatId)) {
+                    throw new MultihogStateError('The campaign is unavailable.', 'CHAT_NOT_FOUND', 404);
+                }
+                this.#assertCampaignIdle(input.chatId);
+                return applyLoreEntryIntent(this, lore, input);
+            } });
+        lore.reconcileProjections();
+        return { ...result, projection: lore.getStatus() };
+    }
 
     commitEvolutionSandbox({ chatId, expectedRevisions, mutationId, command, siteId, expectedBookRevision }, lore) {
         if (!mutationId || !expectedRevisions || EVOLUTION_SANDBOX_COMPONENTS.some(component =>

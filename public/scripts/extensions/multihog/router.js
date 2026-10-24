@@ -52,12 +52,6 @@ export async function isWorldInfoBookKnown(bookName) {
     return (await getScopedLorebookNames()).some(name => String(name || '').toLowerCase() === wanted);
 }
 
-function cloneRouterValue(value, fallback) {
-    const cloned = JSON.parse(JSON.stringify(value ?? fallback));
-    const target = value && typeof value === 'object' ? lorebookSnapshotTargets.get(value) : null;
-    if (target && cloned && typeof cloned === 'object') lorebookSnapshotTargets.set(cloned, { ...target });
-    return cloned;
-}
 
 function getRouterChatId(ctx = SillyTavern.getContext()) {
     return runtimeState.currentChatId
@@ -125,54 +119,6 @@ async function loadScopedLorebookSnapshots() {
     return books;
 }
 
-async function commitCompactLorebookOperations(
-    operations,
-    mutationId = globalThis.crypto?.randomUUID?.() || `mutation-${Date.now()}-${Math.random()}`,
-    scopeStateOverride = null,
-) {
-    const settings = getSettings();
-    const scopeState = scopeStateOverride || {
-        activeRouterKeys: cloneRouterValue(settings.activeRouterKeys, []),
-        activeWorldKeys: cloneRouterValue(settings.activeWorldKeys, []),
-        keywordActivatedKeys: cloneRouterValue(settings.keywordActivatedKeys, []),
-        pinnedRouterKeys: cloneRouterValue(settings.pinnedRouterKeys, []),
-        campaignBooks: cloneRouterValue(settings.campaignBooks, []),
-        routerLog: cloneRouterValue(settings.routerLog, []),
-    };
-    const response = await fetch('/api/worldinfo/entries/commit', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({
-            scopeId: ensureLorebookScopeId(), mutationId, operations, scopeState,
-            expectedScopeRevision: Number(settings.__lorebookScopeRevision || 0),
-        }),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result?.error || `Lorebook commit failed (HTTP ${response.status}).`);
-    return result;
-}
-
-const LORE_SCOPE_KEYS = Object.freeze([
-    'activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys',
-    'campaignBooks', 'routerLog',
-]);
-function snapshotLorebookScopeState(settings = getSettings()) {
-    return Object.fromEntries(LORE_SCOPE_KEYS.map(key => [key, cloneRouterValue(settings[key], [])]));
-}
-
-function applyLorebookScopeState(result, settings = getSettings()) {
-    const value = result?.scopeState?.value;
-    if (!value || typeof value !== 'object') return;
-    Object.defineProperty(settings, '__lorebookScopeRevision', {
-        value: Number(result.scopeState.revision || 0), writable: true, configurable: true, enumerable: false,
-    });
-    for (const key of [
-        'activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys',
-        'campaignBooks', 'routerLog',
-    ]) {
-        if (Object.hasOwn(value, key)) settings[key] = cloneRouterValue(value[key], value[key]);
-    }
-}
 
 
 /** Loads the authoritative SQLite book snapshot. */
@@ -306,46 +252,6 @@ export async function getLorebookManifest() {
     return readCampaignLoreManifest();
 }
 
-/** Delete a lorebook entry by immutable compact ID. */
-export async function deleteLorebookEntry(id) {
-    if (!isCompactLorebookId(id)) return false;
-    const settings = getSettings();
-    const scopeState = snapshotLorebookScopeState(settings);
-    for (const key of ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys']) {
-        scopeState[key] = (scopeState[key] || []).filter(value => value !== id);
-    }
-    const result = await commitCompactLorebookOperations([{ op: 'delete', id }], undefined, scopeState);
-    applyLorebookScopeState(result, settings);
-    return true;
-}
-
-/**
- * Updates editable fields on a single lorebook entry in-place.
- * Reads the book first so other fields (disable, extensions, etc.) are preserved.
- * @param {string} id - immutable compact ID
- * @param {{ content?: string, key?: string[], comment?: string }} fields
- * @returns {Promise<boolean>}
- */
-export async function updateLorebookEntry(id, fields) {
-    if (!isCompactLorebookId(id)) return false;
-    try {
-        const operations = [];
-        if (fields.content !== undefined) operations.push({ op: 'replace', id, content: fields.content });
-        if (fields.comment !== undefined || fields.key !== undefined) {
-            operations.push({
-                op: 'patch',
-                id,
-                ...(fields.comment !== undefined ? { label: fields.comment } : {}),
-                ...(fields.key !== undefined ? { keys: cleanKeys(fields.key) } : {}),
-            });
-        }
-        if (operations.length) await commitCompactLorebookOperations(operations);
-        return true;
-    } catch (e) {
-        console.error('[RPG Tracker] updateLorebookEntry failed:', e);
-        return false;
-    }
-}
 
 
 /** @param {string} bookName */
@@ -452,13 +358,4 @@ export async function scanRecentOutputForPresentNpcs(narrativeText) {
         console.log('[RPG Tracker] Present-Now name scan (latest output only):', matched.map(m => m.label));
     }
     return matched;
-}
-
-/**
- * Removes duplicates and empty strings from an array of keywords.
- */
-function cleanKeys(keys) {
-    if (!Array.isArray(keys)) return [];
-    const unique = [...new Set(keys.map(k => k?.trim()).filter(Boolean))];
-    return unique.slice(0, 6); // Hard cap: max 6 keywords per entry to prevent keyword bloat
 }

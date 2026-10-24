@@ -1,3 +1,4 @@
+import './renderer-fixture.js';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const services = vi.hoisted(() => ({ profile: vi.fn(), run: vi.fn() }));

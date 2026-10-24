@@ -1,3 +1,4 @@
+import './renderer-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { testExtensionSettings } from './setup.js';
 

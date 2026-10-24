@@ -7,26 +7,9 @@
 
 import { bindGetSettings } from './settings-ref.js';
 import { getRuntimeSettings } from './sqlite-state-store.js';
-import { resolveBarBackground } from '../features/bar-colors.js';
 
 export function getSettings() {
     return getRuntimeSettings();
-}
-
-export function getBarBackground(barId, defaultBackground, pct = null) {
-    if (!barId) return defaultBackground;
-    const cfg = getSettings().barColors?.[barId];
-    return resolveBarBackground(cfg, defaultBackground, pct, barId);
-}
-
-export function getBarShowAsPercentage(barId) {
-    const cfg = barId ? getSettings().barColors?.[barId] : null;
-    return Boolean(cfg && typeof cfg === 'object' && cfg.showAsPercentage);
-}
-
-export function getBarAnimateChanges(barId) {
-    const cfg = barId ? getSettings().barColors?.[barId] : null;
-    return Boolean(cfg && typeof cfg === 'object' && cfg.animateChanges);
 }
 
 /** Human-readable book-name helper. This is not a campaign identity. */

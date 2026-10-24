@@ -1,3 +1,4 @@
+import './renderer-fixture.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';

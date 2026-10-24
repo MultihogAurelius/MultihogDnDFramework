@@ -1,4 +1,4 @@
-import { getSettings, getBarBackground, getBarShowAsPercentage, getBarAnimateChanges } from './state-manager.js';
+import { readRendererConfiguration, readOnboardingConfiguration, readRendererVisual, getBarBackground, getBarShowAsPercentage, getBarAnimateChanges } from '../../multihog/renderer-state.js';
 import { lookupCustomPortraitSrc } from './portrait-storage.js';
 import { findMemoActorId } from '../../multihog/memo-actor-identity.js';
 import { escapeHtml, decodeHtml, highlightParens, highlightNumbers, parseInWorldTime, isRestTimeUnset, formatTimeDiff, isArchivedQuestStatus, questHasEffectiveDeadline, isEmergentQuest, getQuestMood } from './memo-processor.js';
@@ -135,7 +135,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
 
                         return `<div class="rt-entity-sub-line rt-barrel-row">
                             ${labelHtml}
-                            <div class="rt-barrel-track"${makeBarAnimationData(barId, clamped, rangeMax, 'barrel', getBarAnimateChanges(positiveBarId) || getBarAnimateChanges(negativeBarId) || (options.customMarker && !!getSettings().animateAllCustomBarChanges))} aria-label="${escapeHtml(`${labelText || 'Value'} ${displayValue}`)}">
+                            <div class="rt-barrel-track"${makeBarAnimationData(barId, clamped, rangeMax, 'barrel', getBarAnimateChanges(positiveBarId) || getBarAnimateChanges(negativeBarId) || (options.customMarker && !!readRendererConfiguration(['animateAllCustomBarChanges']).animateAllCustomBarChanges))} aria-label="${escapeHtml(`${labelText || 'Value'} ${displayValue}`)}">
                                 <div class="rt-barrel-color-control rt-barrel-negative-control"${negativeRecolorData}></div>
                                 <div class="rt-barrel-color-control rt-barrel-positive-control"${positiveRecolorData}></div>
                                 <div class="rt-barrel-center-marker"></div>
@@ -171,7 +171,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
 
                     return `<div class="rt-entity-sub-line" style="gap:6px;">
                         ${labelHtml}
-                        <div class="rt-hp-bar-wrap"${recolorData}${makeBarAnimationData(barId, cur, max, 'linear', getBarAnimateChanges(barId) || (options.customMarker && !!getSettings().animateAllCustomBarChanges))} style="flex:1; position:relative; height:14px; border-radius:4px; overflow:hidden; background:rgba(255,255,255,0.1);">
+                        <div class="rt-hp-bar-wrap"${recolorData}${makeBarAnimationData(barId, cur, max, 'linear', getBarAnimateChanges(barId) || (options.customMarker && !!readRendererConfiguration(['animateAllCustomBarChanges']).animateAllCustomBarChanges))} style="flex:1; position:relative; height:14px; border-radius:4px; overflow:hidden; background:rgba(255,255,255,0.1);">
                             <div class="rt-hp-bar" style="width:${pct.toFixed(1)}%; height:100%; border-radius:4px; background:${barBg}; transition:width 0.3s;"></div>
                         </div>
                         <span style="font-size:0.82em; opacity:0.85; white-space:nowrap;">${dispCur}/${dispMax}${extra ? ' ' + escapeHtml(extra) : ''}</span>
@@ -1099,7 +1099,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
      * @returns {object}
      */
     function ensurePartyShellForBenchedRoster(blocks) {
-        const s = getSettings();
+        const s = readRendererConfiguration(['modules']);
         if (s.modules?.['benched party'] === false || s.modules?.party === false) return blocks;
 
         const benched = blocks['BENCHED PARTY'];
@@ -1134,7 +1134,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
 
 
     export function getPageSize(tag) {
-        const s = getSettings();
+        const s = readRendererConfiguration(['modulePageSizes']);
         if (s.modulePageSizes && s.modulePageSizes[tag]) {
             return s.modulePageSizes[tag];
         }
@@ -1189,8 +1189,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
  * @param {string} entityName
  * @returns {string}
  */
-function renderPortraitHtml(entityName, kind = null) {
-    const s = getSettings();
+function renderPortraitHtml(entityName, kind = null, s = readRendererVisual()) {
     const src = lookupCustomPortraitSrc(s, entityName, undefined, null, null, kind);
     if (src) {
         return `<img class="rt-entity-portrait" src="${escapeHtml(src)}" alt="${escapeHtml(entityName)}" />`;
@@ -1206,11 +1205,12 @@ function renderPortraitHtml(entityName, kind = null) {
  * @returns {string}
  */
 function wrapEntityHtml(entityName, contentHtml, kind = 'actor') {
-    if (!getSettings().enablePortraits) return contentHtml;
-    const actorId = kind === 'actor' ? findMemoActorId(getSettings().memoActorBindings, entityName) : null;
+    const visual = readRendererVisual();
+    if (!visual.enablePortraits) return contentHtml;
+    const actorId = kind === 'actor' ? findMemoActorId(visual.memoActorBindings, entityName) : null;
     return `<div class="rt-entity-container" data-entity-name="${escapeHtml(entityName)}" data-visual-kind="${kind}" data-actor-id="${actorId || ''}">
         <div class="rt-entity-portrait-container" title="Drop image here or click to set portrait">
-            ${renderPortraitHtml(entityName, kind)}
+            ${renderPortraitHtml(entityName, kind, visual)}
         </div>
         <div class="rt-entity-content">${contentHtml}</div>
     </div>`;
@@ -1322,7 +1322,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
         });
         let renderType = renderTypeOverride || tag;
         const customField = uiOptions.previewField?.tag === tag ? uiOptions.previewField
-            : (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
+            : (readRendererConfiguration(['customFields']).customFields || []).find(f => f.tag.toUpperCase() === tag);
         if (!renderTypeOverride && customField && customField.renderType) {
             renderType = customField.renderType;
         }
@@ -1688,7 +1688,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     // — no parenthesised worth annotation, just a number + currency unit
                     const BARE_CURRENCY_RX = /^[^(]*?(?:([$£€])\s*\d[\d,]*|\d[\d,]*\s*(gp|sp|cp|gold|silver|bronze|copper|dollar|usd|euro|eur|pound|gbp|£|\$|€)(?:\s+[a-z]+){0,2})\s*$/i;
 
-                    const worthMode = getSettings().inventoryWorthMode || 'hover'; // 'hover' | 'display'
+                    const worthMode = readRendererConfiguration(['inventoryWorthMode']).inventoryWorthMode || 'hover'; // 'hover' | 'display'
                     const worthRx = /\s*\(~([^)]+)\)\s*$|\s*\(Worth:\s*([^)]+)\)\s*$/i;
 
                     pendingBullets.forEach(i => {
@@ -1873,7 +1873,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
     export function renderMemoAsCards(memo, filterTag, sectionPages, uiOptions = {}) {
         if (!memo || !memo.trim()) {
-            const obSettings = getSettings();
+            const obSettings = readOnboardingConfiguration();
             const useDdMmYy = !!obSettings.useDdMmYyFormat;
             const use24h = !!obSettings.use24hTime;
             const onboardingGenre = obSettings.onboardingGenre || 'fantasy';
@@ -2452,7 +2452,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             return `<div class="rt-empty">No structured blocks found.<br><small>Switch to Raw view to inspect the memo.</small></div>`;
         }
 
-        const s = getSettings();
+        const s = readRendererConfiguration(['blockOrder', 'xpBarAtBottom', 'displayGroups', 'displayGroupsEnabled', 'displayGroupsShowGaps', 'customFields']);
         const order = stripBenchedPartyTag(s.blockOrder || BLOCK_ORDER);
         let sorted = [
             ...order.filter(k => blocks[k] !== undefined),
@@ -2514,7 +2514,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
         }
 
         const customField = uiOptions.previewField?.tag === tag ? uiOptions.previewField
-            : (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
+            : (readRendererConfiguration(['customFields']).customFields || []).find(f => f.tag.toUpperCase() === tag);
         const icon = customField?.icon || BLOCK_ICONS[tag] || '📄';
         const displayName = customField?.label || tag;
         const items = blockToItems(tag, content, null, uiOptions);
@@ -2522,7 +2522,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
         const isPartyCompact = tag === 'PARTY' && loadPartyCompact();
 
         let totalValueBadge = '';
-        if (tag === 'INVENTORY' && items.totalValueGP && getSettings().showTotalInventoryValue !== false) {
+        if (tag === 'INVENTORY' && items.totalValueGP && readRendererConfiguration(['showTotalInventoryValue']).showTotalInventoryValue !== false) {
             const isModern = ['usd', 'eur', 'gbp'].includes(items.detectedCurrency);
             const badgeColor = isModern ? '#85bb65' : '#ffd700';
             const badgeBg = isModern ? 'rgba(133, 187, 101, 0.08)' : 'rgba(255, 215, 0, 0.08)';
@@ -2537,7 +2537,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             : null;
         const isFullView = (fullViewOverride
             ? fullViewOverride.has(tag)
-            : getSettings().fullViewSections.includes(tag)) || NO_PAGINATE.has(renderType);
+            : readRendererConfiguration(['fullViewSections']).fullViewSections.includes(tag)) || NO_PAGINATE.has(renderType);
         const localPageSize = uiOptions.previewField?.tag === tag ? 99999 : getPageSize(tag);
 
         const page = isFullView ? 0 : (sectionPages[tag] ?? 0);
@@ -2576,7 +2576,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             </button>
         `;
 
-        const renderOptions = getSettings().categoryRenderOptions?.[tag] || {};
+        const renderOptions = readRendererConfiguration(['categoryRenderOptions']).categoryRenderOptions?.[tag] || {};
         const catStyles = [];
         if (renderOptions.fontSize) catStyles.push(`--rt-cat-font-size: ${(renderOptions.fontSize / 13).toFixed(4)}em`);
         if (renderOptions.italic) catStyles.push(`--rt-cat-font-style: italic`);
@@ -2591,7 +2591,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
         // [BENCHED PARTY] is never its own section — it's folded into PARTY's card as a
         // compact camp-roster sub-panel (see stripBenchedPartyTag / renderBenchedPartyPanel).
         let benchedPanelHtml = '';
-        if (tag === 'PARTY' && getSettings().modules?.['benched party'] !== false && blocks['BENCHED PARTY'] !== undefined) {
+        if (tag === 'PARTY' && readRendererConfiguration(['modules']).modules?.['benched party'] !== false && blocks['BENCHED PARTY'] !== undefined) {
             benchedPanelHtml = renderBenchedPartyPanel(blocks['BENCHED PARTY'], collapsed.has('BENCHED PARTY'), loadBenchedExpanded());
         }
 
@@ -2821,7 +2821,7 @@ export function renderTabModeView(memo, sectionPages, questsCtx = null) {
         return `<div class="rt-empty">No structured blocks found.<br><small>Switch to Raw view to inspect the memo.</small></div>`;
     }
 
-    const s = getSettings();
+    const s = readRendererConfiguration(['blockOrder', 'xpBarAtBottom', 'displayGroups', 'displayGroupsEnabled', 'displayGroupsShowGaps', 'customFields']);
     const order = stripBenchedPartyTag(s.blockOrder || BLOCK_ORDER);
     let sorted = [
         ...order.filter(k => blocks[k] !== undefined),
@@ -2973,7 +2973,7 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
         </div>`;
     }
 
-    const settings = getSettings();
+    const settings = readRendererConfiguration(['syspromptModules']);
     const showFrustration = !!settings.syspromptModules?.questsFrustration;
     const showDeadlines = !!settings.syspromptModules?.questsDeadlines;
 
@@ -3141,7 +3141,7 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
         </div>`;
     }
 
-    const renderOptions = getSettings().categoryRenderOptions?.[TAG] || {};
+    const renderOptions = readRendererConfiguration(['categoryRenderOptions']).categoryRenderOptions?.[TAG] || {};
     const catStyles = [];
     if (renderOptions.fontSize) catStyles.push(`--rt-cat-font-size: ${(renderOptions.fontSize / 13).toFixed(4)}em`);
     if (renderOptions.italic) catStyles.push(`--rt-cat-font-style: italic`);

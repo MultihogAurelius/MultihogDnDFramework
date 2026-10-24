@@ -1,3 +1,4 @@
+import './renderer-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../portrait-storage.js', () => ({

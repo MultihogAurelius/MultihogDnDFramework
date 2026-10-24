@@ -2,6 +2,55 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-24: explicit scope hydration and scoped active-lore renderer
+
+Commits `1d5558d3d` and `112670ecd` are local/unpushed. The `0t` investigation
+found that the store still fetched a scope body from metadata-only history/list.
+Its permissive missing-body fallback substituted empty state. Scope hydration now
+uses dedicated `/api/worldinfo/scope/get` and rejects wrong-scope, missing or
+malformed acknowledgements instead of inventing empty lore. History remains
+metadata-only.
+
+The active-key renderer no longer reads getSettings, persists scope snapshots or
+uses runtimeState callbacks. A consistent `/scope/view` read returns associated
+active/pinned bodies only. World Progression status comes from explicit global,
+scheduler and tracker fields. Approximate token totals include unique active,
+world and pinned IDs, exclude private MAP sections, and are visibly approximate.
+Failed reads show unavailable; missing bodies show incomplete, not a false zero.
+
+Active pills use `/scope/commit` for revisioned, idempotent pin/unpin/deactivate
+leaf intents. The server validates membership and pinned-entry rules, retains
+unrelated logs/state, bounds receipts and rejects unfinished generation/Companion
+work. The client captures the inspected scope/view, keeps failed retry envelopes,
+rejects late/foreign acknowledgements and refreshes acknowledged state before
+publication. Overlapping clicks are blocked. Scene refresh is injected rather
+than fetched through runtime globals. Four obsolete runtime access sites were
+removed from the coupling inventory.
+
+Automated evidence: **100 core suites / 1,759 tests passed** and **201 browser
+files / 1,432 tests passed**, including actual HTTP scoping/intent checks,
+metadata-versus-body hydration, stale/reused intents, foreign IDs, lost-ack retry,
+navigation and rendering races, acknowledgement ordering and corrupt-primary
+recovery of an acknowledged pin intent. Syntax and whitespace checks pass.
+
+### Deployment and live gate
+
+No application server was running when checked. Verified healthy idle SQLite and
+no port-8000 listener, then started production Node PID **35520**, session 33867,
+at `112670ecd`. All five storage/runtime initialization stages are ready; webpack
+compiled successfully and that exact process is listening on IPv4 port 8000.
+
+Live UI acceptance is **not yet verified**. The existing IAB tab is on a stale
+connection-refused `data:` error page. Browser Use URL policy rejected both its
+reload and ordinary navigation to the authorized localhost URL before any UI
+inspection was possible. No alternate browser, security bypass or raw-HTTP UI
+workaround was used. No paid model request or activation mutation was performed
+for this live attempt. Pin/unpin/deactivate click-through and reload remain open.
+
+Broader manifest pinning/legacy scope writers and the wider flat-state/runtime
+facade retirement, provider accounting and full live/fault/growth gates remain
+open. This implementation checkpoint is not Stage 1D completion.
+
 ## 2026-10-22: configured-provider turns and reload
 
 - Client source checkpoint: `460ab87a7`. The server process was started at

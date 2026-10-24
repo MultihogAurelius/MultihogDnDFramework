@@ -12,6 +12,7 @@ export function createChatStateLoader({
     isAgentPanelVisible,
     parseInWorldTime,
     refreshOrderList,
+    renderRouter = () => {},
     resetAutoGenerationTracking,
     scheduleAgentManifestRefresh,
     scheduleAutoApply,
@@ -166,9 +167,7 @@ export function createChatStateLoader({
     scheduleAutoApply();
 
     // Refresh Lorebook Agent UI
-    if (typeof runtimeState.renderRouterUI === 'function') {
-        runtimeState.renderRouterUI();
-    }
+    void renderRouter();
     scheduleAgentManifestRefresh();
     document.dispatchEvent(new CustomEvent('rt_lore_history_changed', { detail: { source: 'chat-load' } }));
 

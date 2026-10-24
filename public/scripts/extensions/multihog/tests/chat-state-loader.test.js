@@ -93,6 +93,7 @@ describe('chat state loader', () => {
             parseInWorldTime: vi.fn(() => null), refreshOrderList: vi.fn(),
             resetAutoGenerationTracking: vi.fn(), sanitizeRouterState: vi.fn(),
             scheduleAgentManifestRefresh: vi.fn(), scheduleAutoApply: vi.fn(),
+            renderRouter: vi.fn(),
             scheduleDeferred: task => deferred.push(task),
             syncLocationImageDependentUi: vi.fn(), syncMemoView: vi.fn(), syncNpcPortraitDependentUi: vi.fn(),
         };
@@ -108,6 +109,7 @@ describe('chat state loader', () => {
         expect(settings.currentMemo).toBe('Campaign memo');
         expect(dependencies.applyQuestSyncAndStripMemo).not.toHaveBeenCalled();
         expect(dependencies.scheduleAgentManifestRefresh).toHaveBeenCalledOnce();
+        expect(dependencies.renderRouter).toHaveBeenCalledOnce();
         expect(dependencies.syncMemoView).toHaveBeenCalledOnce();
         expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'rt_lore_history_changed' }));
         expect(loadAdventureCompanionForChat).toHaveBeenCalledWith('chat-one');

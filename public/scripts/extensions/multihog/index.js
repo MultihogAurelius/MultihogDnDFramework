@@ -1468,6 +1468,7 @@ export function refreshQuestPrompt(s) {
  * @param {string} chatId
  * @returns {boolean}
  */
+let trackerPanel = null;
 const loadChatState = createChatStateLoader({
     syncTimeFormatSettingsUi,
     applyQuestSyncAndStripMemo,
@@ -1477,6 +1478,7 @@ const loadChatState = createChatStateLoader({
     normalizeStockPromptOverrides,
     parseInWorldTime,
     refreshOrderList,
+    renderRouter: () => trackerPanel?.renderRouter(),
     resetAutoGenerationTracking,
     sanitizeRouterState,
     scheduleAgentManifestRefresh,
@@ -1666,7 +1668,7 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
         void syncDynamicRngPrompt(s.currentMemo, s);
     }
     if (loreScopeChanged || components.some(component => component !== 'tracker')) {
-        if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
+        void trackerPanel?.renderRouter();
         if (isAgentPanelVisible()) void runtimeState.refreshLorebookAgentViews();
         scheduleAgentManifestRefresh();
     }
@@ -3047,7 +3049,7 @@ export function refreshRenderedView() {
  * UI Implementation
  */
 function createPanel() {
-    return buildPanel({
+    trackerPanel = buildPanel({
         DEFAULT_MODULES,
         MODULE_BOOK_CATEGORY,
         DEFAULT_NPC_SECTIONS,
@@ -3146,6 +3148,7 @@ function createPanel() {
         rememberCampaignBook,
         updatePanelStatus,
     });
+    return trackerPanel;
 }
 
 async function navigateSnapshot(direction) {

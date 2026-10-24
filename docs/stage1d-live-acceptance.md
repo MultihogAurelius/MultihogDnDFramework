@@ -237,6 +237,14 @@ projection publication/deletion and corrupt-primary recovery of acknowledged
 undo and its receipt. Syntax/whitespace checks pass.
 ## 2026-10-24 — captured manifest pin actions (automated only)
 
+Follow-on router ownership cleanup removes the shared runtime render callback.
+The panel returns its renderer directly; chat loading receives it by injection,
+and committed-state refresh uses the entry point's current panel controller.
+All ten remaining callback inventory sites were removed. Full browser suite:
+202 files / 1,442 tests passed. No backend changes; core 100 / 1,759 remains the
+preceding full run. This adds no live UI claim and does not fix the as-yet
+unidentified startup exception.
+
 Tree and NPC-card pin buttons now share a captured chat/scope/revision intent,
 not a mutable settings snapshot. Display spreads preserve the private ownership
 stamp; JSON exports do not. Unowned or detached rows reject before dispatch.

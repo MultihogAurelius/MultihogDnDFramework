@@ -783,7 +783,6 @@ export function createPanel(dependencies) {
         refreshManifest: source => refreshManifest(source),
         refreshScene: () => refreshRouterScene(),
     });
-    runtimeState.renderRouterUI = renderRouter;
 
     const toggleManifestPin = createManifestPinAction({ refreshManifest: source => refreshManifest(source), renderRouter });
 
@@ -5435,7 +5434,7 @@ export function createPanel(dependencies) {
                     agentPanel.style.display = 'flex';
                     document.body.appendChild(agentPanel);
                     moveAgentHeaderToDetached();
-                    runtimeState.renderRouterUI();
+                    void renderRouter();
                     refreshManifest();
 
                     const detachedHeader = agentPanel.querySelector('#rt-agent-detached-header');
@@ -5680,7 +5679,7 @@ export function createPanel(dependencies) {
             const s = getSettings();
             s.routerLog = [];
             await persistLorebookScopeState();
-            runtimeState.renderRouterUI();
+            void renderRouter();
         });
     }
 
@@ -5813,7 +5812,7 @@ export function createPanel(dependencies) {
             agentPanel.style.display = isAgent ? 'flex' : 'none';
         }
         if (isAgent) {
-            if (typeof runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();
+            void renderRouter();
             void Promise.resolve(refreshManifest()).then(() => {
                 runtimeState.syncAgentImmersionUi();
             });
@@ -6213,4 +6212,5 @@ export function createPanel(dependencies) {
 
     bindAdventureCompanion(/** @type {HTMLElement} */ (panel));
 
+    return Object.freeze({ renderRouter });
 }

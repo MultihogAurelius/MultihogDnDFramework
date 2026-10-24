@@ -2567,30 +2567,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Application entry: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:applyservercampaignrefresh:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "applyServerCampaignRefresh",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Application entry: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:index-js:applyservercampaignrefresh:refreshLorebookAgentViews:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3743,18 +3719,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:renderRouterUI:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "renderRouterUI",
-      "role": "writer",
-      "feature": "Runtime state declarations: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "renderRouterUI:",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:finalizeCyoaNarratorRender:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -4199,30 +4163,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
-      "enclosingName": "loadChatState",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Chat load: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
-      "enclosingName": "loadChatState",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Chat load: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:refreshImmersionView:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
@@ -4475,18 +4415,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderRouterUI:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderRouterUI",
-      "role": "writer",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI = renderRouter;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:currentChatId:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -4715,30 +4643,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:applydetachedstate:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "applyDetachedState",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:flushrawmemochanges:historyViewIndex:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -4797,30 +4701,6 @@
       "owningController": "tracker-history",
       "sourceMatch": "runtimeState.renderedViewActive = true;",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:applypanelcontentmode:renderRouterUI:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "applyPanelContentMode",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI === 'function') runtimeState.renderRouterUI();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:applypanelcontentmode:renderRouterUI:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "applyPanelContentMode",
-      "symbol": "renderRouterUI",
-      "role": "reader",
-      "feature": "Tracker panel builder: Render lorebook agent panel",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.renderRouterUI()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:applypanelcontentmode:syncAgentImmersionUi:reader:0",

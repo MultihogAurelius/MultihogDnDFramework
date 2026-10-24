@@ -11,6 +11,18 @@ afterEach(() => {
 });
 
 describe('panel router view', () => {
+    it('is returned by its panel owner and injected into chat loading, not stored in shared runtime state', () => {
+        const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+        const builder = read('../src/ui/panel/panel-builder.js');
+        const loader = read('../src/features/chat/chat-state-loader.js');
+        const entry = read('../index.js');
+        const runtime = read('../src/app/runtime-state.js');
+        for (const source of [builder, loader, entry, runtime]) expect(source).not.toContain('runtimeState.renderRouterUI');
+        expect(runtime).not.toContain('renderRouterUI:');
+        expect(builder).toContain('return Object.freeze({ renderRouter });');
+        expect(loader).toContain('void renderRouter();');
+        expect(entry).toContain('renderRouter: () => trackerPanel?.renderRouter()');
+    });
     it('does not use mutable settings, snapshot writes or runtime-global rendering', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-router-view.js', import.meta.url), 'utf8');
         for (const obsolete of ['getSettings', 'runtimeState', 'persistLorebookScopeState', 'setLorebookEntryPinned']) expect(source).not.toContain(obsolete);

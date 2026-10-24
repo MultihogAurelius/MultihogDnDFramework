@@ -4211,18 +4211,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-state-chat-persistence-js:getactivechatid:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/state/chat-persistence.js",
-      "enclosingName": "getActiveChatId",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Campaign persistence façade: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || context.getCurrentChatId?.() || context.chatId || null;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:openCyoaSettings:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",

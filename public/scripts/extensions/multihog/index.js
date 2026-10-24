@@ -16,7 +16,6 @@ import { createMemoActorRename, showMemoActorRename } from '../../multihog/memo-
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, formatInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
-import { unregisterLogQuestTool } from './quests.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
@@ -4495,7 +4494,6 @@ export const multihogReady = (async function init() {
         // dialog (or Auto-Update Prompts on Upgrade). Silent sniff migrations wiped themed
         // customs (e.g. Warhammer COMBAT) every time the editor reopened.
         if (!settings.stockPrompts) settings.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
-        unregisterLogQuestTool();
 
         $('#rpg_tracker_enabled').prop('checked', settings.enabled).on('change', function () {
             void handleTrackerEnabledChange(settings, !!$(this).prop('checked'));
@@ -4848,19 +4846,10 @@ export const multihogReady = (async function init() {
             syncAllNarratorTogglesForUnlockState();
         }
 
-        // Migrate legacy base64 portraits after chat state is loaded so loadChatState
-        // cannot overwrite freshly migrated paths before the synchronous disk flush.
-
         // ─── Dice System ───
         registerDiceFunctionTool();
         syncLocationMappingRuntime();
         registerDiceSlashCommand();
-
-        // ─── Quest System ───
-        import('./quests.js').then(({ unregisterLogQuestTool, installQuestDebugTools }) => {
-            unregisterLogQuestTool();
-            installQuestDebugTools();
-        }).catch(e => console.error('[RPG Tracker] quests.js failed to load:', e));
 
         initializeDebugViewer();
         installSwipeSchedulerDebug({ getInternals: getRouterSchedulerInternals });

@@ -113,13 +113,23 @@ describe('SQLite-only persistence architecture', () => {
         expect(executor).not.toContain('saveSettings');
     });
 
-    it('commits quest deadline changes through explicit tracker fields', () => {
+    it('retires unreachable browser quest and scheduler writers instead of keeping a second authority', () => {
         const quests = readFileSync(new URL('../quests.js', import.meta.url), 'utf8');
-        expect(quests).toContain('persistQuestState();');
+        expect(quests).not.toContain('checkQuestDeadlines');
+        expect(quests).not.toContain('getSettings');
+        expect(quests).not.toContain('rpgTracker');
         expect(quests).not.toContain('saveSettings');
+        const entrypoint = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        expect(entrypoint).not.toContain("'./quests.js'");
+        expect(entrypoint).not.toContain('installQuestDebugTools');
+        expect(entrypoint).not.toContain('unregisterLogQuestTool');
         const persistence = readFileSync(new URL('../src/state/chat-persistence.js', import.meta.url), 'utf8');
-        expect(persistence).toContain("persistFields('quests', chatId)");
-        expect(persistence).toContain('saveMemoDocument(settings.currentMemo, 0)');
+        expect(persistence).not.toContain('persistQuestState');
+        expect(persistence).not.toContain('saveMemoDocument');
+        for (const retired of ['persistWorldProgressionTimer', 'persistRouterLastRunWatermark', 'persistRouterLastRunTimestamp',
+            'persistMapUpdaterLastRunWatermark', 'persistMapUpdaterLastRunTimestamp', 'persistMapEvolutionState', 'persistRelationshipState']) {
+            expect(persistence).not.toContain(retired);
+        }
     });
 
     it('commits visual portrait and scene-art fields without the full settings save facade', () => {

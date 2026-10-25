@@ -61,6 +61,16 @@ router.post('/maps/list', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/evolution/sites/inspect', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectEvolutionSites(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/evolution/sites/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitEvolutionSitePreferences(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/lore/present-npcs', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).readPresentSceneNpcs(request.body || {})); }
     catch (error) { sendError(response, error); }

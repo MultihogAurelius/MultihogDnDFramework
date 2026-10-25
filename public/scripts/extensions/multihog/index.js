@@ -20,13 +20,14 @@ import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
 import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, memoScheduleMinutes } from '../../multihog/schedule-status.js';
 import { readEvolutionPanelState } from '../../multihog/evolution-panel-state.js';
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
+import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
-import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, setSiteEvolutionIntervalOverride, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
+import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, getSiteEvolutionIntervalOverride, normalizeMapEvolutionNarratorCommitTokens } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
 import { appStateClient } from '../../app-state-client.js';
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
@@ -351,26 +352,27 @@ async function persistConnectionSettingsFields(keys, delay = 0) {
     }
 }
 
-async function persistMapEvolutionSelectedRootsFromUi() {
-    const roots = [];
-    $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
-        const root = String($(this).attr('data-site-id') || '').trim();
-        if (root) roots.push(root);
-    });
-    const settings = getSettings();
-    settings.mapEvolutionSelectedSiteIds = roots;
-    return await persistMapAgentFields(['mapEvolutionSelectedSiteIds']) ? roots : null;
+let evolutionSiteEditor = null;
+let evolutionSiteReadSequence = 0;
+function currentEvolutionSiteEditor() {
+    if (!evolutionSiteEditor?.isCurrent()) throw new Error('Refresh the mapped-site list in this campaign before editing.');
+    return evolutionSiteEditor;
 }
-
-function persistMapEvolutionIntervalOverrideFromUi(siteRoot, rawValue) {
-    const settings = getSettings();
-    settings.mapEvolutionIntervalHoursBySite = setSiteEvolutionIntervalOverride(
-        settings.mapEvolutionIntervalHoursBySite,
-        siteRoot,
-        String(rawValue || '').trim(),
-    );
-    void persistMapAgentFields(['mapEvolutionIntervalHoursBySite']);
-    updateMapEvolutionScheduleDisplay();
+async function persistMapEvolutionSelectedRootsFromUi(editor = currentEvolutionSiteEditor()) {
+    if (!editor.isCurrent() || evolutionSiteEditor !== editor) return null;
+    const ids = [];
+    $('#rpg_map_evolution_selected_list input[type="checkbox"]:checked').each(function () {
+        ids.push(String($(this).attr('data-site-id') || ''));
+    });
+    const result = await editor.select(ids);
+    return result.ok ? editor.view.selectedIds : null;
+}
+async function persistMapEvolutionIntervalOverrideFromUi(editor, siteId, rawValue) {
+    if (!editor.isCurrent() || evolutionSiteEditor !== editor) return;
+    const text = String(rawValue || '').trim();
+    const hours = text === '' ? null : Number(text);
+    const result = await editor.interval(siteId, hours);
+    if (result.ok && editor.isCurrent() && evolutionSiteEditor === editor) await refreshMapEvolutionSelectedList({ editor });
 }
 
 function formatMapEvolutionCadence(hours) {
@@ -381,18 +383,26 @@ function formatMapEvolutionCadence(hours) {
     return [wholeHours ? `${wholeHours}h` : '', minutes ? `${minutes}m` : ''].filter(Boolean).join(' ');
 }
 
-async function refreshMapEvolutionSelectedList() {
+async function refreshMapEvolutionSelectedList({ editor: acceptedEditor } = {}) {
     const target = getChatIdentity(), fence = getChatViewSignal();
     const $list = $('#rpg_map_evolution_selected_list');
     if (!$list.length) return;
-    $list.empty();
-    let sites = [];
+    if (evolutionSiteEditor?.isCurrent() && evolutionSiteEditor.pending) return;
+    const sequence = ++evolutionSiteReadSequence;
+    let editor;
     try {
-        sites = await listMappedEvolutionSites();
+        editor = acceptedEditor || await openEvolutionSiteEditor();
     } catch (error) {
+        if (fence.aborted || getChatIdentity().chatId !== target.chatId || sequence !== evolutionSiteReadSequence) return;
         console.warn('[RPG Tracker] Failed to list mapped sites for Map Evolution:', error);
+        $list.empty().append($('<i>').text('Mapped sites unavailable. Reload before editing.'));
+        return;
     }
-    if (fence.aborted || getChatIdentity().chatId !== target.chatId) return;
+    if (fence.aborted || getChatIdentity().chatId !== target.chatId || !editor.isCurrent() || sequence !== evolutionSiteReadSequence) return;
+    evolutionSiteEditor = editor;
+    const view = editor.view;
+    const sites = view.sites.map(site => ({ entryId: site.id, siteRoot: site.label, current: site.current }));
+    $list.empty();
     if (!sites.length) {
         $list.append($('<i>').css({ opacity: '0.6', fontSize: '0.85em' }).text('No mapped sites in this chat.'));
         $('#rpg_map_evolution_site_list_header').hide();
@@ -400,18 +410,17 @@ async function refreshMapEvolutionSelectedList() {
         return;
     }
     $('#rpg_map_evolution_site_list_header').show();
-    const selected = new Set((getSettings().mapEvolutionSelectedSiteIds || []).map(root => String(root || '').trim().toLowerCase()));
-    const settings = getSettings();
+    const selected = new Set(view.selectedIds);
     const currentRoot = sites.find(site => site.current)?.entryId || '';
     const inheritedFor = evolutionIntervalHoursForSettings({
-        ...settings,
+        ...view.policy,
         mapEvolutionIntervalHoursBySite: {},
     }, currentRoot);
-    const overrides = settings.mapEvolutionIntervalHoursBySite || {};
+    const overrides = view.intervals;
     for (const site of sites) {
         const $input = $('<input type="checkbox">')
             .attr('data-site-id', site.entryId)
-            .prop('checked', selected.has(String(site.entryId || '').trim().toLowerCase()));
+            .prop('checked', selected.has(site.entryId));
         const label = site.current ? `${site.siteRoot} (current)` : site.siteRoot;
         const inherited = inheritedFor(site.entryId);
         const overrideHours = getSiteEvolutionIntervalOverride(overrides, site.entryId);
@@ -437,9 +446,12 @@ async function refreshMapEvolutionSelectedList() {
             })
             .css({ width: '56px', minWidth: '56px', fontSize: '0.85em', textAlign: 'center', boxSizing: 'border-box' })
             .val(hasOverride ? String(overrideHours) : '');
-        $hours.on('change', function () {
-            persistMapEvolutionIntervalOverrideFromUi(site.entryId, String($(this).val() || ''));
-            void refreshMapEvolutionSelectedList();
+        $hours.on('change', async function () {
+            if (!editor.isCurrent() || evolutionSiteEditor !== editor) return;
+            const release = holdScheduleControl(this);
+            try { await persistMapEvolutionIntervalOverrideFromUi(editor, site.entryId, String($(this).val() || '')); }
+            catch (error) { if (editor.isCurrent()) { $(this).val(overrideHours ?? ''); toastr.error(error.message, 'Evolution site edit failed'); } }
+            finally { release(); }
         });
         const $row = $('<div>').css({
             display: 'flex',
@@ -460,7 +472,16 @@ async function refreshMapEvolutionSelectedList() {
             minWidth: '0',
             margin: '0',
         }).append($input.css({ marginTop: '2px' }), $name);
-        $input.on('change', persistMapEvolutionSelectedRootsFromUi);
+        $input.on('change', async function () {
+            if (!editor.isCurrent() || evolutionSiteEditor !== editor) return;
+            const release = holdScheduleControl(this);
+            try {
+                const ids = await persistMapEvolutionSelectedRootsFromUi(editor);
+                if (ids && editor.isCurrent() && evolutionSiteEditor === editor) await refreshMapEvolutionSelectedList({ editor });
+            } catch (error) {
+                if (editor.isCurrent()) { $(this).prop('checked', selected.has(site.entryId)); toastr.error(error.message, 'Evolution site selection failed'); }
+            } finally { release(); }
+        });
         const $interval = $('<div>').css({
             display: 'flex',
             alignItems: 'center',
@@ -3793,41 +3814,43 @@ export const multihogReady = (async function init() {
         $('#rpg_map_evolution_selected_refresh').on('click', function () {
             void refreshMapEvolutionSelectedList();
         });
-        $('#rpg_map_evolution_selected_all').on('click', function () {
-            $('#rpg_map_evolution_selected_list input[type="checkbox"]').prop('checked', true);
-            void persistMapEvolutionSelectedRootsFromUi();
-        });
-        $('#rpg_map_evolution_selected_none').on('click', function () {
-            $('#rpg_map_evolution_selected_list input[type="checkbox"]').prop('checked', false);
-            void persistMapEvolutionSelectedRootsFromUi();
-        });
-        $('#rpg_map_evolution_selected_current').on('click', async function () {
-            const sites = await listMappedEvolutionSites();
-            const current = sites.find(site => site.current);
-            if (!current) {
-                toastr.info('The party is not inside a mapped site.', 'Map Evolution');
-                return;
-            }
-            $('#rpg_map_evolution_selected_list input[type="checkbox"]').each(function () {
-                $(this).prop('checked', String($(this).attr('data-site-id') || '') === current.entryId);
+        for (const mode of ['all', 'none', 'current']) {
+            $(`#rpg_map_evolution_selected_${mode}`).on('click', async function () {
+                let editor;
+                const release = holdScheduleControl(this);
+                try {
+                    editor = currentEvolutionSiteEditor();
+                    const result = await editor.selectMode(mode);
+                    if (result.ok && editor.isCurrent() && evolutionSiteEditor === editor) await refreshMapEvolutionSelectedList({ editor });
+                } catch (error) {
+                    if (!editor || editor.isCurrent()) toastr.error(error.message, 'Evolution site selection failed');
+                } finally { release(); }
             });
-            void persistMapEvolutionSelectedRootsFromUi();
-        });
+        }
         $('#rpg_map_evolution_evolve_now').on('click', async function () {
-            const roots = await persistMapEvolutionSelectedRootsFromUi();
-            if (!roots) return;
-            if (!roots.length) {
-                toastr.warning('Check at least one mapped site.', 'Map Evolution');
-                return;
-            }
-            if (isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning()) {
-                toastr.warning('An agent is already running.', 'Map Evolution');
-                return;
-            }
-            toastr['info']('Starting Map Evolution pass...');
-            const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: roots });
-            notifyMapEvolutionPassResult(result);
-            updateMapEvolutionScheduleDisplay();
+            let editor;
+            const release = holdScheduleControl(this);
+            try {
+                editor = currentEvolutionSiteEditor();
+                const roots = await persistMapEvolutionSelectedRootsFromUi(editor);
+                if (!roots || !editor.isCurrent() || evolutionSiteEditor !== editor) return;
+                if (!roots.length) {
+                    toastr.warning('Check at least one mapped site.', 'Map Evolution');
+                    return;
+                }
+                if (isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning()) {
+                    toastr.warning('An agent is already running.', 'Map Evolution');
+                    return;
+                }
+                toastr.info('Starting Map Evolution pass...');
+                const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: roots });
+                if (editor.isCurrent() && evolutionSiteEditor === editor) {
+                    notifyMapEvolutionPassResult(result);
+                    updateMapEvolutionScheduleDisplay();
+                }
+            } catch (error) {
+                if (!editor || editor.isCurrent()) toastr.error(error.message, 'Map Evolution failed');
+            } finally { release(); }
         });
         $('#rpg_map_evolution_btn_override_next').on('click', async function () {
             const s = getSettings();

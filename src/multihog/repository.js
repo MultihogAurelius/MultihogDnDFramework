@@ -44,6 +44,7 @@ import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { applyLoreEntryIntent, validateLoreEntryIntent } from './lore-entry-intents.js';
 import { readCampaignMaps, readPresentSceneNpcs } from './campaign-lore-views.js';
+import { inspectEvolutionSitePreferences, validateEvolutionSiteIntent, prepareEvolutionSiteIntent } from './evolution-site-preferences.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -506,6 +507,24 @@ export class MultihogRepository {
     }
 
     inspectManualMap(request) { return inspectEditableMap(this, request); }
+
+    inspectEvolutionSites(request) { return inspectEvolutionSitePreferences(this, request); }
+
+    commitEvolutionSitePreferences(request) {
+        const input = validateEvolutionSiteIntent(request);
+        return commitGenerationMutation(this, { mutationId: input.mutationId,
+            request: { action: 'evolution-site-preferences', ...input }, apply: () => {
+                this.#assertCampaignIdle(input.chatId);
+                const writes = prepareEvolutionSiteIntent(this, input), componentRevisions = {};
+                for (const write of writes) {
+                    const changed = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: input.chatId,
+                        ...write, mutationId: `${input.mutationId}:${write.component}` }, Date.now());
+                    componentRevisions[write.component] = changed.revision;
+                }
+                return { ok: true, chatId: input.chatId, mutationId: input.mutationId, componentRevisions,
+                    inspection: inspectEvolutionSitePreferences(this, { chatId: input.chatId }) };
+            } });
+    }
     readCampaignMaps(request) { return readCampaignMaps(this, request); }
     readPresentSceneNpcs(request) { return readPresentSceneNpcs(this, request); }
 

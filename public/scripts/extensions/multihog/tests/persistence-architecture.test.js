@@ -244,7 +244,14 @@ describe('SQLite-only persistence architecture', () => {
         expect(mapControls).not.toContain('saveChatState(');
         expect(mapControls).toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
         expect(mapControls).toContain("persistMapAgentFields(['mapEvolutionSystemPrompt'], 600)");
-        expect(mapControls).toContain('const roots = await persistMapEvolutionSelectedRootsFromUi()');
+        expect(mapControls).toContain('const roots = await persistMapEvolutionSelectedRootsFromUi(editor)');
+        expect(mapControls).toContain('await editor.selectMode(mode)');
+        const siteControls = source.slice(source.indexOf('let evolutionSiteEditor ='), source.indexOf('function currentMemoMinutes()'));
+        expect(siteControls).toContain('await openEvolutionSiteEditor()');
+        expect(siteControls).toContain('await editor.interval(siteId, hours)');
+        expect(siteControls).not.toContain('getSettings(');
+        expect(siteControls).not.toContain('saveSettings');
+        expect(siteControls).not.toContain('listMappedEvolutionSites');
         expect(source).toContain("await saveSettingsFieldsDebounced(keys, delay)");
     });
 

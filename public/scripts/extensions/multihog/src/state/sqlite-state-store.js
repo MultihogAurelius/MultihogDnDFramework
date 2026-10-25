@@ -1112,6 +1112,39 @@ export async function commitEvolutionSandboxCommand(command, { chatId = activeCa
     return result;
 }
 
+export async function inspectEvolutionSitePreferences({ chatId = activeCampaignId } = {}) {
+    const epoch = campaignLoadEpoch;
+    await flushStateSaves();
+    if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The Evolution campaign changed before inspection.');
+    const response = await appStateClient.post('/api/multihog/evolution/sites/inspect', { chatId });
+    const result = await response.json();
+    if (!response.ok) throw Object.assign(new Error(result.error || 'Evolution sites could not be inspected.'), { code: result.code, status: response.status });
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The Evolution campaign changed during inspection.');
+    return clone(result);
+}
+
+export async function commitEvolutionSitePreferences(input) {
+    const captured = clone(input), chatId = captured?.chatId, epoch = campaignLoadEpoch;
+    const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
+    const queued = prior.catch(() => {}).then(() => {
+        if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The inspected Evolution campaign is no longer loaded.');
+        return postStateWrite('/api/multihog/evolution/sites/commit', captured);
+    });
+    for (const component of ['map', 'scheduler']) campaignQueues.set(`${chatId}\u0000${component}`, queued);
+    const result = await queued;
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
+    try { await refreshDatabaseCampaign(chatId); }
+    catch (cause) {
+        const error = Object.assign(new Error('Evolution preferences were committed, but their view could not refresh. Reload before editing.'),
+            { code: 'STATE_REFRESH_REQUIRED', cause });
+        failed = revisionConflict = error;
+        appStateClient.blockWrites(error);
+        statusListener({ unsafe: true, error: error.message });
+        throw error;
+    }
+    return result;
+}
+
 export async function loadEvolutionHistory() {
     const chatId = activeCampaignId, epoch = campaignLoadEpoch;
     if (!chatId) throw new Error('Load a campaign before reading Evolution history.');

@@ -139,17 +139,25 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         database.prepare('INSERT INTO multihog_visual_subjects(id, chat_id, source_kind, source_key, created_at) VALUES (?, ?, ?, ?, ?)')
             .run(subjectMap[subject.id], targetChatId, subject.source_kind, entryMap[subject.source_key] || actorMap[subject.source_key] || subject.source_key, now);
     }
-    const remap = value => {
+    const sourceBookIds = {};
+    const eligibleSourceBooks = new Set(baseline.books.filter(book => book.entries.some(entry => JSON.parse(entry.extra_json).extensions?.rpgSkeleton !== true)).map(book => book.id));
+    const remap = (value, sourceSelection = false) => {
+        if (sourceSelection && typeof value === 'number') {
+            if (!sourceBookIds[value] || !eligibleSourceBooks.has(value)) throw new ChatStateError('A selected source book is unavailable in this branch baseline.', 'BRANCH_BASELINE_UNAVAILABLE', 409);
+            return sourceBookIds[value];
+        }
         if (typeof value === 'string') return entryMap[value] || bookMap[value] || messageMap[value] || subjectMap[value] || actorMap[value]
             || ([baseline.scopeId, baseline.chatId].includes(value) ? targetChatId : value.replace(/\b[A-Z][A-Z0-9_]{0,31}:[1-9]\d*\b/g, id => entryMap[id] || id));
-        if (Array.isArray(value)) return value.map(remap);
-        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || subjectMap[key] || actorMap[key] || visualPathMap[key] || key, remap(item)]));
+        if (Array.isArray(value)) return value.map(item => remap(item, sourceSelection));
+        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [entryMap[key] || bookMap[key] || messageMap[key] || subjectMap[key] || actorMap[key] || visualPathMap[key] || key,
+            remap(item, sourceSelection || key === 'worldProgressionSkeletonLorebookFilter')]));
         return value;
     };
     for (const book of baseline.books) {
         const result = database.prepare(`INSERT INTO lorebooks(name, metadata_json, revision, projection_dirty, created_at, updated_at)
             VALUES (?, ?, 1, 1, ?, ?)`).run(bookMap[book.name], JSON.stringify(remap(JSON.parse(book.metadata_json))), now, now);
         const bookId = Number(result.lastInsertRowid);
+        sourceBookIds[book.id] = bookId;
         database.prepare('INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)').run(targetChatId, bookId, now);
         for (const entry of book.entries) {
             const publicId = entryMap[entry.public_id];

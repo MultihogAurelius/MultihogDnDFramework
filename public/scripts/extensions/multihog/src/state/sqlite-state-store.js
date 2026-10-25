@@ -1112,30 +1112,30 @@ export async function commitEvolutionSandboxCommand(command, { chatId = activeCa
     return result;
 }
 
-export async function inspectEvolutionSitePreferences({ chatId = activeCampaignId } = {}) {
+async function inspectCampaignPreferences(path, label, { chatId = activeCampaignId } = {}) {
     const epoch = campaignLoadEpoch;
     await flushStateSaves();
-    if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The Evolution campaign changed before inspection.');
-    const response = await appStateClient.post('/api/multihog/evolution/sites/inspect', { chatId });
+    if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error(`The ${label} campaign changed before inspection.`);
+    const response = await appStateClient.post(path, { chatId });
     const result = await response.json();
-    if (!response.ok) throw Object.assign(new Error(result.error || 'Evolution sites could not be inspected.'), { code: result.code, status: response.status });
-    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The Evolution campaign changed during inspection.');
+    if (!response.ok) throw Object.assign(new Error(result.error || `${label} preferences could not be inspected.`), { code: result.code, status: response.status });
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error(`The ${label} campaign changed during inspection.`);
     return clone(result);
 }
 
-export async function commitEvolutionSitePreferences(input) {
+async function commitCampaignPreferences(path, label, components, input) {
     const captured = clone(input), chatId = captured?.chatId, epoch = campaignLoadEpoch;
     const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.catch(() => {}).then(() => {
-        if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The inspected Evolution campaign is no longer loaded.');
-        return postStateWrite('/api/multihog/evolution/sites/commit', captured);
+        if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error(`The inspected ${label} campaign is no longer loaded.`);
+        return postStateWrite(path, captured);
     });
-    for (const component of ['map', 'scheduler']) campaignQueues.set(`${chatId}\u0000${component}`, queued);
+    for (const component of components) campaignQueues.set(`${chatId}\u0000${component}`, queued);
     const result = await queued;
     if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
     try { await refreshDatabaseCampaign(chatId); }
     catch (cause) {
-        const error = Object.assign(new Error('Evolution preferences were committed, but their view could not refresh. Reload before editing.'),
+        const error = Object.assign(new Error(`${label} preferences were committed, but their view could not refresh. Reload before editing.`),
             { code: 'STATE_REFRESH_REQUIRED', cause });
         failed = revisionConflict = error;
         appStateClient.blockWrites(error);
@@ -1144,6 +1144,11 @@ export async function commitEvolutionSitePreferences(input) {
     }
     return result;
 }
+
+export const inspectEvolutionSitePreferences = options => inspectCampaignPreferences('/api/multihog/evolution/sites/inspect', 'Evolution', options);
+export const commitEvolutionSitePreferences = input => commitCampaignPreferences('/api/multihog/evolution/sites/commit', 'Evolution', ['map', 'scheduler'], input);
+export const inspectSkeletonSources = options => inspectCampaignPreferences('/api/multihog/skeleton/sources/inspect', 'Skeleton', options);
+export const commitSkeletonSources = input => commitCampaignPreferences('/api/multihog/skeleton/sources/commit', 'Skeleton', ['map'], input);
 
 export async function loadEvolutionHistory() {
     const chatId = activeCampaignId, epoch = campaignLoadEpoch;

@@ -22,6 +22,7 @@ import { readEvolutionPanelState } from '../../multihog/evolution-panel-state.js
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
+import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-controls.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -7208,69 +7209,14 @@ export const multihogReady = (async function init() {
         });
 
         // ── World Skeleton wiring ───────────────────────────────────────────────
-        const $wpSkeletonAtmosphere = $('#rpg_world_progression_skeleton_atmosphere');
         const $wpSkeletonAtmosphereLookback = $('#rpg_world_progression_skeleton_atmosphere_lookback');
         const $wpGenerateAtmosphere = $('#rpg_world_progression_btn_generate_atmosphere');
-        const $wpSkeletonUseLorebooks = $('#rpg_world_progression_skeleton_use_lorebooks');
-        const $wpSkeletonLorebookGroup = $('#rpg_world_progression_skeleton_lorebook_filter_group');
-        const $wpSkeletonLorebookList = $('#rpg_world_progression_skeleton_lorebook_list');
-        const $wpSkeletonLorebookOnly = $('#rpg_world_progression_skeleton_lorebook_only');
-        const $wpSkeletonLorebookOnlyRow = $('#rpg_world_progression_skeleton_lorebook_only_row');
-        const $wpSkeletonUseExisting = $('#rpg_world_progression_skeleton_use_existing');
         const $wpGenerateSkeleton = $('#rpg_world_progression_btn_generate_skeleton');
         const $wpAddSkeleton = $('#rpg_world_progression_btn_add_skeleton');
         const $wpSkeletonStatus = $('#rpg_world_progression_skeleton_status');
 
-        function syncSkeletonLorebookOnlyAvailability() {
-            const enabled = !!$wpSkeletonUseLorebooks.prop('checked');
-            const lorebookOnlyActive = enabled && !!$wpSkeletonLorebookOnly.prop('checked');
-            $wpSkeletonLorebookOnlyRow.css({ opacity: enabled ? '1' : '0.45', pointerEvents: enabled ? 'auto' : 'none' });
-            $wpSkeletonLorebookOnly.prop('disabled', !enabled);
-            $('#rpg_world_progression_skeleton_counts').css({
-                opacity: lorebookOnlyActive ? '0.4' : '1',
-                pointerEvents: lorebookOnlyActive ? 'none' : 'auto',
-            }).find('input').prop('disabled', lorebookOnlyActive);
-        }
-
-        async function refreshSkeletonLorebookList() {
-            $wpSkeletonLorebookList.empty();
-            let worldNames = [];
-            try {
-                const catalog = await readCampaignLoreCatalog();
-                worldNames = catalog.entries.filter(entry => !isSkeletonEntry(entry)).map(entry => entry.book);
-            } catch (error) {
-                if (error.code === 'CAMPAIGN_CHANGED') return;
-                console.warn('[RPG Tracker] Failed to refresh World Skeleton source lorebooks:', error);
-            }
-
-            if (!Array.isArray(worldNames)) worldNames = [];
-            const sourceBooks = [...new Set(worldNames)]
-                .filter(Boolean)
-                .sort((a, b) => String(a).localeCompare(String(b)));
-            if (!sourceBooks.length) {
-                $wpSkeletonLorebookList.append($('<i>').css('opacity', '0.6').text('No lorebooks found.'));
-                return;
-            }
-
-            const selected = Array.isArray(getSettings().worldProgressionSkeletonLorebookFilter)
-                ? getSettings().worldProgressionSkeletonLorebookFilter
-                : [];
-            for (const bookName of sourceBooks) {
-                const $input = $('<input type="checkbox">')
-                    .attr('data-book', bookName)
-                    .prop('checked', selected.includes(bookName));
-                const $item = $('<label class="checkbox_label">').css('font-size', '0.9em')
-                    .append($input, $('<span>').text(bookName));
-                $input.on('change', function () {
-                    const current = new Set(getSettings().worldProgressionSkeletonLorebookFilter || []);
-                    if ($(this).prop('checked')) current.add(bookName);
-                    else current.delete(bookName);
-                    getSettings().worldProgressionSkeletonLorebookFilter = [...current];
-                    void persistWorldProgressionFields(['worldProgressionSkeletonLorebookFilter']);
-                });
-                $wpSkeletonLorebookList.append($item);
-            }
-        }
+        const skeletonSources = bindSkeletonSourceControls(document);
+        void skeletonSources?.refresh();
 
         /** Inspect tagged seeds in this immutable scope, without loading any bodies. */
         async function updateSkeletonStatus() {
@@ -7292,27 +7238,6 @@ export const multihogReady = (async function init() {
 
 
 
-        $wpSkeletonUseExisting.prop('checked', !!settings.worldProgressionSkeletonUseExisting).on('change', function () {
-            getSettings().worldProgressionSkeletonUseExisting = !!$(this).prop('checked');
-            void persistWorldProgressionFields(['worldProgressionSkeletonUseExisting']);
-        });
-
-        $wpSkeletonUseLorebooks.prop('checked', !!settings.worldProgressionSkeletonUseLorebooks).on('change', async function () {
-            getSettings().worldProgressionSkeletonUseLorebooks = !!$(this).prop('checked');
-            $wpSkeletonLorebookGroup.toggle(getSettings().worldProgressionSkeletonUseLorebooks);
-            syncSkeletonLorebookOnlyAvailability();
-            if (!await persistWorldProgressionFields(['worldProgressionSkeletonUseLorebooks'])) return;
-            if (getSettings().worldProgressionSkeletonUseLorebooks) await refreshSkeletonLorebookList();
-        });
-        $wpSkeletonLorebookOnly.prop('checked', !!settings.worldProgressionSkeletonLorebookOnly).on('change', function () {
-            getSettings().worldProgressionSkeletonLorebookOnly = !!$(this).prop('checked');
-            syncSkeletonLorebookOnlyAvailability();
-            void persistWorldProgressionFields(['worldProgressionSkeletonLorebookOnly']);
-        });
-        $wpSkeletonLorebookGroup.toggle(!!settings.worldProgressionSkeletonUseLorebooks);
-        syncSkeletonLorebookOnlyAvailability();
-        $('#rpg_world_progression_skeleton_lorebook_refresh').on('click', refreshSkeletonLorebookList);
-        if (settings.worldProgressionSkeletonUseLorebooks) void refreshSkeletonLorebookList();
 
         $wpGenerateAtmosphere.on('click', async function () {
             const task = captureWorldTask();
@@ -7333,12 +7258,6 @@ export const multihogReady = (async function init() {
 
         $wpGenerateSkeleton.on('click', async function () {
             const task = captureWorldTask();
-            const atmosphere = String($wpSkeletonAtmosphere.val() || '').trim();
-            const useLorebooks = !!$wpSkeletonUseLorebooks.prop('checked');
-            if (!atmosphere && !useLorebooks) {
-                toastr['warning']('Please enter a Skeleton Source or enable existing lorebook sources before generating.', 'World Skeleton');
-                return;
-            }
             $wpGenerateSkeleton.prop('disabled', true).html('<i class="fa-solid fa-spinner fa-spin"></i> Generating…');
             try {
                 const result = await task.run({ mode: 'skeleton', append: false });
@@ -7354,13 +7273,6 @@ export const multihogReady = (async function init() {
 
         $wpAddSkeleton.on('click', async function () {
             const task = captureWorldTask();
-            const atmosphere = String($wpSkeletonAtmosphere.val() || '').trim();
-            const useExisting = !!$wpSkeletonUseExisting.prop('checked');
-            const useLorebooks = !!$wpSkeletonUseLorebooks.prop('checked');
-            if (!useExisting && !useLorebooks && !atmosphere) {
-                toastr['warning']('Please enter a Skeleton Source or enable an existing source before adding entries.', 'World Skeleton');
-                return;
-            }
             $wpAddSkeleton.prop('disabled', true).html('<i class="fa-solid fa-spinner fa-spin"></i> Adding…');
             try {
                 const result = await task.run({ mode: 'skeleton', append: true });
@@ -7377,7 +7289,6 @@ export const multihogReady = (async function init() {
         // Populate status on load
         updateSkeletonStatus();
         runtimeState.updateSkeletonStatus = updateSkeletonStatus;
-        runtimeState.refreshSkeletonLorebookList = refreshSkeletonLorebookList;
         // ── End World Progression settings ─────────────────────────────────────
 
 
@@ -7591,12 +7502,7 @@ export const multihogReady = (async function init() {
             $('#rpg_tracker_ignore_npc_limits').prop('checked', !!s.ignoreNpcImportLimits);
 
             // World Progression
-            $('#rpg_world_progression_skeleton_use_existing').prop('checked', !!s.worldProgressionSkeletonUseExisting);
-            $('#rpg_world_progression_skeleton_use_lorebooks').prop('checked', !!s.worldProgressionSkeletonUseLorebooks);
-            $('#rpg_world_progression_skeleton_lorebook_filter_group').toggle(!!s.worldProgressionSkeletonUseLorebooks);
-            $('#rpg_world_progression_skeleton_lorebook_only').prop('checked', !!s.worldProgressionSkeletonLorebookOnly);
-            syncSkeletonLorebookOnlyAvailability();
-            if (s.worldProgressionSkeletonUseLorebooks) void refreshSkeletonLorebookList();
+            void skeletonSources?.refresh();
             renderWorldScheduleStatus();
             renderEvolutionScheduleStatus();
 

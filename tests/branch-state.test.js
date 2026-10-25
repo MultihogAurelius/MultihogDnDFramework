@@ -70,6 +70,37 @@ describe('historical isolated campaign branches', () => {
             effects: [readVariantEffect(multihog.database, firstVariant), readVariantEffect(multihog.database, secondVariant)] };
     }
 
+    test('branches remap immutable Skeleton source books in state and effects without rewriting unrelated counts', () => {
+        const sourceId = multihog.inspectSkeletonSources({ chatId: source.chatId }).books[0].id;
+        const inspected = multihog.inspectSkeletonSources({ chatId: source.chatId });
+        multihog.commitSkeletonSources({ chatId: source.chatId, scopeId: inspected.scopeId, mapRevision: inspected.mapRevision,
+            configRevision: inspected.configRevision, inspectionToken: inspected.token, mutationId: 'source-choice', operations: [{ type: 'select', bookIds: [sourceId] }] });
+        field('map', 'worldProgressionSkeletonFactions', sourceId, null, 'unchanged-count');
+        const effect = readVariantEffect(multihog.database, firstVariant);
+        effect.components.map.fields.worldProgressionSkeletonLorebookFilter = { before: { present: false }, after: { present: true, value: [sourceId] } };
+        multihog.database.exec('BEGIN IMMEDIATE');
+        writeBranchVariantEffect(multihog.database, { variantId: firstVariant, chatId: source.chatId, effect, now: Date.now() });
+        multihog.database.exec('COMMIT');
+        const before = sourcePicture(), result = chats.branchChat(request());
+        expect(sourcePicture()).toEqual(before);
+        const view = multihog.inspectSkeletonSources({ chatId: result.chatId }), clonedId = view.books[0].id;
+        expect(clonedId).not.toBe(sourceId); expect(view.selectedBookIds).toEqual([clonedId]); expect(view.selectionValid).toBe(true);
+        expect(multihog.getComponent('campaign', result.chatId, 'map').value.worldProgressionSkeletonFactions).toBe(sourceId);
+        const message = chats.getChat(result.chatId).messages[0], variant = chats.listMessageVariants({ chatId: result.chatId, messageId: message.message_id }).selectedVariantId;
+        expect(readVariantEffect(multihog.database, variant).components.map.fields.worldProgressionSkeletonLorebookFilter.after.value).toEqual([clonedId]);
+    });
+    test('a source choice absent from an older branch baseline rejects atomically instead of retaining a parent book ID', () => {
+        lore.commitEntries({ scopeId: source.chatId, chatId: source.chatId, variantId: secondVariant, mutationId: 'future-source-book',
+            operations: [{ op: 'create', book: 'Future archive', category: 'LOC', label: 'Future place', content: 'Not known in the first scene.' }] });
+        const inspected = multihog.inspectSkeletonSources({ chatId: source.chatId }), id = inspected.books.find(book => book.name === 'Future archive').id;
+        multihog.commitSkeletonSources({ chatId: source.chatId, scopeId: inspected.scopeId, mapRevision: inspected.mapRevision,
+            configRevision: inspected.configRevision, inspectionToken: inspected.token, mutationId: 'future-source-choice', operations: [{ type: 'select', bookIds: [id] }] });
+        const before = sourcePicture(), input = request();
+        expect(() => chats.branchChat(input)).toThrow(expect.objectContaining({ code: 'BRANCH_BASELINE_UNAVAILABLE' }));
+        expect(sourcePicture()).toEqual(before); expect(lore.getBook('Future archive')).not.toBeNull();
+        expect(multihog.database.prepare('SELECT id FROM chats WHERE id = ?').get(input.targetChatId)).toBeUndefined();
+    });
+
     test('earlier branches inherit the chosen picture and cloned IDs without changing the source', () => {
         const before = sourcePicture();
         const result = chats.branchChat(request());

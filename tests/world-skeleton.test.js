@@ -20,6 +20,14 @@ describe('atomic scoped Skeleton generation', () => {
         chats = new ChatStateRepository(directories, { reconcileProjections: false }); state = new MultihogRepository(directories.root); }
     function close() { state?.close(); chats?.close(); lore?.close(); app?.close(); }
     function field(key, value) {
+        if (['worldProgressionSkeletonUseExisting', 'worldProgressionSkeletonUseLorebooks', 'worldProgressionSkeletonLorebookOnly', 'worldProgressionSkeletonLorebookFilter'].includes(key)) {
+            const view = state.inspectSkeletonSources({ chatId: chat.chatId });
+            const policy = { worldProgressionSkeletonUseExisting: 'useExisting', worldProgressionSkeletonUseLorebooks: 'useLorebooks', worldProgressionSkeletonLorebookOnly: 'lorebookOnly' };
+            return state.commitSkeletonSources({ chatId: chat.chatId, scopeId: view.scopeId, mapRevision: view.mapRevision,
+                configRevision: view.configRevision, inspectionToken: view.token, mutationId: crypto.randomUUID(),
+                operations: [key === 'worldProgressionSkeletonLorebookFilter' ? { type: 'select', bookIds: value }
+                    : { type: 'policy', key: policy[key], value }] });
+        }
         const map = state.getComponent('campaign', chat.chatId, 'map');
         state.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'map', expectedRevision: map.revision,
             mutationId: crypto.randomUUID(), operations: [{ type: 'set', path: key, value }] });
@@ -108,11 +116,19 @@ describe('atomic scoped Skeleton generation', () => {
     });
     test('lorebook-only prompts include full scoped canon and exclude seed recursion and private map bodies', async () => {
         field('worldProgressionSkeletonUseLorebooks', true); field('worldProgressionSkeletonLorebookOnly', true);
-        field('worldProgressionSkeletonLorebookFilter', [book]); field('worldProgressionSkeletonAtmosphereSummary', '');
+        field('worldProgressionSkeletonLorebookFilter', state.inspectSkeletonSources({ chatId: chat.chatId }).books.map(book => book.id)); field('worldProgressionSkeletonAtmosphereSummary', '');
         chats.queueWorldTask(request()); const job = state.claimNextJob({ kinds: ['world-progression'] }); let sent;
         await executeWorldProgressionJob(args(job, provider(input => { sent = input; })));
         expect(sent.messages[0].content).toContain('LOREBOOK-ONLY MODE'); expect(sent.messages[1].content).toContain('Harbor council');
         expect(sent.messages[1].content).not.toMatch(/Old macro premise|PRIVATE_GEOMETRY/);
+    });
+    test('saved source-book IDs survive a mutable label change before queueing', async () => {
+        const id = state.inspectSkeletonSources({ chatId: chat.chatId }).books[0].id;
+        field('worldProgressionSkeletonUseLorebooks', true); field('worldProgressionSkeletonLorebookFilter', [id]);
+        state.database.prepare('UPDATE lorebooks SET name = ?, revision = revision + 1 WHERE id = ?').run('New source title', id);
+        chats.queueWorldTask(request()); const job = state.claimNextJob({ kinds: ['world-progression'] }); let sent;
+        await executeWorldProgressionJob(args(job, provider(input => { sent = input; })));
+        expect(sent.messages[1].content).toContain('### LOREBOOK: New source title'); expect(sent.messages[1].content).toContain('Harbor council');
     });
     test.each(['map', 'book', 'scope', 'association'])('rejects queued %s drift before dispatch', async kind => {
         chats.queueWorldTask(request());
@@ -149,7 +165,13 @@ describe('atomic scoped Skeleton generation', () => {
     test.each(['protected', 'missing-source', 'foreign-source', 'empty-output', 'bad-count'])('fails closed for %s', async kind => {
         if (kind === 'protected') { const b = lore.getBook(book); b.entries[0].content += '\n[CORE]identity[/CORE]'; lore.replaceBook(book, b); }
         if (kind === 'missing-source') field('worldProgressionSkeletonAtmosphereSummary', '');
-        if (kind === 'foreign-source') { field('worldProgressionSkeletonUseLorebooks', true); field('worldProgressionSkeletonLorebookFilter', ['Unknown']); }
+        if (kind === 'foreign-source') {
+            field('worldProgressionSkeletonUseLorebooks', true);
+            const value = state.getComponent('campaign', chat.chatId, 'map').value;
+            value.worldProgressionSkeletonLorebookFilter = [999999]; const payload = JSON.stringify(value);
+            state.database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ? WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'map'`)
+                .run(payload, crypto.createHash('sha256').update(payload).digest('hex'), chat.chatId);
+        }
         if (kind === 'bad-count') field('worldProgressionSkeletonFactions', 129);
         chats.queueWorldTask(request()); const job = state.claimNextJob({ kinds: ['world-progression'] });
         await expect(executeWorldProgressionJob(args(job, provider(() => {}, kind === 'empty-output' ? 'No headings.' : output)))).rejects.toBeDefined();

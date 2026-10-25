@@ -66,6 +66,15 @@ router.post('/evolution/sites/inspect', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/skeleton/sources/inspect', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectSkeletonSources(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+router.post('/skeleton/sources/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitSkeletonSources(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/evolution/sites/commit', (request, response) => {
     try { response.json(repositoryFor(request).commitEvolutionSitePreferences(request.body || {})); }
     catch (error) { sendError(response, error); }

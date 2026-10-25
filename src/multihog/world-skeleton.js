@@ -5,6 +5,7 @@ import { requestWorldText } from './world-model-request.js';
 import { parseSkeletonOutput } from './world-skeleton-parser.js';
 import { isSkeletonEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { lorebookVisibleContent } from './lorebook-agent-context.js';
+import { scopedSkeletonSourceBooks } from './skeleton-source-preferences.js';
 
 export function composeWorldSkeletonPlan(database, chatId, intent) {
     const config = database.prepare(`SELECT payload FROM multihog_components
@@ -66,11 +67,14 @@ export async function executeWorldSkeleton({ repository, lore, job, run, provide
     }
     if (!plan.append && seeds.some(row => /\[\/?(?:CORE|MAP)\]/i.test(row.entry.content))) throw new MultihogStateError(
         'Replacing seeds cannot delete protected identity or map data.', 'WORLD_SKELETON_PROTECTED_CONTENT', 409);
-    const selectedNames = Array.isArray(settings.worldProgressionSkeletonLorebookFilter)
-        ? [...new Set(settings.worldProgressionSkeletonLorebookFilter)] : [];
-    if (settings.worldProgressionSkeletonUseLorebooks && selectedNames.some(name => !lore.listScopeBooks(scopeId).includes(name))) {
+    const selectedIds = settings.worldProgressionSkeletonLorebookFilter ?? [];
+    const sourceBooks = scopedSkeletonSourceBooks(repository.database, scopeId);
+    if (settings.worldProgressionSkeletonUseLorebooks && (!Array.isArray(selectedIds)
+        || selectedIds.some(id => !Number.isSafeInteger(id) || !sourceBooks.some(book => book.id === id))
+        || new Set(selectedIds).size !== selectedIds.length)) {
         throw new MultihogStateError('A selected source book is missing or outside this campaign.', 'WORLD_SKELETON_SOURCE_CONFLICT', 409);
     }
+    const selectedNames = Array.isArray(selectedIds) ? sourceBooks.filter(book => selectedIds.includes(book.id)).map(book => book.name) : [];
     const source = settings.worldProgressionSkeletonUseLorebooks
         ? formatSkeletonSource(rows.filter(row => !selectedNames.length || selectedNames.includes(row.book)),
             { lorebookOnly: settings.worldProgressionSkeletonLorebookOnly }) : '';

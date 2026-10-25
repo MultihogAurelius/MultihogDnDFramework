@@ -45,6 +45,7 @@ import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { applyLoreEntryIntent, validateLoreEntryIntent } from './lore-entry-intents.js';
 import { readCampaignMaps, readPresentSceneNpcs } from './campaign-lore-views.js';
 import { inspectEvolutionSitePreferences, validateEvolutionSiteIntent, prepareEvolutionSiteIntent } from './evolution-site-preferences.js';
+import { inspectSkeletonSources, validateSkeletonSourceIntent, prepareSkeletonSourceIntent, SKELETON_SOURCE_FIELDS } from './skeleton-source-preferences.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -509,6 +510,18 @@ export class MultihogRepository {
     inspectManualMap(request) { return inspectEditableMap(this, request); }
 
     inspectEvolutionSites(request) { return inspectEvolutionSitePreferences(this, request); }
+
+    inspectSkeletonSources(request) { return inspectSkeletonSources(this, request); }
+    commitSkeletonSources(request) {
+        const input = validateSkeletonSourceIntent(request);
+        return commitGenerationMutation(this, { mutationId: input.mutationId, request: { action: 'skeleton-sources', ...input }, apply: () => {
+            this.#assertCampaignIdle(input.chatId);
+            const write = prepareSkeletonSourceIntent(this, input);
+            this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: input.chatId, ...write, mutationId: input.mutationId }, Date.now());
+            const { books: _books, ...inspection } = inspectSkeletonSources(this, { chatId: input.chatId });
+            return { ok: true, chatId: input.chatId, mutationId: input.mutationId, inspection };
+        } });
+    }
 
     commitEvolutionSitePreferences(request) {
         const input = validateEvolutionSiteIntent(request);
@@ -1207,6 +1220,10 @@ export class MultihogRepository {
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
+        if (component === MULTIHOG_COMPONENTS.MAP && Array.isArray(operations)
+            && operations.some(operation => Object.values(SKELETON_SOURCE_FIELDS).includes(pathParts(operation.path)[0]))) {
+            throw new MultihogStateError('Skeleton source choices require inspected immutable-book intents.', 'SKELETON_SOURCE_INTENT_REQUIRED', 410);
+        }
         if (component === MULTIHOG_COMPONENTS.TRACKER && Array.isArray(operations)
             && operations.some(operation => pathParts(operation.path)[0] === 'memoActorBindings')) {
             throw new MultihogStateError('Memo actor bindings belong to the owning memo writer.', 'MEMO_ACTOR_INTENT_REQUIRED', 410);

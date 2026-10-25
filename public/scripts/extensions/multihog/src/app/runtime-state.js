@@ -30,7 +30,6 @@ export const runtimeState = {
     renderAgentCustomTags: () => {},
     syncSettingsUi: () => {},
     updateSkeletonStatus: async () => {},
-    refreshSkeletonLorebookList: async () => {},
     syncPanelBgSettingsUi: null,
     openCyoaSettings: () => {},
     openNpcDetail: null,

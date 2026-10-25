@@ -3117,18 +3117,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:init:refreshSkeletonLorebookList:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "refreshSkeletonLorebookList",
-      "role": "writer",
-      "feature": "Application entry: Refresh world-skeleton lorebook list",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.refreshSkeletonLorebookList = refreshSkeletonLorebookList;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:rpg-tracker-btn-clear:historyViewIndex:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3621,18 +3609,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:refreshSkeletonLorebookList:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "refreshSkeletonLorebookList",
-      "role": "writer",
-      "feature": "Runtime state declarations: Refresh world-skeleton lorebook list",
-      "owningController": "world-progression",
-      "sourceMatch": "refreshSkeletonLorebookList:",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:syncPanelBgSettingsUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -3714,18 +3690,6 @@
       "feature": "Campaign branching: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:refreshSkeletonLorebookList:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
-      "enclosingName": "loadChatState",
-      "symbol": "refreshSkeletonLorebookList",
-      "role": "reader",
-      "feature": "Chat load: Refresh world-skeleton lorebook list",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.refreshSkeletonLorebookList()",
       "occurrenceIndex": 0
     },
     {

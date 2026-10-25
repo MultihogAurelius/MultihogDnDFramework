@@ -283,11 +283,13 @@ describe('SQLite-only persistence architecture', () => {
     it('persists World Skeleton controls and generated source without full settings saves', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const controls = source.slice(
-            source.indexOf('async function refreshSkeletonLorebookList()'),
-            source.indexOf("$wpGenerateSkeleton.on('click'", source.indexOf('async function refreshSkeletonLorebookList()')),
+            source.indexOf('const skeletonSources = bindSkeletonSourceControls(document)'),
+            source.indexOf("$wpGenerateSkeleton.on('click'", source.indexOf('const skeletonSources = bindSkeletonSourceControls(document)')),
         );
         expect(controls).not.toContain('saveSettings(');
-        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonLorebookFilter'])");
+        expect(controls).not.toContain('getSettings');
+        expect(controls).not.toContain('persistWorldProgressionFields');
+        expect(source).not.toContain('runtimeState.refreshSkeletonLorebookList');
         expect(controls).not.toContain("persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary']");
         const generated = controls.slice(controls.indexOf("$wpGenerateAtmosphere.on('click'"));
         expect(generated).toContain("task.run({ mode: 'source', lookback })");

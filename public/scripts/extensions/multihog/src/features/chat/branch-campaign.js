@@ -32,7 +32,6 @@ export async function branchCampaignChat() {
     `).catch(() => false);
     if (!confirmed) return null;
 
-    runtimeState.flushRawMemoChanges();
     await flushStateSaves();
 
     let targetChatId = null;

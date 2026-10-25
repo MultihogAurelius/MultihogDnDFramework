@@ -99,7 +99,12 @@ describe('SQLite-only persistence architecture', () => {
         const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         expect(store).toContain('export function saveMemoDocument(value, delay = 600)');
         expect(store).toContain("{ type: 'set', path: 'currentMemo', value }");
-        expect(panel).toContain('void saveMemoDocument(settings.currentMemo, 600);');
+        expect(panel).toContain('bindRawMemoEditor(textarea');
+        const editor = readFileSync(new URL('../../../multihog/raw-memo-editor.js', import.meta.url), 'utf8');
+        expect(editor).toContain('editor.stage(textarea.value, 600)');
+        expect(editor).toContain("component: 'tracker'");
+        expect(editor).toContain('currentMemo: result.memo, quests: result.quests');
+        expect(panel).not.toContain('settings.currentMemo =');
         expect(panel).not.toContain('saveSettings(false, 600);');
     });
 

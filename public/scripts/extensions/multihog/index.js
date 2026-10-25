@@ -14,8 +14,9 @@ import { readVisualState } from '../../multihog/visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
 import { createMemoActorRename, showMemoActorRename } from '../../multihog/memo-actor-rename.js';
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
-import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
+import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
+import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -74,7 +75,6 @@ import {
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
-    saveMemoDocument,
     saveSettingsFields,
     saveSettingsFieldsDebounced,
     installDatabaseChatChangeGuard,
@@ -1471,7 +1471,6 @@ export function refreshQuestPrompt(s) {
 let trackerPanel = null;
 const loadChatState = createChatStateLoader({
     syncTimeFormatSettingsUi,
-    applyQuestSyncAndStripMemo,
     extractCurrentTimeStr,
     formatInWorldTime,
     isAgentPanelVisible,
@@ -3059,7 +3058,6 @@ function createPanel() {
         applyNpcPortraitSetting,
         applyPanelBackgroundToDom,
         applyPortraitData,
-        applyQuestSyncAndStripMemo,
         applyRelTierBadgeElement,
         autoGenerateEnemyPortraits,
         autoGeneratePartyPortraits,
@@ -3108,7 +3106,6 @@ function createPanel() {
         openNpcSectionEditor,
         openPcSectionEditor,
         parseInWorldTime,
-        saveMemoDocument,
         refreshAgentManifestNow,
         refreshAll,
         refreshDayNightCycleFromMemo,
@@ -3208,7 +3205,7 @@ export function syncMemoView() {
 
     if (runtimeState.historyViewIndex === -1) {
         // LIVE stone
-        textarea.value = s.currentMemo;
+        renderCommittedMemo(textarea, s.currentMemo);
         textarea.readOnly = false;
         navLabel.classList.remove('clickable');
         navLabel.title = 'Current Live State';
@@ -3255,13 +3252,7 @@ export function syncMemoView() {
         deltaPanel.innerHTML = deltaHtml;
     }
 
-    // Keep settings.quests aligned with the live memo (rollback/restore only updates currentMemo).
     if (runtimeState.historyViewIndex === -1) {
-        const stripped = applyQuestSyncAndStripMemo(s.currentMemo);
-        if (stripped !== s.currentMemo) {
-            s.currentMemo = stripped;
-            updateUIMemo(stripped);
-        }
         void syncDynamicRngPrompt(s.currentMemo, s);
     }
 
@@ -3278,7 +3269,7 @@ export function syncMemoView() {
 function updateUIMemo(text) {
     if (runtimeState.historyViewIndex !== -1) return; // don't clobber snapshot view
     const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rpg-tracker-memo'));
-    if (textarea) textarea.value = text;
+    if (textarea) renderCommittedMemo(textarea, text);
     const counter = document.getElementById('rpg-tracker-count');
     if (counter) counter.textContent = `~${Math.round(text.length / 2.62)} tokens`;
 }

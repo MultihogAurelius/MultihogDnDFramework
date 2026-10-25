@@ -438,7 +438,7 @@ export class MultihogRepository {
                     [...rows.slice(0, index).reverse(), live, ...historyRows(this.database, chatId, !redo)], !redo);
                 pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
                 const value = { ...current.value, currentMemo: memo, memoActorBindings: restored.memoActorBindings,
-                    combatDefeatedUi: restored.combatDefeatedUi, lastDelta: '', historyIndex: -1 };
+                    combatDefeatedUi: restored.combatDefeatedUi, quests: restored.quests, lastDelta: '', historyIndex: -1 };
                 if (!Object.keys(restored.memoActorBindings).length) delete value.memoActorBindings;
                 if (!restored.combatDefeatedUi.length) delete value.combatDefeatedUi;
                 const revision = current.revision + 1;

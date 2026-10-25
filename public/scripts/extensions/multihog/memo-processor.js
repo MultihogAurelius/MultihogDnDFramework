@@ -5,11 +5,10 @@
  * lorebook assembly, and quest text serialization.
  * No DOM access. No module-level side effects.
  *
- * Imports: state-manager.js, constants.js
+ * Policies and source documents are supplied explicitly by owning callers.
  * Imported by: index.js, renderer.js, quests.js
  */
 
-import { getSettings } from './state-manager.js';
 import {
     partitionResolvedCombatants,
     stripResolvedCombatantsFromMemo,
@@ -1344,18 +1343,6 @@ export function reconcileTrackerMemo(memoText, existingQuests = [], { checkDeadl
     const match = memo.match(/\[QUESTS\]([\s\S]*?)\[\/QUESTS\]/i);
     if (deadlineChanged || match?.[1]?.trim().startsWith('QUEST:')) memo = writeQuestsToMemo(quests, memo, { questsFrustration });
     return { memo, quests };
-}
-
-/**
- * Syncs settings.quests from memo, then returns memo with archived quests stripped.
- * @param {string} memoText
- * @returns {string}
- */
-export function applyQuestSyncAndStripMemo(memoText) {
-    const settings = getSettings();
-    const result = reconcileTrackerMemo(memoText, settings.quests || [], { questsFrustration: !!settings.syspromptModules?.questsFrustration });
-    settings.quests = result.quests;
-    return result.memo;
 }
 
 // ── Delta display ─────────────────────────────────────────────────────────────

@@ -33,6 +33,7 @@ import { getEntryReference } from '../../state/lorebook-identifiers.js';
 import { createManifestPinAction } from './manifest-pin-control.js';
 import { createManifestEntryActions } from './manifest-entry-actions.js';
 import { bindRouterLogClear } from './router-log-control.js';
+import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
@@ -542,7 +543,6 @@ export function createPanel(dependencies) {
         applyNpcPortraitSetting,
         applyPanelBackgroundToDom,
         applyPortraitData,
-        applyQuestSyncAndStripMemo,
         applyRelTierBadgeElement,
         autoGenerateEnemyPortraits,
         autoGeneratePartyPortraits,
@@ -589,7 +589,6 @@ export function createPanel(dependencies) {
         openNpcSectionEditor,
         openPcSectionEditor,
         parseInWorldTime,
-        saveMemoDocument,
         refreshAgentManifestNow,
         refreshAll,
         refreshDayNightCycleFromMemo,
@@ -5651,38 +5650,17 @@ export function createPanel(dependencies) {
 
     // Handle manual edits to live memo
     const textarea = panel.querySelector('#rpg-tracker-memo');
-    /** True when the raw textarea has edits not yet copied into settings.currentMemo. */
-    let _rawMemoDirty = false;
-
-    // Sync textarea → settings only. Never call saveSettings/saveChatState here:
-    // saveChatState invokes this flush, and a nested save would recurse forever.
-    const flushRawMemoChanges = () => {
-        if (!_rawMemoDirty) return;
-        _rawMemoDirty = false;
-        if (textarea && runtimeState.historyViewIndex === -1) {
-            const newText = textarea.value;
-            settings.currentMemo = applyQuestSyncAndStripMemo(newText);
-            refreshDayNightCycleFromMemo(settings.currentMemo);
-        }
-    };
-    runtimeState.flushRawMemoChanges = flushRawMemoChanges;
-
-    textarea.addEventListener('input', (e) => {
-        if (runtimeState.historyViewIndex !== -1) return;
-        const newText = /** @type {HTMLTextAreaElement} */ (e.target).value;
-
-        // Update token counter immediately in-place
-        panel.querySelector('#rpg-tracker-count').textContent = `~${Math.round(newText.length / 2.62)} tokens`;
-
-        // Day/night tint + badge update live as the user edits (esp. [TIME] changes in Raw view)
-        refreshDayNightCycleFromMemo(newText);
-
-        // Persist immediately through the tracker-owned SQLite state store.
-        _rawMemoDirty = true;
-        settings.currentMemo = applyQuestSyncAndStripMemo(newText);
-        _rawMemoDirty = false;
-        void saveMemoDocument(settings.currentMemo, 600);
-        refreshRenderedView();
+    const rawMemo = bindRawMemoEditor(textarea, {
+        editable: () => runtimeState.historyViewIndex === -1,
+        preview: text => {
+            panel.querySelector('#rpg-tracker-count').textContent = `~${Math.round(text.length / 2.62)} tokens`;
+            refreshDayNightCycleFromMemo(text);
+        },
+        saved: () => refreshRenderedView(),
+        report: error => {
+            console.error('[Multihog] Raw memo save failed:', error);
+            toastr.error(error.message, 'Memo save failed');
+        },
     });
 
     // (RNG footer toggles removed; managed via settings.html)
@@ -5843,14 +5821,15 @@ export function createPanel(dependencies) {
 
     applyViewState();
 
-    _viewBtn.addEventListener('click', () => {
+    _viewBtn.addEventListener('click', async () => {
         // CHAT morph owns the tracker body — leave it so Raw/Rendered can show again.
         if (panel.classList.contains('rt-tutorial-active')) {
             closeAdventureCompanion();
             applyViewState();
             return;
         }
-        if (typeof flushRawMemoChanges === 'function') flushRawMemoChanges();
+        try { await rawMemo.flush(); }
+        catch { return; }
         runtimeState.renderedViewActive = !runtimeState.renderedViewActive;
         settings.renderedViewActive = runtimeState.renderedViewActive;
         localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));

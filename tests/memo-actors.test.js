@@ -3,6 +3,17 @@ import { reconcileMemoActorBindings, validateMemoActorBindings, memoHistoryValue
 
 const memo = name => `[PARTY]\n${name}: 10/12 HP\n[/PARTY]`;
 describe('database-owned memo actor bindings', () => {
+    test('bounded memo history preserves exact quest rows without aliasing or accepting malformed archives', () => {
+        const quests = [{ id: 'quest-a', status: 'completed', custom: { preserve: true } }];
+        const snapshot = memoHistoryValue({ currentMemo: 'Memo', quests });
+        const restored = decodeMemoHistory(snapshot);
+        expect(restored.quests).toEqual(quests); expect(restored.quests[0]).not.toBe(quests[0]);
+        expect(memoHistoryText(snapshot)).toBe('Memo'); expect(decodeMemoHistory('Empty').quests).toEqual([]);
+        for (const invalid of [null, {}, [{ status: 'active' }]]) {
+            expect(() => decodeMemoHistory({ ...snapshot, quests: invalid })).toThrow('Quest history');
+            expect(() => memoHistoryText({ ...snapshot, quests: invalid })).toThrow('Quest history');
+        }
+    });
     test('bounded memo history carries an independent combat display archive and verifies its shape', () => {
         const tracker = { currentMemo: '[COMBAT]\nROUND 2\n[/COMBAT]', combatDefeatedUi: [{ name: 'Bandit', content: 'Bandit: 0/10 HP\nStatus: Defeated' }] };
         const snapshot = memoHistoryValue(tracker), restored = decodeMemoHistory(snapshot);

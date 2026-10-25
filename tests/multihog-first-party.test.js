@@ -288,6 +288,28 @@ describe('first-party Multihog state', () => {
         expect(multihog.listTrackerHistory(chat.chatId).redoCount).toBe(0);
     });
 
+    test('memo and derived quest rows restore together across restart, retry and history rollback', () => {
+        const write = (memo, quests, revision, mutationId) => multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
+            component: 'tracker', expectedRevision: revision, mutationId, operations: [
+                { type: 'set', path: 'currentMemo', value: memo }, { type: 'set', path: 'quests', value: quests },
+            ] });
+        const before = [{ id: 'delivery', status: 'active', custom: { exact: true } }];
+        const after = [{ ...before[0], status: 'completed' }];
+        write('Active memo', before, 0, 'quest-before'); write('Completed memo', after, 1, 'quest-after');
+        const view = multihog.listTrackerHistory(chat.chatId);
+        const request = { chatId: chat.chatId, expectedRevision: view.revision, token: view.token, mutationId: 'quest-undo', action: 'undo' };
+        multihog.testHooks = { beforeCommit() { throw new Error('quest undo rollback'); } };
+        expect(() => multihog.changeTrackerHistory(request)).toThrow('quest undo rollback');
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.value.quests).toEqual(after);
+        multihog.testHooks = {}; multihog.changeTrackerHistory(request);
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.value).toMatchObject({ currentMemo: 'Active memo', quests: before });
+        multihog.close(); multihog = new MultihogRepository(directories.root);
+        expect(multihog.changeTrackerHistory(request)).toMatchObject({ revision: 3 });
+        const redo = multihog.listTrackerHistory(chat.chatId);
+        multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: redo.revision, token: redo.token, mutationId: 'quest-redo', action: 'redo' });
+        expect(multihog.bootstrap(chat.chatId).campaign.tracker.value).toMatchObject({ currentMemo: 'Completed memo', quests: after });
+    });
+
     test('history inspection tokens reject intervening map edits without changing memo or consuming steps', () => {
         for (let revision = 0; revision < 2; revision++) multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
             component: 'tracker', expectedRevision: revision, mutationId: `token-memo-${revision}`,

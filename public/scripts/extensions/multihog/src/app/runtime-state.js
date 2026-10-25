@@ -31,7 +31,6 @@ export const runtimeState = {
     refreshLorebookAgentViews: async () => {},
     renderAgentModules: () => {},
     renderAgentCustomTags: () => {},
-    flushRawMemoChanges: () => {},
     syncSettingsUi: () => {},
     updateSkeletonStatus: async () => {},
     refreshSkeletonLorebookList: async () => {},

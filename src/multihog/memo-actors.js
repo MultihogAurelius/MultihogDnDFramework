@@ -61,9 +61,18 @@ export function reconcileMemoActorBindings(prior, nextMemo) {
 export function memoHistoryValue(tracker) {
     const bindings = validateMemoActorBindings(tracker.memoActorBindings || {});
     const combatDefeatedUi = combatArchive(tracker.combatDefeatedUi === undefined ? [] : tracker.combatDefeatedUi);
-    return Object.keys(bindings).length || combatDefeatedUi.length
+    const quests = questArchive(tracker.quests === undefined ? [] : tracker.quests);
+    return Object.keys(bindings).length || combatDefeatedUi.length || quests.length
         ? { version: 2, memo: tracker.currentMemo ?? '', memoActorBindings: bindings,
-            ...(combatDefeatedUi.length ? { combatDefeatedUi } : {}) } : tracker.currentMemo ?? '';
+            ...(combatDefeatedUi.length ? { combatDefeatedUi } : {}), ...(quests.length ? { quests } : {}) } : tracker.currentMemo ?? '';
+}
+
+function questArchive(value) {
+    if (!Array.isArray(value) || value.some(quest => !quest || typeof quest !== 'object' || Array.isArray(quest)
+        || typeof quest.id !== 'string' || !quest.id)) {
+        throw new MultihogStateError('Quest history failed verification.', 'QUEST_HISTORY_INVALID', 503);
+    }
+    return structuredClone(value);
 }
 
 function combatArchive(value) {
@@ -79,14 +88,16 @@ export function memoHistoryText(value) {
     if (!value || value.version !== 2 || typeof value.memo !== 'string') fail();
     validateMemoActorBindings(value.memoActorBindings);
     combatArchive(value.combatDefeatedUi === undefined ? [] : value.combatDefeatedUi);
+    questArchive(value.quests === undefined ? [] : value.quests);
     return value.memo;
 }
 
 export function decodeMemoHistory(value) {
-    if (typeof value === 'string') return { memo: value, memoActorBindings: reconcileMemoActorBindings({}, value), combatDefeatedUi: [] };
+    if (typeof value === 'string') return { memo: value, memoActorBindings: reconcileMemoActorBindings({}, value), combatDefeatedUi: [], quests: [] };
     if (!value || value.version !== 2 || typeof value.memo !== 'string') fail();
     return { memo: value.memo, memoActorBindings: validateMemoActorBindings(value.memoActorBindings),
-        combatDefeatedUi: combatArchive(value.combatDefeatedUi === undefined ? [] : value.combatDefeatedUi) };
+        combatDefeatedUi: combatArchive(value.combatDefeatedUi === undefined ? [] : value.combatDefeatedUi),
+        quests: questArchive(value.quests === undefined ? [] : value.quests) };
 }
 
 /** An explicit UUID-bound rename, never an inference from a changed name or row position. */

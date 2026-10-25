@@ -3933,18 +3933,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:flushRawMemoChanges:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "flushRawMemoChanges",
-      "role": "writer",
-      "feature": "Runtime state declarations: Flush in-progress memo edits",
-      "owningController": "tracker-panel",
-      "sourceMatch": "flushRawMemoChanges:",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:syncSettingsUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -4062,18 +4050,6 @@
       "feature": "Campaign branching: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-features-chat-branch-campaign-js:branchcampaignchat:flushRawMemoChanges:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/branch-campaign.js",
-      "enclosingName": "branchCampaignChat",
-      "symbol": "flushRawMemoChanges",
-      "role": "reader",
-      "feature": "Campaign branching: Flush in-progress memo edits",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.flushRawMemoChanges()",
       "occurrenceIndex": 0
     },
     {
@@ -4557,30 +4533,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:flushrawmemochanges:historyViewIndex:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "flushRawMemoChanges",
-      "symbol": "historyViewIndex",
-      "role": "reader",
-      "feature": "Tracker panel builder: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex === -1) {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:flushRawMemoChanges:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "flushRawMemoChanges",
-      "role": "writer",
-      "feature": "Tracker panel builder: Flush in-progress memo edits",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.flushRawMemoChanges = flushRawMemoChanges;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:historyViewIndex:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -4589,7 +4541,7 @@
       "role": "reader",
       "feature": "Tracker panel builder: Tracker memo history cursor",
       "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex !== -1) return;",
+      "sourceMatch": "runtimeState.historyViewIndex === -1,",
       "occurrenceIndex": 0
     },
     {

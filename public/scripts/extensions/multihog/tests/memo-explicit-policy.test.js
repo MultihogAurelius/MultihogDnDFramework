@@ -48,6 +48,9 @@ describe('explicit memo and time policies', () => {
         const source = readFileSync(new URL('../memo-processor.js', import.meta.url), 'utf8');
         const merge = source.slice(source.indexOf('export function mergeTrackerMemo'), source.indexOf('export function writeQuestsToMemo'));
         expect(merge).not.toContain('getSettings');
+        expect(source).not.toContain('getSettings');
+        expect(source).not.toContain('state-manager.js');
+        expect(source).not.toContain('applyQuestSyncAndStripMemo');
         for (const retired of ['buildLorebookContext', 'getLastUserAction', 'syncQuestsToMemo', 'syncQuestsFromMemo', 'world_names', 'updateWorldInfoList']) {
             expect(source).not.toContain(retired);
         }

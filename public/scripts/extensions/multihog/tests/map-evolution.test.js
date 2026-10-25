@@ -1079,7 +1079,7 @@ describe('Map Evolution', () => {
         expect(defaultsSource).toContain('mapEvolutionOnSiteIntervalHours: 1');
         expect(defaultsSource).toContain('mapEvolutionOnSiteIntervalMinutes: 0');
         expect(defaultsSource).toContain("mapEvolutionOnSitePreset: 'dynamic'");
-        expect(indexSource).toContain('bindNativeMapAgentConfiguration(document)');
+        expect(indexSource).toContain('bindNativeMapAgentConfiguration(document');
         expect(indexSource).not.toContain('settings.mapEvolutionOnSitePreset =');
         expect(settingsMarkup).toContain('<b>Per-map interval</b>');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_site_list_header"');

@@ -102,7 +102,6 @@ describe('panel builder', () => {
             "persistOwnedFieldsDebounced(['routerMaxTurns'], 'Lorebook Agent turn cap')",
             "persistOwnedFieldsDebounced(['routerLookback'], 'Lorebook Agent lookback')",
             "persistOwnedFieldsDebounced(['routerRunEvery'], 'Lorebook Agent run interval')",
-            "persistOwnedFieldsDebounced(['mapUpdaterRunEvery'], 'Map updater interval')",
             "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
             "'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView'",
             'await restoreTrackerHistory(runtimeState.historyViewIndex)',
@@ -110,6 +109,12 @@ describe('panel builder', () => {
         ]) {
             expect(source).toContain(call);
         }
+
+        expect(source).toContain('bindMapUpdaterCadence(mapRunEveryInput)');
+        expect(source).not.toContain("persistOwnedFieldsDebounced(['mapUpdaterRunEvery']");
+        const cadence = source.slice(source.indexOf('const mapRunEveryInput ='), source.indexOf('// ── Agent pause button'));
+        expect(cadence).not.toContain('getSettings');
+        expect(cadence).not.toContain("$('#rpg_map_updater_run_every')");
 
         expect(source.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
         expect(source).toContain('readNpcLibrary()');

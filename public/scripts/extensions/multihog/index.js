@@ -3674,7 +3674,7 @@ export const multihogReady = (async function init() {
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
-        bindNativeMapAgentConfiguration(document);
+        bindNativeMapAgentConfiguration(document, { afterSaved: () => trackerPanel?.refreshSchedules() });
         bindNativeScheduleControls(document, { afterSaved: () => {
             trackerPanel?.refreshSchedules();
             void refreshMapEvolutionSelectedList();

@@ -34,6 +34,7 @@ import { createManifestPinAction } from './manifest-pin-control.js';
 import { createManifestEntryActions } from './manifest-entry-actions.js';
 import { bindRouterLogClear } from './router-log-control.js';
 import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
+import { bindMapUpdaterCadence } from '../../../../../multihog/native-map-agent-configuration.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
@@ -5015,14 +5016,8 @@ export function createPanel(dependencies) {
             });
         }
         const mapRunEveryInput = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-map-updater-run-every'));
-        if (mapRunEveryInput) {
-            mapRunEveryInput.addEventListener('input', (e) => {
-                const s = getSettings();
-                s.mapUpdaterRunEvery = Math.max(1, parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 1);
-                $('#rpg_map_updater_run_every').val(s.mapUpdaterRunEvery);
-                persistOwnedFieldsDebounced(['mapUpdaterRunEvery'], 'Map updater interval');
-            });
-        }
+        const mapCadence = bindMapUpdaterCadence(mapRunEveryInput);
+        scheduleViews.updater = () => mapCadence?.refresh();
 
         // ── Agent pause button ──
         const agentPauseBtn = queryAgentUi('#rt-agent-router-pause-btn');
@@ -6134,5 +6129,5 @@ export function createPanel(dependencies) {
 
     bindAdventureCompanion(/** @type {HTMLElement} */ (panel));
 
-    return Object.freeze({ renderRouter, refreshSchedules() { scheduleViews?.world(); scheduleViews?.evolution(); } });
+    return Object.freeze({ renderRouter, refreshSchedules() { scheduleViews?.world(); scheduleViews?.evolution(); scheduleViews?.updater?.(); } });
 }

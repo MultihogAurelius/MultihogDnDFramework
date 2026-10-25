@@ -243,7 +243,8 @@ describe('SQLite-only persistence architecture', () => {
         expect(mapControls).not.toContain('saveSettings(');
         expect(mapControls).not.toContain('saveChatState(');
         expect(source).not.toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
-        expect(source).toContain('bindNativeMapAgentConfiguration(document)');
+        expect(source).toContain('bindNativeMapAgentConfiguration(document');
+        expect(source).toContain('afterSaved: () => trackerPanel?.refreshSchedules()');
         const configuration = readFileSync(new URL('../../../multihog/native-map-agent-configuration.js', import.meta.url), 'utf8');
         expect(configuration).toContain("'rpg_map_architect_system_prompt', 'mapArchitectSystemPrompt', 'text'");
         expect(configuration).toContain("'rpg_map_updater_enabled', 'mapUpdaterEnabled', 'checkbox'");

@@ -50,6 +50,42 @@ export function createMapAgentConfigurationEditor(component, options = {}) {
 const bindings = new WeakMap();
 export function refreshNativeMapAgentConfiguration(root = globalThis.document) { bindings.get(root)?.refresh(); }
 
+const cadenceBindings = new WeakMap();
+/** The detached agent panel reads and edits cadence directly, without a native-input mirror. */
+export function bindMapUpdaterCadence(input, {
+    read = readStateComponent, createEditor = createMapAgentConfigurationEditor,
+    afterSaved = () => refreshNativeMapAgentConfiguration(),
+    report = error => globalThis.toastr?.error(error.message, 'Map cadence was not saved'),
+} = {}) {
+    if (!input) return null;
+    if (cadenceBindings.has(input)) return cadenceBindings.get(input);
+    let editor;
+    const refresh = () => {
+        const view = read('global-config', { fields: ['mapUpdaterEnabled', 'mapUpdaterRunEvery'] });
+        if (view.scopeId !== 'current') throw new Error('Map cadence authority is not loaded.');
+        input.closest?.('[data-map-updater-cadence]')?.style.setProperty('display', view.value.mapUpdaterEnabled === false ? 'none' : 'flex');
+        if (!editor?.isCurrent() || !editor.hasPending('mapUpdaterRunEvery')) input.value = String(view.value.mapUpdaterRunEvery ?? 1);
+    };
+    const stage = normalize => {
+        if (!normalize && !input.value.trim()) return;
+        const parsed = parseInt(input.value, 10), value = Math.max(1, Math.min(50, Number.isFinite(parsed) ? parsed : 1));
+        if (normalize) input.value = String(value);
+        try {
+            if (!editor?.isCurrent()) editor = createEditor('global-config', {
+                onSaved: () => { refresh(); afterSaved(); }, onError: report,
+            });
+            editor.stage({ mapUpdaterRunEvery: value }, 600);
+        } catch (error) { report(error); }
+    };
+    const onInput = () => stage(false), onChange = () => stage(true);
+    refresh();
+    input.addEventListener('input', onInput); input.addEventListener('change', onChange);
+    const record = { refresh, dispose() {
+        input.removeEventListener('input', onInput); input.removeEventListener('change', onChange); cadenceBindings.delete(input);
+    } };
+    cadenceBindings.set(input, record); return record;
+}
+
 /** Prompt and policy inputs own only their registered fields; they never stage a settings projection. */
 export function bindNativeMapAgentConfiguration(root = globalThis.document, {
     identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,

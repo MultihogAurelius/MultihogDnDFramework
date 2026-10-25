@@ -54,6 +54,13 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
     });
 
+    test('Testing Ground time edits honor the owning scheduler clock format', () => {
+        field('scheduler', 'use24hTime', true);
+        const result = state.commitEvolutionSandbox(request({ type: 'advance-time', minutes: 60 }), lore);
+        expect(result.timeLabel).toBe('Day 2, 07:00');
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('Day 2, 07:00');
+    });
+
     test('map, causal memory and bounded lore history commit together and preserve extensions', () => {
         const result = state.commitEvolutionSandbox(request({ type: 'map-transaction', transaction }), lore);
         expect(result).toMatchObject({ affectedIds: [siteId], undoAvailable: true });

@@ -3,6 +3,15 @@ import { reconcileMemoActorBindings, validateMemoActorBindings, memoHistoryValue
 
 const memo = name => `[PARTY]\n${name}: 10/12 HP\n[/PARTY]`;
 describe('database-owned memo actor bindings', () => {
+    test('bounded memo history carries an independent combat display archive and verifies its shape', () => {
+        const tracker = { currentMemo: '[COMBAT]\nROUND 2\n[/COMBAT]', combatDefeatedUi: [{ name: 'Bandit', content: 'Bandit: 0/10 HP\nStatus: Defeated' }] };
+        const snapshot = memoHistoryValue(tracker), restored = decodeMemoHistory(snapshot);
+        expect(restored.combatDefeatedUi).toEqual(tracker.combatDefeatedUi); expect(restored.combatDefeatedUi).not.toBe(tracker.combatDefeatedUi);
+        expect(decodeMemoHistory('No combat').combatDefeatedUi).toEqual([]);
+        expect(() => decodeMemoHistory({ ...snapshot, combatDefeatedUi: [{ name: 1, content: 'Invalid' }] })).toThrow('Combat display history');
+        expect(() => memoHistoryText({ ...snapshot, combatDefeatedUi: 'Invalid' })).toThrow('Combat display history');
+        expect(() => decodeMemoHistory({ ...snapshot, combatDefeatedUi: null })).toThrow('Combat display history');
+    });
     test('same live roster identity survives case, spacing and bench movement, not a changed name or parenthetical qualifier', () => {
         const prior = { currentMemo: memo('Sera'), memoActorBindings: reconcileMemoActorBindings({}, memo('Sera')) };
         const id = Object.keys(prior.memoActorBindings)[0];

@@ -60,20 +60,33 @@ export function reconcileMemoActorBindings(prior, nextMemo) {
 
 export function memoHistoryValue(tracker) {
     const bindings = validateMemoActorBindings(tracker.memoActorBindings || {});
-    return Object.keys(bindings).length ? { version: 2, memo: tracker.currentMemo ?? '', memoActorBindings: bindings } : tracker.currentMemo ?? '';
+    const combatDefeatedUi = combatArchive(tracker.combatDefeatedUi === undefined ? [] : tracker.combatDefeatedUi);
+    return Object.keys(bindings).length || combatDefeatedUi.length
+        ? { version: 2, memo: tracker.currentMemo ?? '', memoActorBindings: bindings,
+            ...(combatDefeatedUi.length ? { combatDefeatedUi } : {}) } : tracker.currentMemo ?? '';
+}
+
+function combatArchive(value) {
+    if (!Array.isArray(value) || value.some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry)
+        || typeof entry.name !== 'string' || typeof entry.content !== 'string')) {
+        throw new MultihogStateError('Combat display history failed verification.', 'COMBAT_HISTORY_INVALID', 503);
+    }
+    return structuredClone(value);
 }
 
 export function memoHistoryText(value) {
     if (typeof value === 'string') return value;
     if (!value || value.version !== 2 || typeof value.memo !== 'string') fail();
     validateMemoActorBindings(value.memoActorBindings);
+    combatArchive(value.combatDefeatedUi === undefined ? [] : value.combatDefeatedUi);
     return value.memo;
 }
 
 export function decodeMemoHistory(value) {
-    if (typeof value === 'string') return { memo: value, memoActorBindings: reconcileMemoActorBindings({}, value) };
+    if (typeof value === 'string') return { memo: value, memoActorBindings: reconcileMemoActorBindings({}, value), combatDefeatedUi: [] };
     if (!value || value.version !== 2 || typeof value.memo !== 'string') fail();
-    return { memo: value.memo, memoActorBindings: validateMemoActorBindings(value.memoActorBindings) };
+    return { memo: value.memo, memoActorBindings: validateMemoActorBindings(value.memoActorBindings),
+        combatDefeatedUi: combatArchive(value.combatDefeatedUi === undefined ? [] : value.combatDefeatedUi) };
 }
 
 /** An explicit UUID-bound rename, never an inference from a changed name or row position. */

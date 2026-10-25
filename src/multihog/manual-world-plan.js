@@ -1,8 +1,9 @@
 import { ChatStateError } from '../chat-state/errors.js';
-import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime }
+import { extractCurrentTimeStr, parseInWorldTime }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { composeWorldSourcePlan } from './world-source.js';
 import { composeWorldSkeletonPlan } from './world-skeleton.js';
+import { formatCampaignTime } from './campaign-time.js';
 
 export function validateManualWorldOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -52,5 +53,5 @@ export function composeManualWorldPlan(database, chatId, intent) {
     const minutes = parseInWorldTime(time);
     if (!time || !Number.isFinite(minutes) || minutes < 0) throw new ChatStateError(
         'World Progression requires a committed in-world time in the State Memo.', 'WORLD_TIME_REQUIRED', 409);
-    return { ...intent, periodLabel: formatInWorldTime(minutes), trackerRevision: Number(tracker.revision) };
+    return { ...intent, periodLabel: formatCampaignTime(database, chatId, minutes), trackerRevision: Number(tracker.revision) };
 }

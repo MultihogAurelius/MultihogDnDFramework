@@ -95,7 +95,7 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
         append('DOCUMENTATION', doc);
     }
     append('CURRENT STORY CONTEXT', story);
-    if (preferences.injectMemo !== false) append('STATE TRACKER', memoForGmContext(components.tracker.value.currentMemo || ''));
+    if (preferences.injectMemo !== false) append('STATE TRACKER', memoForGmContext(components.tracker.value.currentMemo || '', { modules: settings.modules || {} }));
     append('LOREBOOK', lore);
     if (preferences.injectMap !== false) append('ACTIVE SITE MAP', maps[0]
         ? `Player-facing knowledge only: unrevealed rooms, traps and occupants are unknown.\n${formatDungeonMapForPlayer(maps[0].document, location)}`

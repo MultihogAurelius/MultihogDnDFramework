@@ -150,6 +150,28 @@ describe('server-owned State Tracker execution', () => {
         expect(capture.last.profile.config.stream).toBe(false);
     });
 
+    test('commits the defeated-combat display archive with its memo and retains it after restart', async () => {
+        const queued = finalizeTurn();
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: '[COMBAT]\nCOMBAT ROUND 2\nBandit: 0/18 HP\nStatus: Defeated\nGhoul: 10/20 HP\nStatus: Healthy\n[/COMBAT]' }]) });
+        await worker.waitForIdle();
+        const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'state-tracker');
+        const tracker = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
+        expect(tracker.value.currentMemo).toContain('Ghoul: 10/20 HP'); expect(tracker.value.currentMemo).not.toContain('Bandit:');
+        expect(tracker.value.combatDefeatedUi.map(row => row.name)).toEqual(['Bandit']);
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Independent', mutationId: 'other-campaign' });
+        expect(multihog.getComponent('campaign', other.chatId, MULTIHOG_COMPONENTS.TRACKER).value).not.toHaveProperty('combatDefeatedUi');
+        close(); open();
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER)).toEqual(tracker);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('succeeded');
+        const undone = multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: tracker.revision,
+            mutationId: 'combat-undo', token: multihog.listTrackerHistory(chat.chatId).token, action: 'undo' });
+        expect(undone.value).not.toHaveProperty('combatDefeatedUi'); expect(undone.value.currentMemo).not.toContain('Ghoul:');
+        const redone = multihog.changeTrackerHistory({ chatId: chat.chatId, expectedRevision: undone.revision,
+            mutationId: 'combat-redo', token: multihog.listTrackerHistory(chat.chatId).token, action: 'redo' });
+        expect(redone.value.combatDefeatedUi).toEqual(tracker.value.combatDefeatedUi); expect(redone.value.currentMemo).toBe(tracker.value.currentMemo);
+    });
+
     test('treats NO_CHANGES_DETECTED as a successful no-op', async () => {
         const queued = finalizeTurn();
         const worker = new GenerationCoordinator(multihog, {
@@ -372,7 +394,7 @@ describe('server-owned State Tracker execution', () => {
         const events = multihog.listEvents();
         multihog.testHooks.beforeCommit = () => { throw new Error('injected atomic completion failure'); };
         await expect(executeStateTrackerJob({ repository: multihog, chats, lore, job,
-            provider: scriptedProvider([{ type: 'delta', text: '[TIME]\nDay 1, 09:00\n[/TIME]' }]),
+            provider: scriptedProvider([{ type: 'delta', text: '[TIME]\nDay 1, 09:00\n[/TIME]\n[COMBAT]\nBandit: 0/18 HP\nStatus: Defeated\n[/COMBAT]' }]),
             directories, readSecret })).rejects.toThrow('injected atomic completion failure');
         delete multihog.testHooks.beforeCommit;
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER)).toEqual(before);

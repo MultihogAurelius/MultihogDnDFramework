@@ -89,6 +89,15 @@ describe('World Progression inspected completion', () => {
         expect(chats.getChat(chat.chatId)).toEqual(chatBefore);
     });
 
+    test.each(['baseline', 'report'])('uses its owning scheduler clock policy for an automatic %s', async mode => {
+        field('use24hTime', true); field('currentMemo', '[TIME]\nCurrent Time: 02:30 PM, Day 2\n[/TIME]');
+        if (mode === 'baseline') field('worldProgressionLastFiredPeriodLabel', '');
+        let called = false;
+        await execute(provider(input => { called = true; expect(input.messages[0].content).toContain('Day 2, 14:30'); }));
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.worldProgressionLastFiredPeriodLabel).toBe('Day 2, 14:30');
+        expect(called).toBe(mode === 'report');
+    });
+
     test('report recategorization cannot reorder history or select an older active report', async () => {
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'another-report', operations: [{ op: 'create', book: bookName,
             category: 'EVENT', label: 'Day 1 afternoon', content: 'Second chronological report.',

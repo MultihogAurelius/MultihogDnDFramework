@@ -1,5 +1,6 @@
-import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime, replaceMemoCurrentTime }
+import { extractCurrentTimeStr, parseInWorldTime, replaceMemoCurrentTime }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { formatCampaignTime } from './campaign-time.js';
 import { extractDungeonMapSection, stripDungeonMapSection, parseDungeonMapDocument,
     parseEditableDungeonMapJson, replaceDungeonMapSection, serializeDungeonMapDocument,
     DUNGEON_MAP_EXTENSION_KEY, DUNGEON_MAP_OPERATION_IDS_KEY }
@@ -74,7 +75,7 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
             minutes = Math.max(0, current + command.minutes);
         }
         if (!Number.isSafeInteger(minutes) || minutes < 0) invalid('The supplied campaign time cannot be parsed.');
-        const formatted = formatInWorldTime(minutes);
+        const formatted = formatCampaignTime(repository.database, chatId, minutes);
         set('tracker', 'currentMemo', replaceMemoCurrentTime(memo, formatted));
         return { componentWrites: writes, result: { timeLabel: formatted, minutes } };
     }

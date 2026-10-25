@@ -57,6 +57,14 @@ describe('committed Companion prompt context', () => {
             intent: { kind: 'companion-turn', text: 'What would you do?' }, mutationId: 'companion-queue', ...extra };
     }
     const queued = options => multihog.getUtilityRun(multihog.queueUtilityRun(request(options)).runId);
+    test('memo context obeys this campaign\'s explicit benched-party policy', () => {
+        write('tracker', { currentMemo: '[CHARACTER]\nCommitted character.\n[/CHARACTER]\n[BENCHED PARTY]\nAlice: 20/20 HP\nStatus: Resting in private\n[/BENCHED PARTY]' });
+        write('campaign-config', { modules: { 'benched party': false } });
+        const run = queued({ expectedCampaignRevision: 1, expectedTrackerRevision: 2 });
+        expect(run.messages[0].content).toContain('Committed character.');
+        expect(run.messages[0].content).not.toContain('Resting in private');
+        expect(run.messages[0].content).not.toContain('[BENCHED PARTY]');
+    });
     test('freezes only committed selected story, active and pinned scoped lore, memo and transcript', () => {
         const run = queued();
         const system = run.messages[0].content;

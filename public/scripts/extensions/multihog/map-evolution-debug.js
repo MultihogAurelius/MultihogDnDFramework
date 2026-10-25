@@ -7,10 +7,10 @@ import { commitEvolutionSandboxCommand, loadEvolutionHistory, changeEvolutionHis
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import {
     extractCurrentTimeStr,
-    formatInWorldTime,
     parseInWorldTime,
     replaceMemoCurrentTime,
 } from './memo-processor.js';
+import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import {
     MAP_ASSET_KINDS,
     normalizeMapSiteKind,

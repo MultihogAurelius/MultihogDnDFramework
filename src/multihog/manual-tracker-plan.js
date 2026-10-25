@@ -106,6 +106,8 @@ export function composeManualTrackerPlan(database, chatId, options) {
         WHERE h.campaign_key = ? ORDER BY h.position LIMIT ?`).all(chatId, historyCount)
         .map(row => memoHistoryText(readHistoryBlob(row.compressed_payload, row.raw_bytes, row.memo_checksum))).reverse() : [];
     const plan = { system, lore, chunks, options, contextTokens, priorMemos,
+        memoPolicy: { modules: { party: settings.modules?.party !== false, 'benched party': settings.modules?.['benched party'] !== false },
+            questsFrustration: !!settings.syspromptModules?.questsFrustration },
         relationshipMax: getNpcRelationshipMax(settings), scopeId,
         suffix: settings.fullReviewStateMode ? FULL_REVIEW_USER_PROMPT_SUFFIX : settings.userPromptSuffix,
         relationshipCommands: Boolean(settings.npcRelationshipBars)

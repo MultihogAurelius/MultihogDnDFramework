@@ -332,43 +332,7 @@ export function isEmergentQuest(quest) {
  * @param {number} totalMins
  * @returns {string}
  */
-export function formatInWorldTime(totalMins) {
-    if (totalMins < 0) return 'Never';
-    const settings = getSettings();
-    const use24h = !!settings.use24hTime;
-    const useDdMmYy = !!settings.useDdMmYyFormat;
-
-    const dayIndex = Math.floor(totalMins / 1440) + 1;
-    const remMinutes = totalMins % 1440;
-    const h24 = Math.floor(remMinutes / 60);
-    const m = remMinutes % 60;
-
-    let dateStr = '';
-    if (useDdMmYy) {
-        // Fixed ancient epoch: 0001-01-01 — same reference as parseInWorldTime.
-        const date = new Date(0, 0, 1);
-        date.setFullYear(1, 0, 1 + (dayIndex - 1));
-        const dd = String(date.getDate()).padStart(2, '0');
-        const mm = String(date.getMonth() + 1).padStart(2, '0');
-        let yyyy = String(date.getFullYear());
-        if (yyyy.length < 4) yyyy = yyyy.padStart(4, '0');
-        dateStr = `${dd}/${mm}/${yyyy}`;
-    } else {
-        dateStr = `Day ${dayIndex}`;
-    }
-
-    let timeStr = '';
-    if (use24h) {
-        timeStr = `${String(h24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-    } else {
-        const suffix = h24 >= 12 ? 'PM' : 'AM';
-        let h12 = h24 % 12;
-        if (h12 === 0) h12 = 12;
-        timeStr = `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
-    }
-
-    return `${dateStr}, ${timeStr}`;
-}
+export { formatInWorldTime } from '../../multihog/time-format.js';
 
 
 /**
@@ -401,9 +365,8 @@ export function formatTimeDiff(diffMinutes, isFuture = false) {
  * Sanitizes a memo string to ensure no duplicate [TAG] sections exist.
  * If duplicates are found, the last one in the string is preserved.
  */
-export function deduplicateMemo(memo) {
+export function deduplicateMemo(memo, { debugMode = false } = {}) {
     if (!memo) return "";
-    const settings = getSettings();
 
     const tagRegex = /\[([A-Z_]+)\]/gi;
     const tags = new Set();
@@ -419,7 +382,7 @@ export function deduplicateMemo(memo) {
         const blocks = [...memo.matchAll(pattern)];
 
         if (blocks.length > 1) {
-            if (settings.debugMode) console.warn(`[RPG Tracker] Deduplication: Found ${blocks.length} instances of [${tag}]. Keeping the last one.`);
+            if (debugMode) console.warn(`[RPG Tracker] Deduplication: Found ${blocks.length} instances of [${tag}]. Keeping the last one.`);
             cleanedMemo = cleanedMemo.replace(pattern, "---DEDUP_MARKER---");
             const lastBlock = blocks[blocks.length - 1][0];
             const split = cleanedMemo.split("---DEDUP_MARKER---");
@@ -438,9 +401,10 @@ export function deduplicateMemo(memo) {
  * matching section in the current memo. New sections are appended.
  * If the AI output contains no bracket tags at all, the current memo is preserved.
  */
-export function mergeMemo(currentMemo, aiOutput) {
-    const settings = getSettings();
-    const benchCommands = benchCommandsEnabled()
+export function mergeTrackerMemo(currentMemo, aiOutput, { modules = {}, combatDefeatedUi = [], debugMode = false } = {}) {
+    const settings = { modules, debugMode, combatDefeatedUi: Array.isArray(combatDefeatedUi) ? structuredClone(combatDefeatedUi) : [] };
+    const result = memo => ({ memo, combatDefeatedUi: settings.combatDefeatedUi });
+    const benchCommands = benchCommandsEnabled(modules)
         ? extractBenchCommands(aiOutput)
         : { benches: [], unbenches: [] };
 
@@ -454,13 +418,14 @@ export function mergeMemo(currentMemo, aiOutput) {
             if (settings.debugMode) {
                 console.log('[RPG Tracker] mergeMemo: no closed [TAG] blocks but [BENCH]/[UNBENCH] found — applying bench splice');
             }
-            return hydratePartyRelocationStats(
+            return result(hydratePartyRelocationStats(
                 currentMemo,
                 applyBenchCommands(currentMemo, currentMemo, benchCommands),
-            );
+                { debugMode },
+            ));
         }
         console.warn("[RPG Tracker] No valid [TAG]...[/TAG] blocks found in model output — treating as no-change. Output was:", aiOutput);
-        return currentMemo;
+        return result(currentMemo);
     }
 
     if (settings.debugMode) console.log(`[RPG Tracker] mergeMemo: found ${matches.length} tag(s):`, matches.map(m => m[1]));
@@ -524,25 +489,29 @@ export function mergeMemo(currentMemo, aiOutput) {
     }
 
     const cleaned = memo.replace(/\n{3,}/g, '\n\n').trim();
-    const deduped = deduplicateMemo(cleaned);
-    let result = deduped;
+    const deduped = deduplicateMemo(cleaned, { debugMode });
+    let merged = deduped;
     if (benchCommands.benches.length || benchCommands.unbenches.length) {
-        result = applyBenchCommands(currentMemo, result, benchCommands);
+        merged = applyBenchCommands(currentMemo, merged, benchCommands);
     }
-    return hydratePartyRelocationStats(currentMemo, result);
+    return result(hydratePartyRelocationStats(currentMemo, merged, { debugMode }));
+}
+
+/** Pure string-only convenience; Tracker jobs commit the explicit state above. */
+export function mergeMemo(currentMemo, aiOutput, policy = {}) {
+    return mergeTrackerMemo(currentMemo, aiOutput, policy).memo;
 }
 
 /**
  * Writes a quest array into a [QUESTS] block.
  * If memoText is provided, returns the updated string.
- * Otherwise, updates settings.currentMemo directly.
  * @param {any[]} quests
- * @param {string} [memoText]
- * @returns {string|void}
+ * @param {string} memoText Explicit source memo; never ambient browser state.
+ * @returns {string}
  */
-export function writeQuestsToMemo(quests, memoText = null) {
-    const settings = memoText === null ? getSettings() : null;
-    let target = (memoText !== null) ? memoText : settings.currentMemo;
+export function writeQuestsToMemo(quests, memoText, policy = {}) {
+    if (typeof memoText !== 'string') throw new TypeError('An explicit quest source memo is required.');
+    const target = memoText;
 
     const tag = 'QUESTS';
     const escapedTag = escapeRegex(tag);
@@ -555,12 +524,11 @@ export function writeQuestsToMemo(quests, memoText = null) {
     // If no active quests, remove the block if present — never insert an empty one
     if (!activeQuests || !activeQuests.length) {
         const result = blockExists ? target.replace(pattern, '').trim() : target;
-        if (memoText !== null) return result;
-        settings.currentMemo = result;
-        return;
+        return result;
     }
 
-    const content = serializeQuestsToText(activeQuests);
+    const content = serializeQuestsToText(activeQuests, { ...policy,
+        currentTime: policy.currentTime ?? extractCurrentTimeStr(target.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1] || '') });
 
     const block = `\n\n[${tag}]\n${content}\n[/${tag}]`;
 
@@ -571,17 +539,9 @@ export function writeQuestsToMemo(quests, memoText = null) {
         result = (target + block).trim();
     }
 
-    if (memoText !== null) return result;
-    settings.currentMemo = result;
+    return result;
 }
 
-/**
- * @deprecated Use writeQuestsToMemo(quests) instead. Kept for backward compat.
- */
-export function syncQuestsToMemo() {
-    const settings = getSettings();
-    writeQuestsToMemo(settings.quests || []);
-}
 
 /**
  * Whether a quest status is archived (removed from memo, shown in completed/failed UI).
@@ -668,9 +628,8 @@ function stripLeadingBullet(line) {
     return line.replace(LEADING_BULLET_RX, '');
 }
 
-function benchCommandsEnabled() {
-    const settings = getSettings();
-    return settings.modules?.['benched party'] !== false && settings.modules?.party !== false;
+function benchCommandsEnabled(modules) {
+    return modules?.['benched party'] !== false && modules?.party !== false;
 }
 
 /** @returns {{ benches: {name: string, reason: string}[], unbenches: string[] }} */
@@ -969,9 +928,8 @@ function buildMemberLookup(blockContent) {
  * @param {string} memo
  * @returns {string}
  */
-export function compactBenchedPartyForContext(memo) {
-    const settings = getSettings();
-    if (settings.modules?.['benched party'] === false) {
+export function compactBenchedPartyForContext(memo, { modules = {} } = {}) {
+    if (modules['benched party'] === false) {
         return stripMemoBlock(memo, 'BENCHED PARTY');
     }
 
@@ -1005,7 +963,7 @@ export function compactBenchedPartyForContext(memo) {
  * @param {string} mergedMemo
  * @returns {string}
  */
-export function hydratePartyRelocationStats(priorMemo, mergedMemo) {
+export function hydratePartyRelocationStats(priorMemo, mergedMemo, { debugMode = false } = {}) {
     if (!priorMemo || !mergedMemo) return mergedMemo || '';
 
     const priorParty = buildMemberLookup(parseMemoBlockContent(priorMemo, 'PARTY'));
@@ -1022,7 +980,7 @@ export function hydratePartyRelocationStats(priorMemo, mergedMemo) {
         // headers were recognized (e.g. an unexpected custom header format), leave the
         // block exactly as the model emitted it instead of collapsing it to empty.
         if (!rawEntries.length) {
-            if (getSettings().debugMode) {
+            if (debugMode) {
                 console.warn(`[RPG Tracker] hydratePartyRelocationStats: [${tag}] has content but 0 parsed member headers — leaving block untouched to avoid data loss.`);
             }
             continue;
@@ -1074,9 +1032,9 @@ export function hydratePartyRelocationStats(priorMemo, mergedMemo) {
  * @param {string} memo
  * @returns {string}
  */
-export function memoForTrackerContext(memo) {
+export function memoForTrackerContext(memo, policy = {}) {
     const activeMemo = stripResolvedCombatantsFromMemo(memo || '');
-    return compactBenchedPartyForContext(stripCompletedQuestsFromMemo(activeMemo));
+    return compactBenchedPartyForContext(stripCompletedQuestsFromMemo(activeMemo), policy);
 }
 
 /**
@@ -1092,13 +1050,13 @@ export function memoForTrackerContext(memo) {
  * @param {string} memo
  * @returns {string}
  */
-export function memoForGmContext(memo) {
+export function memoForGmContext(memo, policy = {}) {
     const activeMemo = stripResolvedCombatantsFromMemo(memo || '');
     const stripped = activeMemo.replace(/\[QUESTS\][\s\S]*?\[\/QUESTS\]/gi, '').trim();
     const noMarkers = stripped
         .replace(/\(\([^)]*\)\)/g, '')
         .replace(/ {2,}/g, ' ');
-    return compactBenchedPartyForContext(noMarkers);
+    return compactBenchedPartyForContext(noMarkers, policy);
 }
 
 // ── Legacy quest text format ───────────────────────────────────────────────────
@@ -1231,7 +1189,7 @@ export function parseQuestsFromText(text) {
  * @param {object[]} quests
  * @returns {string}
  */
-export function serializeQuestsToText(quests) {
+export function serializeQuestsToText(quests, { questsFrustration = false, currentTime = '' } = {}) {
     if (!quests || !quests.length) return '';
 
     return quests.map(q => {
@@ -1249,10 +1207,8 @@ export function serializeQuestsToText(quests) {
 
         // Inject human-readable mood for the AI narrator (deadline NPC quests only)
         if (!emergent && (q.status === 'active' || q.status === 'past deadline')) {
-            const settings = getSettings();
-            const showFrustration = !!settings.syspromptModules?.questsFrustration;
+            const showFrustration = !!questsFrustration;
             if (showFrustration && questHasEffectiveDeadline(q)) {
-                const currentTime = settings.currentMemo?.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1]?.trim() || "";
                 const { label } = getQuestMood(q, currentTime, showFrustration);
                 if (label) lines.push(`  MOOD: ${label}`);
             }
@@ -1367,13 +1323,9 @@ export function questStateFromMemo(memoText, existingQuests = []) {
     return merged;
 }
 
-export function syncQuestsFromMemo(memoText) {
-    const settings = getSettings();
-    settings.quests = questStateFromMemo(memoText, settings.quests || []);
-}
 
 /** Pure Tracker result reconciliation, shared by database jobs and raw memo editing. */
-export function reconcileTrackerMemo(memoText, existingQuests = [], { checkDeadlines = false } = {}) {
+export function reconcileTrackerMemo(memoText, existingQuests = [], { checkDeadlines = false, questsFrustration = false } = {}) {
     let quests = questStateFromMemo(memoText, existingQuests);
     let deadlineChanged = false;
     if (checkDeadlines) {
@@ -1390,7 +1342,7 @@ export function reconcileTrackerMemo(memoText, existingQuests = [], { checkDeadl
     }
     let memo = stripArchivedQuestsFromMemo(memoText);
     const match = memo.match(/\[QUESTS\]([\s\S]*?)\[\/QUESTS\]/i);
-    if (deadlineChanged || match?.[1]?.trim().startsWith('QUEST:')) memo = writeQuestsToMemo(quests, memo);
+    if (deadlineChanged || match?.[1]?.trim().startsWith('QUEST:')) memo = writeQuestsToMemo(quests, memo, { questsFrustration });
     return { memo, quests };
 }
 
@@ -1401,7 +1353,7 @@ export function reconcileTrackerMemo(memoText, existingQuests = [], { checkDeadl
  */
 export function applyQuestSyncAndStripMemo(memoText) {
     const settings = getSettings();
-    const result = reconcileTrackerMemo(memoText, settings.quests || []);
+    const result = reconcileTrackerMemo(memoText, settings.quests || [], { questsFrustration: !!settings.syspromptModules?.questsFrustration });
     settings.quests = result.quests;
     return result.memo;
 }
@@ -1646,104 +1598,6 @@ export function stripCyoaAndPacingInjections(text) {
     return raw.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/**
- * Extracts the last user message from the chat, stripping injected blocks
- * (STATE MEMO, RNG_QUEUE, CYOA, pacing) so only the player's actual typed input remains.
- */
-export function getLastUserAction() {
-    const { chat } = SillyTavern.getContext();
-    if (!chat || chat.length === 0) return '';
-
-    let raw = '';
-    for (let i = chat.length - 1; i >= 0; i--) {
-        if (chat[i].is_user || chat[i]['role'] === 'user') {
-            raw = chat[i].mes || chat[i]['content'] || '';
-            break;
-        }
-    }
-
-    if (!raw) return '';
-
-    if (Array.isArray(raw)) {
-        raw = raw.filter(p => p && p.type === 'text').map(p => p.text || '').join('\n');
-    } else if (typeof raw !== 'string') {
-        raw = String(raw);
-    }
-
-    return stripPromptInjectionsFromUserText(raw);
-}
-
-// ── Lorebook context builder ──────────────────────────────────────────────────
-
-/**
- * Reads active Lorebooks from user settings and assembles them into
- * a context string prepended to the state model user prompt.
- */
-export async function buildLorebookContext() {
-    const settings = getSettings();
-    const stCtx = SillyTavern.getContext();
-    const parts = [];
-
-    if (settings.ctxWorldInfo) {
-        try {
-            const allowedBooks = settings.lorebookFilter || [];
-            let booksToLoad = [];
-
-            if (allowedBooks.length > 0) {
-                booksToLoad = allowedBooks;
-            } else {
-                // Try the in-memory list first
-                booksToLoad = stCtx.getWorldInfoNames?.() ?? [];
-
-                // If empty, force-refresh from backend and retry
-                if (!booksToLoad.length && stCtx.updateWorldInfoList) {
-                    await stCtx.updateWorldInfoList();
-                    booksToLoad = stCtx.getWorldInfoNames?.() ?? [];
-                }
-
-                // Final fallback: direct backend fetch
-                if (!booksToLoad.length) {
-                    try {
-                        const resp = await fetch('/api/settings/get', {
-                            method: 'POST',
-                            headers: stCtx.getRequestHeaders(),
-                            body: JSON.stringify({}),
-                        });
-                        if (resp.ok) {
-                            const data = await resp.json();
-                            booksToLoad = data.world_names ?? [];
-                        }
-                    } catch (fetchErr) {
-                        console.warn('[RPG Tracker] Direct world_names fetch failed:', fetchErr);
-                    }
-                }
-            }
-
-            const entries = [];
-            for (const bookName of booksToLoad) {
-                try {
-                    const bookData = await stCtx.loadWorldInfo(bookName);
-                    if (!bookData?.entries) continue;
-                    for (const entry of Object.values(/** @type {any} */(bookData).entries)) {
-                        const e = /** @type {any} */ (entry);
-                        if (!e.disable && e.content) entries.push(e.content);
-                    }
-                } catch (bookErr) {
-                    console.warn(`[RPG Tracker] Failed to load lorebook "${bookName}":`, bookErr);
-                }
-            }
-
-            if (entries.length > 0) {
-                const label = allowedBooks.length > 0 ? `Filtered: ${allowedBooks.join(', ')}` : 'All Books';
-                parts.push(`## WORLD LORE (${label})\n${entries.join('\n---\n')}`);
-            }
-        } catch (e) {
-            console.warn('[RPG Tracker] Could not inject World Info:', e);
-        }
-    }
-
-    return parts.join('\n\n');
-}
 
 // ── Module instruction builders ───────────────────────────────────────────────
 

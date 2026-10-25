@@ -5,7 +5,7 @@ import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src
 import { extractStateTrackerRelationshipCommands } from '../../public/scripts/extensions/multihog/src/state/relationship-commands.js';
 import {
     buildModulesInstructionText,
-    mergeMemo,
+    mergeTrackerMemo,
     memoForTrackerContext,
     reconcileTrackerMemo,
     computeDelta,
@@ -50,7 +50,8 @@ function turnLines(chats, run) {
 export function composeStateTrackerMessages(repository, chats, run) {
     const trackerDocument = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
     const settings = trackerSettings(repository, run);
-    const prepared = reconcileTrackerMemo(text(settings.currentMemo), settings.quests || [], { checkDeadlines: true });
+    const prepared = reconcileTrackerMemo(text(settings.currentMemo), settings.quests || [],
+        { checkDeadlines: true, questsFrustration: !!settings.syspromptModules?.questsFrustration });
     const currentMemo = prepared.memo;
     const modulesText = buildModulesInstructionText(settings);
     const systemPrompt = String(settings.systemPromptTemplate || '')
@@ -65,6 +66,8 @@ export function composeStateTrackerMessages(repository, chats, run) {
     ].filter(Boolean).join('\n\n');
     return {
         settings,
+        memoPolicy: { modules: { party: settings.modules?.party !== false, 'benched party': settings.modules?.['benched party'] !== false },
+            questsFrustration: !!settings.syspromptModules?.questsFrustration },
         scopeId: settings.lorebookScopeId || run.chatId,
         relationshipSettings: settings,
         relationshipCommands: Boolean(settings.npcRelationshipBars)
@@ -87,12 +90,12 @@ function composeManualTrackerMessages(repository, run, job) {
     }
     const trackerDocument = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
     const prepared = reconcileTrackerMemo(String(trackerDocument.value.currentMemo || '').replace(/<\/?memo>/gi, '').trim(),
-        trackerDocument.value.quests || [], { checkDeadlines: true });
+        trackerDocument.value.quests || [], { checkDeadlines: true, questsFrustration: plan.memoPolicy?.questsFrustration === true });
     const currentMemo = prepared.memo;
-    const promptMemo = memoForTrackerContext(currentMemo).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+    const promptMemo = memoForTrackerContext(currentMemo, plan.memoPolicy).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
     const audit = plan.options.mode === 'audit';
     const history = (plan.priorMemos || []).map((memo, i, rows) =>
-        `## TRACKER STATE ${i - rows.length}\n${memoForTrackerContext(String(memo || ''))
+        `## TRACKER STATE ${i - rows.length}\n${memoForTrackerContext(String(memo || ''), plan.memoPolicy)
             .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')}`).join('\n\n');
     const user = [plan.lore ? `## WORLD LORE (Active campaign scope)\n${plan.lore}` : '',
         history,
@@ -106,7 +109,7 @@ function composeManualTrackerMessages(repository, run, job) {
         throw new MultihogStateError('The memo and this audit chunk exceed the configured context budget. Increase it before retrying.',
             'TRACKER_CONTEXT_TOO_LARGE', 413);
     }
-    return { currentMemo, quests: prepared.quests, trackerDocument, relationshipCommands: plan.relationshipCommands,
+    return { currentMemo, quests: prepared.quests, trackerDocument, memoPolicy: plan.memoPolicy, relationshipCommands: plan.relationshipCommands,
         scopeId: plan.scopeId || run.chatId, relationshipSettings: { npcRelationshipMax: plan.relationshipMax },
         messages: [{ role: 'system', content: plan.system }, { role: 'user', content: user }] };
 }
@@ -173,12 +176,17 @@ export async function executeStateTrackerJob({
     const parsed = extractStateTrackerRelationshipCommands(hasTaggedSection ? cleaned : '');
     const memo = parsed.memo;
     const commands = composed.relationshipCommands === false ? [] : parsed.commands;
-    const reconciled = reconcileTrackerMemo(mergeMemo(composed.currentMemo, memo),
-        composed.quests, { checkDeadlines: true });
+    const merge = mergeTrackerMemo(composed.currentMemo, memo, { ...composed.memoPolicy,
+        combatDefeatedUi: composed.trackerDocument.value.combatDefeatedUi || [] });
+    const reconciled = reconcileTrackerMemo(merge.memo,
+        composed.quests, { ...composed.memoPolicy, checkDeadlines: true });
     const merged = reconciled.memo;
     const tracker = composed.trackerDocument;
     const priorMemo = String(tracker.value.currentMemo || '').trim();
     const operations = [];
+    if (JSON.stringify(merge.combatDefeatedUi) !== JSON.stringify(tracker.value.combatDefeatedUi || [])) {
+        operations.push({ type: 'set', path: 'combatDefeatedUi', value: merge.combatDefeatedUi });
+    }
     if (merged !== priorMemo) {
         operations.push({ type: 'set', path: 'currentMemo', value: merged },
             { type: 'set', path: 'lastDelta', value: computeDelta(priorMemo, merged) },

@@ -2,7 +2,8 @@ import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { composeWorldProgressionSystemPrompt } from '../../public/scripts/extensions/multihog/world-progression-prompt.js';
-import { extractCurrentTimeStr, formatInWorldTime, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { formatInWorldTime } from '../../public/scripts/multihog/time-format.js';
 import { buildWorldProgressionLocationDossiers, selectWorldProgressionLocations, stampLocationAdvancement } from '../../public/scripts/extensions/multihog/world-progression-lib.js';
 import { MultihogStateError } from './errors.js';
 import { resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
@@ -102,7 +103,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const lastLabel = String(settings.worldProgressionLastFiredPeriodLabel || '').trim();
     if (!manual && !lastLabel) {
         return complete(repository, job, { changed: false, skipped: 'baseline' },
-            [watermarkWrite(scheduler, formatInWorldTime(nowMinutes), [])]);
+            [watermarkWrite(scheduler, formatInWorldTime(nowMinutes, settings), [])]);
     }
     const lastMinutes = parseInWorldTime(lastLabel);
     const interval = Math.max(1, Number(settings.worldProgressionIntervalHours) || 24) * 60;
@@ -150,7 +151,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const locations = selected.map(row => row.name);
     const worldRows = catalog.filter(isWorldReportEntry)
         .sort((a, b) => Number(a.id.split(':')[1]) - Number(b.id.split(':')[1]));
-    const periodLabel = manual?.periodLabel || formatInWorldTime(nowMinutes);
+    const periodLabel = manual?.periodLabel || formatInWorldTime(nowMinutes, settings);
     const existingBook = worldRows[0]?.book;
     const preferredName = `${settings.routerCampaignPrefix || 'Campaign'}_World`;
     // A creation label does not grant ownership of a pre-existing book.

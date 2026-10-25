@@ -16,7 +16,7 @@ import {
     buildModulesInstructionText,
     memoForGmContext,
     memoForTrackerContext,
-    mergeMemo,
+    mergeTrackerMemo,
 } from '../memo-processor.js';
 import { blockToItems } from '../renderer.js';
 
@@ -144,7 +144,7 @@ Status: Healthy`).join('');
     });
 
     it('strips resolved enemies from model state while retaining them in the display memo', () => {
-        const merged = mergeMemo(ACTIVE_COMBAT, `[COMBAT]
+        const result = mergeTrackerMemo(ACTIVE_COMBAT, `[COMBAT]
 COMBAT ROUND 2
 Ghoul: 0/24 HP
 Att/def: Claws
@@ -153,12 +153,12 @@ Bandit: 0/18 HP
 Att/def: Shortsword
 Status: Dead
 [/COMBAT]`);
-
+        const merged = result.memo;
         expect(merged).toContain('Ghoul: 0/24 HP');
         expect(merged).not.toContain('Bandit:');
         expect(memoForGmContext(merged)).not.toContain('Bandit');
 
-        const displayMemo = buildCombatDisplayMemo(merged, getSettings().combatDefeatedUi);
+        const displayMemo = buildCombatDisplayMemo(merged, result.combatDefeatedUi);
         expect(displayMemo).toContain('Ghoul: 0/24 HP');
         expect(displayMemo).toContain('Bandit: 0/18 HP');
         expect(displayMemo).toContain('Status: Dead');
@@ -209,24 +209,24 @@ Status: Dead
     });
 
     it('keeps the UI archive across rounds, removes revived names, and clears it at END_COMBAT', () => {
-        mergeMemo(ACTIVE_COMBAT, `[COMBAT]
+        const defeated = mergeTrackerMemo(ACTIVE_COMBAT, `[COMBAT]
 COMBAT ROUND 2
 Bandit: 0/18 HP
 Status: Defeated
 [/COMBAT]`);
-        expect(getSettings().combatDefeatedUi.map(entry => entry.name)).toEqual(['Bandit']);
+        expect(defeated.combatDefeatedUi.map(entry => entry.name)).toEqual(['Bandit']);
 
-        const revived = mergeMemo('[COMBAT]\nCOMBAT ROUND 2\n[/COMBAT]', `[COMBAT]
+        const revived = mergeTrackerMemo('[COMBAT]\nCOMBAT ROUND 2\n[/COMBAT]', `[COMBAT]
 COMBAT ROUND 3
 Bandit: 5/18 HP
 Status: Prone
-[/COMBAT]`);
-        expect(revived).toContain('Bandit: 5/18 HP');
-        expect(getSettings().combatDefeatedUi).toEqual([]);
+[/COMBAT]`, { combatDefeatedUi: defeated.combatDefeatedUi });
+        expect(revived.memo).toContain('Bandit: 5/18 HP');
+        expect(revived.combatDefeatedUi).toEqual([]);
 
-        getSettings().combatDefeatedUi = [{ name: 'Bandit', content: 'Bandit: 0/18 HP\nStatus: Defeated' }];
-        const ended = mergeMemo(revived, '[COMBAT]END_COMBAT[/COMBAT]');
-        expect(ended).not.toContain('[COMBAT]');
+        const ended = mergeTrackerMemo(revived.memo, '[COMBAT]END_COMBAT[/COMBAT]', { combatDefeatedUi: defeated.combatDefeatedUi });
+        expect(ended.memo).not.toContain('[COMBAT]');
+        expect(ended.combatDefeatedUi).toEqual([]);
         expect(getSettings().combatDefeatedUi).toEqual([]);
     });
 

@@ -437,8 +437,10 @@ export class MultihogRepository {
                 replaceHistoryRows(this.database, chatId,
                     [...rows.slice(0, index).reverse(), live, ...historyRows(this.database, chatId, !redo)], !redo);
                 pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
-                const value = { ...current.value, currentMemo: memo, memoActorBindings: restored.memoActorBindings, lastDelta: '', historyIndex: -1 };
+                const value = { ...current.value, currentMemo: memo, memoActorBindings: restored.memoActorBindings,
+                    combatDefeatedUi: restored.combatDefeatedUi, lastDelta: '', historyIndex: -1 };
                 if (!Object.keys(restored.memoActorBindings).length) delete value.memoActorBindings;
+                if (!restored.combatDefeatedUi.length) delete value.combatDefeatedUi;
                 const revision = current.revision + 1;
                 this.database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = ?, mutation_id = ?, updated_at = ?
                     WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`)

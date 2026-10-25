@@ -1,6 +1,7 @@
 import { ChatStateError } from '../chat-state/errors.js';
 import { extractDungeonMapSection, parseDungeonMapDocument } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
-import { extractCurrentTimeStr, parseInWorldTime, formatInWorldTime, replaceMemoCurrentTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { extractCurrentTimeStr, parseInWorldTime, replaceMemoCurrentTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { formatCampaignTime } from './campaign-time.js';
 
 export function validateManualEvolutionOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -49,7 +50,7 @@ export function composeManualEvolutionPlan(database, chatId, intent) {
         if (!Number.isSafeInteger(current) || current < 0 || !Number.isSafeInteger(next)) {
             throw new ChatStateError('Set a valid campaign time before simulating.', 'MAP_TIME_REQUIRED', 409);
         }
-        const timeLabel = formatInWorldTime(next);
+        const timeLabel = formatCampaignTime(database, chatId, next);
         timeAdvance = { expectedRevision: Number(tracker.revision), timeLabel,
             memo: replaceMemoCurrentTime(memo, timeLabel) };
     }

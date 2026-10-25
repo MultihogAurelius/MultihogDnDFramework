@@ -132,6 +132,15 @@ describe('durable manual Map Evolution', () => {
         expect(state.getJobsStatus({ chatId: chat.chatId }).requiredPending).toBe(0);
     });
 
+    test('simulation freezes its owning scheduler clock policy without prematurely advancing time', () => {
+        field('scheduler', 'use24hTime', true);
+        const before = state.getComponent('campaign', chat.chatId, 'tracker');
+        const queued = chats.queueEvolutionTask(request({ advanceMinutes: 480 }));
+        const plan = state.getGenerationRun(queued.runId).promptSnapshot.manualEvolution;
+        expect(plan.timeAdvance.timeLabel).toContain('14:00'); expect(plan.timeAdvance.timeLabel).not.toContain('PM');
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(before);
+    });
+
     test('simulation commits time, map and clocks together, never before the provider finishes', async () => {
         const before = state.getComponent('campaign', chat.chatId, 'tracker');
         const queued = chats.queueEvolutionTask(request({ advanceMinutes: 480 }));

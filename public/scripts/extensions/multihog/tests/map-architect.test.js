@@ -134,7 +134,7 @@ describe('Map Architect component', () => {
     it('defaults Map Architect max output tokens to 25000 without capping below that', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
         const architect = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
-        const controls = readFileSync(new URL('../../../multihog/native-map-agent-configuration.js', import.meta.url), 'utf8');
+        const controls = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         expect(defaults).toContain('mapArchitectMaxTokens: 25000');
         expect(architect).toContain('Number(settings.mapArchitectMaxTokens) || 25000');

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bindMapUpdaterCadence, createMapAgentConfigurationEditor } from '../../../multihog/native-map-agent-configuration.js';
+import { bindMapUpdaterCadence, createAgentConfigurationEditor } from '../../../multihog/native-agent-configuration.js';
 
 afterEach(() => vi.useRealTimers());
 class Input extends EventTarget { value = ''; }
@@ -12,7 +12,7 @@ function fixture() {
     const write = vi.fn(async (changes, options) => {
         expect(options.expectedRevision).toBe(revision); Object.assign(value, changes); revision++; return read();
     });
-    const report = vi.fn(), afterSaved = vi.fn(), createEditor = vi.fn((component, options) => createMapAgentConfigurationEditor(component, {
+    const report = vi.fn(), afterSaved = vi.fn(), createEditor = vi.fn((component, options) => createAgentConfigurationEditor(component, {
         ...options, read, global: write, identity: () => target, signal: () => fence.signal, mutationId: () => `cadence-${++nonce}`,
         register: drain => { drains.add(drain); return () => drains.delete(drain); },
     }));

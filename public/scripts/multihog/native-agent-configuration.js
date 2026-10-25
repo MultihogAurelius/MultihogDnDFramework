@@ -4,10 +4,22 @@ import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../extensions/multihog/map-
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-compress-prompt.js';
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../extensions/multihog/map-architect-prompt.js';
 import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../extensions/multihog/map-updater-prompt.js';
+import { DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT } from '../extensions/multihog/world-progression-prompt.js';
+import { stateAuthorityForKey } from './schema-registry.js';
 import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
 import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js';
 
 const controls = [
+    ['rpg_world_progression_keep_active', 'worldProgressionKeepActive', 'number', 1, Number.MAX_SAFE_INTEGER, 1],
+    ['rpg_world_progression_history_lookback', 'worldProgressionHistoryLookback', 'number', 0, Number.MAX_SAFE_INTEGER, 0],
+    ['rpg_world_progression_lookback', 'worldProgressionLookback', 'number', 0, Number.MAX_SAFE_INTEGER, 20],
+    ['rpg_world_progression_location_randomize', 'worldProgressionLocationRandomize', 'checkbox'],
+    ['rpg_world_progression_consolidate_enabled', 'worldProgressionConsolidateEnabled', 'checkbox'],
+    ['rpg_world_progression_consolidate_interval', 'worldProgressionConsolidateInterval', 'number', 2, 128, 7],
+    ['rpg_world_progression_exclusion_list', 'worldProgressionExclusionList', 'text'],
+    ['rpg_world_progression_system_prompt', 'worldProgressionSystemPrompt', 'text'],
+    ['rpg_world_progression_injection_position', 'worldProgressionInjectionPosition', 'position-role'],
+    ['rpg_world_progression_injection_depth', 'worldProgressionInjectionDepth', 'number', 0, 9999, 3],
     ['rpg_map_architect_lookback', 'mapArchitectLookback', 'number', 0, 100, 12],
     ['rpg_map_architect_max_tokens', 'mapArchitectMaxTokens', 'number', 1000, 32000, 25000],
     ['rpg_map_architect_system_prompt', 'mapArchitectSystemPrompt', 'text'],
@@ -26,35 +38,43 @@ const controls = [
     ['rpg_map_evolution_compress_prompt', 'mapEvolutionCompressSystemPrompt', 'text'],
 ];
 const resets = [
+    ['rpg_world_progression_btn_reset_prompt', 'worldProgressionSystemPrompt', DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT,
+        'World Progression', 'Reset World Progression system prompt to default?'],
     ['rpg_map_architect_reset_prompt', 'mapArchitectSystemPrompt', DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT, 'Map Architect'],
     ['rpg_map_updater_reset_prompt', 'mapUpdaterSystemPrompt', DEFAULT_MAP_UPDATER_SYSTEM_PROMPT, 'Map Updater'],
     ['rpg_map_evolution_reset_prompt', 'mapEvolutionSystemPrompt', DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT, 'Map Evolution'],
     ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT, 'Map Evolution compression'],
 ];
-const authority = key => key === 'mapEvolutionWorldReportLookback' ? 'map' : 'global-config';
-const fields = Object.fromEntries(['global-config', 'map'].map(component => [component,
-    controls.filter(([, key]) => authority(key) === component).map(([, key]) => key)]));
+const authority = stateAuthorityForKey;
+const keys = [...controls.map(([, key]) => key), 'worldProgressionInjectionRole'];
+const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
+    keys.filter(key => authority(key) === component)]));
 const valid = (key, value) => {
+    if (key === 'worldProgressionInjectionRole') return [0, 1, 2].includes(value);
     const definition = controls.find(([, field]) => field === key);
     if (!definition) return false;
     const [, , kind, min, max] = definition;
     if (kind === 'text') return typeof value === 'string' && value.length <= 256 * 1024;
     if (kind === 'checkbox') return typeof value === 'boolean';
     if (kind === 'select') return ['standard', 'dynamic'].includes(value);
+    if (kind === 'position-role') return [0, 4].includes(value);
     return Number.isSafeInteger(value) && value >= min && value <= max;
 };
-export function createMapAgentConfigurationEditor(component, options = {}) {
-    return createOwnedPreferenceEditor(component, { label: 'Map agent configuration', fields, valid }, options);
+export function createAgentConfigurationEditor(component, options = {}) {
+    return createOwnedPreferenceEditor(component, { label: 'Agent configuration', fields, valid,
+        validGroup: (_component, selected) => !selected.some(key => ['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'].includes(key))
+            || ['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'].every(key => selected.includes(key)),
+    }, options);
 }
 
 const bindings = new WeakMap();
-export function refreshNativeMapAgentConfiguration(root = globalThis.document) { bindings.get(root)?.refresh(); }
+export function refreshNativeAgentConfiguration(root = globalThis.document) { bindings.get(root)?.refresh(); }
 
 const cadenceBindings = new WeakMap();
 /** The detached agent panel reads and edits cadence directly, without a native-input mirror. */
 export function bindMapUpdaterCadence(input, {
-    read = readStateComponent, createEditor = createMapAgentConfigurationEditor,
-    afterSaved = () => refreshNativeMapAgentConfiguration(),
+    read = readStateComponent, createEditor = createAgentConfigurationEditor,
+    afterSaved = () => refreshNativeAgentConfiguration(),
     report = error => globalThis.toastr?.error(error.message, 'Map cadence was not saved'),
 } = {}) {
     if (!input) return null;
@@ -87,11 +107,12 @@ export function bindMapUpdaterCadence(input, {
 }
 
 /** Prompt and policy inputs own only their registered fields; they never stage a settings projection. */
-export function bindNativeMapAgentConfiguration(root = globalThis.document, {
+export function bindNativeAgentConfiguration(root = globalThis.document, {
     identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
-    createEditor = createMapAgentConfigurationEditor, afterSaved = () => {},
-    report = error => globalThis.toastr?.error(error.message, 'Map configuration was not saved'),
+    createEditor = createAgentConfigurationEditor, afterSaved = () => {},
+    report = error => globalThis.toastr?.error(error.message, 'Agent configuration was not saved'),
     notify = title => globalThis.toastr?.success(`${title} prompt reset.`),
+    confirmReset = message => globalThis.confirm(message),
 } = {}) {
     const nodes = [...controls, ...resets].map(([id]) => root?.querySelector?.(`#${id}`));
     const previous = bindings.get(root);
@@ -108,16 +129,23 @@ export function bindNativeMapAgentConfiguration(root = globalThis.document, {
         for (const [component, selected] of Object.entries(fields)) {
             if (component !== 'global-config' && (target.state !== 'loaded' || !target.chatId)) continue;
             const view = read(component, { fields: selected, ...(component === 'global-config' ? {} : { chatId: target.chatId }) });
-            if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId)) throw new Error('Map configuration authority is not loaded.');
+            if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId)) throw new Error('Agent configuration authority is not loaded.');
             Object.assign(values, view.value);
         }
         for (const [index, [, key, kind]] of controls.entries()) {
             const node = nodes[index]; if (!node) continue;
             if ([...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
             node.disabled = isScheduleControlBusy(node) || (authority(key) !== 'global-config' && target.state !== 'loaded');
-            if (kind === 'checkbox') node.checked = Boolean(values[key]);
+            if (kind === 'position-role') {
+                for (const option of node.options) option.selected = Number(option.value) === values[key]
+                    && (values[key] !== 4 || Number(option.dataset.role) === values.worldProgressionInjectionRole);
+            } else if (kind === 'checkbox') node.checked = Boolean(values[key]);
             else node.value = String(values[key] ?? '');
         }
+        const consolidation = root?.querySelector?.('#rpg_world_progression_consolidate_interval_container');
+        if (consolidation) consolidation.style.display = values.worldProgressionConsolidateEnabled ? '' : 'none';
+        const depth = root?.querySelector?.('#rpg_world_progression_injection_depth_container');
+        if (depth) depth.style.display = values.worldProgressionInjectionPosition === 4 ? '' : 'none';
     };
     const owner = component => {
         if (!editors.get(component)?.isCurrent()) editors.set(component, createEditor(component, {
@@ -143,15 +171,23 @@ export function bindNativeMapAgentConfiguration(root = globalThis.document, {
         } else listen(node, 'change', async () => {
             if (node.disabled) return;
             const release = holdScheduleControl(node, signal()); let editor;
-            try { editor = owner(authority(key)); await editor.save({ [key]: kind === 'checkbox' ? node.checked : node.value }); }
+            try {
+                editor = owner(authority(key));
+                const selected = node.selectedOptions?.[0];
+                const changes = kind === 'position-role' ? { worldProgressionInjectionPosition: Number(selected?.value),
+                    worldProgressionInjectionRole: selected?.value === '4' ? Number(selected.dataset.role) : 0 }
+                    : { [key]: kind === 'checkbox' ? node.checked : node.value };
+                await editor.save(changes);
+            }
             catch (error) { if (!editor || editor.isCurrent()) fail(error); }
             finally { release(); }
         });
     }
-    for (const [index, [, key, value, title]] of resets.entries()) {
+    for (const [index, [, key, value, title, confirmation]] of resets.entries()) {
         const node = nodes[controls.length + index]; if (!node) continue;
         listen(node, 'click', async () => {
             if (node.disabled) return;
+            if (confirmation && !confirmReset(confirmation)) return;
             const release = holdScheduleControl(node, signal()); let editor;
             try { editor = owner(authority(key)); await editor.save({ [key]: value }); if (editor.isCurrent()) notify(title); }
             catch (error) { if (!editor || editor.isCurrent()) fail(error); }

@@ -243,9 +243,9 @@ describe('SQLite-only persistence architecture', () => {
         expect(mapControls).not.toContain('saveSettings(');
         expect(mapControls).not.toContain('saveChatState(');
         expect(source).not.toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
-        expect(source).toContain('bindNativeMapAgentConfiguration(document');
+        expect(source).toContain('bindNativeAgentConfiguration(document');
         expect(source).toContain('afterSaved: () => trackerPanel?.refreshSchedules()');
-        const configuration = readFileSync(new URL('../../../multihog/native-map-agent-configuration.js', import.meta.url), 'utf8');
+        const configuration = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         expect(configuration).toContain("'rpg_map_architect_system_prompt', 'mapArchitectSystemPrompt', 'text'");
         expect(configuration).toContain("'rpg_map_updater_enabled', 'mapUpdaterEnabled', 'checkbox'");
         expect(configuration).not.toContain('getSettings');
@@ -272,8 +272,11 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).toContain('bindNativeScheduleControls(document');
         expect(controls).not.toContain('getSettings().worldProgressionEnabled =');
         expect(controls).not.toContain('getSettings().worldProgressionIntervalHours =');
-        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSystemPrompt'], 600)");
-        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'])");
+        expect(controls).not.toContain('getSettings');
+        expect(controls).not.toContain('persistWorldProgressionFields');
+        const owner = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
+        expect(owner).toContain("'rpg_world_progression_system_prompt', 'worldProgressionSystemPrompt', 'text'");
+        expect(owner).toContain("['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'].every(key => selected.includes(key))");
         expect(source).toContain('await saveSettingsFieldsDebounced(keys, delay)');
     });
 

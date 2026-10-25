@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bindNativeMapAgentConfiguration, refreshNativeMapAgentConfiguration, createMapAgentConfigurationEditor } from '../../../multihog/native-map-agent-configuration.js';
+import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration, createAgentConfigurationEditor } from '../../../multihog/native-agent-configuration.js';
 import { stateAuthorityForKey } from '../../../multihog/schema-registry.js';
 
 afterEach(() => vi.useRealTimers());
@@ -11,9 +11,13 @@ function fixture() {
         mapEvolutionMaxTokens: 25000, mapEvolutionCompressEnabled: true, mapEvolutionCompressThreshold: 10000,
         mapEvolutionNarratorCommitTokens: 2000, mapEvolutionSystemPrompt: 'Custom main', mapEvolutionCompressSystemPrompt: 'Custom compression',
         mapArchitectLookback: 12, mapArchitectMaxTokens: 25000, mapArchitectSystemPrompt: 'Custom Architect',
-        mapUpdaterEnabled: true, mapUpdaterRunEvery: 1, mapUpdaterMaxTokens: 25000, mapUpdaterSystemPrompt: 'Custom Updater' },
-    map: { mapEvolutionWorldReportLookback: 5 } };
-    const revisions = { 'global-config': 3, map: 4 };
+        mapUpdaterEnabled: true, mapUpdaterRunEvery: 1, mapUpdaterMaxTokens: 25000, mapUpdaterSystemPrompt: 'Custom Updater',
+        worldProgressionKeepActive: 1, worldProgressionSystemPrompt: 'Custom World' },
+    map: { mapEvolutionWorldReportLookback: 5, worldProgressionConsolidateEnabled: false,
+        worldProgressionConsolidateInterval: 7, worldProgressionExclusionList: '' },
+    'campaign-config': { worldProgressionHistoryLookback: 0, worldProgressionLookback: 20, worldProgressionLocationRandomize: true,
+        worldProgressionInjectionPosition: 4, worldProgressionInjectionRole: 0, worldProgressionInjectionDepth: 3 } };
+    const revisions = { 'global-config': 3, map: 4, 'campaign-config': 5 };
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
     const write = vi.fn(async (component, changes, options) => {
@@ -30,27 +34,35 @@ function fixture() {
         ['updater', ['enabled', 'run_every', 'max_tokens', 'system_prompt', 'reset_prompt']]]) {
         for (const suffix of suffixes) nodes.set(`#rpg_map_${agent}_${suffix}`, new Control());
     }
+    for (const suffix of ['keep_active', 'history_lookback', 'lookback', 'location_randomize', 'consolidate_enabled', 'consolidate_interval',
+        'exclusion_list', 'system_prompt', 'btn_reset_prompt', 'injection_position', 'injection_depth', 'injection_depth_container', 'consolidate_interval_container']) {
+        const node = new Control(); node.style = {}; nodes.set('#rpg_world_progression_' + suffix, node);
+    }
+    const position = nodes.get('#rpg_world_progression_injection_position');
+    position.options = [{ value: '0', dataset: { role: '' } }, ...[0, 1, 2].map(role => ({ value: '4', dataset: { role: String(role) } }))];
+    Object.defineProperty(position, 'selectedOptions', { get() { return position.options.filter(option => option.selected); } });
     const root = { querySelector: selector => nodes.get(selector) || null }, report = vi.fn(), notify = vi.fn();
-    const createEditor = vi.fn((component, hooks) => createMapAgentConfigurationEditor(component, { ...hooks,
+    const createEditor = vi.fn((component, hooks) => createAgentConfigurationEditor(component, { ...hooks,
         identity: () => target, signal: () => fence.signal, read,
         global: (changes, options) => write('global-config', changes, options),
         campaign: (changes, options) => write(options.component, changes, options),
         register: drain => { drains.add(drain); return () => drains.delete(drain); }, mutationId: () => 'configuration-edit' }));
-    const options = { identity: () => target, signal: () => fence.signal, read, createEditor, report, notify };
-    const binding = bindNativeMapAgentConfiguration(root, options);
-    return { root, options, binding, nodes, values, read, write, report, notify, createEditor,
+    const confirmReset = vi.fn(() => true);
+    const options = { identity: () => target, signal: () => fence.signal, read, createEditor, report, notify, confirmReset };
+    const binding = bindNativeAgentConfiguration(root, options);
+    return { root, options, binding, nodes, values, read, write, report, notify, createEditor, confirmReset,
         input(name, value) { const node = nodes.get('#rpg_map_evolution_' + name); node.value = value; node.dispatchEvent(new Event('input')); },
         click(name) { nodes.get('#rpg_map_evolution_' + name).dispatchEvent(new Event('click')); },
         async flush() { for (const drain of [...drains]) await drain(); },
         navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
 }
 
-describe('native map-agent configuration ownership', () => {
+describe('native agent configuration ownership', () => {
     it('initializes from committed owning fields without writing, and rebinds no duplicate handlers', () => {
         const f = fixture(); expect(f.write).not.toHaveBeenCalled(); expect(f.createEditor).not.toHaveBeenCalled();
         expect(f.nodes.get('#rpg_map_evolution_system_prompt').value).toBe('Custom main');
         expect(f.nodes.get('#rpg_map_evolution_world_report_lookback').value).toBe('5');
-        expect(bindNativeMapAgentConfiguration(f.root, f.options)).toBe(f.binding);
+        expect(bindNativeAgentConfiguration(f.root, f.options)).toBe(f.binding);
         for (const [component, options] of f.read.mock.calls) {
             expect(options.fields.every(key => stateAuthorityForKey(key) === component)).toBe(true);
             expect(options.fields).not.toContain('currentMemo'); expect(options.fields).not.toContain('mapEvolutionThreadsBySite');
@@ -70,6 +82,52 @@ describe('native map-agent configuration ownership', () => {
         const f = fixture(); f.input('world_report_lookback', '7'); await f.flush();
         expect(f.write).toHaveBeenCalledExactlyOnceWith('map', { mapEvolutionWorldReportLookback: 7 },
             { expectedRevision: 4, mutationId: 'configuration-edit', chatId: 'a', component: 'map' });
+    });
+    it('writes World controls to their registry-owned components without copying other authorities', async () => {
+        const f = fixture();
+        const edit = (name, value) => { const node = f.nodes.get('#rpg_world_progression_' + name); node.value = value; node.dispatchEvent(new Event('input')); };
+        edit('keep_active', '2'); edit('lookback', '0'); edit('history_lookback', '4');
+        edit('consolidate_interval', '12'); edit('exclusion_list', 'Dreamlands'); await f.flush();
+        expect(f.write.mock.calls.map(([component, changes, options]) => ({ component, changes, chatId: options.chatId })))
+            .toEqual([{ component: 'global-config', changes: { worldProgressionKeepActive: 2 }, chatId: undefined },
+                { component: 'campaign-config', changes: { worldProgressionLookback: 0, worldProgressionHistoryLookback: 4 }, chatId: 'a' },
+                { component: 'map', changes: { worldProgressionConsolidateInterval: 12, worldProgressionExclusionList: 'Dreamlands' }, chatId: 'a' }]);
+    });
+    it('commits World injection position and role together and derives depth visibility from the acknowledgement', async () => {
+        const f = fixture(), position = f.nodes.get('#rpg_world_progression_injection_position');
+        position.options.forEach(option => { option.selected = option.value === '4' && option.dataset.role === '2'; });
+        position.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledOnce());
+        expect(f.write).toHaveBeenCalledWith('campaign-config', { worldProgressionInjectionPosition: 4, worldProgressionInjectionRole: 2 },
+            { expectedRevision: 5, mutationId: 'configuration-edit', chatId: 'a', component: 'campaign-config' });
+        await vi.waitFor(() => expect(position.disabled).toBe(false));
+        position.options.forEach(option => { option.selected = option.value === '0'; }); position.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.values['campaign-config'].worldProgressionInjectionPosition).toBe(0));
+        expect(f.values['campaign-config'].worldProgressionInjectionRole).toBe(0);
+        expect(f.nodes.get('#rpg_world_progression_injection_depth_container').style.display).toBe('none');
+        const editor = createAgentConfigurationEditor('campaign-config', { read: f.read, identity: () => ({ state: 'loaded', chatId: 'a' }), signal: () => new AbortController().signal });
+        expect(() => editor.stage({ worldProgressionInjectionPosition: 4 })).toThrow('Valid owning');
+        expect(() => editor.stage({ worldProgressionInjectionRole: 2 })).toThrow('Valid owning');
+    });
+    it('shows World consolidation settings only after the owning map write is acknowledged', async () => {
+        const f = fixture(); let finish;
+        f.write.mockImplementationOnce((component, changes, options) => new Promise(resolve => { finish = () => {
+            Object.assign(f.values[component], changes); resolve({ component, scopeId: 'a', revision: options.expectedRevision + 1, value: structuredClone(f.values[component]) });
+        }; }));
+        const toggle = f.nodes.get('#rpg_world_progression_consolidate_enabled');
+        toggle.checked = true; toggle.dispatchEvent(new Event('change'));
+        expect(f.nodes.get('#rpg_world_progression_consolidate_interval_container').style.display).toBe('none');
+        finish(); await vi.waitFor(() => expect(f.nodes.get('#rpg_world_progression_consolidate_interval_container').style.display).toBe(''));
+    });
+    it('preserves the World reset confirmation and never paints factory text before acknowledgement', async () => {
+        const f = fixture(), button = f.nodes.get('#rpg_world_progression_btn_reset_prompt');
+        f.confirmReset.mockReturnValueOnce(false); button.dispatchEvent(new Event('click')); expect(f.write).not.toHaveBeenCalled();
+        f.write.mockRejectedValueOnce(new Error('World reset failed')); button.dispatchEvent(new Event('click'));
+        await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+        expect(f.nodes.get('#rpg_world_progression_system_prompt').value).toBe('Custom World'); expect(f.notify).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(button.disabled).toBe(false)); button.dispatchEvent(new Event('click'));
+        await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith('World Progression'));
+        expect(f.write.mock.calls[0]).toEqual(f.write.mock.calls[1]);
     });
     it('coalesces Architect, Updater and Evolution edits into the same global revision queue', async () => {
         vi.useFakeTimers(); const f = fixture();
@@ -97,7 +155,7 @@ describe('native map-agent configuration ownership', () => {
             Object.assign(f.values[component], changes); resolve({ component, scopeId: 'current', revision: 4, value: structuredClone(f.values[component]) });
         }; }));
         f.input('system_prompt', 'First'); const pending = f.flush();
-        f.input('system_prompt', 'Newer'); refreshNativeMapAgentConfiguration(f.root);
+        f.input('system_prompt', 'Newer'); refreshNativeAgentConfiguration(f.root);
         expect(f.nodes.get('#rpg_map_evolution_system_prompt').value).toBe('Newer');
         // Simulate the next committed revision for the second queued draft.
         f.write.mockImplementationOnce(async (component, changes, options) => {
@@ -121,7 +179,7 @@ describe('native map-agent configuration ownership', () => {
         await vi.advanceTimersByTimeAsync(600); await f.flush(); expect(f.write).not.toHaveBeenCalled();
     });
     it('rejects invalid policy values before staging and reports failed immediate toggles without success', async () => {
-        const f = fixture(); const editor = createMapAgentConfigurationEditor('global-config', { read: f.read,
+        const f = fixture(); const editor = createAgentConfigurationEditor('global-config', { read: f.read,
             identity: () => ({ state: 'loaded', chatId: 'a' }), signal: () => new AbortController().signal });
         for (const changes of [{ mapEvolutionOnSitePreset: 'unknown' }, { mapEvolutionLookback: -1 },
             { mapEvolutionMaxTokens: 500 }, { mapEvolutionSystemPrompt: false }, { currentMemo: 'wrong owner' }]) {

@@ -21,7 +21,7 @@ import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, memoScheduleM
 import { readEvolutionPanelState } from '../../multihog/evolution-panel-state.js';
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
-import { bindNativeMapAgentConfiguration, refreshNativeMapAgentConfiguration } from '../../multihog/native-map-agent-configuration.js';
+import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -504,7 +504,7 @@ function updateMapEvolutionScheduleDisplay(currentRoot = '') {
 
 function applyMapEvolutionTickSettingsToUi() {
     refreshNativeScheduleControls();
-    refreshNativeMapAgentConfiguration();
+    refreshNativeAgentConfiguration();
     void refreshMapEvolutionSelectedList();
     updateMapEvolutionScheduleDisplay();
 }
@@ -3674,7 +3674,7 @@ export const multihogReady = (async function init() {
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
-        bindNativeMapAgentConfiguration(document, { afterSaved: () => trackerPanel?.refreshSchedules() });
+        bindNativeAgentConfiguration(document, { afterSaved: () => trackerPanel?.refreshSchedules() });
         bindNativeScheduleControls(document, { afterSaved: () => {
             trackerPanel?.refreshSchedules();
             void refreshMapEvolutionSelectedList();
@@ -4253,10 +4253,6 @@ export const multihogReady = (async function init() {
                                     delete fresh.worldProgressionSystemPrompt;
                                     delete fresh.worldProgressionSkeletonSystemPrompt;
                                     const sTemp = getSettings();
-                                    const $wpPromptEl = $('#rpg_world_progression_system_prompt');
-                                    if ($wpPromptEl.length) {
-                                        $wpPromptEl.val(sTemp.worldProgressionSystemPrompt).trigger('input');
-                                    }
                                     const $wpSkelPromptEl = $('#rpg_world_progression_skeleton_system_prompt');
                                     if ($wpSkelPromptEl.length) {
                                         $wpSkelPromptEl.val(sTemp.worldProgressionSkeletonSystemPrompt).trigger('input');
@@ -4266,7 +4262,7 @@ export const multihogReady = (async function init() {
                                 }
 
                                 await acknowledgePromptDefaults(fresh, promptFieldsForCategories({ sysReset, trackerReset, loreReset, worldReset, sectionsReset }));
-                                refreshNativeMapAgentConfiguration();
+                                refreshNativeAgentConfiguration();
                                 syncPromptDefaultsUpgradeButton();
 
                                 if (resetCount > 0) {
@@ -7105,110 +7101,8 @@ export const multihogReady = (async function init() {
         syncRouterPromptUi();
 
         // ── World Progression settings ─────────────────────────────────────────
-        const $wpKeepActive = $('#rpg_world_progression_keep_active');
-        const $wpHistoryLookback = $('#rpg_world_progression_history_lookback');
-        const $wpLookback = $('#rpg_world_progression_lookback');
-        const $wpSystemPrompt = $('#rpg_world_progression_system_prompt');
-        const $wpResetPrompt = $('#rpg_world_progression_btn_reset_prompt');
         const $wpGenerateNow = $('#rpg_world_progression_generate_now');
-        const $wpLocationRandomize = $('#rpg_world_progression_location_randomize');
-
-        /** Refreshes the "Last generated:" read-only display. */
-        function updateWorldProgressionLastFiredDisplay() {
-            renderWorldScheduleStatus();
-        }
-
-
-        $wpKeepActive.val(settings.worldProgressionKeepActive || 1).on('input', function () {
-            getSettings().worldProgressionKeepActive = parseInt(String($(this).val() || '')) || 1;
-            void persistWorldProgressionFields(['worldProgressionKeepActive'], 600);
-        });
-        $wpHistoryLookback.val(settings.worldProgressionHistoryLookback ?? 0).on('input', function () {
-            getSettings().worldProgressionHistoryLookback = parseInt(String($(this).val() || '')) || 0;
-            void persistWorldProgressionFields(['worldProgressionHistoryLookback'], 600);
-        });
-        $wpLocationRandomize.prop('checked', settings.worldProgressionLocationRandomize !== false).on('change', function () {
-            getSettings().worldProgressionLocationRandomize = !!$(this).prop('checked');
-            void persistWorldProgressionFields(['worldProgressionLocationRandomize']);
-        });
-
-        const $wpConsolidateEnabled = $('#rpg_world_progression_consolidate_enabled');
-        const $wpConsolidateInterval = $('#rpg_world_progression_consolidate_interval');
-        const $wpConsolidateIntervalContainer = $('#rpg_world_progression_consolidate_interval_container');
-
-        function updateConsolidateVisibility() {
-            if ($wpConsolidateEnabled.prop('checked')) {
-                $wpConsolidateIntervalContainer.show();
-            } else {
-                $wpConsolidateIntervalContainer.hide();
-            }
-        }
-
-        $wpConsolidateEnabled.prop('checked', !!settings.worldProgressionConsolidateEnabled).on('change', function () {
-            getSettings().worldProgressionConsolidateEnabled = !!$(this).prop('checked');
-            void persistWorldProgressionFields(['worldProgressionConsolidateEnabled']);
-            updateConsolidateVisibility();
-        });
-        $wpConsolidateInterval.val(settings.worldProgressionConsolidateInterval ?? 7).on('input', function () {
-            getSettings().worldProgressionConsolidateInterval = parseInt(String($(this).val() || '')) || 7;
-            void persistWorldProgressionFields(['worldProgressionConsolidateInterval'], 600);
-        });
-        updateConsolidateVisibility();
-
-        $wpLookback.val(settings.worldProgressionLookback ?? 0).on('input', function () {
-            getSettings().worldProgressionLookback = parseInt(String($(this).val() || '')) || 0;
-            void persistWorldProgressionFields(['worldProgressionLookback'], 600);
-        });
-        const $wpExclusionList = $('#rpg_world_progression_exclusion_list');
-        $wpExclusionList.val(settings.worldProgressionExclusionList || '').on('input', function () {
-            getSettings().worldProgressionExclusionList = String($(this).val() || '');
-            void persistWorldProgressionFields(['worldProgressionExclusionList'], 600);
-        });
-        $wpSystemPrompt.val(settings.worldProgressionSystemPrompt || '').on('input', function () {
-            getSettings().worldProgressionSystemPrompt = String($(this).val() || '');
-            void persistWorldProgressionFields(['worldProgressionSystemPrompt'], 600);
-        });
-        $wpResetPrompt.on('click', async function () {
-            if (!confirm('Reset World Progression system prompt to default?')) return;
-            delete getSettings().worldProgressionSystemPrompt;
-            const freshDefault = getSettings().worldProgressionSystemPrompt;
-            getSettings().worldProgressionSystemPrompt = freshDefault;
-            $wpSystemPrompt.val(freshDefault);
-            if (!await persistWorldProgressionFields(['worldProgressionSystemPrompt'])) return;
-            toastr['success']('World Progression prompt reset to default.', 'World Progression');
-        });
-        const $wpInjectionPosition = $('#rpg_world_progression_injection_position');
-        const $wpInjectionDepth = $('#rpg_world_progression_injection_depth');
-        const $wpInjectionDepthContainer = $('#rpg_world_progression_injection_depth_container');
-
-        const wpPositionVal = settings.worldProgressionInjectionPosition ?? 4;
-        const wpRoleVal = settings.worldProgressionInjectionRole ?? 0;
-        const wpRoleAttrVal = wpPositionVal === 4 ? String(wpRoleVal) : '';
-        $wpInjectionPosition.find(`option[value="${wpPositionVal}"][data-role="${wpRoleAttrVal}"]`).prop('selected', true);
-
-        $wpInjectionDepth.val(settings.worldProgressionInjectionDepth ?? 3);
-
-        function updateWpPositionFieldsVisibility() {
-            const posVal = parseInt(String($wpInjectionPosition.val() || '4'));
-            jqueryToggleSlide($wpInjectionDepthContainer, posVal === 4);
-        }
-        updateWpPositionFieldsVisibility();
-
-        $wpInjectionPosition.on('change', function () {
-            const selectedOpt = $(this).find(':selected');
-            const pos = parseInt(String(selectedOpt.val() || '4'));
-            const roleVal = selectedOpt.data('role');
-            settings.worldProgressionInjectionPosition = isNaN(pos) ? 4 : pos;
-            settings.worldProgressionInjectionRole = roleVal !== undefined && roleVal !== '' ? parseInt(String(roleVal)) : 0;
-            void persistWorldProgressionFields(['worldProgressionInjectionPosition', 'worldProgressionInjectionRole']);
-            updateWpPositionFieldsVisibility();
-        });
-
-        $wpInjectionDepth.on('input', function () {
-            settings.worldProgressionInjectionDepth = parseInt(String($(this).val() || '')) || 0;
-            void persistWorldProgressionFields(['worldProgressionInjectionDepth'], 600);
-        });
-
+        function updateWorldProgressionLastFiredDisplay() { renderWorldScheduleStatus(); }
         updateWorldProgressionLastFiredDisplay();
 
         // ── Override Next Report button ──────────────────────────────────────────
@@ -7763,23 +7657,17 @@ export const multihogReady = (async function init() {
             $('#rpg_tracker_ignore_npc_limits').prop('checked', !!s.ignoreNpcImportLimits);
 
             // World Progression
-            $('#rpg_world_progression_enabled').prop('checked', !!s.worldProgressionEnabled);
-            $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport ?? 3);
-            $('#rt-agent-world-locations').val(s.worldProgressionLocationsPerReport ?? 3);
-            $('#rpg_world_progression_location_randomize').prop('checked', s.worldProgressionLocationRandomize !== false);
             $('#rpg_world_progression_skeleton_use_existing').prop('checked', !!s.worldProgressionSkeletonUseExisting);
             $('#rpg_world_progression_skeleton_use_lorebooks').prop('checked', !!s.worldProgressionSkeletonUseLorebooks);
             $('#rpg_world_progression_skeleton_lorebook_filter_group').toggle(!!s.worldProgressionSkeletonUseLorebooks);
             $('#rpg_world_progression_skeleton_lorebook_only').prop('checked', !!s.worldProgressionSkeletonLorebookOnly);
             syncSkeletonLorebookOnlyAvailability();
             if (s.worldProgressionSkeletonUseLorebooks) void refreshSkeletonLorebookList();
-            $('#rpg_world_progression_consolidate_enabled').prop('checked', !!s.worldProgressionConsolidateEnabled);
             renderWorldScheduleStatus();
             renderEvolutionScheduleStatus();
 
             // Textareas (Agent prompt templates)
             if (typeof syncRouterPromptUi === 'function') syncRouterPromptUi();
-            $('#rpg_world_progression_system_prompt').val(s.worldProgressionSystemPrompt || '');
             $('#rpg_world_progression_skeleton_system_prompt').val(s.worldProgressionSkeletonSystemPrompt || '');
 
             // Refresh Agent modules & custom tags list in the UI if present

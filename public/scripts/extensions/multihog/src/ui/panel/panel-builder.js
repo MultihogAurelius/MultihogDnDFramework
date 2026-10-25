@@ -34,7 +34,7 @@ import { createManifestPinAction } from './manifest-pin-control.js';
 import { createManifestEntryActions } from './manifest-entry-actions.js';
 import { bindRouterLogClear } from './router-log-control.js';
 import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
-import { bindMapUpdaterCadence } from '../../../../../multihog/native-map-agent-configuration.js';
+import { bindMapUpdaterCadence } from '../../../../../multihog/native-agent-configuration.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';

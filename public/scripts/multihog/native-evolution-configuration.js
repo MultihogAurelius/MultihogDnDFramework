@@ -1,0 +1,116 @@
+import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
+import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-prompt.js';
+import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-compress-prompt.js';
+import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
+import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js';
+
+const controls = [
+    ['rpg_map_evolution_onsite_preset', 'mapEvolutionOnSitePreset', 'select'],
+    ['rpg_map_evolution_lookback', 'mapEvolutionLookback', 'number', 0, 100, 20],
+    ['rpg_map_evolution_max_tokens', 'mapEvolutionMaxTokens', 'number', 1000, 32000, 25000],
+    ['rpg_map_evolution_compress_enabled', 'mapEvolutionCompressEnabled', 'checkbox'],
+    ['rpg_map_evolution_compress_threshold', 'mapEvolutionCompressThreshold', 'number', 500, 100000, 10000],
+    ['rpg_map_evolution_narrator_commit_tokens', 'mapEvolutionNarratorCommitTokens', 'number', 200, 20000, 2000],
+    ['rpg_map_evolution_world_report_lookback', 'mapEvolutionWorldReportLookback', 'number', 1, 20, 5],
+    ['rpg_map_evolution_system_prompt', 'mapEvolutionSystemPrompt', 'text'],
+    ['rpg_map_evolution_compress_prompt', 'mapEvolutionCompressSystemPrompt', 'text'],
+];
+const resets = [
+    ['rpg_map_evolution_reset_prompt', 'mapEvolutionSystemPrompt', DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT],
+    ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT],
+];
+const authority = key => key === 'mapEvolutionWorldReportLookback' ? 'map' : 'global-config';
+const fields = Object.fromEntries(['global-config', 'map'].map(component => [component,
+    controls.filter(([, key]) => authority(key) === component).map(([, key]) => key)]));
+const valid = (key, value) => {
+    const definition = controls.find(([, field]) => field === key);
+    if (!definition) return false;
+    const [, , kind, min, max] = definition;
+    if (kind === 'text') return typeof value === 'string' && value.length <= 256 * 1024;
+    if (kind === 'checkbox') return typeof value === 'boolean';
+    if (kind === 'select') return ['standard', 'dynamic'].includes(value);
+    return Number.isSafeInteger(value) && value >= min && value <= max;
+};
+export function createEvolutionConfigurationEditor(component, options = {}) {
+    return createOwnedPreferenceEditor(component, { label: 'Evolution configuration', fields, valid }, options);
+}
+
+const bindings = new WeakMap();
+export function refreshNativeEvolutionConfiguration(root = globalThis.document) { bindings.get(root)?.refresh(); }
+
+/** Prompt and policy inputs own only their registered fields; they never stage a settings projection. */
+export function bindNativeEvolutionConfiguration(root = globalThis.document, {
+    identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
+    createEditor = createEvolutionConfigurationEditor, afterSaved = () => {},
+    report = error => globalThis.toastr?.error(error.message, 'Evolution configuration was not saved'),
+    notify = () => globalThis.toastr?.success('Map Evolution prompt reset.'),
+} = {}) {
+    const nodes = [...controls, ...resets].map(([id]) => root?.querySelector?.(`#${id}`));
+    const previous = bindings.get(root);
+    if (previous && nodes.every((node, index) => node === previous.nodes[index])) return previous;
+    previous?.dispose();
+    const editors = new Map(), listeners = [], reported = new WeakSet();
+    const fail = error => {
+        if (error && typeof error === 'object') { if (reported.has(error)) return; reported.add(error); }
+        report(error);
+    };
+    const listen = (node, event, action) => { node.addEventListener(event, action); listeners.push(() => node.removeEventListener(event, action)); };
+    const refresh = () => {
+        const target = identity(), values = {};
+        for (const [component, selected] of Object.entries(fields)) {
+            if (component !== 'global-config' && (target.state !== 'loaded' || !target.chatId)) continue;
+            const view = read(component, { fields: selected, ...(component === 'global-config' ? {} : { chatId: target.chatId }) });
+            if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId)) throw new Error('Evolution configuration authority is not loaded.');
+            Object.assign(values, view.value);
+        }
+        for (const [index, [, key, kind]] of controls.entries()) {
+            const node = nodes[index]; if (!node) continue;
+            if ([...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
+            node.disabled = isScheduleControlBusy(node) || (authority(key) !== 'global-config' && target.state !== 'loaded');
+            if (kind === 'checkbox') node.checked = Boolean(values[key]);
+            else node.value = String(values[key] ?? '');
+        }
+    };
+    const owner = component => {
+        if (!editors.get(component)?.isCurrent()) editors.set(component, createEditor(component, {
+            onError: fail, onSaved: () => { refresh(); afterSaved(); },
+        }));
+        return editors.get(component);
+    };
+    for (const [index, [, key, kind, min, max, fallback]] of controls.entries()) {
+        const node = nodes[index]; if (!node) continue;
+        if (kind === 'text' || kind === 'number') {
+            const stage = normalize => {
+                if (node.disabled || (kind === 'number' && !normalize && !node.value.trim())) return;
+                let value = node.value;
+                if (kind === 'number') {
+                    const number = parseInt(value, 10);
+                    value = Math.max(min, Math.min(max, Number.isFinite(number) ? number : fallback));
+                    if (normalize) node.value = String(value);
+                }
+                try { owner(authority(key)).stage({ [key]: value }, 600); } catch (error) { fail(error); }
+            };
+            listen(node, 'input', () => stage(false));
+            if (kind === 'number') listen(node, 'change', () => stage(true));
+        } else listen(node, 'change', async () => {
+            if (node.disabled) return;
+            const release = holdScheduleControl(node, signal()); let editor;
+            try { editor = owner(authority(key)); await editor.save({ [key]: kind === 'checkbox' ? node.checked : node.value }); }
+            catch (error) { if (!editor || editor.isCurrent()) fail(error); }
+            finally { release(); }
+        });
+    }
+    for (const [index, [, key, value]] of resets.entries()) {
+        const node = nodes[controls.length + index]; if (!node) continue;
+        listen(node, 'click', async () => {
+            if (node.disabled) return;
+            const release = holdScheduleControl(node, signal()); let editor;
+            try { editor = owner(authority(key)); await editor.save({ [key]: value }); if (editor.isCurrent()) notify(); }
+            catch (error) { if (!editor || editor.isCurrent()) fail(error); }
+            finally { release(); }
+        });
+    }
+    const record = { nodes, refresh, dispose: () => listeners.forEach(remove => remove()) };
+    bindings.set(root, record); refresh(); return record;
+}

@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 function fixture() {
-    const controls = Object.fromEntries(['enabled-badge', 'interval', 'locations', 'reset-timeline', 'last-fired', 'next-fire']
+    const controls = Object.fromEntries(['enabled-badge', 'interval', 'locations', 'reset-timeline', 'last-fired', 'next-fire', 'drawer', 'toggle-icon']
         .map(key => [`#rt-agent-world-${key}`, new Control()]));
     const panel = { querySelector: key => controls[key] || null };
     const result = wireAgentWorldProgression({ agentPanel: panel, parseInWorldTime: () => -1, formatInWorldTime: String, extractCurrentTimeStr: String });
@@ -44,6 +44,13 @@ it('stages interval and location edits in their separate owning controllers', ()
     const locations = controls['#rt-agent-world-locations']; locations.value = '99'; locations.dispatchEvent(new Event('change'));
     expect(globalStage).toHaveBeenCalledWith({ worldProgressionIntervalHours: 48 });
     expect(campaignStage).toHaveBeenCalledWith({ worldProgressionLocationsPerReport: 12 });
+});
+it('paints browser-local drawer state on rebuild without creating a persistence writer', () => {
+    localStorage.getItem = () => 'true';
+    const { controls } = fixture();
+    expect(controls['#rt-agent-world-drawer'].style.display).toBe('block');
+    expect(controls['#rt-agent-world-toggle-icon'].className).toContain('chevron-down');
+    expect(state.hooks.size).toBe(0);
 });
 it('does not announce a successful timeline reset after its write fails', async () => {
     const save = vi.fn(async () => { throw new Error('conflict'); });

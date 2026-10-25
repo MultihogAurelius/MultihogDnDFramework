@@ -30,13 +30,17 @@ export function wireAgentWorldProgression({
             return editors.get(component);
         };
         let worldOpen = localStorage.getItem('rpg_tracker_agent_world_open') === 'true';
-        const toggleAgentWorld = () => {
-            worldOpen = !worldOpen;
-            localStorage.setItem('rpg_tracker_agent_world_open', String(worldOpen));
+        const paintWorldOpen = () => {
             const drawer = agentPanel.querySelector('#rt-agent-world-drawer');
             if (drawer) drawer.style.display = worldOpen ? 'block' : 'none';
             const icon = agentPanel.querySelector('#rt-agent-world-toggle-icon');
             if (icon) icon.className = worldOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+        };
+        paintWorldOpen();
+        const toggleAgentWorld = () => {
+            worldOpen = !worldOpen;
+            localStorage.setItem('rpg_tracker_agent_world_open', String(worldOpen));
+            paintWorldOpen();
         };
         const worldHeader = agentPanel.querySelector('#rt-agent-world-header');
         if (worldHeader) {

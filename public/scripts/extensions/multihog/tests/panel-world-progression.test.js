@@ -14,6 +14,8 @@ describe('World Progression panel controls', () => {
         expect(source.match(/const task = captureWorldTask\(\)/g)).toHaveLength(2);
         expect(source).not.toContain('runWorldProgressionPass');
         expect(source).not.toContain('savedLast');
+        expect(source).not.toContain('getSettings');
+        expect(source).not.toContain('saveSettingsFields');
         expect(source).toContain('if (!result.success) return;');
         expect(source).toContain('if (!choice || !task.isCurrent()) return;');
     });

@@ -14,7 +14,7 @@ import { readVisualState } from '../../multihog/visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
 import { createMemoActorRename, showMemoActorRename } from '../../multihog/memo-actor-rename.js';
 import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
-import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, removeArchivedQuest, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
+import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, applyQuestSyncAndStripMemo, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
@@ -3648,7 +3648,6 @@ export const multihogReady = (async function init() {
         refreshAgentManifest: (...args) => runtimeState.refreshAgentManifest(...args),
         refreshNpcManifest: (...args) => runtimeState.refreshNpcManifest(...args),
         registerDiceFunctionTool,
-        removeArchivedQuest,
         resolveActivePersonaDescription,
         saveActiveTab,
         saveBenchedExpanded,

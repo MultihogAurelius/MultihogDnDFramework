@@ -1358,16 +1358,6 @@ export function applyQuestSyncAndStripMemo(memoText) {
     return result.memo;
 }
 
-/**
- * Removes a completed/failed quest from the archive (settings.quests).
- * @param {string} questId
- */
-export function removeArchivedQuest(questId) {
-    if (!questId) return;
-    const settings = getSettings();
-    settings.quests = (settings.quests || []).filter(q => q.id !== questId);
-}
-
 // ── Delta display ─────────────────────────────────────────────────────────────
 
 /**

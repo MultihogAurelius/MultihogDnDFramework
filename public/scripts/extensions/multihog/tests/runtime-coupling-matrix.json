@@ -417,7 +417,6 @@
         "refreshAgentManifest",
         "refreshNpcManifest",
         "registerDiceFunctionTool",
-        "removeArchivedQuest",
         "resolveActivePersonaDescription",
         "saveActiveTab",
         "saveBenchedExpanded",
@@ -557,7 +556,6 @@
         "refreshNpcManifest",
         "refreshRenderedView",
         "registerDiceFunctionTool",
-        "removeArchivedQuest",
         "resolveActivePersonaDescription",
         "saveActiveTab",
         "saveBenchedExpanded",
@@ -1386,18 +1384,6 @@
       "feature": "Rendered-card events: Apply the managed system prompt",
       "owningController": "sysprompt",
       "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:removeArchivedQuest:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "removeArchivedQuest",
-      "role": "reader",
-      "feature": "Rendered-card events: Remove an archived quest",
-      "owningController": "quests",
-      "sourceMatch": "removeArchivedQuest(questId)",
       "occurrenceIndex": 0
     },
     {

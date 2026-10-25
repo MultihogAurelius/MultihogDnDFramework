@@ -2193,18 +2193,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:module:applyMapEvolutionTickSettingsToUiRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "applyMapEvolutionTickSettingsToUiRef",
-      "role": "writer",
-      "feature": "Application entry: Map Evolution tick settings UI callback",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.applyMapEvolutionTickSettingsToUiRef = applyMapEvolutionTickSettingsToUi;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:module:isLoreOrMapAgentBusyRef:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -4749,102 +4737,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:intervalinp:updateMapEvolutionScheduleDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "intervalInp",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:intervalinp:updateMapEvolutionScheduleDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "intervalInp",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:onsiteinp:updateMapEvolutionScheduleDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "onSiteInp",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:onsiteinp:updateMapEvolutionScheduleDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "onSiteInp",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:onsiteminutesinp:updateMapEvolutionScheduleDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "onSiteMinutesInp",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:onsiteminutesinp:updateMapEvolutionScheduleDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "onSiteMinutesInp",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:scopesel:applyMapEvolutionTickSettingsToUiRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "scopeSel",
-      "symbol": "applyMapEvolutionTickSettingsToUiRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Map Evolution tick settings UI callback",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.applyMapEvolutionTickSettingsToUiRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:scopesel:applyMapEvolutionTickSettingsToUiRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "scopeSel",
-      "symbol": "applyMapEvolutionTickSettingsToUiRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Map Evolution tick settings UI callback",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.applyMapEvolutionTickSettingsToUiRef(s)",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateMapEvolutionScheduleDisplayRef:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
@@ -4853,7 +4745,7 @@
       "role": "reader",
       "feature": "Map Evolution panel: Update Map Evolution schedule display",
       "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {",
+      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef?.();",
       "occurrenceIndex": 0
     },
     {
@@ -4865,32 +4757,8 @@
       "role": "reader",
       "feature": "Map Evolution panel: Update Map Evolution schedule display",
       "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef()",
+      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef?.();",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateMapEvolutionScheduleDisplayRef:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateMapEvolutionScheduleDisplayRef:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef()",
-      "occurrenceIndex": 3
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:openmappedlocation:openLocationDetail:reader:0",

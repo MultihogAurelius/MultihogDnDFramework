@@ -1,5 +1,9 @@
 import { runtimeState } from '../../app/runtime-state.js';
-import { saveSettingsFields } from '../../state/sqlite-state-store.js';
+import { flushStateSaves } from '../../state/sqlite-state-store.js';
+import { createEvolutionPanelEditor, readEvolutionPanelState } from '../../../../../multihog/evolution-panel-state.js';
+import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
+import { isUpdaterTaskRunning, isLorebookTaskRunning } from '../../../../../chat-submission-service.js';
+import { isMapEvolutionRunning, runMapEvolutionPass } from '../../../map-evolution.js';
 import { evolutionIntervalHoursForSettings, summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 
 const BADGE_ON = 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);';
@@ -17,27 +21,49 @@ export function wireAgentMapEvolution({
     agentPanel,
     extractCurrentTimeStr,
     formatInWorldTime,
-    getSettings,
     parseInWorldTime,
 }) {
-    const persistField = async (field) => {
-        try {
-            await saveSettingsFields([field]);
-            return true;
-        } catch (error) {
-            console.error(`[Multihog] Could not save Map Evolution ${field}:`, error);
-            toastr.error('Map Evolution change was not saved. Reload before editing again.', 'Map Evolution');
-            return false;
-        }
+    const editors = new Map();
+    const report = error => {
+        console.error('[Multihog] Could not save Map Evolution:', error);
+        toastr.error(error.message, 'Map Evolution change was not saved');
     };
-    const toggleAgentMapEvo = () => {
-        const s = getSettings();
-        s.agentMapEvolutionOpen = !s.agentMapEvolutionOpen;
-        localStorage.setItem('rpg_tracker_agent_map_evo_open', String(s.agentMapEvolutionOpen));
+    const editor = component => {
+        if (!editors.get(component)?.isCurrent()) editors.set(component, createEvolutionPanelEditor(component, {
+            onError: report,
+            onSaved: () => {
+                updateAgentMapEvolutionStatus();
+                const s = readEvolutionPanelState();
+                $('#rpg_map_evolution_enabled').prop('checked', s.mapEvolutionEnabled !== false);
+                for (const [id, key] of [['interval_hours', 'mapEvolutionIntervalHours'], ['onsite_interval_hours', 'mapEvolutionOnSiteIntervalHours'],
+                    ['onsite_interval_minutes', 'mapEvolutionOnSiteIntervalMinutes'], ['tick_scope', 'mapEvolutionTickScope'], ['tick_count', 'mapEvolutionTickCount']]) {
+                    $(`#rpg_map_evolution_${id}`).val(s[key]);
+                }
+                $('#rpg_map_evolution_tick_randomize').prop('checked', s.mapEvolutionTickRandomize !== false);
+                $('#rpg_map_evolution_n_row').toggle(s.mapEvolutionTickScope !== 'active');
+                $('#rpg_map_evolution_interval_selected_hint').toggle(s.mapEvolutionTickScope === 'selected');
+                runtimeState.updateMapEvolutionScheduleDisplayRef?.();
+            },
+        }));
+        return editors.get(component);
+    };
+    const pending = key => [...editors.values()].some(owner => owner.isCurrent() && owner.hasPending(key));
+    const stage = (component, key, value) => {
+        try { editor(component).stage({ [key]: value }); }
+        catch (error) { report(error); }
+    };
+    let drawerOpen = localStorage.getItem('rpg_tracker_agent_map_evo_open') === 'true';
+    const paintDrawer = () => {
         const drawer = agentPanel.querySelector('#rt-agent-map-evo-drawer');
-        if (drawer) drawer.style.display = s.agentMapEvolutionOpen ? 'block' : 'none';
+        if (drawer) drawer.style.display = drawerOpen ? 'block' : 'none';
         const icon = agentPanel.querySelector('#rt-agent-map-evo-toggle-icon');
-        if (icon) icon.className = s.agentMapEvolutionOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+        if (icon) icon.className = drawerOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+    };
+    paintDrawer();
+    const toggleAgentMapEvo = () => {
+        drawerOpen = !drawerOpen;
+        localStorage.setItem('rpg_tracker_agent_map_evo_open', String(drawerOpen));
+        paintDrawer();
     };
 
     const mapHeader = agentPanel.querySelector('#rt-agent-map-evo-header');
@@ -50,33 +76,34 @@ export function wireAgentMapEvolution({
 
     const badgeEl = agentPanel.querySelector('#rt-agent-map-evo-enabled-badge');
     if (badgeEl) {
-        badgeEl.addEventListener('click', (e) => {
+        badgeEl.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const s = getSettings();
-            s.mapEvolutionEnabled = s.mapEvolutionEnabled === false;
-            persistField('mapEvolutionEnabled');
-            updateAgentMapEvolutionStatus();
-            $('#rpg_map_evolution_enabled').prop('checked', s.mapEvolutionEnabled !== false);
+            if (badgeEl.disabled) return;
+            badgeEl.disabled = true;
+            try { await editor('global-config').save({ mapEvolutionEnabled: readEvolutionPanelState().mapEvolutionEnabled === false }); }
+            catch { /* Captured editor reports failed acknowledgements. */ }
+            finally { badgeEl.disabled = false; }
         });
     }
 
-    function currentMemoMinutes() {
-        const s = getSettings();
+    function currentMemoMinutes(s) {
         const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
         const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
         return timeStr ? (parseInWorldTime(timeStr) ?? -1) : -1;
     }
 
     function updateAgentMapEvolutionStatus() {
-        const s = getSettings();
+        const s = readEvolutionPanelState();
         const schedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
             intervalHours: s.mapEvolutionIntervalHours,
-            currentMinutes: currentMemoMinutes(),
+            currentMinutes: currentMemoMinutes(s),
             intervalHoursFor: evolutionIntervalHoursForSettings(s, s.mapEvolutionLastSiteId || ''),
         });
         const lastEl = agentPanel.querySelector('#rt-agent-map-evo-last-fired');
         const nextEl = agentPanel.querySelector('#rt-agent-map-evo-next-fire');
         const badge = agentPanel.querySelector('#rt-agent-map-evo-enabled-badge');
+        const reset = agentPanel.querySelector('#rt-agent-map-evo-reset-timeline');
+        if (reset) reset.disabled = !s.available;
         if (lastEl) lastEl.textContent = schedule.lastMins >= 0 ? formatInWorldTime(schedule.lastMins) : 'Never';
         if (nextEl) nextEl.textContent = schedule.nextMins >= 0 ? formatInWorldTime(schedule.nextMins) : '—';
         if (badge) {
@@ -86,140 +113,77 @@ export function wireAgentMapEvolution({
         }
 
         const intervalInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-interval'));
-        if (intervalInp && document.activeElement !== intervalInp) {
+        if (intervalInp && document.activeElement !== intervalInp && !pending('mapEvolutionIntervalHours')) {
             intervalInp.value = String(s.mapEvolutionIntervalHours ?? 8);
         }
         const onSiteInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-onsite-interval'));
-        if (onSiteInp && document.activeElement !== onSiteInp) {
+        if (onSiteInp && document.activeElement !== onSiteInp && !pending('mapEvolutionOnSiteIntervalHours')) {
             onSiteInp.value = String(s.mapEvolutionOnSiteIntervalHours ?? 1);
         }
         const onSiteMinutesInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-onsite-minutes'));
-        if (onSiteMinutesInp && document.activeElement !== onSiteMinutesInp) {
+        if (onSiteMinutesInp && document.activeElement !== onSiteMinutesInp && !pending('mapEvolutionOnSiteIntervalMinutes')) {
             onSiteMinutesInp.value = String(s.mapEvolutionOnSiteIntervalMinutes ?? 0);
         }
         const scopeSel = /** @type {HTMLSelectElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-tick-scope'));
-        if (scopeSel && document.activeElement !== scopeSel) {
+        if (scopeSel && document.activeElement !== scopeSel && !pending('mapEvolutionTickScope')) {
             scopeSel.value = s.mapEvolutionTickScope || 'all';
         }
         const countInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-tick-count'));
-        if (countInp && document.activeElement !== countInp) {
+        if (countInp && document.activeElement !== countInp && !pending('mapEvolutionTickCount')) {
             countInp.value = String(s.mapEvolutionTickCount ?? 2);
         }
         const randChk = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-tick-randomize'));
-        if (randChk && document.activeElement !== randChk) {
+        if (randChk && document.activeElement !== randChk && !pending('mapEvolutionTickRandomize')) {
             randChk.checked = s.mapEvolutionTickRandomize !== false;
         }
         syncTickRows(agentPanel, s.mapEvolutionTickScope || 'all');
     }
     runtimeState.updateAgentMapEvolutionStatusRef = updateAgentMapEvolutionStatus;
 
-    const intervalInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-interval'));
-    if (intervalInp) {
-        intervalInp.addEventListener('change', () => {
-            const s = getSettings();
-            s.mapEvolutionIntervalHours = Math.max(1, Math.min(168, parseInt(intervalInp.value, 10) || 8));
-            intervalInp.value = String(s.mapEvolutionIntervalHours);
-            persistField('mapEvolutionIntervalHours');
-            $('#rpg_map_evolution_interval_hours').val(s.mapEvolutionIntervalHours);
-            if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
-                runtimeState.updateMapEvolutionScheduleDisplayRef();
-            } else {
-                updateAgentMapEvolutionStatus();
-            }
+    const numericControls = [
+        ['interval', 'mapEvolutionIntervalHours', 'global-config', 1, 168, 8],
+        ['onsite-interval', 'mapEvolutionOnSiteIntervalHours', 'global-config', 0, 168, 1],
+        ['onsite-minutes', 'mapEvolutionOnSiteIntervalMinutes', 'global-config', 0, 59, 0],
+        ['tick-count', 'mapEvolutionTickCount', 'scheduler', 0, 50, 2],
+    ];
+    for (const [id, key, component, minimum, maximum, fallback] of numericControls) {
+        const control = agentPanel.querySelector('#rt-agent-map-evo-' + id);
+        if (!control) continue;
+        const value = () => {
+            const parsed = parseInt(control.value, 10);
+            return Math.max(minimum, Math.min(maximum, Number.isFinite(parsed) ? parsed : fallback));
+        };
+        control.addEventListener('input', () => {
+            if (control.value.trim() && Number.isFinite(parseInt(control.value, 10))) stage(component, key, value());
+        });
+        control.addEventListener('change', () => {
+            const next = value(); control.value = String(next); stage(component, key, next);
         });
     }
-
-    const onSiteInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-onsite-interval'));
-    if (onSiteInp) {
-        onSiteInp.addEventListener('change', () => {
-            const s = getSettings();
-            const parsed = parseInt(onSiteInp.value, 10);
-            s.mapEvolutionOnSiteIntervalHours = Math.max(0, Math.min(168, Number.isFinite(parsed) ? parsed : 1));
-            onSiteInp.value = String(s.mapEvolutionOnSiteIntervalHours);
-            persistField('mapEvolutionOnSiteIntervalHours');
-            $('#rpg_map_evolution_onsite_interval_hours').val(s.mapEvolutionOnSiteIntervalHours);
-            if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
-                runtimeState.updateMapEvolutionScheduleDisplayRef();
-            } else {
-                updateAgentMapEvolutionStatus();
-            }
-        });
-    }
-
-    const onSiteMinutesInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-onsite-minutes'));
-    if (onSiteMinutesInp) {
-        onSiteMinutesInp.addEventListener('change', () => {
-            const s = getSettings();
-            const parsed = parseInt(onSiteMinutesInp.value, 10);
-            s.mapEvolutionOnSiteIntervalMinutes = Math.max(0, Math.min(59, Number.isFinite(parsed) ? parsed : 0));
-            onSiteMinutesInp.value = String(s.mapEvolutionOnSiteIntervalMinutes);
-            persistField('mapEvolutionOnSiteIntervalMinutes');
-            $('#rpg_map_evolution_onsite_interval_minutes').val(s.mapEvolutionOnSiteIntervalMinutes);
-            if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
-                runtimeState.updateMapEvolutionScheduleDisplayRef();
-            } else {
-                updateAgentMapEvolutionStatus();
-            }
-        });
-    }
-
-    const scopeSel = /** @type {HTMLSelectElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-tick-scope'));
-    if (scopeSel) {
-        scopeSel.addEventListener('change', () => {
-            const s = getSettings();
-            s.mapEvolutionTickScope = String(scopeSel.value || 'all');
-            syncTickRows(agentPanel, s.mapEvolutionTickScope);
-            persistField('mapEvolutionTickScope');
-            $('#rpg_map_evolution_tick_scope').val(s.mapEvolutionTickScope);
-            if (typeof runtimeState.applyMapEvolutionTickSettingsToUiRef === 'function') {
-                runtimeState.applyMapEvolutionTickSettingsToUiRef(s);
-            } else {
-                $('#rpg_map_evolution_n_row').toggle(s.mapEvolutionTickScope !== 'active');
-                $('#rpg_map_evolution_interval_selected_hint').toggle(s.mapEvolutionTickScope === 'selected');
-            }
-        });
-    }
-
-    const countInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-tick-count'));
-    if (countInp) {
-        countInp.addEventListener('change', () => {
-            const s = getSettings();
-            const parsed = parseInt(countInp.value, 10);
-            s.mapEvolutionTickCount = Math.max(0, Math.min(50, Number.isFinite(parsed) ? parsed : 2));
-            countInp.value = String(s.mapEvolutionTickCount);
-            persistField('mapEvolutionTickCount');
-            $('#rpg_map_evolution_tick_count').val(s.mapEvolutionTickCount);
-        });
-    }
-
-    const randChk = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-tick-randomize'));
-    if (randChk) {
-        randChk.addEventListener('change', () => {
-            const s = getSettings();
-            s.mapEvolutionTickRandomize = !!randChk.checked;
-            persistField('mapEvolutionTickRandomize');
-            $('#rpg_map_evolution_tick_randomize').prop('checked', s.mapEvolutionTickRandomize);
-        });
-    }
+    const scopeSel = agentPanel.querySelector('#rt-agent-map-evo-tick-scope');
+    scopeSel?.addEventListener('change', () => stage('scheduler', 'mapEvolutionTickScope', scopeSel.value));
+    const randChk = agentPanel.querySelector('#rt-agent-map-evo-tick-randomize');
+    randChk?.addEventListener('change', () => stage('scheduler', 'mapEvolutionTickRandomize', Boolean(randChk.checked)));
 
     const fireNowBtn = agentPanel.querySelector('#rt-agent-map-evo-fire-now');
     if (fireNowBtn) {
         fireNowBtn.addEventListener('click', async () => {
-            const { isMapEvolutionRunning, runMapEvolutionPass } = await import('../../../map-evolution.js');
-            const { isUpdaterTaskRunning: isMapUpdaterRunning } = await import('../../../../../chat-submission-service.js');
-            const { isRouterRunning } = await import('../../../router.js');
-            if (isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning()) {
+            if (fireNowBtn.disabled) return;
+            const identity = getChatIdentity(), fence = getChatViewSignal();
+            const isCurrent = () => !fence.aborted && getChatIdentity().state === 'loaded' && getChatIdentity().chatId === identity.chatId;
+            if (isLorebookTaskRunning() || isUpdaterTaskRunning() || isMapEvolutionRunning()) {
                 toastr.warning('An agent is already running.', 'Map Evolution');
                 return;
             }
             /** @type {HTMLButtonElement} */ (fireNowBtn).disabled = true;
             fireNowBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Evolving…';
             try {
+                await flushStateSaves();
+                if (!isCurrent()) return;
                 const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true });
+                if (!isCurrent()) return;
                 updateAgentMapEvolutionStatus();
-                if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
-                    runtimeState.updateMapEvolutionScheduleDisplayRef();
-                }
+                runtimeState.updateMapEvolutionScheduleDisplayRef?.();
                 const skipped = result?.skipped;
                 if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') {
                     toastr.warning('Persistent Maps is off.', 'Map Evolution');
@@ -238,10 +202,10 @@ export function wireAgentMapEvolution({
                 } else if (result?.ok) {
                     toastr['success']('Map Evolution applied.', 'Map Evolution');
                 } else {
-                    toastr.error('Could not apply a valid evolution update.', 'Map Evolution');
+                    toastr.error(result?.error || 'Could not apply a valid evolution update.', 'Map Evolution');
                 }
             } catch (e) {
-                toastr.error(`Map Evolution error: ${e.message}`, 'Map Evolution');
+                if (isCurrent()) toastr.error(`Map Evolution error: ${e.message}`, 'Map Evolution');
             } finally {
                 /** @type {HTMLButtonElement} */ (fireNowBtn).disabled = false;
                 fireNowBtn.innerHTML = '<i class="fa-solid fa-map-location-dot"></i> Evolve Now';
@@ -252,14 +216,14 @@ export function wireAgentMapEvolution({
     const resetBtn = agentPanel.querySelector('#rt-agent-map-evo-reset-timeline');
     if (resetBtn) {
         resetBtn.addEventListener('click', async () => {
-            const s = getSettings();
-            s.mapEvolutionLastFiredBySite = {};
-            if (!await persistField('mapEvolutionLastFiredBySite')) return;
-            updateAgentMapEvolutionStatus();
-            if (typeof runtimeState.updateMapEvolutionScheduleDisplayRef === 'function') {
-                runtimeState.updateMapEvolutionScheduleDisplayRef();
-            }
-            toastr['info']('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
+            if (resetBtn.disabled) return;
+            resetBtn.disabled = true;
+            try {
+                const target = editor('scheduler');
+                await target.save({ mapEvolutionLastFiredBySite: {} });
+                if (target.isCurrent()) toastr.info('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
+            } catch { /* The captured editor reports failed acknowledgements. */ }
+            finally { resetBtn.disabled = false; }
         });
     }
 

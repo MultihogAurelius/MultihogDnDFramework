@@ -518,7 +518,6 @@ runtimeState.refreshTrackerViewRef = () => {
     refreshRenderedView();
     updateMapEvolutionScheduleDisplay();
 };
-runtimeState.applyMapEvolutionTickSettingsToUiRef = applyMapEvolutionTickSettingsToUi;
 runtimeState.isLoreOrMapAgentBusyRef = () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning();
 
 function applyMapRuntimeConnectionSettingsToUi(settings) {

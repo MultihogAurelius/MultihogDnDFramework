@@ -840,7 +840,6 @@ export function createPanel(dependencies) {
             agentPanel,
             extractCurrentTimeStr,
             formatInWorldTime,
-            getSettings,
             parseInWorldTime,
         });
         const updateAgentMapEvolutionStatus = agentMapEvolution.updateStatus;

@@ -1,0 +1,61 @@
+import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
+import { readStateComponent, commitCampaignValues, commitGlobalValues, registerStateSaveDrain } from '../extensions/multihog/src/state/sqlite-state-store.js';
+
+/** Shared queue mechanics; each feature supplies its exact fields, validation and acknowledgement policy. */
+export function createOwnedPreferenceEditor(component, { label, fields, valid, validGroup = () => true, matches = Object.is }, {
+    identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
+    campaign = commitCampaignValues, global = commitGlobalValues, register = registerStateSaveDrain,
+    mutationId = () => crypto.randomUUID(), onSaved = () => {}, onError = () => {},
+} = {}) {
+    if (!fields[component]) throw new TypeError(`Unknown ${label} panel authority.`);
+    const target = identity(), fence = signal();
+    if (component !== 'global-config' && (target.state !== 'loaded' || !target.chatId)) throw new Error(`A loaded ${label} campaign is required.`);
+    let view, staged = {}, pending = null, running = null, timer = null, unregister = null;
+    const isCurrent = () => !fence.aborted && identity().chatId === target.chatId
+        && (component === 'global-config' || identity().state === 'loaded');
+    const assertCurrent = () => { if (!isCurrent()) throw Object.assign(new Error(`The ${label} panel campaign changed.`), { code: 'CHAT_CHANGED' }); };
+    function inspect() {
+        view = read(component, { ...(component === 'global-config' ? {} : { chatId: target.chatId }), fields: fields[component] });
+        if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId) || !Number.isSafeInteger(view.revision)) {
+            throw new Error(`The ${label} panel authority is not loaded.`);
+        }
+    }
+    const cancelTimer = () => { if (timer !== null) clearTimeout(timer); timer = null; };
+    function onAbort() { cancelTimer(); staged = {}; unregister?.(); unregister = null; }
+    async function flush() {
+        cancelTimer(); if (running) return running;
+        running = (async () => {
+            while (pending || Object.keys(staged).length) {
+                assertCurrent();
+                if (!pending) {
+                    pending = { values: staged, options: { expectedRevision: view.revision, mutationId: mutationId(),
+                        ...(component === 'global-config' ? {} : { chatId: target.chatId, component }) } };
+                    staged = {};
+                }
+                const result = await (component === 'global-config' ? global : campaign)(pending.values, pending.options);
+                assertCurrent();
+                if (result?.scopeId !== view.scopeId || result.component !== component || !Number.isSafeInteger(result.revision)
+                    || result.revision < view.revision || result.revision > view.revision + 1
+                    || Object.entries(pending.values).some(([key, value]) => !matches(result.value?.[key], value, key))) {
+                    throw new Error(`Invalid ${label} preference acknowledgement. Reload the panel.`);
+                }
+                view = result; pending = null;
+            }
+            cancelTimer(); unregister?.(); unregister = null; fence.removeEventListener('abort', onAbort);
+            onSaved();
+        })().catch(error => { if (isCurrent()) onError(error); throw error; }).finally(() => { running = null; });
+        return running;
+    }
+    function stage(values, delay = 600) {
+        assertCurrent();
+        const keys = Object.keys(values || {});
+        if (!keys.length || keys.some(key => !fields[component].includes(key) || !valid(key, values[key]))
+            || !validGroup(component, keys)) throw new TypeError(`Valid owning ${label} preference fields are required.`);
+        if (!pending && !running && !Object.keys(staged).length) inspect();
+        staged = { ...staged, ...structuredClone(values) };
+        if (!unregister) { unregister = register(flush); fence.addEventListener('abort', onAbort, { once: true }); }
+        cancelTimer(); if (delay > 0) timer = setTimeout(() => { void flush().catch(() => {}); }, delay);
+    }
+    return { isCurrent, stage, flush, hasPending: key => Object.hasOwn(staged, key) || Object.hasOwn(pending?.values || {}, key),
+        async save(values) { stage(values, 0); await flush(); } };
+}

@@ -4343,54 +4343,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:runmanual:isLoreOrMapAgentBusyRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "runManual",
-      "symbol": "isLoreOrMapAgentBusyRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Busy probe for lore/map agents",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef === 'function' && runtimeState.isLoreOrMapAgentBusyRef()) {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:runmanual:isLoreOrMapAgentBusyRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "runManual",
-      "symbol": "isLoreOrMapAgentBusyRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Busy probe for lore/map agents",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:runmanual:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "runManual",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Dungeon map panel: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:runmanual:refreshImmersionView:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "runManual",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Dungeon map panel: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:currentChatId:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

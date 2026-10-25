@@ -221,7 +221,9 @@ describe('SQLite-only persistence architecture', () => {
         const panel = readFileSync(new URL('../src/ui/panel/dungeon-map-panel.js', import.meta.url), 'utf8');
         expect(panel).toContain('await revealEditor.set(enabled)');
         expect(panel).not.toContain('persistDungeonRevealState');
-        expect(panel).toContain('persistMapUpdaterDirectSettings()');
+        expect(panel).toContain('bindMapDirectControls(root');
+        expect(panel).not.toContain('persistMapUpdaterDirectSettings');
+        expect(panel).not.toContain('getSettings');
         expect(panel).not.toContain('saveSettings');
         expect(panel).not.toContain('saveChatState');
     });

@@ -299,7 +299,10 @@ describe('panel builder', () => {
         expect(source).toContain('Direct Prompt</button>');
         expect(source).toContain('bindMapUpdaterDirectControls(popupDom');
         expect(source).toContain('siteRoot: site');
-        expect(source).toContain('captureUpdaterTask');
+        expect(source).toContain('bindMapDirectControls(root');
+        const controls = readFileSync(new URL('../../../multihog/map-direct-controls.js', import.meta.url), 'utf8');
+        expect(controls).toContain('captureUpdaterTask');
+        expect(controls).toContain('await editor.flush()');
         expect(source).not.toContain('runMapUpdaterPassRef');
     });
 

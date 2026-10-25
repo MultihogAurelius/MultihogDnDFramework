@@ -43,6 +43,7 @@ let campaignValues = {};
 const campaignRevisions = new Map();
 let globalQueue = Promise.resolve();
 const campaignQueues = new Map();
+const controllerSaveDrains = new Set();
 let pendingMemo = null;
 let memoTimer = null;
 let memoDrainPromise = null;
@@ -1203,6 +1204,14 @@ export function getStateStoreStatus() {
     return { unsafe: Boolean(failed), dirty, pending: Boolean(memoDrainPromise || draftDrainPromise || ownedFieldDrainPromise), error: failed?.message || null };
 }
 
+/** Pending controller edits join navigation/generation drains and unregister when acknowledged. */
+export function registerStateSaveDrain(drain) {
+    if (typeof drain !== 'function') throw new TypeError('A controller save drain is required.');
+    const record = { drain };
+    controllerSaveDrains.add(record);
+    return () => controllerSaveDrains.delete(record);
+}
+
 export async function flushStateSaves() {
     if (memoTimer) {
         clearTimeout(memoTimer);
@@ -1217,6 +1226,13 @@ export async function flushStateSaves() {
     if (draftDrainPromise) await draftDrainPromise;
     if (pendingDraftFields.size) await ensureDraftDrain();
     await drainOwnedFieldsNow();
+    while (controllerSaveDrains.size) {
+        const records = [...controllerSaveDrains];
+        await Promise.all(records.map(record => record.drain()));
+        if (records.some(record => controllerSaveDrains.has(record))) {
+            throw Object.assign(new Error('A controller did not acknowledge its pending save. Reload before continuing.'), { code: 'CONTROLLER_SAVE_INCOMPLETE' });
+        }
+    }
     await Promise.all([...campaignQueues.values(), globalQueue]);
 }
 

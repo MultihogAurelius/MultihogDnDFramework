@@ -17,6 +17,7 @@ import {
     clearVisualReferenceValues,
     commitNpcLibraryOperations,
     readStateComponent,
+    registerStateSaveDrain,
     getStateStoreStatus,
     saveMemoDocument,
     saveSettingsFields,
@@ -95,6 +96,13 @@ describe('tracker-only memo persistence', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it('fails closed instead of spinning when a controller drain does not finish its registration', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-a' });
+        const drain = vi.fn(async () => {}), unregister = registerStateSaveDrain(drain);
+        try { await expect(flushStateSaves()).rejects.toMatchObject({ code: 'CONTROLLER_SAVE_INCOMPLETE' }); expect(drain).toHaveBeenCalledTimes(1); }
+        finally { unregister(); }
+    });
 
     it('replays a lost-acknowledgement campaign leaf with the exact mutation ID and clears only its own failure', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-a' });

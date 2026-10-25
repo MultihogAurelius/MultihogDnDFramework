@@ -1,14 +1,14 @@
-import { getSettings, persistMapUpdaterDirectSettings } from '../../../state-manager.js';
+import { bindMapDirectControls } from '../../../../../multihog/map-direct-controls.js';
+import { readMapPanelMemo, readMapPanelBacklog, readMapPanelTheme, isMapPanelMappingEnabled } from '../../../../../multihog/map-panel-state.js';
 import { createMapRevealEditor, readMapRevealValue } from '../../../../../multihog/map-reveal-control.js';
 import { runtimeState } from '../../app/runtime-state.js';
-import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { canResizePanels, makeDraggable, makeResizableBR, resolveViewportClampedGeometry } from '../../../ui-geometry.js';
 import { buildDungeonMapGraph, renderDungeonMapGraphSvg, renderDungeonMapReadableHtml } from '../../../dungeon-map-graph.js';
 import { renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml, ensureDungeonMapKindArtStyles } from '../../../dungeon-map-icons.js';
 import { serializeDungeonMapDocument, parseEditableDungeonMapJson } from '../../../dungeon-reality.js';
 import { describeEvolutionBacklog, formatEvolutionElapsedMinutes, stripEvolutionDigestSitePrefix } from '../../../map-evolution-lib.js';
-import { runMapEvolutionPass } from '../../../map-evolution.js';
-import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
+import { runMapEvolutionPass, isMapEvolutionRunning } from '../../../map-evolution.js';
+import { isLorebookTaskRunning, isUpdaterTaskRunning } from '../../../../../chat-submission-service.js';
 import { createManualMapEditor } from '../../../../../multihog/manual-map-editor.js';
 
 export const DUNGEON_MAP_DETACHED_KEY = 'rpg_tracker_dungeon_map_detached';
@@ -51,9 +51,9 @@ export function isDungeonMapRevealAll(settings) {
     return settings === undefined ? readMapRevealValue() : !!settings?.dungeonMapRevealAll;
 }
 
-function refreshDungeonMapViews() {
+async function refreshDungeonMapViews() {
     if (typeof runtimeState.refreshImmersionView === 'function') {
-        void runtimeState.refreshImmersionView();
+        await runtimeState.refreshImmersionView();
     }
     const panel = document.getElementById(PANEL_ID);
     if (panel?._dungeonMapScene) {
@@ -62,7 +62,7 @@ function refreshDungeonMapViews() {
 }
 
 function currentLocationFromMemo() {
-    const memo = String(getSettings().currentMemo || '');
+    const memo = String(readMapPanelMemo());
     const match = memo.match(/\[LOCATION\]([\s\S]*?)\[\/LOCATION\]/i);
     if (!match) return '';
     return match[1].split('\n').map(line => line.trim()).find(Boolean) || '';
@@ -580,7 +580,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
             bindDungeonMapPan(graphHost);
         }
         if (history) history.innerHTML = renderMapEvolutionHistoryHtml(
-            getSettings().mapEvolutionBacklogBySite,
+            readMapPanelBacklog(),
             siteId,
             { revealAll, siteRoot: site },
         );
@@ -599,7 +599,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         currentDocument = mapEditor.document;
         if (resetRaw) rawDirty = false;
         paint();
-        refreshDungeonMapViews();
+        await refreshDungeonMapViews();
         if (typeof runtimeState.refreshTrackerViewRef === 'function') {
             runtimeState.refreshTrackerViewRef();
         }
@@ -735,10 +735,10 @@ export function ensureDetachedDungeonMapPanel(handlers = {}) {
     let panel = document.getElementById(PANEL_ID);
     if (panel) return panel;
 
-    const settings = getSettings();
+    const theme = readMapPanelTheme();
     panel = document.createElement('div');
     panel.id = PANEL_ID;
-    panel.className = `rpg-tracker-panel rpg-tracker-detached-panel rt-detached-panel rt-dungeon-map-detached-panel ${settings.trackerTheme || 'rt-theme-native'}`;
+    panel.className = `rpg-tracker-panel rpg-tracker-detached-panel rt-detached-panel rt-dungeon-map-detached-panel ${theme}`;
     panel.innerHTML = `
         <div class="rpg-tracker-header rt-detached-header" id="rt-dungeon-map-detached-header">
             <div class="rpg-tracker-header-left">
@@ -799,7 +799,7 @@ export function ensureDetachedDungeonMapPanel(handlers = {}) {
 }
 
 export function updateDetachedDungeonMapPanel(scene, handlers = {}) {
-    if (!isLocationMappingEnabled(getSettings())) {
+    if (!isMapPanelMappingEnabled()) {
         reattachDungeonMapPanel();
         return;
     }
@@ -831,7 +831,7 @@ export function updateDetachedDungeonMapPanel(scene, handlers = {}) {
 }
 
 export function detachDungeonMapPanel(scene, handlers = {}) {
-    if (!isLocationMappingEnabled(getSettings())) return;
+    if (!isMapPanelMappingEnabled()) return;
     setDungeonMapDetached(true);
     runtimeState.hasActiveDungeonMap = !!scene?.dungeonMap;
     updateDetachedDungeonMapPanel(scene, handlers);
@@ -867,131 +867,8 @@ function summarizeMapUpdaterResult(result) {
 }
 
 function bindMapUpdaterDirectControls(root, { siteId = null, siteRoot = null, onSuccess } = {}) {
-    const scope = root?.querySelector?.('.rt-immersion-map') || root;
-    if (!scope) return;
-
-    const toggle = scope.querySelector('.rt-map-updater-direct-toggle');
-    const panel = scope.querySelector('.rt-map-updater-direct-panel');
-    const input = scope.querySelector('.rt-map-updater-direct-input');
-    const lookbackInput = scope.querySelector('.rt-map-updater-direct-lookback');
-    const runButtons = scope.querySelectorAll('.rt-map-updater-direct-run');
-    const status = scope.querySelector('.rt-map-updater-direct-status');
-
-    const settings = getSettings();
-
-    const setPanelOpen = (open) => {
-        if (!panel) return;
-        panel.hidden = !open;
-        if (!siteRoot) {
-            settings.mapUpdaterDirectPromptOpen = open;
-            persistMapUpdaterDirectSettings();
-        }
-        if (toggle) {
-            toggle.classList.toggle('active', open);
-            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        }
-        if (open && input) input.focus();
-    };
-
-    const setStatus = (text) => {
-        if (status) status.textContent = text || '';
-    };
-
-    setPanelOpen(siteRoot ? true : Boolean(settings.mapUpdaterDirectPromptOpen));
-    if (input) input.value = siteRoot ? '' : (settings.mapUpdaterDirectPrompt || '');
-    if (lookbackInput) {
-        lookbackInput.value = String(settings.mapUpdaterDirectLookback ?? settings.routerLookback ?? 10);
-    }
-
-    const runManual = async ({ clearInput = false } = {}) => {
-        if (typeof runtimeState.isLoreOrMapAgentBusyRef === 'function' && runtimeState.isLoreOrMapAgentBusyRef()) {
-            mapUpdaterToast('warning', 'Another agent is already running.');
-            return;
-        }
-        if (siteRoot && !siteId) {
-            mapUpdaterToast('error', 'This inspector has no immutable map ID. Reopen it before running Map Updater.');
-            return;
-        }
-        const task = captureUpdaterTask();
-        const s = getSettings();
-        const directInstruction = input ? String(input.value || '').trim() : '';
-        const lookback = lookbackInput
-            ? Math.max(0, parseInt(String(lookbackInput.value), 10) || 0)
-            : (s.mapUpdaterDirectLookback ?? s.routerLookback ?? 10);
-        if (lookbackInput) {
-            s.mapUpdaterDirectLookback = lookback;
-            lookbackInput.value = String(lookback);
-        }
-        for (const button of runButtons) button.disabled = true;
-        setStatus('Running Map Updater…');
-        try {
-            const result = await task.run({ lookback: Math.min(100, lookback), instruction: directInstruction, siteId });
-            if (!task.isCurrent() || result.detached) return;
-            const summary = summarizeMapUpdaterResult(result);
-            mapUpdaterToast(summary.kind, summary.message);
-            setStatus(summary.message);
-            if (result?.ok) {
-                if (typeof onSuccess === 'function') {
-                    await onSuccess();
-                } else if (typeof runtimeState.refreshImmersionView === 'function') {
-                    await runtimeState.refreshImmersionView();
-                }
-                if (!task.isCurrent()) return;
-            }
-            if (result?.ok && clearInput && input) {
-                input.value = '';
-                if (!siteRoot) {
-                    s.mapUpdaterDirectPrompt = '';
-                    persistMapUpdaterDirectSettings();
-                }
-            }
-        } catch (error) {
-            if (!task.isCurrent()) return;
-            const message = String(error?.message || error);
-            mapUpdaterToast('error', message);
-            setStatus(message);
-        } finally {
-            if (task.isCurrent()) for (const button of runButtons) button.disabled = false;
-        }
-    };
-
-    if (toggle && panel) {
-        toggle.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            setPanelOpen(panel.hidden);
-        });
-    }
-
-    if (input) {
-        input.addEventListener('input', () => {
-            if (siteRoot) return;
-            const s = getSettings();
-            s.mapUpdaterDirectPrompt = String(input.value || '');
-            persistMapUpdaterDirectSettings();
-        });
-        input.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                void runManual({ clearInput: true });
-            }
-        });
-    }
-
-    if (lookbackInput) {
-        lookbackInput.addEventListener('change', () => {
-            const s = getSettings();
-            s.mapUpdaterDirectLookback = Math.max(0, Math.min(100, parseInt(String(lookbackInput.value), 10) || 0));
-            lookbackInput.value = String(s.mapUpdaterDirectLookback);
-            persistMapUpdaterDirectSettings();
-        });
-    }
-
-    scope.querySelector('.rt-map-updater-direct-run')?.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void runManual({ clearInput: true });
-    });
+    return bindMapDirectControls(root, { siteId, siteRoot, onSuccess: onSuccess || refreshDungeonMapViews,
+        busy: () => isLorebookTaskRunning() || isUpdaterTaskRunning() || isMapEvolutionRunning(), notify: mapUpdaterToast, summarize: summarizeMapUpdaterResult });
 }
 
 /** Bind pop-out / reattach / area clicks inside a Visuals/Map embed. */

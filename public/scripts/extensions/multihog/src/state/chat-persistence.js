@@ -1,15 +1,5 @@
-/** Temporary field-save adapter for the remaining map-panel direct-prompt controls. */
-import { getActiveDatabaseCampaignId, saveCampaignFields } from './sqlite-state-store.js';
+/** Read-only identity accepted by the campaign store. */
+import { getActiveDatabaseCampaignId } from './sqlite-state-store.js';
 
 /** Identity accepted by the campaign store, never a name or mutable runtime/context fallback. */
 export function getActiveChatId() { return getActiveDatabaseCampaignId() || null; }
-
-function persistFields(fields, chatId = getActiveChatId()) {
-    const write = saveCampaignFields(fields, { chatId });
-    void write.catch(() => { /* Store retains failure; awaited callers still reject. */ });
-    return write;
-}
-
-export function persistMapUpdaterDirectSettings(chatId = getActiveChatId()) {
-    return persistFields(['mapUpdaterDirectPrompt', 'mapUpdaterDirectLookback', 'mapUpdaterDirectPromptOpen'], chatId);
-}

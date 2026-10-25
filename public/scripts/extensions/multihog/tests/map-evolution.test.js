@@ -1079,7 +1079,7 @@ describe('Map Evolution', () => {
         expect(defaultsSource).toContain('mapEvolutionOnSiteIntervalHours: 1');
         expect(defaultsSource).toContain('mapEvolutionOnSiteIntervalMinutes: 0');
         expect(defaultsSource).toContain("mapEvolutionOnSitePreset: 'dynamic'");
-        expect(indexSource).toContain('bindNativeEvolutionConfiguration(document)');
+        expect(indexSource).toContain('bindNativeMapAgentConfiguration(document)');
         expect(indexSource).not.toContain('settings.mapEvolutionOnSitePreset =');
         expect(settingsMarkup).toContain('<b>Per-map interval</b>');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_site_list_header"');
@@ -1116,7 +1116,7 @@ describe('Map Evolution', () => {
         expect(defaultsSource).toContain('mapEvolutionLookback: 20');
         expect(defaultsSource).toContain('mapEvolutionCompressThreshold: 10000');
         expect(defaultsSource).toContain('mapEvolutionNarratorCommitTokens: 2000');
-        const configurationSource = readFileSync(new URL('../../../multihog/native-evolution-configuration.js', import.meta.url), 'utf8');
+        const configurationSource = readFileSync(new URL('../../../multihog/native-map-agent-configuration.js', import.meta.url), 'utf8');
         expect(configurationSource).toContain('rpg_map_evolution_lookback');
         expect(configurationSource).toContain('rpg_map_evolution_narrator_commit_tokens');
         expect(configurationSource).not.toContain('getSettings');

@@ -21,7 +21,7 @@ import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, memoScheduleM
 import { readEvolutionPanelState } from '../../multihog/evolution-panel-state.js';
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
-import { bindNativeEvolutionConfiguration, refreshNativeEvolutionConfiguration } from '../../multihog/native-evolution-configuration.js';
+import { bindNativeMapAgentConfiguration, refreshNativeMapAgentConfiguration } from '../../multihog/native-map-agent-configuration.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -121,8 +121,6 @@ import { buildCombatDisplayMemo } from './src/state/combat-persistence.js';
 import { normalizeActivePersonaIdentity } from './src/state/player-identity.js';
 import { readLorebookEntryMap } from './src/state/lorebook-api.js';
 import { getEntryReference } from './src/state/lorebook-identifiers.js';
-import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from './map-architect-prompt.js';
-import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from './map-updater-prompt.js';
 import {
     DEFAULT_MAP_THEME,
     FACTORY_MAP_THEME_PRESETS,
@@ -506,7 +504,7 @@ function updateMapEvolutionScheduleDisplay(currentRoot = '') {
 
 function applyMapEvolutionTickSettingsToUi() {
     refreshNativeScheduleControls();
-    refreshNativeEvolutionConfiguration();
+    refreshNativeMapAgentConfiguration();
     void refreshMapEvolutionSelectedList();
     updateMapEvolutionScheduleDisplay();
 }
@@ -3676,7 +3674,7 @@ export const multihogReady = (async function init() {
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
-        bindNativeEvolutionConfiguration(document);
+        bindNativeMapAgentConfiguration(document);
         bindNativeScheduleControls(document, { afterSaved: () => {
             trackerPanel?.refreshSchedules();
             void refreshMapEvolutionSelectedList();
@@ -3733,50 +3731,6 @@ export const multihogReady = (async function init() {
             await bindFeatureConnectionSettings({ definition, settings });
         }
         $('#multihog_generation_profiles').on('click', () => { void showGenerationProfiles(); });
-        $('#rpg_map_architect_lookback').val(settings.mapArchitectLookback ?? 12).on('change', function () {
-            settings.mapArchitectLookback = Math.max(0, Math.min(100, parseInt(String($(this).val()), 10) || 0));
-            $(this).val(settings.mapArchitectLookback);
-            void persistMapAgentFields(['mapArchitectLookback']);
-        });
-        $('#rpg_map_architect_max_tokens').val(settings.mapArchitectMaxTokens ?? 25000).on('change', function () {
-            settings.mapArchitectMaxTokens = Math.max(1000, Math.min(32000, parseInt(String($(this).val()), 10) || 25000));
-            $(this).val(settings.mapArchitectMaxTokens);
-            void persistMapAgentFields(['mapArchitectMaxTokens']);
-        });
-        $('#rpg_map_architect_system_prompt').val(settings.mapArchitectSystemPrompt || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT).on('input', function () {
-            settings.mapArchitectSystemPrompt = String($(this).val() || '');
-            void persistMapAgentFields(['mapArchitectSystemPrompt'], 600);
-        });
-        $('#rpg_map_architect_reset_prompt').on('click', async function () {
-            settings.mapArchitectSystemPrompt = DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT;
-            $('#rpg_map_architect_system_prompt').val(settings.mapArchitectSystemPrompt);
-            if (await persistMapAgentFields(['mapArchitectSystemPrompt'])) toastr['success']('Map Architect prompt reset.');
-        });
-        $('#rpg_map_updater_enabled').prop('checked', settings.mapUpdaterEnabled !== false).on('change', function () {
-            settings.mapUpdaterEnabled = !!$(this).prop('checked');
-            $('#rt-agent-map-updater-run-every').closest('div').toggle(settings.mapUpdaterEnabled !== false);
-            void persistMapAgentFields(['mapUpdaterEnabled']);
-        });
-        $('#rpg_map_updater_run_every').val(settings.mapUpdaterRunEvery ?? 1).on('change', function () {
-            settings.mapUpdaterRunEvery = Math.max(1, Math.min(50, parseInt(String($(this).val()), 10) || 1));
-            $(this).val(settings.mapUpdaterRunEvery);
-            $('#rt-agent-map-updater-run-every').val(settings.mapUpdaterRunEvery);
-            void persistMapAgentFields(['mapUpdaterRunEvery']);
-        });
-        $('#rpg_map_updater_max_tokens').val(settings.mapUpdaterMaxTokens ?? 25000).on('change', function () {
-            settings.mapUpdaterMaxTokens = Math.max(1000, Math.min(32000, parseInt(String($(this).val()), 10) || 25000));
-            $(this).val(settings.mapUpdaterMaxTokens);
-            void persistMapAgentFields(['mapUpdaterMaxTokens']);
-        });
-        $('#rpg_map_updater_system_prompt').val(settings.mapUpdaterSystemPrompt || DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).on('input', function () {
-            settings.mapUpdaterSystemPrompt = String($(this).val() || '');
-            void persistMapAgentFields(['mapUpdaterSystemPrompt'], 600);
-        });
-        $('#rpg_map_updater_reset_prompt').on('click', async function () {
-            settings.mapUpdaterSystemPrompt = DEFAULT_MAP_UPDATER_SYSTEM_PROMPT;
-            $('#rpg_map_updater_system_prompt').val(settings.mapUpdaterSystemPrompt);
-            if (await persistMapAgentFields(['mapUpdaterSystemPrompt'])) toastr['success']('Map Updater prompt reset.');
-        });
         $('#rpg_map_evolution_selected_refresh').on('click', function () {
             void refreshMapEvolutionSelectedList();
         });
@@ -4299,14 +4253,6 @@ export const multihogReady = (async function init() {
                                     delete fresh.worldProgressionSystemPrompt;
                                     delete fresh.worldProgressionSkeletonSystemPrompt;
                                     const sTemp = getSettings();
-                                    const $mapPromptEl = $('#rpg_map_architect_system_prompt');
-                                    if ($mapPromptEl.length) {
-                                        $mapPromptEl.val(sTemp.mapArchitectSystemPrompt).trigger('input');
-                                    }
-                                    const $mapUpdaterPromptEl = $('#rpg_map_updater_system_prompt');
-                                    if ($mapUpdaterPromptEl.length) {
-                                        $mapUpdaterPromptEl.val(sTemp.mapUpdaterSystemPrompt).trigger('input');
-                                    }
                                     const $wpPromptEl = $('#rpg_world_progression_system_prompt');
                                     if ($wpPromptEl.length) {
                                         $wpPromptEl.val(sTemp.worldProgressionSystemPrompt).trigger('input');
@@ -4320,7 +4266,7 @@ export const multihogReady = (async function init() {
                                 }
 
                                 await acknowledgePromptDefaults(fresh, promptFieldsForCategories({ sysReset, trackerReset, loreReset, worldReset, sectionsReset }));
-                                refreshNativeEvolutionConfiguration();
+                                refreshNativeMapAgentConfiguration();
                                 syncPromptDefaultsUpgradeButton();
 
                                 if (resetCount > 0) {
@@ -7757,9 +7703,6 @@ export const multihogReady = (async function init() {
             $('#rpg_portrait_location_system_prompt').val(s.portraitLocationSystemPrompt || getDefaultPortraitLocationSystemPrompt(!!s.portraitLocationIncludePresentNpcs));
 
             // Persistent Maps
-            $('#rpg_map_architect_lookback').val(s.mapArchitectLookback ?? 12);
-            $('#rpg_map_architect_max_tokens').val(s.mapArchitectMaxTokens ?? 25000);
-            $('#rpg_map_architect_system_prompt').val(s.mapArchitectSystemPrompt || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT);
             $('#rpg_map_architect_connection_source').val(s.mapArchitectConnectionSource || 'default');
             $('#rpg_map_architect_connection_profile').val(s.mapArchitectConnectionProfileId || '');
             $('#rpg_map_architect_completion_preset').val(s.mapArchitectCompletionPresetId || '');
@@ -7769,10 +7712,6 @@ export const multihogReady = (async function init() {
 
             applyMapRuntimeConnectionSettingsToUi(s);
             applyMapEvolutionConnectionSettingsToUi(s);
-            $('#rpg_map_updater_enabled').prop('checked', s.mapUpdaterEnabled !== false);
-            $('#rpg_map_updater_run_every').val(s.mapUpdaterRunEvery ?? 1);
-            $('#rpg_map_updater_max_tokens').val(s.mapUpdaterMaxTokens ?? 25000);
-            $('#rpg_map_updater_system_prompt').val(s.mapUpdaterSystemPrompt || DEFAULT_MAP_UPDATER_SYSTEM_PROMPT);
             applyMapEvolutionTickSettingsToUi();
             syncMapThemeUi(s);
 

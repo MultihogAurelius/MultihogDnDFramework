@@ -237,13 +237,18 @@ describe('SQLite-only persistence architecture', () => {
     it('persists map-agent controls by owning field and awaits manual-run selections', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const mapControls = source.slice(
-            source.indexOf("$('#rpg_map_architect_lookback')"),
+            source.indexOf("$('#rpg_map_evolution_selected_refresh').on"),
             source.indexOf('function hasPendingPromptDefaultsUpdate'),
         );
         expect(mapControls).not.toContain('saveSettings(');
         expect(mapControls).not.toContain('saveChatState(');
-        expect(mapControls).toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
-        expect(source).toContain('bindNativeEvolutionConfiguration(document)');
+        expect(source).not.toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
+        expect(source).toContain('bindNativeMapAgentConfiguration(document)');
+        const configuration = readFileSync(new URL('../../../multihog/native-map-agent-configuration.js', import.meta.url), 'utf8');
+        expect(configuration).toContain("'rpg_map_architect_system_prompt', 'mapArchitectSystemPrompt', 'text'");
+        expect(configuration).toContain("'rpg_map_updater_enabled', 'mapUpdaterEnabled', 'checkbox'");
+        expect(configuration).not.toContain('getSettings');
+        expect(configuration).not.toContain('saveSettings');
         expect(mapControls).not.toContain("persistMapAgentFields(['mapEvolutionSystemPrompt']");
         expect(mapControls).toContain('const roots = await persistMapEvolutionSelectedRootsFromUi(editor)');
         expect(mapControls).toContain('await editor.selectMode(mode)');

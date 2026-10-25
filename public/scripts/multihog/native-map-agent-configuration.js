@@ -2,10 +2,19 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-compress-prompt.js';
+import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../extensions/multihog/map-architect-prompt.js';
+import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../extensions/multihog/map-updater-prompt.js';
 import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
 import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js';
 
 const controls = [
+    ['rpg_map_architect_lookback', 'mapArchitectLookback', 'number', 0, 100, 12],
+    ['rpg_map_architect_max_tokens', 'mapArchitectMaxTokens', 'number', 1000, 32000, 25000],
+    ['rpg_map_architect_system_prompt', 'mapArchitectSystemPrompt', 'text'],
+    ['rpg_map_updater_enabled', 'mapUpdaterEnabled', 'checkbox'],
+    ['rpg_map_updater_run_every', 'mapUpdaterRunEvery', 'number', 1, 50, 1],
+    ['rpg_map_updater_max_tokens', 'mapUpdaterMaxTokens', 'number', 1000, 32000, 25000],
+    ['rpg_map_updater_system_prompt', 'mapUpdaterSystemPrompt', 'text'],
     ['rpg_map_evolution_onsite_preset', 'mapEvolutionOnSitePreset', 'select'],
     ['rpg_map_evolution_lookback', 'mapEvolutionLookback', 'number', 0, 100, 20],
     ['rpg_map_evolution_max_tokens', 'mapEvolutionMaxTokens', 'number', 1000, 32000, 25000],
@@ -17,8 +26,10 @@ const controls = [
     ['rpg_map_evolution_compress_prompt', 'mapEvolutionCompressSystemPrompt', 'text'],
 ];
 const resets = [
-    ['rpg_map_evolution_reset_prompt', 'mapEvolutionSystemPrompt', DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT],
-    ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT],
+    ['rpg_map_architect_reset_prompt', 'mapArchitectSystemPrompt', DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT, 'Map Architect'],
+    ['rpg_map_updater_reset_prompt', 'mapUpdaterSystemPrompt', DEFAULT_MAP_UPDATER_SYSTEM_PROMPT, 'Map Updater'],
+    ['rpg_map_evolution_reset_prompt', 'mapEvolutionSystemPrompt', DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT, 'Map Evolution'],
+    ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT, 'Map Evolution compression'],
 ];
 const authority = key => key === 'mapEvolutionWorldReportLookback' ? 'map' : 'global-config';
 const fields = Object.fromEntries(['global-config', 'map'].map(component => [component,
@@ -32,19 +43,19 @@ const valid = (key, value) => {
     if (kind === 'select') return ['standard', 'dynamic'].includes(value);
     return Number.isSafeInteger(value) && value >= min && value <= max;
 };
-export function createEvolutionConfigurationEditor(component, options = {}) {
-    return createOwnedPreferenceEditor(component, { label: 'Evolution configuration', fields, valid }, options);
+export function createMapAgentConfigurationEditor(component, options = {}) {
+    return createOwnedPreferenceEditor(component, { label: 'Map agent configuration', fields, valid }, options);
 }
 
 const bindings = new WeakMap();
-export function refreshNativeEvolutionConfiguration(root = globalThis.document) { bindings.get(root)?.refresh(); }
+export function refreshNativeMapAgentConfiguration(root = globalThis.document) { bindings.get(root)?.refresh(); }
 
 /** Prompt and policy inputs own only their registered fields; they never stage a settings projection. */
-export function bindNativeEvolutionConfiguration(root = globalThis.document, {
+export function bindNativeMapAgentConfiguration(root = globalThis.document, {
     identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
-    createEditor = createEvolutionConfigurationEditor, afterSaved = () => {},
-    report = error => globalThis.toastr?.error(error.message, 'Evolution configuration was not saved'),
-    notify = () => globalThis.toastr?.success('Map Evolution prompt reset.'),
+    createEditor = createMapAgentConfigurationEditor, afterSaved = () => {},
+    report = error => globalThis.toastr?.error(error.message, 'Map configuration was not saved'),
+    notify = title => globalThis.toastr?.success(`${title} prompt reset.`),
 } = {}) {
     const nodes = [...controls, ...resets].map(([id]) => root?.querySelector?.(`#${id}`));
     const previous = bindings.get(root);
@@ -61,7 +72,7 @@ export function bindNativeEvolutionConfiguration(root = globalThis.document, {
         for (const [component, selected] of Object.entries(fields)) {
             if (component !== 'global-config' && (target.state !== 'loaded' || !target.chatId)) continue;
             const view = read(component, { fields: selected, ...(component === 'global-config' ? {} : { chatId: target.chatId }) });
-            if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId)) throw new Error('Evolution configuration authority is not loaded.');
+            if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId)) throw new Error('Map configuration authority is not loaded.');
             Object.assign(values, view.value);
         }
         for (const [index, [, key, kind]] of controls.entries()) {
@@ -101,12 +112,12 @@ export function bindNativeEvolutionConfiguration(root = globalThis.document, {
             finally { release(); }
         });
     }
-    for (const [index, [, key, value]] of resets.entries()) {
+    for (const [index, [, key, value, title]] of resets.entries()) {
         const node = nodes[controls.length + index]; if (!node) continue;
         listen(node, 'click', async () => {
             if (node.disabled) return;
             const release = holdScheduleControl(node, signal()); let editor;
-            try { editor = owner(authority(key)); await editor.save({ [key]: value }); if (editor.isCurrent()) notify(); }
+            try { editor = owner(authority(key)); await editor.save({ [key]: value }); if (editor.isCurrent()) notify(title); }
             catch (error) { if (!editor || editor.isCurrent()) fail(error); }
             finally { release(); }
         });

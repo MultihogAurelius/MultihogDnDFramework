@@ -134,19 +134,19 @@ describe('Map Architect component', () => {
     it('defaults Map Architect max output tokens to 25000 without capping below that', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
         const architect = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
-        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const controls = readFileSync(new URL('../../../multihog/native-map-agent-configuration.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         expect(defaults).toContain('mapArchitectMaxTokens: 25000');
         expect(architect).toContain('Number(settings.mapArchitectMaxTokens) || 25000');
         expect(architect).toContain("profileKey: 'manual-map-architect'");
-        expect(index).toContain('settings.mapArchitectMaxTokens ?? 25000');
-        expect(index).toContain('Math.min(32000, parseInt(String($(this).val()), 10) || 25000)');
+        expect(controls).toContain("'mapArchitectMaxTokens', 'number', 1000, 32000, 25000");
+        expect(controls).not.toContain('getSettings');
         expect(settingsMarkup).toMatch(/id="rpg_map_architect_max_tokens"[^>]*max="32000"/);
         expect(settingsMarkup).toContain('<b>Persistent Maps</b>');
         expect(settingsMarkup).toContain('<b>Map Architect</b>');
         expect(settingsMarkup).not.toContain('<b>Architect Prompt</b>');
         expect(defaults).not.toContain('mapArchitectMaxTokens: 6000');
-        expect(index).not.toContain('mapArchitectMaxTokens ?? 6000');
+        expect(controls).not.toContain("'mapArchitectMaxTokens', 'number', 1000, 32000, 6000");
         const settingsSource = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
         expect(settingsSource).not.toContain('mapArchitectMaxTokensFloored');
         expect(settingsSource).not.toContain('architectTokens < 25000');

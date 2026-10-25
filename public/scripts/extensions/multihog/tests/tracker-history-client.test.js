@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
 import { ensureDatabaseCampaignLoaded, getRuntimeSettings, initializeSqliteStateStore,
-    refreshTrackerHistory, restoreTrackerHistory, saveMemoDocument, commitEvolutionSandboxCommand,
+    refreshTrackerHistory, restoreTrackerHistory, flushStateSaves, commitEvolutionSandboxCommand,
     getCampaignComponentRevision, loadEvolutionHistory, changeEvolutionHistory, readStateComponent } from '../src/state/sqlite-state-store.js';
+import { createRawMemoEditor } from '../../../multihog/raw-memo-editor.js';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status,
     headers: { 'Content-Type': 'application/json' } });
@@ -148,7 +149,7 @@ describe('database-owned Tracker history', () => {
         expect(requests.filter(request => request.url.endsWith('/undo'))).toHaveLength(0);
     });
 
-    it('serializes edits typed during restoration without overwriting their visible text', async () => {
+    it('retains a raw draft typed during restoration but refuses to rebase its revision', async () => {
         await refreshTrackerHistory();
         const original = appStateClient.post.getMockImplementation();
         let release;
@@ -166,12 +167,15 @@ describe('database-owned Tracker history', () => {
         });
         const restore = restoreTrackerHistory(0);
         await started;
-        getRuntimeSettings().currentMemo = 'New typing';
-        const edit = saveMemoDocument('New typing', 0);
+        const fence = new AbortController();
+        const editor = createRawMemoEditor({ identity: () => ({ state: 'loaded', chatId: 'chat-a' }), signal: () => fence.signal });
+        editor.stage('New typing', 0);
         expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
         release();
-        await Promise.all([restore, edit]);
-        expect(getRuntimeSettings().currentMemo).toBe('New typing');
-        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(1);
+        await expect(restore).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        await expect(flushStateSaves()).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(editor.hasPending).toBe(true);
+        fence.abort();
+        expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
     });
 });

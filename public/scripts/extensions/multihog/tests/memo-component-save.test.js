@@ -19,10 +19,14 @@ import {
     readStateComponent,
     registerStateSaveDrain,
     getStateStoreStatus,
-    saveMemoDocument,
     saveSettingsFields,
     saveSettingsFieldsDebounced,
 } from '../src/state/sqlite-state-store.js';
+
+function commitMemoField(currentMemo) {
+    const view = readStateComponent('tracker', { fields: ['currentMemo'] });
+    return commitCampaignValues({ currentMemo }, { chatId: view.scopeId, component: 'tracker', expectedRevision: view.revision });
+}
 
 describe('tracker-only memo persistence', () => {
     let requests;
@@ -327,7 +331,7 @@ describe('tracker-only memo persistence', () => {
 
     it('writes only currentMemo to the tracker component', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
-        await saveMemoDocument('After', 0);
+        await commitMemoField('After');
         expect(requests.at(-1)).toEqual({
             url: '/api/multihog/campaign/commit',
             body: {
@@ -340,7 +344,7 @@ describe('tracker-only memo persistence', () => {
 
     it('does not create a revision when the memo already matches SQLite', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
-        await saveMemoDocument('Before', 0);
+        await commitMemoField('Before');
         expect(requests.filter(request => request.url.endsWith('/commit'))).toEqual([]);
     });
 
@@ -351,7 +355,7 @@ describe('tracker-only memo persistence', () => {
         expect(committed.currentMemo).toBe('Before');
         committed.currentMemo = 'Mutated detached view';
         expect(getCommittedPromptValues().currentMemo).toBe('Before');
-        await saveMemoDocument('After', 0);
+        await commitMemoField('After');
         expect(getCommittedPromptValues().currentMemo).toBe('After');
     });
 

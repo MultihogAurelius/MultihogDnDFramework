@@ -9,8 +9,8 @@ import {
     refreshDatabaseCampaign,
     readStateComponent,
     saveCampaignFields,
-    saveMemoDocument,
 } from '../src/state/sqlite-state-store.js';
+import { createRawMemoEditor } from '../../../multihog/raw-memo-editor.js';
 
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
@@ -146,16 +146,17 @@ describe('server-committed campaign refresh', () => {
 
     it('keeps an unsaved edit but refuses to rebase it onto a newer committed revision', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-1' });
-        getRuntimeSettings().currentMemo = 'Typed locally';
-        const pending = saveMemoDocument('Typed locally', 60_000);
+        const fence = new AbortController();
+        const editor = createRawMemoEditor({ identity: () => ({ state: 'loaded', chatId: 'chat-1' }), signal: () => fence.signal });
+        editor.stage('Typed locally', 0);
         server.campaign.tracker = { revision: 4, value: { currentMemo: 'Server memo', lastDelta: 'new delta' } };
 
-        await expect(refreshDatabaseCampaign('chat-1')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        await refreshDatabaseCampaign('chat-1');
 
-        expect(getRuntimeSettings().currentMemo).toBe('Typed locally');
-        expect(getRuntimeSettings().lastDelta).toBe('old delta');
+        expect(getRuntimeSettings().currentMemo).toBe('Server memo');
+        expect(editor.hasPending).toBe(true);
         await expect(flushStateSaves()).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
-        await pending; // Debounce enqueue isn't a persistence acknowledgement; flush owns that boundary.
+        fence.abort();
         expect(server.campaign.tracker).toMatchObject({ revision: 4, value: { currentMemo: 'Server memo' } });
         expect(requests.filter(request => request.url === '/api/multihog/campaign/commit')).toEqual([]);
     });

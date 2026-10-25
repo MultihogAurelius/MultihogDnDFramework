@@ -44,9 +44,6 @@ const campaignRevisions = new Map();
 let globalQueue = Promise.resolve();
 const campaignQueues = new Map();
 const controllerSaveDrains = new Set();
-let pendingMemo = null;
-let memoTimer = null;
-let memoDrainPromise = null;
 const pendingDraftFields = new Map();
 let draftTimer = null;
 let draftDrainPromise = null;
@@ -68,8 +65,8 @@ const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringi
 
 function refreshDirtyFlag() {
     dirty = Boolean(
-        pendingMemo || pendingDraftFields.size || pendingOwnedFields.size
-        || memoTimer || draftTimer || ownedFieldTimer,
+        pendingDraftFields.size || pendingOwnedFields.size || controllerSaveDrains.size
+        || draftTimer || ownedFieldTimer,
     );
 }
 
@@ -358,44 +355,6 @@ function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRev
     return queued;
 }
 
-function enqueueMemo(chatId, value) {
-    const component = MULTIHOG_COMPONENTS.TRACKER;
-    const queueKey = `${chatId}\u0000${component}`;
-    const prior = campaignQueues.get(queueKey) || Promise.resolve();
-    const queued = prior.then(async () => {
-        if (!chatId || chatId !== activeCampaignId) {
-            throw new Error('The memo campaign changed before its save completed. Reload before editing.');
-        }
-        const stored = campaignValues[component] || {};
-        if (stored.currentMemo === value) return;
-        const result = await postOperations('/api/multihog/campaign/commit', [
-            { type: 'set', path: 'currentMemo', value },
-        ], Number(campaignRevisions.get(component) || 0), { chatId, component });
-        campaignRevisions.set(component, Number(result.revision));
-        campaignValues[component] = clone(result.value || { ...stored, currentMemo: value });
-        notifyManagedMainChanged();
-    });
-    campaignQueues.set(queueKey, queued);
-    return queued;
-}
-
-function ensureMemoDrain() {
-    if (memoDrainPromise) return memoDrainPromise;
-    memoDrainPromise = (async () => {
-        while (pendingMemo) {
-            const snapshot = pendingMemo;
-            pendingMemo = null;
-            try {
-                await enqueueMemo(snapshot.chatId, snapshot.value);
-            } catch (error) {
-                if (!pendingMemo) pendingMemo = snapshot;
-                throw error;
-            }
-        }
-        refreshDirtyFlag();
-    })().finally(() => { memoDrainPromise = null; });
-    return memoDrainPromise;
-}
 
 function ensureDraftDrain() {
     if (draftDrainPromise) return draftDrainPromise;
@@ -463,11 +422,9 @@ export async function initializeSqliteStateStore(options) {
 
     if (revisionConflict) {
         // Explicit re-bootstrap after a conflict is a reload, not a rebase.
-        clearTimeout(memoTimer);
         clearTimeout(draftTimer);
         clearTimeout(ownedFieldTimer);
-        memoTimer = draftTimer = ownedFieldTimer = null;
-        pendingMemo = null;
+        draftTimer = ownedFieldTimer = null;
         pendingOwnedFields.clear();
         pendingDraftFields.clear();
         campaignQueues.clear();
@@ -505,21 +462,6 @@ export async function initializeSqliteStateStore(options) {
     return { source: 'sqlite', revision: globalRevision, campaignCount: data.summary?.campaignCount || 0, needsCheckpoint: false };
 }
 
-/** Queue only the tracker memo field; no other component is cloned or compared. */
-export function saveMemoDocument(value, delay = 600) {
-    dirty = true;
-    pendingMemo = { chatId: activeCampaignId, value: String(value ?? '') };
-    if (memoTimer) clearTimeout(memoTimer);
-    if (delay > 0) {
-        memoTimer = setTimeout(() => {
-            memoTimer = null;
-            void ensureMemoDrain().catch(() => {});
-        }, delay);
-        return Promise.resolve();
-    }
-    memoTimer = null;
-    return ensureMemoDrain();
-}
 
 /** Debounce only a campaign-owned direct-prompt draft, never a whole settings snapshot. */
 export function saveDirectPromptDraft(key, value, delay = 600, { chatId = activeCampaignId, viewSignal } = {}) {
@@ -1201,7 +1143,7 @@ export function getCommittedPromptValues() {
     return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });
 }
 export function getStateStoreStatus() {
-    return { unsafe: Boolean(failed), dirty, pending: Boolean(memoDrainPromise || draftDrainPromise || ownedFieldDrainPromise), error: failed?.message || null };
+    return { unsafe: Boolean(failed), dirty, pending: Boolean(controllerSaveDrains.size || draftDrainPromise || ownedFieldDrainPromise), error: failed?.message || null };
 }
 
 /** Pending controller edits join navigation/generation drains and unregister when acknowledged. */
@@ -1209,16 +1151,11 @@ export function registerStateSaveDrain(drain) {
     if (typeof drain !== 'function') throw new TypeError('A controller save drain is required.');
     const record = { drain };
     controllerSaveDrains.add(record);
-    return () => controllerSaveDrains.delete(record);
+    refreshDirtyFlag();
+    return () => { controllerSaveDrains.delete(record); refreshDirtyFlag(); };
 }
 
 export async function flushStateSaves() {
-    if (memoTimer) {
-        clearTimeout(memoTimer);
-        memoTimer = null;
-    }
-    if (memoDrainPromise) await memoDrainPromise;
-    if (pendingMemo) await ensureMemoDrain();
     if (draftTimer) {
         clearTimeout(draftTimer);
         draftTimer = null;
@@ -1344,7 +1281,6 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     const pending = new Set([
         ...[...pendingOwnedFields.entries()].filter(([, field]) => !field.chatId || field.chatId === id).map(([key]) => key),
         ...[...pendingDraftFields.entries()].filter(([, field]) => field.chatId === id).map(([key]) => key),
-        ...(pendingMemo?.chatId === id ? ['currentMemo'] : []),
     ]);
     const defaults = buildDefaultSettings();
     const incomingGlobalRevision = Number(data.global?.revision || 0);

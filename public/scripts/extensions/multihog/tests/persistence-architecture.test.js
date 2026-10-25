@@ -97,8 +97,9 @@ describe('SQLite-only persistence architecture', () => {
     it('commits raw memo typing through its tracker-only 600 ms path', () => {
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
         const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
-        expect(store).toContain('export function saveMemoDocument(value, delay = 600)');
-        expect(store).toContain("{ type: 'set', path: 'currentMemo', value }");
+        expect(store).not.toContain('saveMemoDocument');
+        expect(store).not.toContain('pendingMemo');
+        expect(store).not.toContain('memoDrainPromise');
         expect(panel).toContain('bindRawMemoEditor(textarea');
         const editor = readFileSync(new URL('../../../multihog/raw-memo-editor.js', import.meta.url), 'utf8');
         expect(editor).toContain('editor.stage(textarea.value, 600)');

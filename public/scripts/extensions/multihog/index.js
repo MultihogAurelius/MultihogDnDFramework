@@ -17,6 +17,8 @@ import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionT
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
+import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, memoScheduleMinutes } from '../../multihog/schedule-status.js';
+import { readEvolutionPanelState } from '../../multihog/evolution-panel-state.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -478,27 +480,11 @@ async function refreshMapEvolutionSelectedList() {
 }
 
 function currentMemoMinutes() {
-    const s = getSettings();
-    const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-    const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-    return timeStr ? (parseInWorldTime(timeStr) ?? -1) : -1;
+    return memoScheduleMinutes(readEvolutionPanelState().currentMemo);
 }
 
 function updateMapEvolutionScheduleDisplay(currentRoot = '') {
-    const s = getSettings();
-    const root = currentRoot || s.mapEvolutionLastSiteId || '';
-    const schedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
-        intervalHours: s.mapEvolutionIntervalHours,
-        currentMinutes: currentMemoMinutes(),
-        intervalHoursFor: evolutionIntervalHoursForSettings(s, root),
-    });
-    const lastText = schedule.lastMins >= 0 ? formatInWorldTime(schedule.lastMins) : 'Never';
-    $('#rpg_map_evolution_last_fired').text(lastText);
-    $('#rpg_map_evolution_last_report_val').text(lastText);
-    $('#rpg_map_evolution_next_report_val').text(schedule.nextMins >= 0 ? formatInWorldTime(schedule.nextMins) : '—');
-    if (typeof runtimeState.updateAgentMapEvolutionStatusRef === 'function') {
-        runtimeState.updateAgentMapEvolutionStatusRef();
-    }
+    renderEvolutionScheduleStatus(globalThis.document, { currentSiteId: currentRoot });
 }
 
 function applyMapEvolutionTickSettingsToUi(settings) {
@@ -511,7 +497,6 @@ function applyMapEvolutionTickSettingsToUi(settings) {
     updateMapEvolutionScheduleDisplay();
 }
 
-runtimeState.updateMapEvolutionScheduleDisplayRef = updateMapEvolutionScheduleDisplay;
 runtimeState.refreshTrackerViewRef = () => {
     const s = getSettings();
     updateUIMemo(s.currentMemo);
@@ -665,10 +650,7 @@ async function confirmAndPurgeWorldHistory() {
             toastr.warning('World History was removed, but the view could not refresh. Reload before editing.', 'World Progression');
             return;
         }
-        if (typeof runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {
-            runtimeState.updateWorldProgressionLastFiredDisplayRef();
-        }
-        if (typeof runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();
+        renderWorldScheduleStatus();
         await runtimeState.updateSkeletonStatus();
         if (!task.isCurrent()) return;
         scheduleAgentManifestRefresh(true);
@@ -1192,9 +1174,7 @@ export function syncTimeFormatSettingsUi(s) {
     const time24hCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_time_24h_toggle'));
     if (time24hCb) time24hCb.checked = !!s.use24hTime;
     syncOnboardingUI();
-    if (typeof runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {
-        runtimeState.updateWorldProgressionLastFiredDisplayRef();
-    }
+    renderWorldScheduleStatus();
 }
 
 export function rebuildNpcInstructionIfNeeded() {
@@ -1470,11 +1450,8 @@ export function refreshQuestPrompt(s) {
 let trackerPanel = null;
 const loadChatState = createChatStateLoader({
     syncTimeFormatSettingsUi,
-    extractCurrentTimeStr,
-    formatInWorldTime,
     isAgentPanelVisible,
     normalizeStockPromptOverrides,
-    parseInWorldTime,
     refreshOrderList,
     renderRouter: () => trackerPanel?.renderRouter(),
     resetAutoGenerationTracking,
@@ -3784,9 +3761,7 @@ export const multihogReady = (async function init() {
         $('#rpg_map_evolution_enabled').prop('checked', settings.mapEvolutionEnabled !== false).on('change', function () {
             settings.mapEvolutionEnabled = !!$(this).prop('checked');
             void persistMapAgentFields(['mapEvolutionEnabled']);
-            if (typeof runtimeState.updateAgentMapEvolutionStatusRef === 'function') {
-                runtimeState.updateAgentMapEvolutionStatusRef();
-            }
+            renderEvolutionScheduleStatus();
         });
         $('#rpg_map_evolution_interval_hours').val(settings.mapEvolutionIntervalHours ?? 8).on('change', function () {
             settings.mapEvolutionIntervalHours = Math.max(1, Math.min(168, parseInt(String($(this).val()), 10) || 8));
@@ -3855,9 +3830,7 @@ export const multihogReady = (async function init() {
             syncMapEvolutionTickRows(settings);
             void refreshMapEvolutionSelectedList();
             void persistMapAgentFields(['mapEvolutionTickScope']);
-            if (typeof runtimeState.updateAgentMapEvolutionStatusRef === 'function') {
-                runtimeState.updateAgentMapEvolutionStatusRef();
-            }
+            renderEvolutionScheduleStatus();
         });
         $('#rpg_map_evolution_tick_count').val(settings.mapEvolutionTickCount ?? 2).on('change', function () {
             const parsed = parseInt(String($(this).val()), 10);
@@ -7290,50 +7263,19 @@ export const multihogReady = (async function init() {
         const $wpLookback = $('#rpg_world_progression_lookback');
         const $wpSystemPrompt = $('#rpg_world_progression_system_prompt');
         const $wpResetPrompt = $('#rpg_world_progression_btn_reset_prompt');
-        const $wpLastFired = $('#rpg_world_progression_last_fired');
-        const $wpLastReportVal = $('#rpg_world_progression_last_report_val');
-        const $wpNextReportVal = $('#rpg_world_progression_next_report_val');
         const $wpGenerateNow = $('#rpg_world_progression_generate_now');
         const $wpLocationsPerReport = $('#rpg_world_progression_locations_per_report');
         const $wpLocationRandomize = $('#rpg_world_progression_location_randomize');
 
         /** Refreshes the "Last generated:" read-only display. */
         function updateWorldProgressionLastFiredDisplay() {
-            const s = getSettings();
-            const label = s.worldProgressionLastFiredPeriodLabel || '';
-            const mins = label ? (parseInWorldTime(label) ?? -1) : -1;
-
-            const lastReportText = label || 'Never';
-            $wpLastFired.text(lastReportText);
-            $wpLastReportVal.text(lastReportText);
-
-            const intervalHours = s.worldProgressionIntervalHours || 24;
-            const intervalMinutes = intervalHours * 60;
-
-            let nextMins = -1;
-            if (mins >= 0) {
-                nextMins = mins + intervalMinutes;
-            } else {
-                const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-                const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-                const currentMins = timeStr ? (parseInWorldTime(timeStr) ?? -1) : -1;
-                if (currentMins >= 0) {
-                    nextMins = currentMins + intervalMinutes;
-                }
-            }
-            $wpNextReportVal.text(nextMins >= 0 ? formatInWorldTime(nextMins) : '—');
-            if (typeof runtimeState.updateAgentWorldStatusRef === 'function') {
-                runtimeState.updateAgentWorldStatusRef();
-            }
+            renderWorldScheduleStatus();
         }
-        runtimeState.updateWorldProgressionLastFiredDisplayRef = updateWorldProgressionLastFiredDisplay;
 
         $wpEnabled.prop('checked', !!settings.worldProgressionEnabled).on('change', async function () {
             getSettings().worldProgressionEnabled = !!$(this).prop('checked');
             if (!await persistWorldProgressionFields(['worldProgressionEnabled'])) return;
-            if (typeof runtimeState.updateAgentWorldStatusRef === 'function') {
-                runtimeState.updateAgentWorldStatusRef();
-            }
+            renderWorldScheduleStatus();
         });
         $wpInterval.val(settings.worldProgressionIntervalHours || 24).on('input', function () {
             getSettings().worldProgressionIntervalHours = parseInt(String($(this).val() || '')) || 24;
@@ -7544,7 +7486,7 @@ export const multihogReady = (async function init() {
                 'worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel',
             ])) return;
             updateWorldProgressionLastFiredDisplay();
-            if (typeof runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();
+            renderWorldScheduleStatus();
             toastr['info']('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
         });
 
@@ -8034,8 +7976,8 @@ export const multihogReady = (async function init() {
             syncSkeletonLorebookOnlyAvailability();
             if (s.worldProgressionSkeletonUseLorebooks) void refreshSkeletonLorebookList();
             $('#rpg_world_progression_consolidate_enabled').prop('checked', !!s.worldProgressionConsolidateEnabled);
-            if (typeof runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();
-            if (typeof runtimeState.updateAgentMapEvolutionStatusRef === 'function') runtimeState.updateAgentMapEvolutionStatusRef();
+            renderWorldScheduleStatus();
+            renderEvolutionScheduleStatus();
 
             // Textareas (Agent prompt templates)
             if (typeof syncRouterPromptUi === 'function') syncRouterPromptUi();

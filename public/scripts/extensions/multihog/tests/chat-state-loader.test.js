@@ -8,6 +8,7 @@ vi.mock('../adventure-companion.js', () => ({
     applyAdventureCompanionSnapshot: vi.fn(),
     loadAdventureCompanionForChat: vi.fn(),
 }));
+vi.mock('../../../multihog/schedule-status.js', () => ({ renderEvolutionScheduleStatus: vi.fn(), renderWorldScheduleStatus: vi.fn() }));
 
 describe('chat state loader', () => {
     afterEach(() => {

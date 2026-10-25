@@ -1,16 +1,13 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { readAcknowledgedChatLoadState } from '../../../../../multihog/chat-load-state.js';
-import { summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
+import { renderEvolutionScheduleStatus, renderWorldScheduleStatus } from '../../../../../multihog/schedule-status.js';
 
 /** Applies the active SQLite campaign document to dependent UI. */
 export function createChatStateLoader({
     syncTimeFormatSettingsUi,
-    extractCurrentTimeStr,
-    formatInWorldTime,
     readChatLoadState = readAcknowledgedChatLoadState,
     isAgentPanelVisible,
-    parseInWorldTime,
     refreshOrderList,
     renderRouter = () => {},
     resetAutoGenerationTracking,
@@ -55,9 +52,6 @@ export function createChatStateLoader({
     $('#rt-agent-world-locations').val(s.worldProgressionLocationsPerReport ?? 3);
     $('#rpg_world_progression_location_randomize').prop('checked', s.worldProgressionLocationRandomize !== false);
     $('#rpg_map_evolution_world_report_lookback').val(s.mapEvolutionWorldReportLookback ?? 5);
-    if (typeof runtimeState.updateAgentMapEvolutionStatusRef === 'function') {
-        runtimeState.updateAgentMapEvolutionStatusRef();
-    }
 
     // Sync portrait connection settings UI
     $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'pollinations');
@@ -113,38 +107,8 @@ export function createChatStateLoader({
     // Toggle container visibilities
     // Sync World Progression timing readouts for this chat
     {
-        function _fmtWpMins(totalMins) {
-            return formatInWorldTime(totalMins);
-        }
-        const label = s.worldProgressionLastFiredPeriodLabel || '';
-        const labelMins = label ? (parseInWorldTime(label) ?? -1) : -1;
-        const lastText = label || 'Never';
-        $('#rpg_world_progression_last_fired').text(lastText);
-        $('#rpg_world_progression_last_report_val').text(lastText);
-        const intervalMinutes = (s.worldProgressionIntervalHours || 24) * 60;
-        let nextMins = -1;
-        if (labelMins >= 0) {
-            nextMins = labelMins + intervalMinutes;
-        } else {
-            const tMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-            const tStr = tMatch ? extractCurrentTimeStr(tMatch[1]) : '';
-            const tMins = tStr ? (parseInWorldTime(tStr) ?? -1) : -1;
-            if (tMins >= 0) nextMins = tMins + intervalMinutes;
-        }
-        $('#rpg_world_progression_next_report_val').text(nextMins >= 0 ? _fmtWpMins(nextMins) : '—');
-
-        const evoSchedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
-            intervalHours: s.mapEvolutionIntervalHours,
-            currentMinutes: (() => {
-                const tMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-                const tStr = tMatch ? extractCurrentTimeStr(tMatch[1]) : '';
-                return tStr ? (parseInWorldTime(tStr) ?? -1) : -1;
-            })(),
-        });
-        const evoLast = evoSchedule.lastMins >= 0 ? formatInWorldTime(evoSchedule.lastMins) : 'Never';
-        $('#rpg_map_evolution_last_fired').text(evoLast);
-        $('#rpg_map_evolution_last_report_val').text(evoLast);
-        $('#rpg_map_evolution_next_report_val').text(evoSchedule.nextMins >= 0 ? formatInWorldTime(evoSchedule.nextMins) : '—');
+        renderWorldScheduleStatus();
+        renderEvolutionScheduleStatus();
 
         // Sync consolidation fields
         $('#rpg_world_progression_consolidate_enabled').prop('checked', !!s.worldProgressionConsolidateEnabled);

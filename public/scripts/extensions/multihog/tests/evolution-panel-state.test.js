@@ -32,6 +32,10 @@ describe('Evolution owning panel preferences', () => {
         }
         const g = fixture('global-config'); expect(() => g.editor.stage({ mapEvolutionOnSiteIntervalMinutes: 60 })).toThrow('owning Evolution');
     });
+    it('accepts the existing count tick scope from the shared scheduling enum', async () => {
+        const f = fixture(); await f.editor.save({ mapEvolutionTickScope: 'count' });
+        expect(f.commit.mock.calls[0][0]).toEqual({ mapEvolutionTickScope: 'count' });
+    });
     it('keeps an independent reset envelope and retries it exactly after an uncertain result', async () => {
         const f = fixture(); f.commit.mockRejectedValueOnce(new TypeError('lost ack'));
         const reset = {}; f.editor.stage({ mapEvolutionLastFiredBySite: reset }, 0); reset.injected = 500;

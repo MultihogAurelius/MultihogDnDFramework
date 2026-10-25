@@ -2145,42 +2145,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:updatemapevolutionscheduledisplay:updateAgentMapEvolutionStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "updateMapEvolutionScheduleDisplay",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:updatemapevolutionscheduledisplay:updateAgentMapEvolutionStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "updateMapEvolutionScheduleDisplay",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:module:updateMapEvolutionScheduleDisplayRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "writer",
-      "feature": "Application entry: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef = updateMapEvolutionScheduleDisplay;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:module:refreshTrackerViewRef:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -2203,54 +2167,6 @@
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef = () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning();",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:confirmandpurgeworldhistory:updateWorldProgressionLastFiredDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "confirmAndPurgeWorldHistory",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:confirmandpurgeworldhistory:updateWorldProgressionLastFiredDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "confirmAndPurgeWorldHistory",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:confirmandpurgeworldhistory:updateAgentWorldStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "confirmAndPurgeWorldHistory",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:confirmandpurgeworldhistory:updateAgentWorldStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "confirmAndPurgeWorldHistory",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:index-js:confirmandpurgeworldhistory:updateSkeletonStatus:reader:0",
@@ -2359,30 +2275,6 @@
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:time24hcb:updateWorldProgressionLastFiredDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "time24hCb",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:time24hcb:updateWorldProgressionLastFiredDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "time24hCb",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:index-js:setuseddmmyyformat:renderAgentModules:reader:0",
@@ -3045,54 +2937,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:init:updateAgentMapEvolutionStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentMapEvolutionStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentMapEvolutionStatusRef:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef === 'function') {",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentMapEvolutionStatusRef:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef()",
-      "occurrenceIndex": 3
-    },
-    {
       "id": "runtime-state:index-js:init:renderAgentModules:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3261,90 +3105,6 @@
       "occurrenceIndex": 4
     },
     {
-      "id": "runtime-state:index-js:updateworldprogressionlastfireddisplay:updateAgentWorldStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "updateWorldProgressionLastFiredDisplay",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:updateworldprogressionlastfireddisplay:updateAgentWorldStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "updateWorldProgressionLastFiredDisplay",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:init:updateWorldProgressionLastFiredDisplayRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "writer",
-      "feature": "Application entry: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef = updateWorldProgressionLastFiredDisplay;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentWorldStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentWorldStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentWorldStatusRef:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentWorldStatusRef:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef()",
-      "occurrenceIndex": 3
-    },
-    {
       "id": "runtime-state:index-js:init:updateSkeletonStatus:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3426,54 +3186,6 @@
       "feature": "Application entry: Enable/disable agent panel controls",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.updateAgentPanelDisabledRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:syncsettingsui:updateAgentWorldStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef === 'function') runtimeState.updateAgentWorldStatusRef();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:syncsettingsui:updateAgentWorldStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:syncsettingsui:updateAgentMapEvolutionStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef === 'function') runtimeState.updateAgentMapEvolutionStatusRef();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:syncsettingsui:updateAgentMapEvolutionStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Application entry: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef()",
       "occurrenceIndex": 1
     },
     {
@@ -3741,18 +3453,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:updateAgentWorldStatusRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "updateAgentWorldStatusRef:",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:updateAgentPanelDisabledRef:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -3762,30 +3462,6 @@
       "feature": "Runtime state declarations: Enable/disable agent panel controls",
       "owningController": "tracker-panel",
       "sourceMatch": "updateAgentPanelDisabledRef:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:updateWorldProgressionLastFiredDisplayRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "updateWorldProgressionLastFiredDisplayRef:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:updateMapEvolutionScheduleDisplayRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "updateMapEvolutionScheduleDisplayRef:",
       "occurrenceIndex": 0
     },
     {
@@ -4051,30 +3727,6 @@
       "owningController": "world-progression",
       "sourceMatch": "runtimeState.refreshSkeletonLorebookList()",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:updateAgentMapEvolutionStatusRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
-      "enclosingName": "loadChatState",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Chat load: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:updateAgentMapEvolutionStatusRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
-      "enclosingName": "loadChatState",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "reader",
-      "feature": "Chat load: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:historyViewIndex:writer:0",
@@ -4725,42 +4377,6 @@
       "occurrenceIndex": 2
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateAgentMapEvolutionStatusRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "updateAgentMapEvolutionStatusRef",
-      "role": "writer",
-      "feature": "Map Evolution panel: Update Map Evolution status line",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateAgentMapEvolutionStatusRef = updateAgentMapEvolutionStatus;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateMapEvolutionScheduleDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef?.();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-map-evolution-js:wireagentmapevolution:updateMapEvolutionScheduleDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-map-evolution.js",
-      "enclosingName": "wireAgentMapEvolution",
-      "symbol": "updateMapEvolutionScheduleDisplayRef",
-      "role": "reader",
-      "feature": "Map Evolution panel: Update Map Evolution schedule display",
-      "owningController": "map-evolution",
-      "sourceMatch": "runtimeState.updateMapEvolutionScheduleDisplayRef?.();",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:openmappedlocation:openLocationDetail:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
@@ -4998,30 +4614,6 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView = refreshImmersionView;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:updateAgentWorldStatusRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "wireAgentWorldProgression",
-      "symbol": "updateAgentWorldStatusRef",
-      "role": "writer",
-      "feature": "World Progression panel: Update World Progression status line",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateAgentWorldStatusRef = updateAgentWorldStatus;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:updateWorldProgressionLastFiredDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "wireAgentWorldProgression",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "World Progression panel: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef?.();",
       "occurrenceIndex": 0
     },
     {

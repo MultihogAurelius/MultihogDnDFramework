@@ -1,6 +1,7 @@
 import { getChatIdentity } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
+import { MAP_EVOLUTION_TICK_SCOPES } from '../extensions/multihog/map-evolution-lib.js';
 
 const fields = {
     'global-config': ['mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionOnSiteIntervalHours', 'mapEvolutionOnSiteIntervalMinutes'],
@@ -9,7 +10,7 @@ const fields = {
 const emptyMap = value => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
 function valid(key, value) {
     if (key === 'mapEvolutionEnabled' || key === 'mapEvolutionTickRandomize') return typeof value === 'boolean';
-    if (key === 'mapEvolutionTickScope') return ['all', 'active', 'selected'].includes(value);
+    if (key === 'mapEvolutionTickScope') return MAP_EVOLUTION_TICK_SCOPES.includes(value);
     if (key === 'mapEvolutionLastFiredBySite') return emptyMap(value);
     const bounds = { mapEvolutionIntervalHours: [1, 168], mapEvolutionOnSiteIntervalHours: [0, 168],
         mapEvolutionOnSiteIntervalMinutes: [0, 59], mapEvolutionTickCount: [0, 50] }[key];
@@ -20,7 +21,7 @@ export function readEvolutionPanelState({ identity = getChatIdentity, read = rea
     const target = identity();
     const result = { ...read('global-config', { fields: fields['global-config'] }).value };
     if (target.state !== 'loaded' || !target.chatId) return { ...result, currentMemo: '', available: false };
-    for (const [component, selected] of [['scheduler', [...fields.scheduler, 'mapEvolutionIntervalHoursBySite', 'mapEvolutionLastSiteId']], ['tracker', ['currentMemo']]]) {
+    for (const [component, selected] of [['scheduler', [...fields.scheduler, 'mapEvolutionIntervalHoursBySite', 'mapEvolutionLastSiteId', 'use24hTime', 'useDdMmYyFormat']], ['tracker', ['currentMemo']]]) {
         const view = read(component, { chatId: target.chatId, fields: selected });
         if (view.scopeId !== target.chatId) throw new Error('The Map Evolution campaign is not loaded.');
         Object.assign(result, view.value);

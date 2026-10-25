@@ -838,18 +838,12 @@ export function createPanel(dependencies) {
 
         const agentMapEvolution = wireAgentMapEvolution({
             agentPanel,
-            extractCurrentTimeStr,
-            formatInWorldTime,
-            parseInWorldTime,
         });
         const updateAgentMapEvolutionStatus = agentMapEvolution.updateStatus;
 
         const agentWorldProgression = wireAgentWorldProgression({
             agentPanel,
             confirmAndPurgeWorldHistory,
-            extractCurrentTimeStr,
-            formatInWorldTime,
-            parseInWorldTime,
         });
         const updateAgentWorldStatus = agentWorldProgression.updateStatus;
 

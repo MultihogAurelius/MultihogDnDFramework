@@ -1,13 +1,10 @@
-import { runtimeState } from '../../app/runtime-state.js';
+import { renderEvolutionScheduleStatus, setScheduleControlBusy } from '../../../../../multihog/schedule-status.js';
 import { flushStateSaves } from '../../state/sqlite-state-store.js';
 import { createEvolutionPanelEditor, readEvolutionPanelState } from '../../../../../multihog/evolution-panel-state.js';
 import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { isUpdaterTaskRunning, isLorebookTaskRunning } from '../../../../../chat-submission-service.js';
 import { isMapEvolutionRunning, runMapEvolutionPass } from '../../../map-evolution.js';
-import { evolutionIntervalHoursForSettings, summarizeMapEvolutionSchedule } from '../../../map-evolution-lib.js';
 
-const BADGE_ON = 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);';
-const BADGE_OFF = 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; background:rgba(255,255,255,0.06); color:rgba(255,255,255,0.35); border:1px solid rgba(255,255,255,0.1);';
 
 function syncTickRows(agentPanel, scope) {
     const nRow = agentPanel.querySelector('#rt-agent-map-evo-n-row');
@@ -19,9 +16,6 @@ function syncTickRows(agentPanel, scope) {
 /** Wires the Lorebook Agent's Map Evolution controls and status readout. */
 export function wireAgentMapEvolution({
     agentPanel,
-    extractCurrentTimeStr,
-    formatInWorldTime,
-    parseInWorldTime,
 }) {
     const editors = new Map();
     const report = error => {
@@ -42,7 +36,7 @@ export function wireAgentMapEvolution({
                 $('#rpg_map_evolution_tick_randomize').prop('checked', s.mapEvolutionTickRandomize !== false);
                 $('#rpg_map_evolution_n_row').toggle(s.mapEvolutionTickScope !== 'active');
                 $('#rpg_map_evolution_interval_selected_hint').toggle(s.mapEvolutionTickScope === 'selected');
-                runtimeState.updateMapEvolutionScheduleDisplayRef?.();
+                renderEvolutionScheduleStatus();
             },
         }));
         return editors.get(component);
@@ -86,31 +80,9 @@ export function wireAgentMapEvolution({
         });
     }
 
-    function currentMemoMinutes(s) {
-        const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-        const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-        return timeStr ? (parseInWorldTime(timeStr) ?? -1) : -1;
-    }
-
     function updateAgentMapEvolutionStatus() {
         const s = readEvolutionPanelState();
-        const schedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
-            intervalHours: s.mapEvolutionIntervalHours,
-            currentMinutes: currentMemoMinutes(s),
-            intervalHoursFor: evolutionIntervalHoursForSettings(s, s.mapEvolutionLastSiteId || ''),
-        });
-        const lastEl = agentPanel.querySelector('#rt-agent-map-evo-last-fired');
-        const nextEl = agentPanel.querySelector('#rt-agent-map-evo-next-fire');
-        const badge = agentPanel.querySelector('#rt-agent-map-evo-enabled-badge');
-        const reset = agentPanel.querySelector('#rt-agent-map-evo-reset-timeline');
-        if (reset) reset.disabled = !s.available;
-        if (lastEl) lastEl.textContent = schedule.lastMins >= 0 ? formatInWorldTime(schedule.lastMins) : 'Never';
-        if (nextEl) nextEl.textContent = schedule.nextMins >= 0 ? formatInWorldTime(schedule.nextMins) : '—';
-        if (badge) {
-            const on = s.mapEvolutionEnabled !== false;
-            badge.textContent = on ? 'ON' : 'OFF';
-            badge.style.cssText = on ? BADGE_ON : BADGE_OFF;
-        }
+        renderEvolutionScheduleStatus(agentPanel, { state: s });
 
         const intervalInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-interval'));
         if (intervalInp && document.activeElement !== intervalInp && !pending('mapEvolutionIntervalHours')) {
@@ -138,7 +110,6 @@ export function wireAgentMapEvolution({
         }
         syncTickRows(agentPanel, s.mapEvolutionTickScope || 'all');
     }
-    runtimeState.updateAgentMapEvolutionStatusRef = updateAgentMapEvolutionStatus;
 
     const numericControls = [
         ['interval', 'mapEvolutionIntervalHours', 'global-config', 1, 168, 8],
@@ -183,7 +154,7 @@ export function wireAgentMapEvolution({
                 const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true });
                 if (!isCurrent()) return;
                 updateAgentMapEvolutionStatus();
-                runtimeState.updateMapEvolutionScheduleDisplayRef?.();
+                renderEvolutionScheduleStatus();
                 const skipped = result?.skipped;
                 if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') {
                     toastr.warning('Persistent Maps is off.', 'Map Evolution');
@@ -217,13 +188,13 @@ export function wireAgentMapEvolution({
     if (resetBtn) {
         resetBtn.addEventListener('click', async () => {
             if (resetBtn.disabled) return;
-            resetBtn.disabled = true;
+            setScheduleControlBusy(resetBtn, true);
             try {
                 const target = editor('scheduler');
                 await target.save({ mapEvolutionLastFiredBySite: {} });
                 if (target.isCurrent()) toastr.info('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
             } catch { /* The captured editor reports failed acknowledgements. */ }
-            finally { resetBtn.disabled = false; }
+            finally { setScheduleControlBusy(resetBtn, false); }
         });
     }
 

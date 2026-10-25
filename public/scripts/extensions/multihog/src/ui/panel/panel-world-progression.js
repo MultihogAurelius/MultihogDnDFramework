@@ -1,4 +1,4 @@
-import { runtimeState } from '../../app/runtime-state.js';
+import { renderWorldScheduleStatus, setScheduleControlBusy } from '../../../../../multihog/schedule-status.js';
 import { createWorldPanelEditor, readWorldPanelState } from '../../../../../multihog/world-panel-state.js';
 import { captureWorldTask } from '../../../../../multihog/world-actions.js';
 
@@ -6,9 +6,6 @@ import { captureWorldTask } from '../../../../../multihog/world-actions.js';
 export function wireAgentWorldProgression({
     agentPanel,
     confirmAndPurgeWorldHistory,
-    extractCurrentTimeStr,
-    formatInWorldTime,
-    parseInWorldTime,
 }) {
         const editors = new Map();
         const report = error => {
@@ -24,7 +21,7 @@ export function wireAgentWorldProgression({
                     $('#rpg_world_progression_enabled').prop('checked', s.worldProgressionEnabled);
                     $('#rpg_world_progression_interval').val(s.worldProgressionIntervalHours);
                     $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport);
-                    runtimeState.updateWorldProgressionLastFiredDisplayRef?.();
+                    renderWorldScheduleStatus();
                 },
             }));
             return editors.get(component);
@@ -64,41 +61,8 @@ export function wireAgentWorldProgression({
 
         // ── Agent World Progression status display helper ──
         function updateAgentWorldStatus() {
-            const s = readWorldPanelState();
-            const label = s.worldProgressionLastFiredPeriodLabel || '';
-            const mins = label ? (parseInWorldTime(label) ?? -1) : -1;
-            const intervalHours = s.worldProgressionIntervalHours || 24;
-            const intervalMins = intervalHours * 60;
-            function fmtWP(m) {
-                return formatInWorldTime(m);
-            }
-            const lastEl = agentPanel.querySelector('#rt-agent-world-last-fired');
-            const nextEl = agentPanel.querySelector('#rt-agent-world-next-fire');
-            const badge = agentPanel.querySelector('#rt-agent-world-enabled-badge');
-            const reset = agentPanel.querySelector('#rt-agent-world-reset-timeline');
-            if (reset) reset.disabled = !s.available;
-            if (lastEl) lastEl.textContent = label || 'Never';
-
-            let nextMins = -1;
-            if (mins >= 0) {
-                nextMins = mins + intervalMins;
-            } else {
-                const timeMatch = (s.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-                const timeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-                const currentMins = timeStr ? (parseInWorldTime(timeStr) ?? -1) : -1;
-                if (currentMins >= 0) {
-                    nextMins = currentMins + intervalMins;
-                }
-            }
-            if (nextEl) nextEl.textContent = nextMins >= 0 ? fmtWP(nextMins) : '—';
-            if (badge) {
-                badge.textContent = s.worldProgressionEnabled ? 'ON' : 'OFF';
-                badge.style.cssText = s.worldProgressionEnabled
-                    ? 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);'
-                    : 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; background:rgba(255,255,255,0.06); color:rgba(255,255,255,0.35); border:1px solid rgba(255,255,255,0.1);';
-            }
+            renderWorldScheduleStatus(agentPanel, { state: readWorldPanelState() });
         }
-        runtimeState.updateAgentWorldStatusRef = updateAgentWorldStatus;
 
         // ── Agent World Interval input ──
         const worldIntervalInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-world-interval'));
@@ -191,14 +155,14 @@ export function wireAgentWorldProgression({
         if (worldResetBtn) {
             worldResetBtn.addEventListener('click', async () => {
                 if (worldResetBtn.disabled) return;
-                worldResetBtn.disabled = true;
+                setScheduleControlBusy(worldResetBtn, true);
                 try {
                     const target = editor('scheduler');
                     await target.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '' });
                     if (!target.isCurrent()) return;
                     toastr.info('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
                 } catch { /* No success notification after a failed reset. */ }
-                finally { worldResetBtn.disabled = false; }
+                finally { setScheduleControlBusy(worldResetBtn, false); }
             });
         }
 

@@ -19,7 +19,8 @@ describe('panel router view', () => {
         const runtime = read('../src/app/runtime-state.js');
         for (const source of [builder, loader, entry, runtime]) expect(source).not.toContain('runtimeState.renderRouterUI');
         expect(runtime).not.toContain('renderRouterUI:');
-        expect(builder).toContain('return Object.freeze({ renderRouter });');
+        expect(builder).toContain('return Object.freeze({ renderRouter, refreshSchedules()');
+        expect(builder).not.toContain('runtimeState.refreshSchedules');
         expect(loader).toContain('void renderRouter();');
         expect(entry).toContain('renderRouter: () => trackerPanel?.renderRouter()');
     });

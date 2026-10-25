@@ -16,6 +16,8 @@ function valid(key, value) {
         mapEvolutionOnSiteIntervalMinutes: [0, 59], mapEvolutionTickCount: [0, 50] }[key];
     return bounds && Number.isSafeInteger(value) && value >= bounds[0] && value <= bounds[1];
 }
+export const EVOLUTION_PREFERENCE_SCHEMA = Object.freeze({ label: 'Evolution', fields, valid,
+    matches: (actual, expected, key) => key === 'mapEvolutionLastFiredBySite' ? emptyMap(actual) && emptyMap(expected) : Object.is(actual, expected) });
 
 export function readEvolutionPanelState({ identity = getChatIdentity, read = readStateComponent } = {}) {
     const target = identity();
@@ -30,6 +32,5 @@ export function readEvolutionPanelState({ identity = getChatIdentity, read = rea
 }
 
 export function createEvolutionPanelEditor(component, options = {}) {
-    return createOwnedPreferenceEditor(component, { label: 'Evolution', fields, valid,
-        matches: (actual, expected, key) => key === 'mapEvolutionLastFiredBySite' ? emptyMap(actual) && emptyMap(expected) : Object.is(actual, expected) }, options);
+    return createOwnedPreferenceEditor(component, EVOLUTION_PREFERENCE_SCHEMA, options);
 }

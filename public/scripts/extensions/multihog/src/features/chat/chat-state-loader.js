@@ -2,6 +2,7 @@ import { runtimeState } from '../../app/runtime-state.js';
 import { loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { readAcknowledgedChatLoadState } from '../../../../../multihog/chat-load-state.js';
 import { renderEvolutionScheduleStatus, renderWorldScheduleStatus } from '../../../../../multihog/schedule-status.js';
+import { refreshNativeScheduleControls } from '../../../../../multihog/native-schedule-controls.js';
 
 /** Applies the active SQLite campaign document to dependent UI. */
 export function createChatStateLoader({
@@ -48,7 +49,7 @@ export function createChatStateLoader({
     }).find('input').prop('disabled', lorebookOnlyActive);
     if (s.worldProgressionSkeletonUseLorebooks) void runtimeState.refreshSkeletonLorebookList();
     $('#rpg_world_progression_exclusion_list').val(s.worldProgressionExclusionList);
-    $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport ?? 3);
+    refreshNativeScheduleControls();
     $('#rt-agent-world-locations').val(s.worldProgressionLocationsPerReport ?? 3);
     $('#rpg_world_progression_location_randomize').prop('checked', s.worldProgressionLocationRandomize !== false);
     $('#rpg_map_evolution_world_report_lookback').val(s.mapEvolutionWorldReportLookback ?? 5);

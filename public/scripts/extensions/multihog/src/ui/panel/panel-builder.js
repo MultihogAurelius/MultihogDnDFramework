@@ -533,6 +533,7 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
 
 /** Builds and wires the tracker panel. Dependencies stay explicit to avoid entry-module cycles. */
 export function createPanel(dependencies) {
+    let scheduleViews = null;
     const {
         DEFAULT_MODULES,
         MODULE_BOOK_CATEGORY,
@@ -846,6 +847,7 @@ export function createPanel(dependencies) {
             confirmAndPurgeWorldHistory,
         });
         const updateAgentWorldStatus = agentWorldProgression.updateStatus;
+        scheduleViews = { world: updateAgentWorldStatus, evolution: updateAgentMapEvolutionStatus };
 
         agentCloseBtn.addEventListener('click', () => {
             // Closing while detached used to hide the float and leave tabs gone
@@ -6132,5 +6134,5 @@ export function createPanel(dependencies) {
 
     bindAdventureCompanion(/** @type {HTMLElement} */ (panel));
 
-    return Object.freeze({ renderRouter });
+    return Object.freeze({ renderRouter, refreshSchedules() { scheduleViews?.world(); scheduleViews?.evolution(); } });
 }

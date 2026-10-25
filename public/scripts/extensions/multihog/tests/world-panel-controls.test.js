@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
 const state = vi.hoisted(() => ({ value: {}, editors: new Map(), hooks: new Map() }));
 vi.mock('../../../multihog/world-panel-state.js', () => ({
     readWorldPanelState: () => state.value,
@@ -28,7 +29,7 @@ it('waits for toggle acknowledgement, blocks overlapping clicks and does not opt
     const save = vi.fn(() => new Promise(resolve => { finish = () => {
         state.value.worldProgressionEnabled = true; state.hooks.get('global-config').onSaved(); resolve();
     }; }));
-    state.editors.set('global-config', { isCurrent: () => true, save });
+    state.editors.set('global-config', { isCurrent: () => true, hasPending: () => false, save });
     const { controls, result } = fixture(); result.updateStatus();
     const badge = controls['#rt-agent-world-enabled-badge']; badge.dispatchEvent(new Event('click')); badge.dispatchEvent(new Event('click'));
     expect(save).toHaveBeenCalledExactlyOnceWith({ worldProgressionEnabled: true }); expect(badge.textContent).toBe('OFF');

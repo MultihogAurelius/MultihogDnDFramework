@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
 const mocks = vi.hoisted(() => ({ state: {}, identity: {}, fence: null, hooks: new Map(), editors: new Map(), flush: vi.fn(), run: vi.fn() }));
 vi.mock('../../../multihog/evolution-panel-state.js', () => ({ readEvolutionPanelState: () => mocks.state,
     createEvolutionPanelEditor: (component, hooks) => { mocks.hooks.set(component, hooks); return mocks.editors.get(component); } }));

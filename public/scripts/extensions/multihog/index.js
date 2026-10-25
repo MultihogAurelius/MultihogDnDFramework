@@ -19,6 +19,7 @@ import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/c
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
 import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, memoScheduleMinutes } from '../../multihog/schedule-status.js';
 import { readEvolutionPanelState } from '../../multihog/evolution-panel-state.js';
+import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -372,12 +373,6 @@ function persistMapEvolutionIntervalOverrideFromUi(siteRoot, rawValue) {
     updateMapEvolutionScheduleDisplay();
 }
 
-function syncMapEvolutionTickRows(settings) {
-    const scope = settings?.mapEvolutionTickScope || 'all';
-    $('#rpg_map_evolution_n_row').toggle(scope !== 'active');
-    $('#rpg_map_evolution_interval_selected_hint').toggle(scope === 'selected');
-}
-
 function formatMapEvolutionCadence(hours) {
     const totalMinutes = Math.max(0, Math.round(Number(hours) * 60));
     if (!totalMinutes) return 'skip';
@@ -387,6 +382,7 @@ function formatMapEvolutionCadence(hours) {
 }
 
 async function refreshMapEvolutionSelectedList() {
+    const target = getChatIdentity(), fence = getChatViewSignal();
     const $list = $('#rpg_map_evolution_selected_list');
     if (!$list.length) return;
     $list.empty();
@@ -396,6 +392,7 @@ async function refreshMapEvolutionSelectedList() {
     } catch (error) {
         console.warn('[RPG Tracker] Failed to list mapped sites for Map Evolution:', error);
     }
+    if (fence.aborted || getChatIdentity().chatId !== target.chatId) return;
     if (!sites.length) {
         $list.append($('<i>').css({ opacity: '0.6', fontSize: '0.85em' }).text('No mapped sites in this chat.'));
         $('#rpg_map_evolution_site_list_header').hide();
@@ -487,12 +484,8 @@ function updateMapEvolutionScheduleDisplay(currentRoot = '') {
     renderEvolutionScheduleStatus(globalThis.document, { currentSiteId: currentRoot });
 }
 
-function applyMapEvolutionTickSettingsToUi(settings) {
-    const s = settings || getSettings();
-    $('#rpg_map_evolution_tick_scope').val(s.mapEvolutionTickScope || 'all');
-    $('#rpg_map_evolution_tick_count').val(s.mapEvolutionTickCount ?? 2);
-    $('#rpg_map_evolution_tick_randomize').prop('checked', s.mapEvolutionTickRandomize !== false);
-    syncMapEvolutionTickRows(s);
+function applyMapEvolutionTickSettingsToUi() {
+    refreshNativeScheduleControls();
     void refreshMapEvolutionSelectedList();
     updateMapEvolutionScheduleDisplay();
 }
@@ -3662,6 +3655,10 @@ export const multihogReady = (async function init() {
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
+        bindNativeScheduleControls(document, { afterSaved: () => {
+            trackerPanel?.refreshSchedules();
+            void refreshMapEvolutionSelectedList();
+        } });
 
         organizeConnectionSettingsUI();
         bindConnectionApplyAllControls();
@@ -3758,37 +3755,6 @@ export const multihogReady = (async function init() {
             $('#rpg_map_updater_system_prompt').val(settings.mapUpdaterSystemPrompt);
             if (await persistMapAgentFields(['mapUpdaterSystemPrompt'])) toastr['success']('Map Updater prompt reset.');
         });
-        $('#rpg_map_evolution_enabled').prop('checked', settings.mapEvolutionEnabled !== false).on('change', function () {
-            settings.mapEvolutionEnabled = !!$(this).prop('checked');
-            void persistMapAgentFields(['mapEvolutionEnabled']);
-            renderEvolutionScheduleStatus();
-        });
-        $('#rpg_map_evolution_interval_hours').val(settings.mapEvolutionIntervalHours ?? 8).on('change', function () {
-            settings.mapEvolutionIntervalHours = Math.max(1, Math.min(168, parseInt(String($(this).val()), 10) || 8));
-            $(this).val(settings.mapEvolutionIntervalHours);
-            void persistMapAgentFields(['mapEvolutionIntervalHours']);
-            updateMapEvolutionScheduleDisplay();
-            $('#rt-agent-map-evo-interval').val(settings.mapEvolutionIntervalHours);
-            void refreshMapEvolutionSelectedList();
-        });
-        $('#rpg_map_evolution_onsite_interval_hours').val(settings.mapEvolutionOnSiteIntervalHours ?? 1).on('change', function () {
-            const parsed = parseInt(String($(this).val()), 10);
-            settings.mapEvolutionOnSiteIntervalHours = Math.max(0, Math.min(168, Number.isFinite(parsed) ? parsed : 1));
-            $(this).val(settings.mapEvolutionOnSiteIntervalHours);
-            void persistMapAgentFields(['mapEvolutionOnSiteIntervalHours']);
-            updateMapEvolutionScheduleDisplay();
-            $('#rt-agent-map-evo-onsite-interval').val(settings.mapEvolutionOnSiteIntervalHours);
-            void refreshMapEvolutionSelectedList();
-        });
-        $('#rpg_map_evolution_onsite_interval_minutes').val(settings.mapEvolutionOnSiteIntervalMinutes ?? 0).on('change', function () {
-            const parsed = parseInt(String($(this).val()), 10);
-            settings.mapEvolutionOnSiteIntervalMinutes = Math.max(0, Math.min(59, Number.isFinite(parsed) ? parsed : 0));
-            $(this).val(settings.mapEvolutionOnSiteIntervalMinutes);
-            void persistMapAgentFields(['mapEvolutionOnSiteIntervalMinutes']);
-            updateMapEvolutionScheduleDisplay();
-            $('#rt-agent-map-evo-onsite-minutes').val(settings.mapEvolutionOnSiteIntervalMinutes);
-            void refreshMapEvolutionSelectedList();
-        });
         $('#rpg_map_evolution_onsite_preset').val(settings.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic').on('change', function () {
             settings.mapEvolutionOnSitePreset = String($(this).val() || '') === 'standard' ? 'standard' : 'dynamic';
             $(this).val(settings.mapEvolutionOnSitePreset);
@@ -3823,26 +3789,6 @@ export const multihogReady = (async function init() {
             settings.mapEvolutionWorldReportLookback = Math.max(1, Math.min(20, parseInt(String($(this).val()), 10) || 5));
             $(this).val(settings.mapEvolutionWorldReportLookback);
             void persistMapAgentFields(['mapEvolutionWorldReportLookback']);
-        });
-        applyMapEvolutionTickSettingsToUi(settings);
-        $('#rpg_map_evolution_tick_scope').on('change', function () {
-            settings.mapEvolutionTickScope = String($(this).val() || 'all');
-            syncMapEvolutionTickRows(settings);
-            void refreshMapEvolutionSelectedList();
-            void persistMapAgentFields(['mapEvolutionTickScope']);
-            renderEvolutionScheduleStatus();
-        });
-        $('#rpg_map_evolution_tick_count').val(settings.mapEvolutionTickCount ?? 2).on('change', function () {
-            const parsed = parseInt(String($(this).val()), 10);
-            settings.mapEvolutionTickCount = Math.max(0, Math.min(50, Number.isFinite(parsed) ? parsed : 2));
-            $(this).val(settings.mapEvolutionTickCount);
-            void persistMapAgentFields(['mapEvolutionTickCount']);
-            $('#rt-agent-map-evo-tick-count').val(settings.mapEvolutionTickCount);
-        });
-        $('#rpg_map_evolution_tick_randomize').prop('checked', settings.mapEvolutionTickRandomize !== false).on('change', function () {
-            settings.mapEvolutionTickRandomize = !!$(this).prop('checked');
-            void persistMapAgentFields(['mapEvolutionTickRandomize']);
-            $('#rt-agent-map-evo-tick-randomize').prop('checked', settings.mapEvolutionTickRandomize);
         });
         $('#rpg_map_evolution_selected_refresh').on('click', function () {
             void refreshMapEvolutionSelectedList();
@@ -3945,13 +3891,6 @@ export const multihogReady = (async function init() {
             if (!await persistMapAgentFields(['mapEvolutionLastFiredBySite'])) return;
             updateMapEvolutionScheduleDisplay();
             toastr['success'](`Next interval tick set to ${fmtHint(parsedNextMins)}.`, 'Map Evolution');
-        });
-        $('#rpg_map_evolution_reset_timeline').on('click', async function () {
-            const s = getSettings();
-            s.mapEvolutionLastFiredBySite = {};
-            if (!await persistMapAgentFields(['mapEvolutionLastFiredBySite'])) return;
-            updateMapEvolutionScheduleDisplay();
-            toastr['info']('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
         });
         $('#rpg_map_evolution_testing_ground').on('click', async function () {
             const { openMapEvolutionTestingGround } = await import('./src/ui/panel/panel-map-evolution-debug.js');
@@ -7256,15 +7195,12 @@ export const multihogReady = (async function init() {
         syncRouterPromptUi();
 
         // ── World Progression settings ─────────────────────────────────────────
-        const $wpEnabled = $('#rpg_world_progression_enabled');
-        const $wpInterval = $('#rpg_world_progression_interval');
         const $wpKeepActive = $('#rpg_world_progression_keep_active');
         const $wpHistoryLookback = $('#rpg_world_progression_history_lookback');
         const $wpLookback = $('#rpg_world_progression_lookback');
         const $wpSystemPrompt = $('#rpg_world_progression_system_prompt');
         const $wpResetPrompt = $('#rpg_world_progression_btn_reset_prompt');
         const $wpGenerateNow = $('#rpg_world_progression_generate_now');
-        const $wpLocationsPerReport = $('#rpg_world_progression_locations_per_report');
         const $wpLocationRandomize = $('#rpg_world_progression_location_randomize');
 
         /** Refreshes the "Last generated:" read-only display. */
@@ -7272,16 +7208,6 @@ export const multihogReady = (async function init() {
             renderWorldScheduleStatus();
         }
 
-        $wpEnabled.prop('checked', !!settings.worldProgressionEnabled).on('change', async function () {
-            getSettings().worldProgressionEnabled = !!$(this).prop('checked');
-            if (!await persistWorldProgressionFields(['worldProgressionEnabled'])) return;
-            renderWorldScheduleStatus();
-        });
-        $wpInterval.val(settings.worldProgressionIntervalHours || 24).on('input', function () {
-            getSettings().worldProgressionIntervalHours = parseInt(String($(this).val() || '')) || 24;
-            void persistWorldProgressionFields(['worldProgressionIntervalHours'], 600);
-            updateWorldProgressionLastFiredDisplay();
-        });
 
         $wpKeepActive.val(settings.worldProgressionKeepActive || 1).on('input', function () {
             getSettings().worldProgressionKeepActive = parseInt(String($(this).val() || '')) || 1;
@@ -7290,12 +7216,6 @@ export const multihogReady = (async function init() {
         $wpHistoryLookback.val(settings.worldProgressionHistoryLookback ?? 0).on('input', function () {
             getSettings().worldProgressionHistoryLookback = parseInt(String($(this).val() || '')) || 0;
             void persistWorldProgressionFields(['worldProgressionHistoryLookback'], 600);
-        });
-        $wpLocationsPerReport.val(settings.worldProgressionLocationsPerReport ?? 3).on('change', function () {
-            getSettings().worldProgressionLocationsPerReport = Math.max(1, Math.min(12, parseInt(String($(this).val()), 10) || 3));
-            $(this).val(getSettings().worldProgressionLocationsPerReport);
-            void persistWorldProgressionFields(['worldProgressionLocationsPerReport']);
-            $('#rt-agent-world-locations').val(getSettings().worldProgressionLocationsPerReport);
         });
         $wpLocationRandomize.prop('checked', settings.worldProgressionLocationRandomize !== false).on('change', function () {
             getSettings().worldProgressionLocationRandomize = !!$(this).prop('checked');
@@ -7476,19 +7396,6 @@ export const multihogReady = (async function init() {
             }
         });
 
-        // ── World Progression Reset Timeline ──
-        const $wpResetTimeline = $('#rpg_world_progression_reset_timeline');
-        $wpResetTimeline.on('click', async function () {
-            const s = getSettings();
-            s.worldProgressionLastFiredAtMinutes = -1;
-            s.worldProgressionLastFiredPeriodLabel = '';
-            if (!await persistWorldProgressionFields([
-                'worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel',
-            ])) return;
-            updateWorldProgressionLastFiredDisplay();
-            renderWorldScheduleStatus();
-            toastr['info']('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
-        });
 
         $('#rpg_world_progression_purge_history').on('click', () => { void confirmAndPurgeWorldHistory(); });
 
@@ -7912,7 +7819,7 @@ export const multihogReady = (async function init() {
             $('#rpg_map_evolution_compress_enabled').prop('checked', s.mapEvolutionCompressEnabled !== false);
             $('#rpg_map_evolution_compress_threshold').val(s.mapEvolutionCompressThreshold ?? 10000);
             $('#rpg_map_evolution_narrator_commit_tokens').val(s.mapEvolutionNarratorCommitTokens ?? 2000);
-            applyMapEvolutionTickSettingsToUi(s);
+            applyMapEvolutionTickSettingsToUi();
             $('#rpg_map_evolution_system_prompt').val(s.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT);
             $('#rpg_map_evolution_compress_prompt').val(s.mapEvolutionCompressSystemPrompt || DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT);
             syncMapThemeUi(s);

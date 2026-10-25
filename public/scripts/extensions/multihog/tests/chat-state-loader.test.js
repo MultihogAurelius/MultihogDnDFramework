@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../adventure-companion.js';
 import { createChatStateLoader } from '../src/features/chat/chat-state-loader.js';
 import { runtimeState } from '../src/app/runtime-state.js';
+vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
 
 vi.mock('../adventure-companion.js', () => ({
     applyAdventureCompanionSnapshot: vi.fn(),

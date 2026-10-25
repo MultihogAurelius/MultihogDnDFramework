@@ -251,12 +251,13 @@ describe('SQLite-only persistence architecture', () => {
     it('persists World Progression controls through their owning fields', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const controls = source.slice(
-            source.indexOf('const $wpEnabled ='),
-            source.indexOf('// ── Override Next Report button', source.indexOf('const $wpEnabled =')),
+            source.indexOf('// ── World Progression settings'),
+            source.indexOf('// ── Override Next Report button', source.indexOf('// ── World Progression settings')),
         );
         expect(controls).not.toContain('saveSettings(');
-        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionEnabled'])");
-        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionIntervalHours'], 600)");
+        expect(source).toContain('bindNativeScheduleControls(document');
+        expect(controls).not.toContain('getSettings().worldProgressionEnabled =');
+        expect(controls).not.toContain('getSettings().worldProgressionIntervalHours =');
         expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSystemPrompt'], 600)");
         expect(controls).toContain("persistWorldProgressionFields(['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'])");
         expect(source).toContain('await saveSettingsFieldsDebounced(keys, delay)');
@@ -289,7 +290,9 @@ describe('SQLite-only persistence architecture', () => {
         expect(timeline).not.toContain('saveSettings(');
         expect(timeline).not.toContain('saveChatState(');
         expect(timeline).toContain("persistWorldProgressionFields(['worldProgressionLastFiredPeriodLabel'])");
-        expect(timeline).toContain("'worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel'");
+        const native = readFileSync(new URL('../../../multihog/native-schedule-controls.js', import.meta.url), 'utf8');
+        expect(native).toContain("worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: ''");
+        expect(timeline).not.toContain('s.worldProgressionLastFiredAtMinutes = -1');
     });
 
     it('saves State Tracker advanced controls without a startup settings write', () => {

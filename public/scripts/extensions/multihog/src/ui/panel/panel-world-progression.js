@@ -1,5 +1,6 @@
-import { renderWorldScheduleStatus, setScheduleControlBusy } from '../../../../../multihog/schedule-status.js';
+import { renderWorldScheduleStatus, holdScheduleControl } from '../../../../../multihog/schedule-status.js';
 import { createWorldPanelEditor, readWorldPanelState } from '../../../../../multihog/world-panel-state.js';
+import { refreshNativeScheduleControls } from '../../../../../multihog/native-schedule-controls.js';
 import { captureWorldTask } from '../../../../../multihog/world-actions.js';
 
 /** Wires the Lorebook Agent's World Progression controls and status readout. */
@@ -17,10 +18,7 @@ export function wireAgentWorldProgression({
                 onError: report,
                 onSaved: () => {
                     updateAgentWorldStatus();
-                    const s = readWorldPanelState();
-                    $('#rpg_world_progression_enabled').prop('checked', s.worldProgressionEnabled);
-                    $('#rpg_world_progression_interval').val(s.worldProgressionIntervalHours);
-                    $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport);
+                    refreshNativeScheduleControls();
                     renderWorldScheduleStatus();
                 },
             }));
@@ -52,16 +50,22 @@ export function wireAgentWorldProgression({
             badgeEl.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 if (badgeEl.disabled) return;
-                badgeEl.disabled = true;
+                const release = holdScheduleControl(badgeEl);
                 try { await editor('global-config').save({ worldProgressionEnabled: !readWorldPanelState().worldProgressionEnabled }); }
                 catch { /* The captured editor reports its failed acknowledgement. */ }
-                finally { badgeEl.disabled = false; }
+                finally { release(); }
             });
         }
 
         // ── Agent World Progression status display helper ──
         function updateAgentWorldStatus() {
-            renderWorldScheduleStatus(agentPanel, { state: readWorldPanelState() });
+            const state = readWorldPanelState();
+            renderWorldScheduleStatus(agentPanel, { state });
+            for (const [id, key] of [['interval', 'worldProgressionIntervalHours'], ['locations', 'worldProgressionLocationsPerReport']]) {
+                const node = agentPanel.querySelector(`#rt-agent-world-${id}`);
+                const pending = [...editors.values()].some(owner => owner.isCurrent() && owner.hasPending(key));
+                if (node && globalThis.document?.activeElement !== node && !pending && state[key] !== undefined) node.value = String(state[key]);
+            }
         }
 
         // ── Agent World Interval input ──
@@ -89,7 +93,9 @@ export function wireAgentWorldProgression({
         if (worldFireNowBtn) {
             worldFireNowBtn.addEventListener('click', async () => {
                 const task = captureWorldTask();
-                /** @type {HTMLButtonElement} */ (worldFireNowBtn).disabled = true;
+                const release = holdScheduleControl(worldFireNowBtn, undefined, () => {
+                    worldFireNowBtn.innerHTML = '<i class="fa-solid fa-globe"></i> Fire Now';
+                });
                 worldFireNowBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Generating…';
                 try {
                     const result = await task.run();
@@ -99,8 +105,7 @@ export function wireAgentWorldProgression({
                 } catch (e) {
                     toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
                 } finally {
-                    /** @type {HTMLButtonElement} */ (worldFireNowBtn).disabled = false;
-                    worldFireNowBtn.innerHTML = '<i class="fa-solid fa-globe"></i> Fire Now';
+                    release();
                 }
             });
         }
@@ -134,7 +139,9 @@ export function wireAgentWorldProgression({
                 const { Popup } = SillyTavern.getContext();
                 const choice = await Popup.show.confirm('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
                 if (!choice || !task.isCurrent()) return;
-                /** @type {HTMLButtonElement} */ (worldFireExtraBtn).disabled = true;
+                const release = holdScheduleControl(worldFireExtraBtn, undefined, () => {
+                    worldFireExtraBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Fire with Extra Instructions';
+                });
                 worldFireExtraBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Generating…';
                 try {
                     const result = await task.run({ instruction: extraInstructions });
@@ -144,8 +151,7 @@ export function wireAgentWorldProgression({
                 } catch (e) {
                     toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
                 } finally {
-                    /** @type {HTMLButtonElement} */ (worldFireExtraBtn).disabled = false;
-                    worldFireExtraBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Fire with Extra Instructions';
+                    release();
                 }
             });
         }
@@ -155,14 +161,14 @@ export function wireAgentWorldProgression({
         if (worldResetBtn) {
             worldResetBtn.addEventListener('click', async () => {
                 if (worldResetBtn.disabled) return;
-                setScheduleControlBusy(worldResetBtn, true);
+                const release = holdScheduleControl(worldResetBtn);
                 try {
                     const target = editor('scheduler');
                     await target.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '' });
                     if (!target.isCurrent()) return;
                     toastr.info('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
                 } catch { /* No success notification after a failed reset. */ }
-                finally { setScheduleControlBusy(worldResetBtn, false); }
+                finally { release(); }
             });
         }
 

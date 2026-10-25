@@ -13,6 +13,8 @@ function valid(key, value) {
     if (key === 'worldProgressionLocationsPerReport') return Number.isSafeInteger(value) && value >= 1 && value <= 12;
     return key === 'worldProgressionLastFiredAtMinutes' ? value === -1 : key === 'worldProgressionLastFiredPeriodLabel' && value === '';
 }
+export const WORLD_PREFERENCE_SCHEMA = Object.freeze({ label: 'World', fields, valid,
+    validGroup: (authority, keys) => authority !== 'scheduler' || keys.length === 2 });
 
 export function readWorldPanelState({ identity = getChatIdentity, read = readStateComponent } = {}) {
     const target = identity();
@@ -29,6 +31,5 @@ export function readWorldPanelState({ identity = getChatIdentity, read = readSta
 
 /** A World panel owns scalar preferences or one atomic timeline reset, never a settings snapshot. */
 export function createWorldPanelEditor(component, options = {}) {
-    return createOwnedPreferenceEditor(component, { label: 'World', fields, valid,
-        validGroup: (authority, keys) => authority !== 'scheduler' || keys.length === 2 }, options);
+    return createOwnedPreferenceEditor(component, WORLD_PREFERENCE_SCHEMA, options);
 }

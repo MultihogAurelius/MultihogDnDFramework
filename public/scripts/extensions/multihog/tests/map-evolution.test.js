@@ -1102,7 +1102,9 @@ describe('Map Evolution', () => {
         expect(settingsMarkup).toContain('<b>Run now</b> is the checkbox');
         expect(settingsMarkup).toContain('does not enable or disable a per-map timer');
         expect(indexSource).not.toContain("$('#rpg_map_evolution_selected_row').toggle(scope === 'selected')");
-        expect(indexSource).toContain("$('#rpg_map_evolution_interval_selected_hint').toggle(scope === 'selected')");
+        const nativeScheduleSource = readFileSync(new URL('../../../multihog/native-schedule-controls.js', import.meta.url), 'utf8');
+        expect(nativeScheduleSource).toContain("'#rpg_map_evolution_interval_selected_hint'");
+        expect(nativeScheduleSource).toContain("values.mapEvolutionTickScope === 'selected'");
         expect(settingsMarkup).toMatch(/id="rpg_map_evolution_lookback"[^>]*max="100"/);
         expect(settingsMarkup).toMatch(/id="rpg_map_evolution_max_tokens"[^>]*max="32000"/);
         expect(settingsMarkup).toContain('id="rpg_map_evolution_compress_enabled"');
@@ -1138,7 +1140,7 @@ describe('Map Evolution', () => {
         expect(indexSource).toContain('rpg_map_evolution_evolve_now');
         expect(indexSource).toContain('rpg_map_evolution_testing_ground');
         expect(indexSource).toContain('listMappedEvolutionSites');
-        expect(indexSource).toContain('mapEvolutionTickScope');
+        expect(nativeScheduleSource).toContain('mapEvolutionTickScope');
         expect(indexSource).toContain('refreshTrackerViewRef');
 
         const debug = readFileSync(new URL('../map-evolution-debug.js', import.meta.url), 'utf8');

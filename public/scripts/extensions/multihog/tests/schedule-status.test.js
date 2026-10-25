@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { memoScheduleMinutes, worldScheduleStatus, evolutionScheduleStatus,
-    renderWorldScheduleStatus, renderEvolutionScheduleStatus, setScheduleControlBusy } from '../../../multihog/schedule-status.js';
+    renderWorldScheduleStatus, renderEvolutionScheduleStatus, setScheduleControlBusy, holdScheduleControl } from '../../../multihog/schedule-status.js';
 
 function root() {
     const entries = new Map();
@@ -45,6 +45,13 @@ describe('committed schedule status rendering', () => {
         setScheduleControlBusy(control, false);
         renderWorldScheduleStatus(dom, { state: { available: false } }); expect(control.disabled).toBe(true);
         renderWorldScheduleStatus(dom, { state: { available: true } }); expect(control.disabled).toBe(false);
+    });
+    it('releases old-view controls on navigation without clearing a newer view owner on late completion', () => {
+        const control = { disabled: false }, first = new AbortController(), second = new AbortController(), cleanups = [];
+        const oldRelease = holdScheduleControl(control, first.signal, () => cleanups.push('old')); expect(control.disabled).toBe(true);
+        first.abort(); expect(control.disabled).toBe(false);
+        const newRelease = holdScheduleControl(control, second.signal); oldRelease(); expect(control.disabled).toBe(true);
+        newRelease(); expect(control.disabled).toBe(false); expect(cleanups).toEqual(['old']);
     });
     it('removes installed schedule callback slots from every former production owner', () => {
         const names = ['updateAgentWorldStatusRef', 'updateAgentMapEvolutionStatusRef', 'updateWorldProgressionLastFiredDisplayRef', 'updateMapEvolutionScheduleDisplayRef'];

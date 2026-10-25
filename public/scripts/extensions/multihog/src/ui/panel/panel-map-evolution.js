@@ -1,6 +1,7 @@
-import { renderEvolutionScheduleStatus, setScheduleControlBusy } from '../../../../../multihog/schedule-status.js';
+import { renderEvolutionScheduleStatus, holdScheduleControl } from '../../../../../multihog/schedule-status.js';
 import { flushStateSaves } from '../../state/sqlite-state-store.js';
 import { createEvolutionPanelEditor, readEvolutionPanelState } from '../../../../../multihog/evolution-panel-state.js';
+import { refreshNativeScheduleControls } from '../../../../../multihog/native-schedule-controls.js';
 import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { isUpdaterTaskRunning, isLorebookTaskRunning } from '../../../../../chat-submission-service.js';
 import { isMapEvolutionRunning, runMapEvolutionPass } from '../../../map-evolution.js';
@@ -27,15 +28,7 @@ export function wireAgentMapEvolution({
             onError: report,
             onSaved: () => {
                 updateAgentMapEvolutionStatus();
-                const s = readEvolutionPanelState();
-                $('#rpg_map_evolution_enabled').prop('checked', s.mapEvolutionEnabled !== false);
-                for (const [id, key] of [['interval_hours', 'mapEvolutionIntervalHours'], ['onsite_interval_hours', 'mapEvolutionOnSiteIntervalHours'],
-                    ['onsite_interval_minutes', 'mapEvolutionOnSiteIntervalMinutes'], ['tick_scope', 'mapEvolutionTickScope'], ['tick_count', 'mapEvolutionTickCount']]) {
-                    $(`#rpg_map_evolution_${id}`).val(s[key]);
-                }
-                $('#rpg_map_evolution_tick_randomize').prop('checked', s.mapEvolutionTickRandomize !== false);
-                $('#rpg_map_evolution_n_row').toggle(s.mapEvolutionTickScope !== 'active');
-                $('#rpg_map_evolution_interval_selected_hint').toggle(s.mapEvolutionTickScope === 'selected');
+                refreshNativeScheduleControls();
                 renderEvolutionScheduleStatus();
             },
         }));
@@ -73,10 +66,10 @@ export function wireAgentMapEvolution({
         badgeEl.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (badgeEl.disabled) return;
-            badgeEl.disabled = true;
+            const release = holdScheduleControl(badgeEl);
             try { await editor('global-config').save({ mapEvolutionEnabled: readEvolutionPanelState().mapEvolutionEnabled === false }); }
             catch { /* Captured editor reports failed acknowledgements. */ }
-            finally { badgeEl.disabled = false; }
+            finally { release(); }
         });
     }
 
@@ -146,7 +139,9 @@ export function wireAgentMapEvolution({
                 toastr.warning('An agent is already running.', 'Map Evolution');
                 return;
             }
-            /** @type {HTMLButtonElement} */ (fireNowBtn).disabled = true;
+            const release = holdScheduleControl(fireNowBtn, fence, () => {
+                fireNowBtn.innerHTML = '<i class="fa-solid fa-map-location-dot"></i> Evolve Now';
+            });
             fireNowBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Evolving…';
             try {
                 await flushStateSaves();
@@ -178,8 +173,7 @@ export function wireAgentMapEvolution({
             } catch (e) {
                 if (isCurrent()) toastr.error(`Map Evolution error: ${e.message}`, 'Map Evolution');
             } finally {
-                /** @type {HTMLButtonElement} */ (fireNowBtn).disabled = false;
-                fireNowBtn.innerHTML = '<i class="fa-solid fa-map-location-dot"></i> Evolve Now';
+                release();
             }
         });
     }
@@ -188,13 +182,13 @@ export function wireAgentMapEvolution({
     if (resetBtn) {
         resetBtn.addEventListener('click', async () => {
             if (resetBtn.disabled) return;
-            setScheduleControlBusy(resetBtn, true);
+            const release = holdScheduleControl(resetBtn);
             try {
                 const target = editor('scheduler');
                 await target.save({ mapEvolutionLastFiredBySite: {} });
                 if (target.isCurrent()) toastr.info('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
             } catch { /* The captured editor reports failed acknowledgements. */ }
-            finally { setScheduleControlBusy(resetBtn, false); }
+            finally { release(); }
         });
     }
 

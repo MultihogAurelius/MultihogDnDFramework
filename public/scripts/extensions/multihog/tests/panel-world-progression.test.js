@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
 vi.mock('../../../multihog/world-panel-state.js', () => ({
     readWorldPanelState: () => ({ available: true, worldProgressionEnabled: true, worldProgressionIntervalHours: 24,
         worldProgressionLastFiredPeriodLabel: '', currentMemo: '' }),

@@ -1,5 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
-import { saveSettingsFields } from '../../state/sqlite-state-store.js';
+import { createWorldPanelEditor, readWorldPanelState } from '../../../../../multihog/world-panel-state.js';
 import { captureWorldTask } from '../../../../../multihog/world-actions.js';
 
 /** Wires the Lorebook Agent's World Progression controls and status readout. */
@@ -8,27 +8,35 @@ export function wireAgentWorldProgression({
     confirmAndPurgeWorldHistory,
     extractCurrentTimeStr,
     formatInWorldTime,
-    getSettings,
     parseInWorldTime,
 }) {
-        const persistFields = async (...fields) => {
-            try {
-                await saveSettingsFields(fields);
-                return true;
-            } catch (error) {
-                console.error(`[Multihog] Could not save World Progression ${fields.join(', ')}:`, error);
-                toastr.error('World Progression change was not saved. Reload before editing again.', 'World Progression');
-                return false;
-            }
+        const editors = new Map();
+        const report = error => {
+            console.error('[Multihog] Could not save World Progression:', error);
+            toastr.error(error.message, 'World Progression change was not saved');
         };
+        const editor = component => {
+            if (!editors.get(component)?.isCurrent()) editors.set(component, createWorldPanelEditor(component, {
+                onError: report,
+                onSaved: () => {
+                    updateAgentWorldStatus();
+                    const s = readWorldPanelState();
+                    $('#rpg_world_progression_enabled').prop('checked', s.worldProgressionEnabled);
+                    $('#rpg_world_progression_interval').val(s.worldProgressionIntervalHours);
+                    $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport);
+                    runtimeState.updateWorldProgressionLastFiredDisplayRef?.();
+                },
+            }));
+            return editors.get(component);
+        };
+        let worldOpen = localStorage.getItem('rpg_tracker_agent_world_open') === 'true';
         const toggleAgentWorld = () => {
-            const s = getSettings();
-            s.agentWorldOpen = !s.agentWorldOpen;
-            localStorage.setItem('rpg_tracker_agent_world_open', String(s.agentWorldOpen));
+            worldOpen = !worldOpen;
+            localStorage.setItem('rpg_tracker_agent_world_open', String(worldOpen));
             const drawer = agentPanel.querySelector('#rt-agent-world-drawer');
-            if (drawer) drawer.style.display = s.agentWorldOpen ? 'block' : 'none';
+            if (drawer) drawer.style.display = worldOpen ? 'block' : 'none';
             const icon = agentPanel.querySelector('#rt-agent-world-toggle-icon');
-            if (icon) icon.className = s.agentWorldOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+            if (icon) icon.className = worldOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
         };
         const worldHeader = agentPanel.querySelector('#rt-agent-world-header');
         if (worldHeader) {
@@ -42,17 +50,17 @@ export function wireAgentWorldProgression({
         if (badgeEl) {
             badgeEl.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                const s = getSettings();
-                s.worldProgressionEnabled = !s.worldProgressionEnabled;
-                if (!await persistFields('worldProgressionEnabled')) return;
-                updateAgentWorldStatus();
-                $('#rpg_world_progression_enabled').prop('checked', s.worldProgressionEnabled);
+                if (badgeEl.disabled) return;
+                badgeEl.disabled = true;
+                try { await editor('global-config').save({ worldProgressionEnabled: !readWorldPanelState().worldProgressionEnabled }); }
+                catch { /* The captured editor reports its failed acknowledgement. */ }
+                finally { badgeEl.disabled = false; }
             });
         }
 
         // ── Agent World Progression status display helper ──
         function updateAgentWorldStatus() {
-            const s = getSettings();
+            const s = readWorldPanelState();
             const label = s.worldProgressionLastFiredPeriodLabel || '';
             const mins = label ? (parseInWorldTime(label) ?? -1) : -1;
             const intervalHours = s.worldProgressionIntervalHours || 24;
@@ -63,6 +71,8 @@ export function wireAgentWorldProgression({
             const lastEl = agentPanel.querySelector('#rt-agent-world-last-fired');
             const nextEl = agentPanel.querySelector('#rt-agent-world-next-fire');
             const badge = agentPanel.querySelector('#rt-agent-world-enabled-badge');
+            const reset = agentPanel.querySelector('#rt-agent-world-reset-timeline');
+            if (reset) reset.disabled = !s.available;
             if (lastEl) lastEl.textContent = label || 'Never';
 
             let nextMins = -1;
@@ -90,13 +100,8 @@ export function wireAgentWorldProgression({
         const worldIntervalInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-world-interval'));
         if (worldIntervalInp) {
             worldIntervalInp.addEventListener('input', () => {
-                getSettings().worldProgressionIntervalHours = parseInt(worldIntervalInp.value) || 24;
-                persistFields('worldProgressionIntervalHours');
-                updateAgentWorldStatus();
-                $('#rpg_world_progression_interval').val(getSettings().worldProgressionIntervalHours);
-                if (typeof runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {
-                    runtimeState.updateWorldProgressionLastFiredDisplayRef();
-                }
+                try { editor('global-config').stage({ worldProgressionIntervalHours: Math.max(1, parseInt(worldIntervalInp.value, 10) || 24) }); }
+                catch (error) { report(error); }
             });
         }
 
@@ -104,11 +109,10 @@ export function wireAgentWorldProgression({
         const worldLocationsInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-world-locations'));
         if (worldLocationsInp) {
             worldLocationsInp.addEventListener('change', () => {
-                const s = getSettings();
-                s.worldProgressionLocationsPerReport = Math.max(1, Math.min(12, parseInt(worldLocationsInp.value, 10) || 3));
-                worldLocationsInp.value = String(s.worldProgressionLocationsPerReport);
-                persistFields('worldProgressionLocationsPerReport');
-                $('#rpg_world_progression_locations_per_report').val(s.worldProgressionLocationsPerReport);
+                const value = Math.max(1, Math.min(12, parseInt(worldLocationsInp.value, 10) || 3));
+                worldLocationsInp.value = String(value);
+                try { editor('campaign-config').stage({ worldProgressionLocationsPerReport: value }); }
+                catch (error) { report(error); }
             });
         }
 
@@ -182,13 +186,15 @@ export function wireAgentWorldProgression({
         const worldResetBtn = agentPanel.querySelector('#rt-agent-world-reset-timeline');
         if (worldResetBtn) {
             worldResetBtn.addEventListener('click', async () => {
-                const s = getSettings();
-                s.worldProgressionLastFiredAtMinutes = -1;
-                s.worldProgressionLastFiredPeriodLabel = '';
-                if (!await persistFields('worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel')) return;
-                updateAgentWorldStatus();
-                if (typeof runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') runtimeState.updateWorldProgressionLastFiredDisplayRef();
-                toastr['info']('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
+                if (worldResetBtn.disabled) return;
+                worldResetBtn.disabled = true;
+                try {
+                    const target = editor('scheduler');
+                    await target.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '' });
+                    if (!target.isCurrent()) return;
+                    toastr.info('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
+                } catch { /* No success notification after a failed reset. */ }
+                finally { worldResetBtn.disabled = false; }
             });
         }
 

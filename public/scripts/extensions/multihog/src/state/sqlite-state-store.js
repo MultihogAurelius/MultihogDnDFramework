@@ -289,7 +289,7 @@ async function postStateWrite(url, body) {
     }
 }
 
-function enqueueGlobalFieldOperations(snapshot, expectedRevision) {
+function enqueueGlobalFieldOperations(snapshot, expectedRevision, mutationId) {
     if (Object.hasOwn(snapshot, 'npcLibrary')) throw new TypeError('NPC library writes require immutable record intents.');
     globalQueue = globalQueue.catch(() => {}).then(async () => {
         if (expectedRevision !== undefined && expectedRevision !== globalRevision) {
@@ -316,7 +316,7 @@ function enqueueGlobalFieldOperations(snapshot, expectedRevision) {
             }
         }
         if (!operations.length) return;
-        const result = await postOperations('/api/multihog/global/commit', operations, globalRevision);
+        const result = await postOperations('/api/multihog/global/commit', operations, globalRevision, {}, mutationId);
         globalRevision = Number(result.revision);
         globalValue = clone(result.value || globalValue);
         notifyManagedMainChanged();
@@ -684,16 +684,17 @@ export async function saveGlobalFields(keys) {
 }
 
 /** Commit explicit editor values without first mutating the compatibility view. */
-export async function commitGlobalValues(values, { expectedRevision } = {}) {
+export async function commitGlobalValues(values, { expectedRevision, mutationId } = {}) {
     if (!componentReadsReady) throw Object.assign(new Error('Multihog state is not loaded.'), { code: 'STATE_NOT_READY' });
     if (!values || typeof values !== 'object' || Array.isArray(values)) throw new TypeError('Global field values are required.');
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('An inspected global revision is required.');
+    if (mutationId !== undefined && (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128)) throw new TypeError('A valid global mutation ID is required.');
     const fields = Object.keys(values);
     assertGenericConfigurationFields(fields);
     const view = readStateComponent(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, { fields });
     if (view.revision !== expectedRevision) throw Object.assign(new Error('Global configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });
     const before = Object.fromEntries(fields.map(key => [key, clone(runtimeSettings[key])]));
-    await persistGlobalValues(clone(values), buildDefaultSettings(), expectedRevision);
+    await persistGlobalValues(clone(values), buildDefaultSettings(), expectedRevision, mutationId);
     // The old facade is a compatibility projection only. Do not overwrite an
     // unrelated legacy editor's pending field while adopting acknowledged values.
     const acknowledged = readStateComponent(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, { fields });
@@ -946,7 +947,7 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     return result;
 }
 
-async function persistGlobalValues(captured, defaults, expectedRevision) {
+async function persistGlobalValues(captured, defaults, expectedRevision, mutationId) {
     const requested = Object.keys(captured);
     if (requested.some(key => key === 'mapTheme' || key === 'savedMapThemePresets')) {
         await externalizeMapThemeImages(captured);
@@ -968,7 +969,7 @@ async function persistGlobalValues(captured, defaults, expectedRevision) {
         }
     }
     dirty = true;
-    await enqueueGlobalFieldOperations(snapshot, expectedRevision);
+    await enqueueGlobalFieldOperations(snapshot, expectedRevision, mutationId);
     failed = null;
     refreshDirtyFlag();
     statusListener({ unsafe: false });

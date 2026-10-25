@@ -850,7 +850,6 @@ export function createPanel(dependencies) {
             confirmAndPurgeWorldHistory,
             extractCurrentTimeStr,
             formatInWorldTime,
-            getSettings,
             parseInWorldTime,
         });
         const updateAgentWorldStatus = agentWorldProgression.updateStatus;

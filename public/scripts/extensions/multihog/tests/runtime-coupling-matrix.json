@@ -5145,30 +5145,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:worldintervalinp:updateWorldProgressionLastFiredDisplayRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "worldIntervalInp",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "World Progression panel: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:worldintervalinp:updateWorldProgressionLastFiredDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "worldIntervalInp",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "World Progression panel: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:updateWorldProgressionLastFiredDisplayRef:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
@@ -5177,20 +5153,8 @@
       "role": "reader",
       "feature": "World Progression panel: Update World Progression last-fired display",
       "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef === 'function') runtimeState.updateWorldProgressionLastFiredDisplayRef();",
+      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef?.();",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-world-progression-js:wireagentworldprogression:updateWorldProgressionLastFiredDisplayRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-world-progression.js",
-      "enclosingName": "wireAgentWorldProgression",
-      "symbol": "updateWorldProgressionLastFiredDisplayRef",
-      "role": "reader",
-      "feature": "World Progression panel: Update World Progression last-fired display",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateWorldProgressionLastFiredDisplayRef()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:swipe-scheduler-debug-js:getschedulersnapshot:stateModelRunning:reader:0",

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+vi.mock('../../../multihog/world-panel-state.js', () => ({
+    readWorldPanelState: () => ({ available: true, worldProgressionEnabled: true, worldProgressionIntervalHours: 24,
+        worldProgressionLastFiredPeriodLabel: '', currentMemo: '' }),
+    createWorldPanelEditor: vi.fn(),
+}));
 import { wireAgentWorldProgression } from '../src/ui/panel/panel-world-progression.js';
 
 describe('World Progression panel controls', () => {
@@ -13,7 +18,7 @@ describe('World Progression panel controls', () => {
         expect(source).toContain('if (!choice || !task.isCurrent()) return;');
     });
 
-    it('exposes a status updater that reflects the current tracker setting', () => {
+    it('exposes a status updater that reflects its committed authority view', () => {
         const last = { textContent: '' };
         const next = { textContent: '' };
         const badge = { textContent: '', style: {}, addEventListener: vi.fn() };
@@ -22,23 +27,12 @@ describe('World Progression panel controls', () => {
             ['#rt-agent-world-next-fire', next],
             ['#rt-agent-world-enabled-badge', badge],
         ]);
-        const settings = {
-            worldProgressionEnabled: true,
-            worldProgressionIntervalHours: 24,
-            worldProgressionLastFiredPeriodLabel: '',
-            currentMemo: '',
-        };
-
         const controls = wireAgentWorldProgression({
             agentPanel: { querySelector: (selector) => elements.get(selector) || null },
             confirmAndPurgeWorldHistory: vi.fn(),
             extractCurrentTimeStr: () => '',
             formatInWorldTime: () => '',
-            getSettings: () => settings,
             parseInWorldTime: () => null,
-            saveChatState: vi.fn(),
-            saveSettings: vi.fn(),
-            syncCampaignPrefixAndWorldsForChat: vi.fn(),
         });
 
         controls.updateStatus();

@@ -5,6 +5,7 @@ import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../extensions/mult
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../extensions/multihog/map-architect-prompt.js';
 import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../extensions/multihog/map-updater-prompt.js';
 import { DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT } from '../extensions/multihog/world-progression-prompt.js';
+import { DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT } from '../extensions/multihog/world-skeleton-prompt.js';
 import { stateAuthorityForKey } from './schema-registry.js';
 import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
 import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js';
@@ -20,6 +21,12 @@ const controls = [
     ['rpg_world_progression_system_prompt', 'worldProgressionSystemPrompt', 'text'],
     ['rpg_world_progression_injection_position', 'worldProgressionInjectionPosition', 'position-role'],
     ['rpg_world_progression_injection_depth', 'worldProgressionInjectionDepth', 'number', 0, 9999, 3],
+    ['rpg_world_progression_skeleton_atmosphere', 'worldProgressionSkeletonAtmosphereSummary', 'text'],
+    ['rpg_world_progression_skeleton_atmosphere_lookback', 'worldProgressionSkeletonAtmosphereLookback', 'number', 0, Number.MAX_SAFE_INTEGER, 30],
+    ['rpg_world_progression_skeleton_factions', 'worldProgressionSkeletonFactions', 'number', 0, 128, 4],
+    ['rpg_world_progression_skeleton_locations', 'worldProgressionSkeletonLocations', 'number', 0, 128, 4],
+    ['rpg_world_progression_skeleton_conflicts', 'worldProgressionSkeletonConflicts', 'number', 0, 128, 3],
+    ['rpg_world_progression_skeleton_system_prompt', 'worldProgressionSkeletonSystemPrompt', 'text'],
     ['rpg_map_architect_lookback', 'mapArchitectLookback', 'number', 0, 100, 12],
     ['rpg_map_architect_max_tokens', 'mapArchitectMaxTokens', 'number', 1000, 32000, 25000],
     ['rpg_map_architect_system_prompt', 'mapArchitectSystemPrompt', 'text'],
@@ -40,6 +47,8 @@ const controls = [
 const resets = [
     ['rpg_world_progression_btn_reset_prompt', 'worldProgressionSystemPrompt', DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT,
         'World Progression', 'Reset World Progression system prompt to default?'],
+    ['rpg_world_progression_btn_reset_skeleton_prompt', 'worldProgressionSkeletonSystemPrompt', DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT,
+        'World Skeleton', 'Reset World Skeleton system prompt to default?'],
     ['rpg_map_architect_reset_prompt', 'mapArchitectSystemPrompt', DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT, 'Map Architect'],
     ['rpg_map_updater_reset_prompt', 'mapUpdaterSystemPrompt', DEFAULT_MAP_UPDATER_SYSTEM_PROMPT, 'Map Updater'],
     ['rpg_map_evolution_reset_prompt', 'mapEvolutionSystemPrompt', DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT, 'Map Evolution'],

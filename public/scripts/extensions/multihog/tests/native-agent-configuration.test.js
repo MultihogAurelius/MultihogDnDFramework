@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration, createAgentConfigurationEditor } from '../../../multihog/native-agent-configuration.js';
 import { stateAuthorityForKey } from '../../../multihog/schema-registry.js';
+import { DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT } from '../world-skeleton-prompt.js';
+import { buildDefaultSettings } from '../src/state/defaults.js';
+import { createHash } from 'node:crypto';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
@@ -12,9 +15,11 @@ function fixture() {
         mapEvolutionNarratorCommitTokens: 2000, mapEvolutionSystemPrompt: 'Custom main', mapEvolutionCompressSystemPrompt: 'Custom compression',
         mapArchitectLookback: 12, mapArchitectMaxTokens: 25000, mapArchitectSystemPrompt: 'Custom Architect',
         mapUpdaterEnabled: true, mapUpdaterRunEvery: 1, mapUpdaterMaxTokens: 25000, mapUpdaterSystemPrompt: 'Custom Updater',
-        worldProgressionKeepActive: 1, worldProgressionSystemPrompt: 'Custom World' },
+        worldProgressionKeepActive: 1, worldProgressionSystemPrompt: 'Custom World', worldProgressionSkeletonSystemPrompt: 'Custom Skeleton' },
     map: { mapEvolutionWorldReportLookback: 5, worldProgressionConsolidateEnabled: false,
-        worldProgressionConsolidateInterval: 7, worldProgressionExclusionList: '' },
+        worldProgressionConsolidateInterval: 7, worldProgressionExclusionList: '', worldProgressionSkeletonAtmosphereSummary: 'Existing source',
+        worldProgressionSkeletonAtmosphereLookback: 30, worldProgressionSkeletonFactions: 4,
+        worldProgressionSkeletonLocations: 4, worldProgressionSkeletonConflicts: 3 },
     'campaign-config': { worldProgressionHistoryLookback: 0, worldProgressionLookback: 20, worldProgressionLocationRandomize: true,
         worldProgressionInjectionPosition: 4, worldProgressionInjectionRole: 0, worldProgressionInjectionDepth: 3 } };
     const revisions = { 'global-config': 3, map: 4, 'campaign-config': 5 };
@@ -35,7 +40,8 @@ function fixture() {
         for (const suffix of suffixes) nodes.set(`#rpg_map_${agent}_${suffix}`, new Control());
     }
     for (const suffix of ['keep_active', 'history_lookback', 'lookback', 'location_randomize', 'consolidate_enabled', 'consolidate_interval',
-        'exclusion_list', 'system_prompt', 'btn_reset_prompt', 'injection_position', 'injection_depth', 'injection_depth_container', 'consolidate_interval_container']) {
+        'exclusion_list', 'system_prompt', 'btn_reset_prompt', 'injection_position', 'injection_depth', 'injection_depth_container', 'consolidate_interval_container',
+        'skeleton_atmosphere', 'skeleton_atmosphere_lookback', 'skeleton_factions', 'skeleton_locations', 'skeleton_conflicts', 'skeleton_system_prompt', 'btn_reset_skeleton_prompt']) {
         const node = new Control(); node.style = {}; nodes.set('#rpg_world_progression_' + suffix, node);
     }
     const position = nodes.get('#rpg_world_progression_injection_position');
@@ -58,6 +64,12 @@ function fixture() {
 }
 
 describe('native agent configuration ownership', () => {
+    it('shares the canonical Skeleton prompt with factory defaults without changing any shipped text', () => {
+        expect(buildDefaultSettings().worldProgressionSkeletonSystemPrompt).toBe(DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT);
+        expect(DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT).toHaveLength(1267);
+        expect(createHash('sha256').update(DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT).digest('hex'))
+            .toBe('8ff81c94b364f788850487c1b7c910f5311a74ea0fbf99bec31bed3c4655a413');
+    });
     it('initializes from committed owning fields without writing, and rebinds no duplicate handlers', () => {
         const f = fixture(); expect(f.write).not.toHaveBeenCalled(); expect(f.createEditor).not.toHaveBeenCalled();
         expect(f.nodes.get('#rpg_map_evolution_system_prompt').value).toBe('Custom main');
@@ -128,6 +140,32 @@ describe('native agent configuration ownership', () => {
         await vi.waitFor(() => expect(button.disabled).toBe(false)); button.dispatchEvent(new Event('click'));
         await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith('World Progression'));
         expect(f.write.mock.calls[0]).toEqual(f.write.mock.calls[1]);
+    });
+    it('writes Skeleton source and category counts as map leaves, including valid zero counts', async () => {
+        const f = fixture();
+        for (const [name, value] of [['skeleton_atmosphere', 'New source'], ['skeleton_atmosphere_lookback', '0'],
+            ['skeleton_factions', '0'], ['skeleton_locations', '2'], ['skeleton_conflicts', '0']]) {
+            const node = f.nodes.get('#rpg_world_progression_' + name); node.value = value; node.dispatchEvent(new Event('input'));
+        }
+        await f.flush();
+        expect(f.write).toHaveBeenCalledExactlyOnceWith('map', { worldProgressionSkeletonAtmosphereSummary: 'New source',
+            worldProgressionSkeletonAtmosphereLookback: 0, worldProgressionSkeletonFactions: 0,
+            worldProgressionSkeletonLocations: 2, worldProgressionSkeletonConflicts: 0 },
+        { expectedRevision: 4, mutationId: 'configuration-edit', chatId: 'a', component: 'map' });
+    });
+    it('does not overwrite a pending source draft with a committed generated source', async () => {
+        const f = fixture(), node = f.nodes.get('#rpg_world_progression_skeleton_atmosphere');
+        node.value = 'Typed during generation'; node.dispatchEvent(new Event('input'));
+        f.values.map.worldProgressionSkeletonAtmosphereSummary = 'Generated source';
+        refreshNativeAgentConfiguration(f.root); expect(node.value).toBe('Typed during generation');
+        await f.flush(); expect(f.values.map.worldProgressionSkeletonAtmosphereSummary).toBe('Typed during generation');
+    });
+    it('resets the Skeleton prompt from the same canonical default after confirmation and acknowledgement', async () => {
+        const f = fixture(), button = f.nodes.get('#rpg_world_progression_btn_reset_skeleton_prompt');
+        f.confirmReset.mockReturnValueOnce(false); button.dispatchEvent(new Event('click')); expect(f.write).not.toHaveBeenCalled();
+        button.dispatchEvent(new Event('click')); await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith('World Skeleton'));
+        expect(f.write.mock.calls[0][1]).toEqual({ worldProgressionSkeletonSystemPrompt: DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT });
+        expect(f.nodes.get('#rpg_world_progression_skeleton_system_prompt').value).toBe(DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT);
     });
     it('coalesces Architect, Updater and Evolution edits into the same global revision queue', async () => {
         vi.useFakeTimers(); const f = fixture();

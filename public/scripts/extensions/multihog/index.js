@@ -3897,6 +3897,7 @@ export const multihogReady = (async function init() {
                 // the next load, so persist it immediately instead of relying on
                 // the host's debounced settings save.
                 await commitUiFields([...changedFields, 'autoResetPromptsOnUpdate', 'lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'promptDefaultsRelease']);
+                refreshNativeAgentConfiguration();
             };
 
             if (!settings.lastResetVersion) {
@@ -3973,20 +3974,11 @@ export const multihogReady = (async function init() {
                             }
                         }
                         runtimeState.renderAgentModules();
-                        const sTemp = getSettings();
                         syncRouterPromptUi();
 
                         // 5. World Progression
                         delete fresh.worldProgressionSystemPrompt;
                         delete fresh.worldProgressionSkeletonSystemPrompt;
-                        const $wpPromptEl = $('#rpg_world_progression_system_prompt');
-                        if ($wpPromptEl.length) {
-                            $wpPromptEl.val(sTemp.worldProgressionSystemPrompt).trigger('input');
-                        }
-                        const $wpSkelPromptEl = $('#rpg_world_progression_skeleton_system_prompt');
-                        if ($wpSkelPromptEl.length) {
-                            $wpSkelPromptEl.val(sTemp.worldProgressionSkeletonSystemPrompt).trigger('input');
-                        }
 
                         await acknowledgePromptDefaults(fresh, promptFieldsForCategories({
                             sysReset: true, trackerReset: true, loreReset: true, worldReset: true, sectionsReset: true,
@@ -4252,17 +4244,11 @@ export const multihogReady = (async function init() {
                                     delete fresh.mapEvolutionCompressSystemPrompt;
                                     delete fresh.worldProgressionSystemPrompt;
                                     delete fresh.worldProgressionSkeletonSystemPrompt;
-                                    const sTemp = getSettings();
-                                    const $wpSkelPromptEl = $('#rpg_world_progression_skeleton_system_prompt');
-                                    if ($wpSkelPromptEl.length) {
-                                        $wpSkelPromptEl.val(sTemp.worldProgressionSkeletonSystemPrompt).trigger('input');
-                                    }
                                     resetCount++;
                                     console.log('[RPG Tracker] World and Map Architect prompts reset to defaults.');
                                 }
 
                                 await acknowledgePromptDefaults(fresh, promptFieldsForCategories({ sysReset, trackerReset, loreReset, worldReset, sectionsReset }));
-                                refreshNativeAgentConfiguration();
                                 syncPromptDefaultsUpgradeButton();
 
                                 if (resetCount > 0) {
@@ -5362,18 +5348,8 @@ export const multihogReady = (async function init() {
             delete getSettings().worldProgressionSystemPrompt;
             delete getSettings().worldProgressionSkeletonSystemPrompt;
 
-            // Re-merge defaults
-            const finalSettings = getSettings();
-
             // Update mode-aware Lorebook Agent prompt editors without firing input handlers.
             syncRouterPromptUi();
-
-            // Update UI elements for World Progression prompts
-            const $wpPrompt = $('#rpg_world_progression_system_prompt');
-            $wpPrompt.val(finalSettings.worldProgressionSystemPrompt);
-            if (typeof (/** @type {any} */ ($wpPrompt)).trigger === 'function') {
-                (/** @type {any} */ ($wpPrompt)).trigger('autosize.resize');
-            }
 
             // If legacy mode is on, the prompt is applied at runtime by buildModulesInstructionText
             // (no explicit call needed)
@@ -5383,6 +5359,7 @@ export const multihogReady = (async function init() {
                 'systemPromptTemplate', 'userPromptSuffix', 'stockPrompts', 'blockOrder', 'modules',
                 ...lorebookPromptTemplateKeys('all'), 'worldProgressionSystemPrompt', 'worldProgressionSkeletonSystemPrompt',
             ])) return;
+            refreshNativeAgentConfiguration();
             await autoApplySysprompt(true);
             toastr['success']('Prompt defaults reset. Managed Main is derived automatically.', 'Multihog');
         });
@@ -7240,11 +7217,6 @@ export const multihogReady = (async function init() {
         const $wpSkeletonLorebookOnly = $('#rpg_world_progression_skeleton_lorebook_only');
         const $wpSkeletonLorebookOnlyRow = $('#rpg_world_progression_skeleton_lorebook_only_row');
         const $wpSkeletonUseExisting = $('#rpg_world_progression_skeleton_use_existing');
-        const $wpSkeletonFactions = $('#rpg_world_progression_skeleton_factions');
-        const $wpSkeletonLocations = $('#rpg_world_progression_skeleton_locations');
-        const $wpSkeletonConflicts = $('#rpg_world_progression_skeleton_conflicts');
-        const $wpSkeletonPrompt = $('#rpg_world_progression_skeleton_system_prompt');
-        const $wpResetSkeletonPrompt = $('#rpg_world_progression_btn_reset_skeleton_prompt');
         const $wpGenerateSkeleton = $('#rpg_world_progression_btn_generate_skeleton');
         const $wpAddSkeleton = $('#rpg_world_progression_btn_add_skeleton');
         const $wpSkeletonStatus = $('#rpg_world_progression_skeleton_status');
@@ -7319,15 +7291,6 @@ export const multihogReady = (async function init() {
         }
 
 
-        $wpSkeletonAtmosphere.val(settings.worldProgressionSkeletonAtmosphereSummary || '').on('input', function () {
-            getSettings().worldProgressionSkeletonAtmosphereSummary = String($(this).val() || '');
-            void persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'], 600);
-        });
-
-        $wpSkeletonAtmosphereLookback.val(settings.worldProgressionSkeletonAtmosphereLookback ?? 30).on('input', function () {
-            getSettings().worldProgressionSkeletonAtmosphereLookback = parseInt(String($(this).val() || '')) || 30;
-            void persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereLookback'], 600);
-        });
 
         $wpSkeletonUseExisting.prop('checked', !!settings.worldProgressionSkeletonUseExisting).on('change', function () {
             getSettings().worldProgressionSkeletonUseExisting = !!$(this).prop('checked');
@@ -7358,7 +7321,7 @@ export const multihogReady = (async function init() {
             try {
                 const result = await task.run({ mode: 'source', lookback });
                 if (!result.success) return;
-                $wpSkeletonAtmosphere.val(result.summary);
+                refreshNativeAgentConfiguration();
                 toastr['success']('Skeleton Source auto-generated successfully.', 'World Skeleton');
             } catch (e) {
                 toastr['error'](`Failed to generate Skeleton Source: ${e.message}`, 'World Skeleton');
@@ -7367,35 +7330,6 @@ export const multihogReady = (async function init() {
             }
         });
 
-        $wpSkeletonFactions.val(settings.worldProgressionSkeletonFactions ?? 4).on('input', function () {
-            getSettings().worldProgressionSkeletonFactions = parseInt(String($(this).val() || '')) || 4;
-            void persistWorldProgressionFields(['worldProgressionSkeletonFactions'], 600);
-        });
-
-        $wpSkeletonLocations.val(settings.worldProgressionSkeletonLocations ?? 4).on('input', function () {
-            getSettings().worldProgressionSkeletonLocations = parseInt(String($(this).val() || '')) || 4;
-            void persistWorldProgressionFields(['worldProgressionSkeletonLocations'], 600);
-        });
-
-        $wpSkeletonConflicts.val(settings.worldProgressionSkeletonConflicts ?? 3).on('input', function () {
-            getSettings().worldProgressionSkeletonConflicts = parseInt(String($(this).val() || '')) || 3;
-            void persistWorldProgressionFields(['worldProgressionSkeletonConflicts'], 600);
-        });
-
-        $wpSkeletonPrompt.val(settings.worldProgressionSkeletonSystemPrompt || '').on('input', function () {
-            getSettings().worldProgressionSkeletonSystemPrompt = String($(this).val() || '');
-            void persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt'], 600);
-        });
-
-        $wpResetSkeletonPrompt.on('click', async function () {
-            if (!confirm('Reset World Skeleton system prompt to default?')) return;
-            delete getSettings().worldProgressionSkeletonSystemPrompt;
-            const freshDefault = getSettings().worldProgressionSkeletonSystemPrompt;
-            getSettings().worldProgressionSkeletonSystemPrompt = freshDefault;
-            $wpSkeletonPrompt.val(freshDefault);
-            if (!await persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt'])) return;
-            toastr['success']('World Skeleton prompt reset to default.', 'World Skeleton');
-        });
 
         $wpGenerateSkeleton.on('click', async function () {
             const task = captureWorldTask();
@@ -7668,7 +7602,6 @@ export const multihogReady = (async function init() {
 
             // Textareas (Agent prompt templates)
             if (typeof syncRouterPromptUi === 'function') syncRouterPromptUi();
-            $('#rpg_world_progression_skeleton_system_prompt').val(s.worldProgressionSkeletonSystemPrompt || '');
 
             // Refresh Agent modules & custom tags list in the UI if present
             runtimeState.renderAgentModules();

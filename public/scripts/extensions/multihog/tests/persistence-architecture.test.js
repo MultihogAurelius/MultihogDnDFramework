@@ -288,14 +288,16 @@ describe('SQLite-only persistence architecture', () => {
         );
         expect(controls).not.toContain('saveSettings(');
         expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonLorebookFilter'])");
-        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary'], 600)");
-        const generated = controls.slice(controls.indexOf("$wpGenerateAtmosphere.on('click'"), controls.indexOf('$wpSkeletonFactions.val'));
+        expect(controls).not.toContain("persistWorldProgressionFields(['worldProgressionSkeletonAtmosphereSummary']");
+        const generated = controls.slice(controls.indexOf("$wpGenerateAtmosphere.on('click'"));
         expect(generated).toContain("task.run({ mode: 'source', lookback })");
         expect(generated).toContain('if (!result.success) return;');
         expect(generated).not.toContain('persistWorldProgressionFields');
         expect(generated).not.toContain('getSettings()');
         expect(generated).not.toContain('SillyTavern.getContext()');
-        expect(controls).toContain("persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt'], 600)");
+        expect(generated).toContain('refreshNativeAgentConfiguration()');
+        expect(generated).not.toContain('$wpSkeletonAtmosphere.val(result.summary)');
+        expect(controls).not.toContain("persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt']");
     });
 
     it('commits World Progression timeline edits through scheduler fields only', () => {

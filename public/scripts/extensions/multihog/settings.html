@@ -1172,7 +1172,7 @@
                                     </div>
                                     <div style="font-size: 9px; opacity: 0.52; margin-bottom: 5px; line-height: 1.35;">Dynamic placeholders such as <span style="font-family:monospace">{{maxActivations}}</span>, <span style="font-family:monospace">{{fieldInstructions}}</span>, and <span style="font-family:monospace">{{autoPassRestriction}}</span> are resolved for each request without changing this saved template. Use the activation-cap control to change the limit; prompt prose does not change configuration.</div>
                                     <textarea id="rpg_tracker_router_prompt" class="text_pole autoSetHeight" rows="12"></textarea>
-                                    <div id="rpg_tracker_router_agent_context_wrap" style="display:none; margin-top:8px;">
+                                    <div id="rpg_tracker_router_agent_context_wrap" style="margin-top:8px;">
                                         <label style="font-size:10px; font-weight:600;">Agent Shared Context Template</label>
                                         <div style="font-size:9px; opacity:0.52; margin:3px 0 5px; line-height:1.35;">Rules appended after the Agent base prompt. Native tool schemas and text-action contracts remain generated from the enabled modules.</div>
                                         <textarea id="rpg_tracker_router_agent_context" class="text_pole autoSetHeight" rows="12"></textarea>
@@ -1183,7 +1183,7 @@
                                             <div style="font-size:9px; opacity:0.52; margin:6px 0 8px; line-height:1.35;">
                                                 These used to be hardcoded in the extension. Branch selection (auto vs manual pass, combat active, relationship bars on/off) still happens at request time; edit the wording here. Placeholders such as <span style="font-family:monospace">{{eligibleCoreFields}}</span>, <span style="font-family:monospace">{{max}}</span>, and <span style="font-family:monospace">{{p30}}</span> expand per request.
                                             </div>
-                                            <div id="rpg_tracker_router_fragments_agent" style="display:none;">
+                                            <div id="rpg_tracker_router_fragments_agent">
                                                 <label style="font-size:10px; font-weight:600;">Combat Profile Guidance (Agent)</label>
                                                 <textarea id="rpg_tracker_router_combat_guidance_agent" class="text_pole autoSetHeight" rows="6" style="margin-bottom:8px;"></textarea>
                                                 <label style="font-size:10px; font-weight:600;">Relationship Section (Agent)</label>

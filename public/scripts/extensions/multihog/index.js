@@ -1,9 +1,8 @@
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
-import { lorebookPromptTemplateKeys } from './src/state/lorebook-prompt-templates.js';
 import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
@@ -25,6 +24,7 @@ import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-contr
 import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
 import { bindEvolutionNextDueControl } from '../../multihog/evolution-next-due-control.js';
 import { installPromptReleaseUpdates } from '../../multihog/prompt-release-ui.js';
+import { bindNativePromptResets } from '../../multihog/native-prompt-resets.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -3649,6 +3649,7 @@ export const multihogReady = (async function init() {
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
         bindNativeAgentConfiguration(document, { afterSaved: () => trackerPanel?.refreshSchedules() });
+        bindNativePromptResets(document);
         bindNativeScheduleControls(document, { afterSaved: () => {
             trackerPanel?.refreshSchedules();
             void refreshMapEvolutionSelectedList();
@@ -4699,63 +4700,6 @@ export const multihogReady = (async function init() {
             await Popup.show.confirm('🎨 Rendering Tags Library', html, { okButton: 'Close', cancelButton: false });
         });
 
-        const fullReviewChk = $('#rpg_tracker_full_review_mode');
-        const fullReviewNote = $('#rpg_tracker_full_review_note');
-        const corePromptTextarea = $('#rpg_tracker_core_prompt');
-        const suffixPromptTextarea = $('#rpg_tracker_user_prompt_suffix');
-        const resetPromptBtn = $('#rpg_tracker_btn_reset_prompt');
-        const applyFullReviewUI = (enabled) => {
-            fullReviewNote.css('display', enabled ? 'block' : 'none');
-            corePromptTextarea.prop('disabled', enabled).css('opacity', enabled ? '0.4' : '1');
-            suffixPromptTextarea.prop('disabled', enabled).css('opacity', enabled ? '0.4' : '1');
-            resetPromptBtn.prop('disabled', enabled).css('opacity', enabled ? '0.4' : '1');
-            // Show the prompts that are actually sent while Full Review is on; the saved
-            // custom Core Prompt / suffix stay in settings and are restored on disable.
-            if (enabled) {
-                corePromptTextarea.val(FULL_REVIEW_STATE_SYSTEM_PROMPT);
-                suffixPromptTextarea.val(FULL_REVIEW_USER_PROMPT_SUFFIX);
-            } else {
-                corePromptTextarea.val(settings.systemPromptTemplate || '');
-                suffixPromptTextarea.val(settings.userPromptSuffix || '');
-            }
-        };
-        if (fullReviewChk.length) {
-            const fullReviewEnabled = !!settings.fullReviewStateMode;
-            fullReviewChk.prop('checked', fullReviewEnabled);
-            applyFullReviewUI(fullReviewEnabled);
-            fullReviewChk.on('change', function () {
-                settings.fullReviewStateMode = !!$(this).prop('checked');
-                applyFullReviewUI(settings.fullReviewStateMode);
-                void persistPromptSettingsFields(['fullReviewStateMode']);
-            });
-        } else {
-            corePromptTextarea.val(settings.systemPromptTemplate || '');
-            suffixPromptTextarea.val(settings.userPromptSuffix || '');
-        }
-
-        corePromptTextarea.on('input', function () {
-            if (settings.fullReviewStateMode) return;
-            settings.systemPromptTemplate = $(this).val();
-            void persistPromptSettingsFields(['systemPromptTemplate'], 600);
-        });
-
-        suffixPromptTextarea.on('input', function () {
-            if (settings.fullReviewStateMode) return;
-            settings.userPromptSuffix = $(this).val();
-            void persistPromptSettingsFields(['userPromptSuffix'], 600);
-        });
-
-        $('#rpg_tracker_btn_reset_prompt').on('click', async function () {
-            if (!confirm('Reset the State Model prompt and user prompt suffix to the built-in defaults?')) return;
-            // Re-read the default from the defaults object by temporarily clearing the stored value
-            delete getSettings().systemPromptTemplate;
-            delete getSettings().userPromptSuffix;
-            const freshSettings = getSettings(); // re-merges defaults
-            $('#rpg_tracker_core_prompt').val(freshSettings.systemPromptTemplate);
-            $('#rpg_tracker_user_prompt_suffix').val(freshSettings.userPromptSuffix);
-            if (!await persistPromptSettingsFields(['systemPromptTemplate', 'userPromptSuffix'])) return;
-            toastr['success']('Core prompt and user prompt suffix reset to defaults.', 'RPG Tracker');
-        });
 
         $('#rpg_tracker_btn_update_sysprompt_general').on('click', async function () {
             try {
@@ -4768,15 +4712,6 @@ export const multihogReady = (async function init() {
             }
         });
 
-        $('#rpg_tracker_btn_reset_all_prompts').on('click', async function () {
-            if (!confirm('This will reset the Module Prompts, Active Modules, and Module Order to their factory defaults. Custom modules will be moved to the bottom of the list. Your Core Prompt will not be affected. Proceed?')) return;
-            delete getSettings().stockPrompts;
-            delete getSettings().blockOrder;
-            delete getSettings().modules;
-            refreshOrderList();
-            if (!await persistPromptSettingsFields(['stockPrompts', 'blockOrder', 'modules'])) return;
-            toastr['success']('Stock modules, order, and prompts reset to factory defaults.', 'RPG Tracker');
-        });
 
         $('#rpg_tracker_btn_edit_npc_sections').on('click', function () {
             openNpcSectionEditor();
@@ -4797,41 +4732,6 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_btn_manage_cartridges').on('click', () => openManageGameCartridges());
 
 
-        $('#rpg_tracker_btn_reset_and_apply_sysprompt').on('click', async function () {
-            if (!confirm('Reset the Core State Model, Stock Module, Lorebook Agent, and World Progression prompts to factory defaults? Managed Main will refresh automatically. Custom modules, custom sections, and manual Main will NOT be changed.')) return;
-
-            // 1. Reset Core prompt and user prompt suffix
-            delete getSettings().systemPromptTemplate;
-            delete getSettings().userPromptSuffix;
-            const freshSettings = getSettings();
-            $('#rpg_tracker_core_prompt').val(freshSettings.systemPromptTemplate);
-            $('#rpg_tracker_user_prompt_suffix').val(freshSettings.userPromptSuffix);
-
-            // 2. Reset stock modules, order, active modules
-            delete getSettings().stockPrompts;
-            delete getSettings().blockOrder;
-            delete getSettings().modules;
-
-            // 3. Reset all Lorebook Agent prompts and World Progression prompts
-            resetLorebookPromptTemplates(freshSettings, 'all');
-            delete getSettings().worldProgressionSystemPrompt;
-            delete getSettings().worldProgressionSkeletonSystemPrompt;
-
-            // Update mode-aware Lorebook Agent prompt editors without firing input handlers.
-            syncRouterPromptUi();
-
-            // If legacy mode is on, the prompt is applied at runtime by buildModulesInstructionText
-            // (no explicit call needed)
-
-            refreshOrderList();
-            if (!await persistPromptSettingsFields([
-                'systemPromptTemplate', 'userPromptSuffix', 'stockPrompts', 'blockOrder', 'modules',
-                ...lorebookPromptTemplateKeys('all'), 'worldProgressionSystemPrompt', 'worldProgressionSkeletonSystemPrompt',
-            ])) return;
-            refreshNativeAgentConfiguration();
-            await autoApplySysprompt(true);
-            toastr['success']('Prompt defaults reset. Managed Main is derived automatically.', 'Multihog');
-        });
 
 
         // ── CYOA Clickable Choice Engine ──────────────────────────────────────────
@@ -6481,69 +6381,7 @@ export const multihogReady = (async function init() {
             void persistLorebookAgentFields(['loreInjectionDepth'], 600);
         });
 
-        let isSyncingRouterPrompt = false;
-        function syncRouterPromptUi() {
-            const $prompt = $('#rpg_tracker_router_prompt');
-            const $agentContext = $('#rpg_tracker_router_agent_context');
-            isSyncingRouterPrompt = true;
-            $('#rpg_tracker_router_prompt_desc').html('The editable <strong>first-party Agent</strong> base prompt. Shared rules are editable below; tool schemas are generated from enabled modules for each request.');
-            $prompt.val(settings.routerSystemPromptTemplate || '');
-            $agentContext.val(settings.routerAgentSharedContextTemplate || '');
-            $('#rpg_tracker_router_agent_context_wrap, #rpg_tracker_router_fragments_agent').show();
-            $('#rpg_tracker_router_btn_reset_prompt').html('<i class="fa-solid fa-arrow-rotate-left"></i> Reset Agent Prompts');
-            $('#rpg_tracker_router_combat_guidance_agent').val(settings.routerCombatProfileGuidanceAgentTemplate || '');
-            $('#rpg_tracker_router_rel_section_agent').val(settings.routerRelSectionAgentTemplate || '');
-            $('#rpg_tracker_router_auto_pass_restriction').val(settings.routerAutoPassRestrictionTemplate || '');
-            $('#rpg_tracker_router_manual_pass_restriction').val(settings.routerManualPassRestrictionTemplate || '');
-            $('#rpg_tracker_router_existing_npc_nudge').val(settings.routerExistingNpcNudgeTemplate || '');
-            isSyncingRouterPrompt = false;
-
-            if (typeof (/** @type {any} */ ($prompt)).trigger === 'function') {
-                (/** @type {any} */ ($prompt)).trigger('autosize.resize');
-            }
-            if (typeof (/** @type {any} */ $agentContext).trigger === 'function') {
-                (/** @type {any} */ $agentContext).trigger('autosize.resize');
-            }
-        }
-
-        $('#rpg_tracker_router_prompt').on('input', function () {
-            if (isSyncingRouterPrompt) return;
-            const val = String($(this).val() || '');
-            settings.routerSystemPromptTemplate = val;
-            void persistLorebookAgentFields(['routerSystemPromptTemplate'], 600);
-        });
-
-        $('#rpg_tracker_router_agent_context').on('input', function () {
-            if (isSyncingRouterPrompt) return;
-            settings.routerAgentSharedContextTemplate = String($(this).val() || '');
-            void persistLorebookAgentFields(['routerAgentSharedContextTemplate'], 600);
-        });
-
-        const routerFragmentBindings = [
-            ['#rpg_tracker_router_combat_guidance_agent', 'routerCombatProfileGuidanceAgentTemplate'],
-            ['#rpg_tracker_router_rel_section_agent', 'routerRelSectionAgentTemplate'],
-            ['#rpg_tracker_router_auto_pass_restriction', 'routerAutoPassRestrictionTemplate'],
-            ['#rpg_tracker_router_manual_pass_restriction', 'routerManualPassRestrictionTemplate'],
-            ['#rpg_tracker_router_existing_npc_nudge', 'routerExistingNpcNudgeTemplate'],
-        ];
-        for (const [selector, key] of routerFragmentBindings) {
-            $(selector).on('input', function () {
-                if (isSyncingRouterPrompt) return;
-                settings[key] = String($(this).val() || '');
-                void persistLorebookAgentFields([key], 600);
-            });
-        }
-
-        $('#rpg_tracker_router_btn_reset_prompt').on('click', async function () {
-            if (!confirm('Reset Agent base, shared-context and runtime-fragment prompts to default?')) return;
-            const scope = 'agent';
-            resetLorebookPromptTemplates(settings, scope);
-            syncRouterPromptUi();
-            if (await persistLorebookAgentFields(lorebookPromptTemplateKeys(scope))) {
-                toastr['success']('Agent prompts reset to default.', 'RPG Tracker');
-            }
-        });
-
+        function syncRouterPromptUi() { refreshNativeAgentConfiguration(); }
         syncRouterPromptUi();
 
         // ── World Progression settings ─────────────────────────────────────────
@@ -6888,18 +6726,6 @@ export const multihogReady = (async function init() {
             // Inventory/Core Prompt
             $('#rpg_tracker_inventory_worth_mode').val(s.inventoryWorthMode || 'hover');
             $('#rpg_tracker_show_total_value').prop('checked', s.showTotalInventoryValue !== false);
-            $('#rpg_tracker_full_review_mode').prop('checked', !!s.fullReviewStateMode);
-            if (s.fullReviewStateMode) {
-                $('#rpg_tracker_full_review_note').css('display', 'block');
-                $('#rpg_tracker_core_prompt').val(FULL_REVIEW_STATE_SYSTEM_PROMPT).prop('disabled', true).css('opacity', '0.4');
-                $('#rpg_tracker_user_prompt_suffix').val(FULL_REVIEW_USER_PROMPT_SUFFIX).prop('disabled', true).css('opacity', '0.4');
-                $('#rpg_tracker_btn_reset_prompt').prop('disabled', true).css('opacity', '0.4');
-            } else {
-                $('#rpg_tracker_full_review_note').css('display', 'none');
-                $('#rpg_tracker_core_prompt').val(s.systemPromptTemplate || '').prop('disabled', false).css('opacity', '1');
-                $('#rpg_tracker_user_prompt_suffix').val(s.userPromptSuffix || '').prop('disabled', false).css('opacity', '1');
-                $('#rpg_tracker_btn_reset_prompt').prop('disabled', false).css('opacity', '1');
-            }
 
             // Router Agent
             $('#rpg_tracker_router_enabled').prop('checked', !!s.routerEnabled);

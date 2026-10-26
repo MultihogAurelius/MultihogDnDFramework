@@ -22,6 +22,7 @@ function request(categories = [], chatId = chat.chatId, mutationId = crypto.rand
     return { chatId, expectedChatRevision: view.chatRevision, expectedRevisions: view.expectedRevisions,
         fingerprint: view.release.fingerprint, mutationId, categories };
 }
+function resetRequest(preset) { const { categories, ...input } = request(); return { ...input, preset }; }
 beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-release-'));
     dirs = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
@@ -126,5 +127,42 @@ test('verified-base recovery replays acknowledged resets and the exact receipt',
     close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupted disposable release database');
     recoverUserStateDatabase(dirs); open(); expect(state.commitPromptRelease(input)).toEqual(result);
     expect(state.bootstrap(chat.chatId).global.value).not.toHaveProperty('worldProgressionSystemPrompt');
+    expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+});
+test.each(['core', 'stock', 'agent', 'all'])('manual %s reset never acknowledges a release or changes unrelated prompts', preset => {
+    write('global-config', { lastSeenPromptDefaultsFingerprint: 'UNACKNOWLEDGED RELEASE', lastResetVersion: 'old',
+        customSysprompt: true, routerSystemPromptTemplate: 'CUSTOM AGENT', mapArchitectSystemPrompt: 'PRESERVE ARCHITECT' });
+    write('campaign-config', { blockOrder: ['CUSTOM', 'HP'], modules: { HP: false }, cyoaConfig: { customPromptText: 'PRESERVE CHOICES' } });
+    const before = state.bootstrap(chat.chatId), input = resetRequest(preset), result = state.resetPrompts(input), after = state.bootstrap(chat.chatId);
+    expect(state.resetPrompts(input)).toEqual(result); expect(result).toMatchObject({ ok: true, preset });
+    expect(after.global.value.lastSeenPromptDefaultsFingerprint).toBe('UNACKNOWLEDGED RELEASE');
+    expect(after.global.value.lastResetVersion).toBe('old'); expect(after.global.value.customSysprompt).toBe(true);
+    expect(after.global.value.mapArchitectSystemPrompt).toBe('PRESERVE ARCHITECT');
+    expect(after.campaign.tracker).toEqual(before.campaign.tracker);
+    expect(after.campaign['campaign-config'].value.cyoaConfig).toEqual({ customPromptText: 'PRESERVE CHOICES' });
+    if (['core', 'all'].includes(preset)) expect(after.campaign['campaign-config'].value.systemPromptTemplate).toBeUndefined();
+    else expect(after.campaign['campaign-config'].value.systemPromptTemplate).toBe('CUSTOM TRACKER');
+    if (['stock', 'all'].includes(preset)) expect(after.campaign['campaign-config'].value.blockOrder).toBeUndefined();
+    else expect(after.campaign['campaign-config'].value.blockOrder).toEqual(['CUSTOM', 'HP']);
+    if (['agent', 'all'].includes(preset)) expect(after.global.value.routerSystemPromptTemplate).toBeUndefined();
+    else expect(after.global.value.routerSystemPromptTemplate).toBe('CUSTOM AGENT');
+});
+test('manual composite reset rolls back both authorities, then survives acknowledgement loss and restart', () => {
+    const input = resetRequest('all'), before = state.bootstrap(chat.chatId);
+    state.testHooks = { beforeCommit() { throw new Error('manual reset rollback'); } };
+    expect(() => state.resetPrompts(input)).toThrow('manual reset rollback'); expect(state.bootstrap(chat.chatId)).toEqual(before);
+    state.testHooks = { afterCommit() { throw new Error('manual reset lost ack'); } };
+    expect(() => state.resetPrompts(input)).toThrow('manual reset lost ack'); state.close(); state = new MultihogRepository(root);
+    expect(state.resetPrompts(input).ok).toBe(true);
+    expect(() => state.resetPrompts({ ...input, preset: 'core' })).toThrow(expect.objectContaining({ code: 'MUTATION_ID_REUSED' }));
+    expect(() => state.resetPrompts({ ...resetRequest('core'), categories: [] })).toThrow(expect.objectContaining({ status: 400 }));
+});
+test('verified-base replay restores a manual reset without acknowledging the pending release', async () => {
+    write('global-config', { lastSeenPromptDefaultsFingerprint: 'PENDING RELEASE' });
+    await maintainRecoveryBases(chats); const input = resetRequest('all'), result = state.resetPrompts(input);
+    close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupted disposable manual reset database'); recoverUserStateDatabase(dirs); open();
+    expect(state.resetPrompts(input)).toEqual(result); const after = state.bootstrap(chat.chatId);
+    expect(after.global.value.lastSeenPromptDefaultsFingerprint).toBe('PENDING RELEASE');
+    expect(after.campaign['campaign-config'].value.systemPromptTemplate).toBeUndefined();
     expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
 });

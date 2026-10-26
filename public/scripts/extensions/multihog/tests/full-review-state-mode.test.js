@@ -7,6 +7,7 @@ import {
 } from '../src/state/defaults.js';
 
 const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+const configurationSource = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
 const serverSource = readFileSync(new URL('../../../../../src/multihog/manual-tracker-plan.js', import.meta.url), 'utf8');
 const settingsHtml = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
 const companionDoc = readFileSync(new URL('../docs/multihogDnDdoc.md', import.meta.url), 'utf8');
@@ -48,9 +49,9 @@ describe('Full Review State Mode', () => {
         );
     });
 
-    it('imports Full Review prompt constants from state-manager', () => {
-        expect(indexSource).toMatch(/import\s*\{[^}]*FULL_REVIEW_STATE_SYSTEM_PROMPT[^}]*\}\s*from\s*'\.\/state-manager\.js'/);
-        expect(indexSource).toMatch(/import\s*\{[^}]*FULL_REVIEW_USER_PROMPT_SUFFIX[^}]*\}\s*from\s*'\.\/state-manager\.js'/);
+    it('imports immutable Full Review constants directly in the owning controller', () => {
+        expect(configurationSource).toMatch(/import\s*\{[^}]*FULL_REVIEW_STATE_SYSTEM_PROMPT[^}]*FULL_REVIEW_USER_PROMPT_SUFFIX[^}]*\}\s*from\s*'[^']*defaults\.js'/);
+        expect(indexSource).not.toContain('FULL_REVIEW_STATE_SYSTEM_PROMPT');
     });
 
     it('settings.html places Full Review Mode and Connection Settings just below Enable Multihog Framework', () => {
@@ -71,12 +72,13 @@ describe('Full Review State Mode', () => {
         expect(settingsHtml.slice(corePromptAt, corePromptAt + 800)).not.toContain('id="rpg_tracker_full_review_mode"');
     });
 
-    it('index.js wires the checkbox to show/disable both Core Prompt and User Prompt Suffix while active', () => {
-        expect(indexSource).toContain("settings.fullReviewStateMode = !!$(this).prop('checked');");
-        expect(indexSource).toContain('corePromptTextarea.prop(\'disabled\', enabled)');
-        expect(indexSource).toContain('suffixPromptTextarea.prop(\'disabled\', enabled)');
-        expect(indexSource).toContain('suffixPromptTextarea.val(FULL_REVIEW_USER_PROMPT_SUFFIX)');
-        expect(indexSource).toContain('corePromptTextarea.val(FULL_REVIEW_STATE_SYSTEM_PROMPT)');
+    it('the owning controller gates both prompt editors on acknowledged Full Review state', () => {
+        expect(configurationSource).toContain("'rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'");
+        expect(configurationSource).toContain("['systemPromptTemplate', 'userPromptSuffix'].includes(key)");
+        expect(configurationSource).toContain('reviewText && Boolean(values.fullReviewStateMode)');
+        expect(configurationSource).toContain('await flush()');
+        expect(configurationSource).not.toContain('getSettings');
+        expect(indexSource).not.toContain('settings.fullReviewStateMode =');
         expect(settingsHtml).toContain('Core Prompt and User Prompt Suffix boxes (further below)');
     });
 

@@ -1161,14 +1161,17 @@ export async function inspectPromptRelease({ chatId = activeCampaignId } = {}) {
     return clone(result);
 }
 
-export async function commitPromptRelease(input) {
+export const commitPromptRelease = input => commitPromptIntent(input, false);
+export const resetPromptDefaults = input => commitPromptIntent(input, true);
+async function commitPromptIntent(input, reset) {
     const captured = clone(input), chatId = captured.chatId, epoch = campaignLoadEpoch;
     const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.catch(() => {}).then(() => {
         if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('Reopen the prompt update in the original campaign.');
-        return postStateWrite('/api/multihog/prompts/release/commit', captured).then(result => {
+        return postStateWrite(reset ? '/api/multihog/prompts/reset' : '/api/multihog/prompts/release/commit', captured).then(result => {
             if (result?.ok !== true || result.chatId !== captured.chatId || result.mutationId !== captured.mutationId
-                || result.release?.fingerprint !== captured.fingerprint || JSON.stringify(result.categories) !== JSON.stringify(captured.categories)
+                || result.release?.fingerprint !== captured.fingerprint
+                || (reset ? result.preset !== captured.preset : JSON.stringify(result.categories) !== JSON.stringify(captured.categories))
                 || Object.entries(captured.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)
                 || (captured.autoUpdate !== undefined && result.autoUpdate !== captured.autoUpdate)) {
                 failed = revisionConflict = Object.assign(new Error('Prompt-release acknowledgement is invalid. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });

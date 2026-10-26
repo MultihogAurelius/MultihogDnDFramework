@@ -47,7 +47,7 @@ import { readCampaignMaps, readPresentSceneNpcs } from './campaign-lore-views.js
 import { inspectEvolutionSitePreferences, validateEvolutionSiteIntent, prepareEvolutionSiteIntent } from './evolution-site-preferences.js';
 import { inspectSkeletonSources, validateSkeletonSourceIntent, prepareSkeletonSourceIntent, SKELETON_SOURCE_FIELDS } from './skeleton-source-preferences.js';
 import { pruneVariantEffectData } from './effect-retention.js';
-import { inspectPromptRelease, validatePromptRelease, preparePromptRelease } from './prompt-release.js';
+import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
 import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
@@ -876,6 +876,17 @@ export class MultihogRepository {
     }
 
     inspectPromptRelease(input) { return inspectPromptRelease(this, input); }
+
+    resetPrompts(input) {
+        validatePromptReset(input);
+        return commitGenerationMutation(this, { mutationId: input.mutationId, request: { action: 'prompt-reset', ...input }, apply: () => {
+            if (input.chatId) this.#assertCampaignIdle(input.chatId);
+            const { writes, release } = preparePromptRelease(this, { ...input, categories: [] }, { resetPreset: input.preset });
+            const revisions = { ...input.expectedRevisions };
+            for (const write of writes) revisions[write.component] = this.#applyComponentWrite({ ...write, mutationId: input.mutationId }, Date.now()).revision;
+            return { ok: true, chatId: input.chatId, mutationId: input.mutationId, preset: input.preset, release, revisions };
+        } });
+    }
 
     commitPromptRelease(input) {
         validatePromptRelease(input);

@@ -15,13 +15,15 @@ function fixture() {
         mapEvolutionNarratorCommitTokens: 2000, mapEvolutionSystemPrompt: 'Custom main', mapEvolutionCompressSystemPrompt: 'Custom compression',
         mapArchitectLookback: 12, mapArchitectMaxTokens: 25000, mapArchitectSystemPrompt: 'Custom Architect',
         mapUpdaterEnabled: true, mapUpdaterRunEvery: 1, mapUpdaterMaxTokens: 25000, mapUpdaterSystemPrompt: 'Custom Updater',
-        worldProgressionKeepActive: 1, worldProgressionSystemPrompt: 'Custom World', worldProgressionSkeletonSystemPrompt: 'Custom Skeleton' },
+        worldProgressionKeepActive: 1, worldProgressionSystemPrompt: 'Custom World', worldProgressionSkeletonSystemPrompt: 'Custom Skeleton',
+        fullReviewStateMode: false, routerSystemPromptTemplate: 'Custom Agent', routerAgentSharedContextTemplate: 'Custom Shared' },
     map: { mapEvolutionWorldReportLookback: 5, worldProgressionConsolidateEnabled: false,
         worldProgressionConsolidateInterval: 7, worldProgressionExclusionList: '', worldProgressionSkeletonAtmosphereSummary: 'Existing source',
         worldProgressionSkeletonAtmosphereLookback: 30, worldProgressionSkeletonFactions: 4,
         worldProgressionSkeletonLocations: 4, worldProgressionSkeletonConflicts: 3 },
     'campaign-config': { worldProgressionHistoryLookback: 0, worldProgressionLookback: 20, worldProgressionLocationRandomize: true,
-        worldProgressionInjectionPosition: 4, worldProgressionInjectionRole: 0, worldProgressionInjectionDepth: 3 } };
+        worldProgressionInjectionPosition: 4, worldProgressionInjectionRole: 0, worldProgressionInjectionDepth: 3,
+        systemPromptTemplate: 'Custom Core', userPromptSuffix: 'Custom Suffix' } };
     const revisions = { 'global-config': 3, map: 4, 'campaign-config': 5 };
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
@@ -44,6 +46,9 @@ function fixture() {
         'skeleton_atmosphere', 'skeleton_atmosphere_lookback', 'skeleton_factions', 'skeleton_locations', 'skeleton_conflicts', 'skeleton_system_prompt', 'btn_reset_skeleton_prompt']) {
         const node = new Control(); node.style = {}; nodes.set('#rpg_world_progression_' + suffix, node);
     }
+    for (const id of ['full_review_mode', 'full_review_note', 'core_prompt', 'user_prompt_suffix', 'btn_reset_prompt', 'router_prompt', 'router_agent_context']) {
+        const node = new Control(); node.style = {}; nodes.set('#rpg_tracker_' + id, node);
+    }
     const position = nodes.get('#rpg_world_progression_injection_position');
     position.options = [{ value: '0', dataset: { role: '' } }, ...[0, 1, 2].map(role => ({ value: '4', dataset: { role: String(role) } }))];
     Object.defineProperty(position, 'selectedOptions', { get() { return position.options.filter(option => option.selected); } });
@@ -54,7 +59,8 @@ function fixture() {
         campaign: (changes, options) => write(options.component, changes, options),
         register: drain => { drains.add(drain); return () => drains.delete(drain); }, mutationId: () => 'configuration-edit' }));
     const confirmReset = vi.fn(() => true);
-    const options = { identity: () => target, signal: () => fence.signal, read, createEditor, report, notify, confirmReset };
+    const options = { identity: () => target, signal: () => fence.signal, read, createEditor, report, notify, confirmReset,
+        flush: vi.fn(async () => { for (const drain of [...drains]) await drain(); }) };
     const binding = bindNativeAgentConfiguration(root, options);
     return { root, options, binding, nodes, values, read, write, report, notify, createEditor, confirmReset,
         input(name, value) { const node = nodes.get('#rpg_map_evolution_' + name); node.value = value; node.dispatchEvent(new Event('input')); },
@@ -62,6 +68,52 @@ function fixture() {
         async flush() { for (const drain of [...drains]) await drain(); },
         navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
 }
+
+describe('owning Tracker and Lore prompt inputs', () => {
+    it('coalesces Core and suffix typing for 600ms without saving other components', async () => {
+        vi.useFakeTimers(); const f = fixture();
+        for (const [id, value] of [['core_prompt', 'Typed Core'], ['user_prompt_suffix', 'Typed Suffix']]) {
+            const node = f.nodes.get('#rpg_tracker_' + id); node.value = value; node.dispatchEvent(new Event('input'));
+        }
+        await vi.advanceTimersByTimeAsync(599); expect(f.write).not.toHaveBeenCalled(); await vi.advanceTimersByTimeAsync(1);
+        expect(f.write).toHaveBeenCalledExactlyOnceWith('campaign-config', { systemPromptTemplate: 'Typed Core', userPromptSuffix: 'Typed Suffix' },
+            expect.objectContaining({ expectedRevision: 5, chatId: 'a' }));
+    });
+    it('shares the global queue across Lore and other native agent prompts', async () => {
+        const f = fixture();
+        for (const [id, value] of [['router_prompt', 'Typed Agent'], ['router_agent_context', 'Typed Shared']]) {
+            const node = f.nodes.get('#rpg_tracker_' + id); node.value = value; node.dispatchEvent(new Event('input'));
+        }
+        f.input('system_prompt', 'Typed Evolution'); await f.flush();
+        expect(f.write).toHaveBeenCalledExactlyOnceWith('global-config', { routerSystemPromptTemplate: 'Typed Agent',
+            routerAgentSharedContextTemplate: 'Typed Shared', mapEvolutionSystemPrompt: 'Typed Evolution' }, expect.objectContaining({ expectedRevision: 3 }));
+    });
+    it('drains pending Core text before enabling Full Review and restores custom text after disabling', async () => {
+        const f = fixture(), core = f.nodes.get('#rpg_tracker_core_prompt'), mode = f.nodes.get('#rpg_tracker_full_review_mode');
+        core.value = 'Keep my custom Core'; core.dispatchEvent(new Event('input'));
+        mode.checked = true; mode.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledTimes(2));
+        expect(f.write.mock.calls.map(call => call[0])).toEqual(['campaign-config', 'global-config']);
+        expect(f.values['campaign-config'].systemPromptTemplate).toBe('Keep my custom Core'); expect(core.disabled).toBe(true);
+        expect(core.value).not.toBe('Keep my custom Core');
+        mode.checked = false; mode.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(core.disabled).toBe(false)); expect(core.value).toBe('Keep my custom Core');
+    });
+    it('retains typed text through a failed save/refresh and retries the same envelope', async () => {
+        const f = fixture(), core = f.nodes.get('#rpg_tracker_core_prompt'); core.value = 'Unsaved Core'; core.dispatchEvent(new Event('input'));
+        f.write.mockRejectedValueOnce(new Error('lost text acknowledgement')); await expect(f.flush()).rejects.toThrow('lost text');
+        refreshNativeAgentConfiguration(f.root); expect(core.value).toBe('Unsaved Core');
+        await f.flush(); expect(f.write.mock.calls[0]).toEqual(f.write.mock.calls[1]);
+    });
+    it('does not change Full Review when drain fails or navigation occurs during drain', async () => {
+        const f = fixture(), mode = f.nodes.get('#rpg_tracker_full_review_mode');
+        f.options.flush.mockRejectedValueOnce(new Error('pending memo failure')); mode.checked = true; mode.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.report).toHaveBeenCalled()); expect(f.write).not.toHaveBeenCalled();
+        let finish; f.options.flush.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        mode.dispatchEvent(new Event('change')); f.navigate(); finish();
+        await Promise.resolve(); await Promise.resolve(); expect(f.write).not.toHaveBeenCalled();
+    });
+});
 
 describe('native agent configuration ownership', () => {
     it('shares the canonical Skeleton prompt with factory defaults without changing any shipped text', () => {

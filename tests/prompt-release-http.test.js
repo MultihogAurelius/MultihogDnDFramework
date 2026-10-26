@@ -21,7 +21,8 @@ test('prompt release HTTP metadata and captured reset acknowledge atomically and
         const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { directories }; next(); }); app.use('/api/multihog', router);
         server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
         async function post(endpoint, body) {
-            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/prompts/release/${endpoint}`, {
+            const target = endpoint === 'reset' ? 'prompts/reset' : `prompts/release/${endpoint}`;
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/${target}`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
             return { status: response.status, cache: response.headers.get('cache-control'), body: await response.json() };
         }
@@ -34,6 +35,11 @@ test('prompt release HTTP metadata and captured reset acknowledge atomically and
         expect(await post('commit', input)).toEqual(result);
         expect(await post('commit', { ...input, mutationId: 'stale' })).toMatchObject({ status: 409, body: { code: 'REVISION_CONFLICT' } });
         expect(await post('inspect', { chatId: 'missing' })).toMatchObject({ status: 404 });
+        const current = (await post('inspect', { chatId: chat.chatId })).body;
+        const reset = { chatId: chat.chatId, expectedChatRevision: current.chatRevision, expectedRevisions: current.expectedRevisions,
+            fingerprint: current.release.fingerprint, mutationId: 'manual-reset-http', preset: 'core' };
+        expect(await post('reset', reset)).toMatchObject({ status: 200, body: { ok: true, preset: 'core' } });
+        expect((await post('inspect', { chatId: chat.chatId })).body.acknowledgedFingerprint).toBe(current.acknowledgedFingerprint);
     } finally {
         if (server) await new Promise(resolve => server.close(resolve));
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

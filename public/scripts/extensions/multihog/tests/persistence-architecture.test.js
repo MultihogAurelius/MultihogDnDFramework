@@ -368,15 +368,17 @@ describe('SQLite-only persistence architecture', () => {
 
     it('saves Lorebook Agent prompt edits and resets by their exact fields', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const prompts = source.slice(
-            source.indexOf("$('#rpg_tracker_router_prompt').on('input'"),
-            source.indexOf('// One-time notice after migrating NPC word targets', source.indexOf("$('#rpg_tracker_router_btn_reset_prompt').on('click'")),
-        );
-        expect(prompts).not.toContain('saveSettings(');
-        expect(prompts).toContain("persistLorebookAgentFields(['routerSystemPromptTemplate'], 600)");
-        expect(prompts).not.toContain('limitMatch');
-        expect(prompts).toContain('persistLorebookAgentFields([key], 600)');
-        expect(prompts).toContain('lorebookPromptTemplateKeys(scope)');
+        expect(source).not.toContain("$('#rpg_tracker_router_prompt').on('input'");
+        expect(source).toContain('bindNativePromptResets(document)');
+        const controls = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
+        expect(controls).toContain("'rpg_tracker_router_prompt', 'routerSystemPromptTemplate', 'text'");
+        expect(controls).toContain("'rpg_tracker_router_existing_npc_nudge', 'routerExistingNpcNudgeTemplate', 'text'");
+        expect(controls).not.toContain('getSettings');
+        const resets = readFileSync(new URL('../../../multihog/native-prompt-resets.js', import.meta.url), 'utf8');
+        expect(resets).toContain("'rpg_tracker_router_btn_reset_prompt', 'agent'");
+        expect(resets).not.toContain('saveSettings');
+        const markup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+        expect(markup).not.toMatch(/id="rpg_tracker_router_(agent_context_wrap|fragments_agent)"[^>]*display:none/);
     });
 
     it('saves RNG controls together with their derived d100 mode', () => {
@@ -429,13 +431,12 @@ describe('SQLite-only persistence architecture', () => {
         expect(portraitPrompts).not.toContain('saveSettings(');
         expect(portraitPrompts).toContain("persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'], 600)");
         expect(portraitPrompts).toContain("persistPromptSettingsFields(['savedPortraitPromptPresets', 'activePortraitPromptPresetId'])");
-        const trackerPrompts = source.slice(
-            source.indexOf('const fullReviewChk ='),
-            source.indexOf("$('#rpg_tracker_btn_update_sysprompt_general').on("),
-        );
-        expect(trackerPrompts).not.toContain('saveSettings(');
-        expect(trackerPrompts).toContain("persistPromptSettingsFields(['systemPromptTemplate'], 600)");
-        expect(trackerPrompts).toContain("persistPromptSettingsFields(['systemPromptTemplate', 'userPromptSuffix'])");
+        expect(source).not.toContain('const fullReviewChk =');
+        const trackerPrompts = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
+        expect(trackerPrompts).toContain("'rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'");
+        expect(trackerPrompts).toContain("'rpg_tracker_user_prompt_suffix', 'userPromptSuffix', 'text'");
+        expect(trackerPrompts).toContain('await flush()');
+        expect(trackerPrompts).not.toContain('getSettings');
     });
 
     it('saves shared connection selections only through their owning fields', () => {

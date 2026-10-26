@@ -1,5 +1,5 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
-import { inspectPromptRelease, commitPromptRelease } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { inspectPromptRelease, commitPromptRelease, resetPromptDefaults } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { PROMPT_DEFAULTS_CATEGORIES } from '../extensions/multihog/src/state/factory-and-diff.js';
 
 function verify(view, chatId) {
@@ -9,6 +9,37 @@ function verify(view, chatId) {
         || !Number.isSafeInteger(view.expectedRevisions?.['global-config'])
         || (chatId && ['campaign-config', 'scheduler', 'tracker'].some(key => !Number.isSafeInteger(view.expectedRevisions[key])))) throw new Error('Invalid prompt-release inspection.');
     return structuredClone(view);
+}
+
+/** Manual reset has the same captured contract, but never acknowledges a release. */
+export function createPromptResetController({ identity = getChatIdentity, signal = getChatViewSignal, inspect = inspectPromptRelease,
+    commit = resetPromptDefaults, mutationId = () => crypto.randomUUID() } = {}) {
+    const target = identity(), chatId = target.state === 'loaded' ? target.chatId : '', fence = signal();
+    const isCurrent = () => !fence.aborted && (identity().state === 'loaded' ? identity().chatId : '') === chatId;
+    let pending, running, activePreset;
+    async function reset(preset) {
+        if (!['core', 'stock', 'agent', 'all'].includes(preset)) throw new Error('Unknown prompt reset preset.');
+        if (!chatId && preset !== 'agent') throw new Error('Load a campaign before resetting its prompts.');
+        if (!isCurrent()) throw new Error('Reopen prompt reset in the original campaign.');
+        if (pending && pending.preset !== preset) throw new Error('Resolve the pending prompt reset first.');
+        if (running) { if (activePreset !== preset) throw new Error('Resolve the running prompt reset first.'); return running; }
+        activePreset = preset;
+        running = (async () => {
+            if (!pending) {
+                const view = verify(await inspect({ chatId }), chatId); if (!isCurrent()) return { detached: true };
+                pending = { chatId, expectedChatRevision: view.chatRevision, expectedRevisions: view.expectedRevisions,
+                    fingerprint: view.release.fingerprint, mutationId: mutationId(), preset };
+            }
+            const result = await commit(structuredClone(pending));
+            if (!isCurrent() || result?.detached) return { detached: true };
+            if (result?.ok !== true || result.chatId !== chatId || result.mutationId !== pending.mutationId || result.preset !== preset
+                || result.release?.fingerprint !== pending.fingerprint
+                || Object.entries(pending.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)) throw new Error('Invalid prompt reset acknowledgement.');
+            pending = null; return result;
+        })().finally(() => { running = null; activePreset = null; });
+        return running;
+    }
+    return { reset, isCurrent, get pending() { return Boolean(pending); } };
 }
 /** One captured review and exact retry envelope; no mutable settings or optimistic UI. */
 export function createPromptReleaseController({ identity = getChatIdentity, signal = getChatViewSignal, inspect = inspectPromptRelease,

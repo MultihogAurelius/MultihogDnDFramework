@@ -1,5 +1,6 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
-import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX } from '../extensions/multihog/src/state/defaults.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-compress-prompt.js';
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../extensions/multihog/map-architect-prompt.js';
@@ -11,6 +12,16 @@ import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
 import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js';
 
 const controls = [
+    ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
+    ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
+    ['rpg_tracker_user_prompt_suffix', 'userPromptSuffix', 'text'],
+    ['rpg_tracker_router_prompt', 'routerSystemPromptTemplate', 'text'],
+    ['rpg_tracker_router_agent_context', 'routerAgentSharedContextTemplate', 'text'],
+    ['rpg_tracker_router_combat_guidance_agent', 'routerCombatProfileGuidanceAgentTemplate', 'text'],
+    ['rpg_tracker_router_rel_section_agent', 'routerRelSectionAgentTemplate', 'text'],
+    ['rpg_tracker_router_auto_pass_restriction', 'routerAutoPassRestrictionTemplate', 'text'],
+    ['rpg_tracker_router_manual_pass_restriction', 'routerManualPassRestrictionTemplate', 'text'],
+    ['rpg_tracker_router_existing_npc_nudge', 'routerExistingNpcNudgeTemplate', 'text'],
     ['rpg_world_progression_keep_active', 'worldProgressionKeepActive', 'number', 1, Number.MAX_SAFE_INTEGER, 1],
     ['rpg_world_progression_history_lookback', 'worldProgressionHistoryLookback', 'number', 0, Number.MAX_SAFE_INTEGER, 0],
     ['rpg_world_progression_lookback', 'worldProgressionLookback', 'number', 0, Number.MAX_SAFE_INTEGER, 20],
@@ -122,6 +133,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
     report = error => globalThis.toastr?.error(error.message, 'Agent configuration was not saved'),
     notify = title => globalThis.toastr?.success(`${title} prompt reset.`),
     confirmReset = message => globalThis.confirm(message),
+    flush = flushStateSaves,
 } = {}) {
     const nodes = [...controls, ...resets].map(([id]) => root?.querySelector?.(`#${id}`));
     const previous = bindings.get(root);
@@ -143,14 +155,21 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         }
         for (const [index, [, key, kind]] of controls.entries()) {
             const node = nodes[index]; if (!node) continue;
+            const reviewText = ['systemPromptTemplate', 'userPromptSuffix'].includes(key);
+            node.disabled = isScheduleControlBusy(node) || (authority(key) !== 'global-config' && target.state !== 'loaded') || (reviewText && Boolean(values.fullReviewStateMode));
+            if (reviewText) node.style.opacity = values.fullReviewStateMode ? '0.4' : '1';
             if ([...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
-            node.disabled = isScheduleControlBusy(node) || (authority(key) !== 'global-config' && target.state !== 'loaded');
             if (kind === 'position-role') {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values.worldProgressionInjectionRole);
             } else if (kind === 'checkbox') node.checked = Boolean(values[key]);
-            else node.value = String(values[key] ?? '');
+            else node.value = reviewText && values.fullReviewStateMode
+                ? key === 'systemPromptTemplate' ? FULL_REVIEW_STATE_SYSTEM_PROMPT : FULL_REVIEW_USER_PROMPT_SUFFIX : String(values[key] ?? '');
         }
+        const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
+        if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';
+        const coreReset = root?.querySelector?.('#rpg_tracker_btn_reset_prompt');
+        if (coreReset) { coreReset.disabled = isScheduleControlBusy(coreReset) || Boolean(values.fullReviewStateMode) || target.state !== 'loaded'; coreReset.style.opacity = values.fullReviewStateMode ? '0.4' : '1'; }
         const consolidation = root?.querySelector?.('#rpg_world_progression_consolidate_interval_container');
         if (consolidation) consolidation.style.display = values.worldProgressionConsolidateEnabled ? '' : 'none';
         const depth = root?.querySelector?.('#rpg_world_progression_injection_depth_container');
@@ -179,13 +198,18 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             if (kind === 'number') listen(node, 'change', () => stage(true));
         } else listen(node, 'change', async () => {
             if (node.disabled) return;
-            const release = holdScheduleControl(node, signal()); let editor;
+            const target = identity(), fence = signal(), release = holdScheduleControl(node, fence); let editor;
+            const checked = node.checked;
             try {
+                if (key === 'fullReviewStateMode') {
+                    await flush();
+                    if (fence.aborted || identity().chatId !== target.chatId) return;
+                }
                 editor = owner(authority(key));
                 const selected = node.selectedOptions?.[0];
                 const changes = kind === 'position-role' ? { worldProgressionInjectionPosition: Number(selected?.value),
                     worldProgressionInjectionRole: selected?.value === '4' ? Number(selected.dataset.role) : 0 }
-                    : { [key]: kind === 'checkbox' ? node.checked : node.value };
+                    : { [key]: kind === 'checkbox' ? checked : node.value };
                 await editor.save(changes);
             }
             catch (error) { if (!editor || editor.isCurrent()) fail(error); }

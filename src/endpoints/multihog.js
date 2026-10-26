@@ -47,6 +47,10 @@ router.post('/prompts/release/commit', (request, response) => {
     try { response.json(repositoryFor(request).commitPromptRelease(request.body || {})); }
     catch (error) { sendError(response, error); }
 });
+router.post('/prompts/reset', (request, response) => {
+    try { response.json(repositoryFor(request).resetPrompts(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
 
 router.post('/world/history/inspect', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectWorldHistory(request.body || {},

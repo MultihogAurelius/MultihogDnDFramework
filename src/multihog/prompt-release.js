@@ -19,6 +19,20 @@ const categories = {
         'worldProgressionSystemPrompt', 'worldProgressionSkeletonSystemPrompt'],
     sections: ['npcCoreSections', 'pcCoreSections', 'routerModules'],
 };
+export const PROMPT_RESET_PRESETS = Object.freeze({
+    core: ['systemPromptTemplate', 'userPromptSuffix'],
+    stock: ['stockPrompts', 'blockOrder', 'modules'],
+    agent: lorebookPromptTemplateKeys('agent'),
+    all: ['systemPromptTemplate', 'userPromptSuffix', 'stockPrompts', 'blockOrder', 'modules',
+        ...lorebookPromptTemplateKeys(), 'worldProgressionSystemPrompt', 'worldProgressionSkeletonSystemPrompt'],
+});
+export function validatePromptReset(input) {
+    if (!input || !Object.hasOwn(PROMPT_RESET_PRESETS, input.preset)) fail('Choose a known prompt reset preset.');
+    const { preset, ...captured } = input;
+    validatePromptRelease({ ...captured, categories: [] });
+    if (Object.hasOwn(captured, 'categories') || Object.hasOwn(captured, 'autoUpdate')) fail('A manual reset cannot change release acknowledgement or update policy.');
+    if (!captured.chatId && preset !== 'agent') fail('Load a campaign before resetting its prompts.', 'CAMPAIGN_REQUIRED', 409);
+}
 export function promptReleaseManifest() {
     return { version: MULTIHOG_RELEASE, fingerprint: computeBundledPromptsFingerprint(), categoryFingerprints: computeBundledPromptCategoryFingerprints() };
 }
@@ -54,7 +68,7 @@ export function validatePromptRelease(input) {
     if (!input.chatId && input.categories.some(category => ['sysprompt', 'tracker'].includes(category))) fail('Load a campaign before resetting campaign prompts.', 'CAMPAIGN_REQUIRED', 409);
 }
 /** Only selected prompt leaves and compact release metadata are changed. */
-export function preparePromptRelease(repository, input) {
+export function preparePromptRelease(repository, input, { resetPreset = null } = {}) {
     const inspection = inspectPromptRelease(repository, { chatId: input.chatId });
     if (inspection.release.fingerprint !== input.fingerprint || inspection.chatRevision !== (input.expectedChatRevision ?? null)
         || Object.entries(inspection.expectedRevisions).some(([key, value]) => input.expectedRevisions[key] !== value)) fail('The reviewed release or configuration changed. Reopen the prompt update.', 'REVISION_CONFLICT', 409);
@@ -63,7 +77,7 @@ export function preparePromptRelease(repository, input) {
     const scheduler = input.chatId ? repository.getStoredComponent('campaign', input.chatId, 'scheduler') : { value: {} };
     const tracker = input.chatId ? repository.getStoredComponent('campaign', input.chatId, 'tracker') : { value: {} };
     const factory = buildDefaultSettings(), settings = {};
-    const fields = new Set(input.categories.flatMap(category => categories[category]));
+    const fields = new Set(resetPreset ? PROMPT_RESET_PRESETS[resetPreset] : input.categories.flatMap(category => categories[category]));
     // Resolve only owning prompt leaves and NPC formatting dependencies, never
     // clone cartridges, libraries, portraits, memo bodies or unrelated settings.
     const inputs = new Set([...fields, 'npcMajorWords', 'npcMinorWords', 'npcCoreSections', 'npcRelationshipBars',
@@ -89,9 +103,11 @@ export function preparePromptRelease(repository, input) {
             settings.routerModules[id].format = def.format;
         }
     } else if (input.categories.includes('sections') && settings.routerModules?.npc) settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
-    Object.assign(settings, { lastResetVersion: inspection.release.version, lastSeenPromptDefaultsFingerprint: inspection.release.fingerprint,
-        promptDefaultsRelease: inspection.release });
-    for (const key of ['lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'promptDefaultsRelease']) fields.add(key);
+    if (!resetPreset) {
+        Object.assign(settings, { lastResetVersion: inspection.release.version, lastSeenPromptDefaultsFingerprint: inspection.release.fingerprint,
+            promptDefaultsRelease: inspection.release });
+        for (const key of ['lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'promptDefaultsRelease']) fields.add(key);
+    }
     if (input.autoUpdate !== undefined) { fields.add('autoResetPromptsOnUpdate'); settings.autoResetPromptsOnUpdate = input.autoUpdate; }
     const writes = [];
     for (const [component, stored] of [['global-config', global], ['campaign-config', campaign]]) {

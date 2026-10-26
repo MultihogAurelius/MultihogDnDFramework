@@ -1,5 +1,6 @@
 import { getSettings, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getChatSetupItemScope } from './state-manager.js';
 import { getChatViewSignal } from '../../chat-state-client.js';
+import { registerPromptConfigurationView } from '../../multihog/prompt-configuration-views.js';
 import { generateModuleRevision } from '../../multihog/module-generation-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
@@ -999,6 +1000,7 @@ export async function importModulesFromJson(jsonString) {
 
 
 export function refreshOrderList() {
+    registerPromptConfigurationView(document, 'tracker-modules', refreshOrderList);
     const s = getSettings();
     const list = document.getElementById('rpg_tracker_order_list');
     if (!list) return;

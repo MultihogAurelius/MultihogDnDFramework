@@ -39,6 +39,15 @@ router.post('/tracker/clear', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/prompts/release/inspect', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectPromptRelease(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+router.post('/prompts/release/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitPromptRelease(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/world/history/inspect', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectWorldHistory(request.body || {},
         getLorebookRepository(request.user.directories.root, request.user.directories.worlds))); }

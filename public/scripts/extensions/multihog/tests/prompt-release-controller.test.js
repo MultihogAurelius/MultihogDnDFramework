@@ -1,0 +1,70 @@
+import { describe, it, expect, vi } from 'vitest';
+import { createPromptReleaseController } from '../../../multihog/prompt-release-controller.js';
+
+function fixture() {
+    let target = { state: 'loaded', chatId: 'a' }, n = 0;
+    const fence = new AbortController(), view = { chatId: 'a', chatRevision: 7,
+        expectedRevisions: { 'global-config': 3, 'campaign-config': 2, scheduler: 1, tracker: 0 },
+        release: { version: 'new', fingerprint: 'new-fingerprint' }, acknowledgedFingerprint: 'old', acknowledgedVersion: 'old',
+        changedCategories: ['tracker', 'world'], autoUpdate: false };
+    const inspect = vi.fn(async () => structuredClone(view));
+    const commit = vi.fn(async request => ({ ok: true, ...structuredClone(request), release: view.release,
+        revisions: { 'global-config': 4, 'campaign-config': 3, scheduler: 1, tracker: 0 } }));
+    const choose = vi.fn(async () => ({ categories: ['tracker'] })), saveCartridge = vi.fn(async () => true), saved = vi.fn(), pending = vi.fn();
+    const controller = createPromptReleaseController({ identity: () => target, signal: () => fence.signal, inspect, commit,
+        choose, saveCartridge, onSaved: saved, onPending: pending, mutationId: () => `release-${++n}` });
+    return { controller, view, inspect, commit, choose, saveCartridge, saved, pending,
+        navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
+}
+describe('captured prompt-release review', () => {
+    it('acknowledges a fresh install without prompting or sending prompt snapshots', async () => {
+        const f = fixture(); f.view.acknowledgedFingerprint = ''; f.view.acknowledgedVersion = '';
+        await f.controller.startup(); expect(f.choose).not.toHaveBeenCalled();
+        expect(f.commit).toHaveBeenCalledExactlyOnceWith({ chatId: 'a', expectedChatRevision: 7,
+            expectedRevisions: f.view.expectedRevisions, fingerprint: 'new-fingerprint', mutationId: 'release-1', categories: [] });
+    });
+    it('does not write an already acknowledged startup release', async () => {
+        const f = fixture(); f.view.acknowledgedFingerprint = 'new-fingerprint'; f.view.acknowledgedVersion = 'new';
+        await f.controller.startup(); expect(f.commit).not.toHaveBeenCalled(); expect(f.saved).not.toHaveBeenCalled();
+    });
+    it('automatic and manual actions use the same server intent without optimistic success', async () => {
+        const f = fixture(); f.view.autoUpdate = true; let finish;
+        f.commit.mockImplementationOnce(request => new Promise(resolve => { finish = () => resolve({ ...request, ok: true, release: f.view.release, revisions: f.view.expectedRevisions }); }));
+        const running = f.controller.startup(); await vi.waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
+        expect(f.choose).not.toHaveBeenCalled(); expect(f.commit.mock.calls[0][0].categories).toHaveLength(5); expect(f.saved).not.toHaveBeenCalled();
+        finish(); await running; expect(f.saved).toHaveBeenCalledOnce();
+    });
+    it('retains the exact request after an uncertain acknowledgement, without reopening review', async () => {
+        const f = fixture(); f.commit.mockRejectedValueOnce(new Error('lost release acknowledgement'));
+        await expect(f.controller.review()).rejects.toThrow('lost release'); expect(f.controller.pending).toBe(true);
+        await f.controller.review(); expect(f.commit.mock.calls[0]).toEqual(f.commit.mock.calls[1]);
+        expect(f.choose).toHaveBeenCalledOnce(); expect(f.inspect).toHaveBeenCalledOnce(); expect(f.saved).toHaveBeenCalledOnce();
+    });
+    it('Keep Custom has no reset categories and cancellation writes nothing', async () => {
+        const f = fixture(); f.choose.mockResolvedValueOnce(null); await f.controller.review(); expect(f.commit).not.toHaveBeenCalled();
+        f.choose.mockResolvedValueOnce({ categories: [], autoUpdate: true }); await f.controller.review();
+        expect(f.commit.mock.calls[0][0]).toMatchObject({ categories: [], autoUpdate: true });
+    });
+    it('backs up as a Cartridge before inspecting fresh revisions and resetting all', async () => {
+        const f = fixture(); f.choose.mockResolvedValueOnce({ categories: [], saveCartridge: true });
+        f.saveCartridge.mockImplementationOnce(async () => { f.view.expectedRevisions['global-config'] = 4; return true; });
+        await f.controller.review(); expect(f.inspect).toHaveBeenCalledTimes(2); expect(f.saveCartridge).toHaveBeenCalledWith('new');
+        expect(f.commit.mock.calls[0][0].expectedRevisions['global-config']).toBe(4); expect(f.commit.mock.calls[0][0].categories).toHaveLength(5);
+    });
+    it('a cancelled Cartridge save leaves prompts and acknowledgement unchanged', async () => {
+        const f = fixture(); f.choose.mockResolvedValueOnce({ categories: [], saveCartridge: true }); f.saveCartridge.mockResolvedValueOnce(false);
+        await f.controller.review(); expect(f.commit).not.toHaveBeenCalled(); expect(f.saved).not.toHaveBeenCalled();
+    });
+    it('fences navigation before commit and suppresses late acknowledged UI', async () => {
+        const f = fixture(); f.choose.mockImplementationOnce(async () => { f.navigate(); return { categories: ['world'] }; });
+        await f.controller.review(); expect(f.commit).not.toHaveBeenCalled();
+        const g = fixture(); g.commit.mockImplementationOnce(async request => { g.navigate(); return { ...request, ok: true }; });
+        await g.controller.review(); expect(g.saved).not.toHaveBeenCalled();
+    });
+    it('rejects malformed acknowledgements and inspections without claiming success', async () => {
+        const f = fixture(); f.commit.mockResolvedValueOnce({ ok: true, chatId: 'foreign' });
+        await expect(f.controller.review()).rejects.toThrow('acknowledgement'); expect(f.controller.pending).toBe(true); expect(f.saved).not.toHaveBeenCalled();
+        const g = fixture(); g.inspect.mockResolvedValueOnce({ ...g.view, chatId: 'foreign' });
+        await expect(g.controller.review()).rejects.toThrow('inspection'); expect(g.commit).not.toHaveBeenCalled();
+    });
+});

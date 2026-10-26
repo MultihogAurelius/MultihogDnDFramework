@@ -1150,6 +1150,46 @@ export const commitEvolutionSitePreferences = input => commitCampaignPreferences
 export const inspectSkeletonSources = options => inspectCampaignPreferences('/api/multihog/skeleton/sources/inspect', 'Skeleton', options);
 export const commitSkeletonSources = input => commitCampaignPreferences('/api/multihog/skeleton/sources/commit', 'Skeleton', ['map'], input);
 
+export async function inspectPromptRelease({ chatId = activeCampaignId } = {}) {
+    const epoch = campaignLoadEpoch;
+    await flushStateSaves();
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The prompt-release context changed before inspection.');
+    const response = await appStateClient.post('/api/multihog/prompts/release/inspect', { chatId });
+    const result = await response.json();
+    if (!response.ok) throw Object.assign(new Error(result.error || 'Prompt release could not be inspected.'), { code: result.code });
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The prompt-release context changed during inspection.');
+    return clone(result);
+}
+
+export async function commitPromptRelease(input) {
+    const captured = clone(input), chatId = captured.chatId, epoch = campaignLoadEpoch;
+    const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
+    const queued = prior.catch(() => {}).then(() => {
+        if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('Reopen the prompt update in the original campaign.');
+        return postStateWrite('/api/multihog/prompts/release/commit', captured).then(result => {
+            if (result?.ok !== true || result.chatId !== captured.chatId || result.mutationId !== captured.mutationId
+                || result.release?.fingerprint !== captured.fingerprint || JSON.stringify(result.categories) !== JSON.stringify(captured.categories)
+                || Object.entries(captured.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)
+                || (captured.autoUpdate !== undefined && result.autoUpdate !== captured.autoUpdate)) {
+                failed = revisionConflict = Object.assign(new Error('Prompt-release acknowledgement is invalid. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+                appStateClient.blockWrites(revisionConflict); throw revisionConflict;
+            }
+            return result;
+        });
+    });
+    globalQueue = queued;
+    if (chatId) campaignQueues.set(`${chatId}\u0000campaign-config`, queued);
+    const result = await queued;
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, detached: true };
+    try { await refreshDatabaseCampaign(chatId, { includeGlobal: true }); }
+    catch (cause) {
+        failed = revisionConflict = Object.assign(new Error('Prompt update committed, but its view could not refresh. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED', cause });
+        appStateClient.blockWrites(revisionConflict); throw revisionConflict;
+    }
+    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, detached: true };
+    return result;
+}
+
 export async function loadEvolutionHistory() {
     const chatId = activeCampaignId, epoch = campaignLoadEpoch;
     if (!chatId) throw new Error('Load a campaign before reading Evolution history.');

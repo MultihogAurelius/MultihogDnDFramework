@@ -14,6 +14,17 @@ function javascriptFiles(directory) {
 const root = new URL('../', import.meta.url);
 
 describe('SQLite-only persistence architecture', () => {
+    it('owns prompt-release reset and acknowledgement through one typed server intent', () => {
+        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        expect(index).toContain('installPromptReleaseUpdates(document');
+        expect(index).not.toContain('_runPromptDefaults');
+        expect(index).not.toContain('acknowledgePromptDefaults');
+        expect(index).not.toContain('persistPromptDefaultsAck');
+        for (const file of ['prompt-release-ui.js', 'prompt-release-controller.js']) {
+            const source = readFileSync(new URL(`../../../multihog/${file}`, import.meta.url), 'utf8');
+            expect(source).not.toMatch(/getSettings|saveSettings|runtimeState|setTimeout/);
+        }
+    });
     it('has no setup activation bypass in browser or first-party runtime', () => {
         const sources = [...javascriptFiles(root), ...javascriptFiles(new URL('../../../multihog/', import.meta.url)),
             ...javascriptFiles(new URL('../../../../../src/multihog/', import.meta.url))];
@@ -238,7 +249,7 @@ describe('SQLite-only persistence architecture', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const mapControls = source.slice(
             source.indexOf("$('#rpg_map_evolution_selected_refresh').on"),
-            source.indexOf('function hasPendingPromptDefaultsUpdate'),
+            source.indexOf('// --- Revisioned Prompt Defaults release review ---'),
         );
         expect(mapControls).not.toContain('saveSettings(');
         expect(mapControls).not.toContain('saveChatState(');

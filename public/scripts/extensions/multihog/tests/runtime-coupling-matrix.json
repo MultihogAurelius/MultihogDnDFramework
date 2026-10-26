@@ -3045,18 +3045,6 @@
       "occurrenceIndex": 2
     },
     {
-      "id": "runtime-state:index-js:init:renderAgentModules:reader:3",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 3
-    },
-    {
       "id": "runtime-state:index-js:handlerelbarschange:renderAgentModules:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3091,18 +3079,6 @@
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshAgentManifest()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:init:renderAgentModules:reader:4",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 4
     },
     {
       "id": "runtime-state:index-js:init:updateSkeletonStatus:writer:0",

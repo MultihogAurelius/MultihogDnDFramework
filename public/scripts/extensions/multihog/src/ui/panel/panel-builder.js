@@ -1,4 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
+import { registerPromptConfigurationView } from '../../../../../multihog/prompt-configuration-views.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
 import { createNpcEntryEditor } from '../../../../../multihog/npc-entry-editor.js';
@@ -4816,6 +4817,7 @@ export function createPanel(dependencies) {
         };
         renderAgentModules();
         runtimeState.renderAgentModules = renderAgentModules;
+        registerPromptConfigurationView(document, 'lore-modules', () => { if (agentPanel.isConnected !== false) renderAgentModules(); });
 
         const renderAgentCustomTags = () => {
             const s = getSettings();

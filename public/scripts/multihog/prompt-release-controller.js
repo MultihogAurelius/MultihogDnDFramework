@@ -1,0 +1,56 @@
+import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
+import { inspectPromptRelease, commitPromptRelease } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { PROMPT_DEFAULTS_CATEGORIES } from '../extensions/multihog/src/state/factory-and-diff.js';
+
+function verify(view, chatId) {
+    if (view?.chatId !== chatId || typeof view.release?.fingerprint !== 'string' || !view.release.fingerprint
+        || typeof view.release.version !== 'string' || !Array.isArray(view.changedCategories)
+        || view.changedCategories.some(category => !PROMPT_DEFAULTS_CATEGORIES.includes(category))
+        || !Number.isSafeInteger(view.expectedRevisions?.['global-config'])
+        || (chatId && ['campaign-config', 'scheduler', 'tracker'].some(key => !Number.isSafeInteger(view.expectedRevisions[key])))) throw new Error('Invalid prompt-release inspection.');
+    return structuredClone(view);
+}
+/** One captured review and exact retry envelope; no mutable settings or optimistic UI. */
+export function createPromptReleaseController({ identity = getChatIdentity, signal = getChatViewSignal, inspect = inspectPromptRelease,
+    commit = commitPromptRelease, choose, saveCartridge, onSaved = () => {}, onPending = () => {}, mutationId = () => crypto.randomUUID() } = {}) {
+    let pending, running;
+    async function execute({ startup = false } = {}) {
+        if (running) return running;
+        const target = identity(), chatId = target.state === 'loaded' ? target.chatId : '', fence = signal();
+        const current = () => !fence.aborted && (identity().state === 'loaded' ? identity().chatId : '') === chatId;
+        running = (async () => {
+            if (pending && !pending.current()) throw new Error('Reload the original prompt-release context before retrying.');
+            if (!pending) {
+                let view = verify(await inspect({ chatId }), chatId); if (!current()) return { detached: true };
+                const changed = view.acknowledgedFingerprint && view.acknowledgedFingerprint !== view.release.fingerprint;
+                onPending(Boolean(changed));
+                if (startup && view.acknowledgedVersion === view.release.version && view.acknowledgedFingerprint === view.release.fingerprint) return { ok: true, changed: false };
+                let selection = { categories: [] };
+                if (changed) {
+                    selection = view.autoUpdate ? { categories: [...PROMPT_DEFAULTS_CATEGORIES] } : await choose(structuredClone(view));
+                    if (!selection || !current()) return { cancelled: true };
+                    if (selection.saveCartridge) {
+                        if (!await saveCartridge(view.release.version) || !current()) return { cancelled: true };
+                        view = verify(await inspect({ chatId }), chatId); if (!current()) return { detached: true };
+                        selection.categories = [...PROMPT_DEFAULTS_CATEGORIES];
+                    }
+                }
+                if (!Array.isArray(selection.categories) || new Set(selection.categories).size !== selection.categories.length
+                    || selection.categories.some(category => !PROMPT_DEFAULTS_CATEGORIES.includes(category))) throw new Error('Select valid prompt categories.');
+                pending = { current, request: { chatId, expectedChatRevision: view.chatRevision, expectedRevisions: view.expectedRevisions,
+                    fingerprint: view.release.fingerprint, mutationId: mutationId(), categories: [...selection.categories],
+                    ...(selection.autoUpdate === undefined ? {} : { autoUpdate: selection.autoUpdate }) } };
+            }
+            const result = await commit(structuredClone(pending.request));
+            if (!pending.current() || result?.detached) return { detached: true };
+            const input = pending.request;
+            if (result?.ok !== true || result.chatId !== input.chatId || result.mutationId !== input.mutationId
+                || result.release?.fingerprint !== input.fingerprint || JSON.stringify(result.categories) !== JSON.stringify(input.categories)
+                || Object.entries(input.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)
+                || (input.autoUpdate !== undefined && result.autoUpdate !== input.autoUpdate)) throw new Error('Invalid prompt-release acknowledgement.');
+            pending = null; onPending(false); await onSaved(result, { startup }); return result;
+        })().finally(() => { running = null; });
+        return running;
+    }
+    return { startup: () => execute({ startup: true }), review: () => execute(), get pending() { return Boolean(pending); } };
+}

@@ -997,6 +997,10 @@ export class MultihogRepository {
                 'SECRET_VALUE_REJECTED', 400);
         }
         const value = applyOperations(stripRetiredConnections(stored?.value || {}), operations);
+        if (component === MULTIHOG_COMPONENTS.SCHEDULER && Object.hasOwn(value, 'worldProgressionNextDueAtMinutes')
+            && (!Number.isSafeInteger(value.worldProgressionNextDueAtMinutes) || value.worldProgressionNextDueAtMinutes < -1)) {
+            throw new MultihogStateError('A World due time must be a nonnegative integer or -1 to clear.', 'INVALID_SCHEDULE_OVERRIDE', 400);
+        }
         if (component === MULTIHOG_COMPONENTS.TRACKER && operations.some(operation => pathParts(operation.path)[0] === 'currentMemo')) {
             const bindings = actorBindingsOverride ? validateMemoActorBindings(actorBindingsOverride) : reconcileMemoActorBindings(stored?.value || {}, value.currentMemo);
             if (Object.keys(bindings).length) value.memoActorBindings = bindings;

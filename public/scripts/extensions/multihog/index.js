@@ -23,6 +23,7 @@ import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../..
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-controls.js';
+import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
@@ -269,17 +270,6 @@ async function persistMapAgentFields(keys, delay = 0) {
     } catch (error) {
         console.error('[Multihog] Map agent settings could not be saved:', error);
         toastr.error('Map agent settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
-
-async function persistWorldProgressionFields(keys, delay = 0) {
-    try {
-        await saveSettingsFieldsDebounced(keys, delay);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] World Progression settings could not be saved:', error);
-        toastr.error('World Progression settings were not saved. Reload before editing again.', 'Multihog');
         return false;
     }
 }
@@ -7084,44 +7074,7 @@ export const multihogReady = (async function init() {
         updateWorldProgressionLastFiredDisplay();
 
         // ── Override Next Report button ──────────────────────────────────────────
-        $('#rpg_world_progression_btn_override_next').on('click', async function () {
-            const s = getSettings();
-            const intervalHours = s.worldProgressionIntervalHours || 24;
-            const intervalMinutes = intervalHours * 60;
-            const currentLastMins = s.worldProgressionLastFiredAtMinutes ?? -1;
-            const currentNextMins = currentLastMins >= 0 ? currentLastMins + intervalMinutes : intervalMinutes;
-
-            function fmtHint(totalMins) {
-                if (totalMins < 0) return s.useDdMmYyFormat ? '01/01/2026, 08:00 AM' : (s.use24hTime ? 'Day 1, 00:00' : 'Day 1, 12:00 AM');
-                return formatInWorldTime(totalMins);
-            }
-
-            const acceptedFormats = s.useDdMmYyFormat
-                ? 'Accepted formats: "06/01/2026, 08:00 AM", "06/01/2026, 08:00", "06/01/2026"'
-                : 'Accepted formats: "Day 6, 08:00 AM", "Day 6, 08:00", "Day 6"';
-
-            const userInput = window.prompt(
-                'Enter the in-world time for the NEXT report.\n' + acceptedFormats,
-                fmtHint(currentNextMins)
-            );
-            if (userInput === null) return; // cancelled
-
-            const parsedNextMins = parseInWorldTime(userInput.trim());
-            if (parsedNextMins == null || parsedNextMins <= 0) {
-                const errorFormat = s.useDdMmYyFormat
-                    ? 'Could not parse the entered time. Please use a format like "06/01/26, 08:00 AM".'
-                    : 'Could not parse the entered time. Please use a format like "Day 6, 08:00 AM".';
-                toastr['warning'](errorFormat, 'World Progression');
-                return;
-            }
-
-            // Back-calculate: set label to what the period-end date would be at nextMins - interval
-            const lastFiredMins = parsedNextMins - intervalMinutes;
-            s.worldProgressionLastFiredPeriodLabel = formatInWorldTime(lastFiredMins);
-            if (!await persistWorldProgressionFields(['worldProgressionLastFiredPeriodLabel'])) return;
-            updateWorldProgressionLastFiredDisplay();
-            toastr['success'](`Next report set to ${fmtHint(parsedNextMins)}.`, 'World Progression');
-        });
+        bindWorldNextDueControl(document.getElementById('rpg_world_progression_btn_override_next'));
 
         $wpGenerateNow.on('click', async function () {
             const task = captureWorldTask();

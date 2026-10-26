@@ -41,6 +41,7 @@ const COMPONENT_KEYS = Object.freeze({
         'mapEvolutionTickCount', 'mapEvolutionTickRandomize', 'mapEvolutionIntervalHoursBySite',
         'worldProgressionLocationLastAdvanced', 'worldProgressionLastFiredAtMinutes',
         'worldProgressionLastFiredPeriodLabel', 'use24hTime', 'useDdMmYyFormat',
+        'worldProgressionNextDueAtMinutes',
         'initialDate', 'initialTime',
         'mapEvolutionLastSiteId',
     ]),

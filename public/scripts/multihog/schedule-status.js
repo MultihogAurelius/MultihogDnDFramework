@@ -34,7 +34,9 @@ export function worldScheduleStatus(state) {
     const label = state.worldProgressionLastFiredPeriodLabel || '';
     const last = label ? (parseInWorldTime(label) ?? -1) : -1;
     const base = last >= 0 ? last : memoScheduleMinutes(state.currentMemo);
-    return { last: label || 'Never', next: base >= 0 ? formatInWorldTime(base + (state.worldProgressionIntervalHours || 24) * 60, state) : '—',
+    const override = state.worldProgressionNextDueAtMinutes;
+    const next = Number.isSafeInteger(override) && override >= 0 ? override : base >= 0 ? base + (state.worldProgressionIntervalHours || 24) * 60 : -1;
+    return { last: label || 'Never', next: next >= 0 ? formatInWorldTime(next, state) : '—',
         enabled: Boolean(state.worldProgressionEnabled) };
 }
 export function evolutionScheduleStatus(state, currentSiteId = '') {

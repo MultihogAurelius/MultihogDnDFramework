@@ -5,16 +5,16 @@ import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
 const fields = {
     'global-config': ['worldProgressionEnabled', 'worldProgressionIntervalHours'],
     'campaign-config': ['worldProgressionLocationsPerReport'],
-    scheduler: ['worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel'],
+    scheduler: ['worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel', 'worldProgressionNextDueAtMinutes'],
 };
 function valid(key, value) {
     if (key === 'worldProgressionEnabled') return typeof value === 'boolean';
     if (key === 'worldProgressionIntervalHours') return Number.isSafeInteger(value) && value >= 1;
     if (key === 'worldProgressionLocationsPerReport') return Number.isSafeInteger(value) && value >= 1 && value <= 12;
-    return key === 'worldProgressionLastFiredAtMinutes' ? value === -1 : key === 'worldProgressionLastFiredPeriodLabel' && value === '';
+    return ['worldProgressionLastFiredAtMinutes', 'worldProgressionNextDueAtMinutes'].includes(key) ? value === -1 : key === 'worldProgressionLastFiredPeriodLabel' && value === '';
 }
 export const WORLD_PREFERENCE_SCHEMA = Object.freeze({ label: 'World', fields, valid,
-    validGroup: (authority, keys) => authority !== 'scheduler' || keys.length === 2 });
+    validGroup: (authority, keys) => authority !== 'scheduler' || fields.scheduler.every(key => keys.includes(key)) });
 
 export function readWorldPanelState({ identity = getChatIdentity, read = readStateComponent } = {}) {
     const target = identity();

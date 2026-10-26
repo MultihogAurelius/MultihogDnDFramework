@@ -28,7 +28,7 @@ describe('owning World panel preferences', () => {
         expect(f.commit.mock.calls[0][1]).toMatchObject({ chatId: 'a', component: 'campaign-config', expectedRevision: 3 });
         const g = fixture('scheduler');
         expect(() => g.editor.stage({ worldProgressionLastFiredAtMinutes: -1 })).toThrow('owning World');
-        await g.editor.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '' });
+        await g.editor.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 });
         expect(g.commit.mock.calls[0][1].component).toBe('scheduler');
         expect(() => f.editor.stage({ worldProgressionEnabled: true })).toThrow('owning World');
         expect(() => f.editor.stage({ worldProgressionLocationsPerReport: 13 })).toThrow('owning World');

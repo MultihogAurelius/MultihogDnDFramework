@@ -47,6 +47,13 @@ describe('durable manual World Progression', () => {
     });
     afterEach(() => { close(); fs.rmSync(directories.root, { recursive: true, force: true }); });
 
+    test.each([100, 2000])('manual reporting consumes a reached due time but preserves a future due time %s', async due => {
+        field('scheduler', 'worldProgressionNextDueAtMinutes', due);
+        const queued = chats.queueWorldTask(request());
+        await worker([]).waitForIdle();
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.worldProgressionNextDueAtMinutes).toBe(due > 1800 ? due : -1);
+    });
     test('runs explicitly while disabled, survives restart, and commits a report without chat changes or narrator calls', async () => {
         const input = request({ instruction: 'Consider tariff pressure.' });
         const queued = chats.queueWorldTask(input);

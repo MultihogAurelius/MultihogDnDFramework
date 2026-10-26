@@ -14,7 +14,7 @@ export function createNativeScheduleEditor(component, options = {}) {
     return createOwnedPreferenceEditor(component, { label: 'Schedule', fields,
         valid: (key, value) => schemaFor(key)?.valid(key, value),
         validGroup: (_component, keys) => !keys.some(key => key.startsWith('worldProgressionLastFired'))
-            || ['worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel'].every(key => keys.includes(key)),
+            || ['worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel', 'worldProgressionNextDueAtMinutes'].every(key => keys.includes(key)),
         matches: (actual, expected, key) => (schemaFor(key)?.matches || Object.is)(actual, expected, key),
     }, options);
 }
@@ -32,7 +32,7 @@ const controls = [
     ['rpg_map_evolution_tick_randomize', 'mapEvolutionTickRandomize', 'checkbox'],
 ];
 const resets = [
-    ['rpg_world_progression_reset_timeline', { worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '' }, 'World Progression'],
+    ['rpg_world_progression_reset_timeline', { worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 }, 'World Progression'],
     ['rpg_map_evolution_reset_timeline', { mapEvolutionLastFiredBySite: {} }, 'Map Evolution'],
 ];
 const bindings = new WeakMap();

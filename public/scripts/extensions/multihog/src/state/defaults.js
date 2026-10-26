@@ -771,6 +771,7 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         worldProgressionSkeletonConflicts: 3,      // number of conflicts in skeleton
 
         worldProgressionLastFiredAtMinutes: -1,   // last in-world total-minutes at which a report fired
+        worldProgressionNextDueAtMinutes: -1,    // explicit next trigger; never a fabricated Last Generated label
 
         worldProgressionLastFiredPeriodLabel: '', // label of the last generated period entry
 

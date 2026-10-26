@@ -310,9 +310,14 @@ describe('SQLite-only persistence architecture', () => {
         );
         expect(timeline).not.toContain('saveSettings(');
         expect(timeline).not.toContain('saveChatState(');
-        expect(timeline).toContain("persistWorldProgressionFields(['worldProgressionLastFiredPeriodLabel'])");
+        expect(timeline).toContain("bindWorldNextDueControl(document.getElementById('rpg_world_progression_btn_override_next'))");
+        expect(source).not.toContain('persistWorldProgressionFields');
+        const controller = readFileSync(new URL('../../../multihog/world-next-due-control.js', import.meta.url), 'utf8');
+        expect(controller).not.toContain('getSettings');
+        expect(controller).not.toContain('intervalMinutes');
+        expect(controller).toContain('worldProgressionNextDueAtMinutes');
         const native = readFileSync(new URL('../../../multihog/native-schedule-controls.js', import.meta.url), 'utf8');
-        expect(native).toContain("worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: ''");
+        expect(native).toContain("worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1");
         expect(timeline).not.toContain('s.worldProgressionLastFiredAtMinutes = -1');
     });
 

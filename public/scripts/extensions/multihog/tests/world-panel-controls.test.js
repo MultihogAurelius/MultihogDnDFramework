@@ -59,6 +59,6 @@ it('does not announce a successful timeline reset after its write fails', async 
     const { controls } = fixture(); const reset = controls['#rt-agent-world-reset-timeline'];
     reset.dispatchEvent(new Event('click'));
     await vi.waitFor(() => expect(reset.disabled).toBe(false));
-    expect(save).toHaveBeenCalledWith({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '' });
+    expect(save).toHaveBeenCalledWith({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 });
     expect(toastr.info).not.toHaveBeenCalled();
 });

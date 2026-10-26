@@ -10,6 +10,8 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { executeWorldProgressionJob } from '../src/multihog/world-progression-executor.js';
+import { maintainRecoveryBases } from '../src/app-state/backup.js';
+import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
 describe('World Progression inspected completion', () => {
     let directories, app, chats, lore, state, chat, queued, job, oldReportId;
@@ -87,6 +89,48 @@ describe('World Progression inspected completion', () => {
         expect(state.getGenerationRun(queued.runId).jobs.find(row => row.id === job.id).status).toBe('succeeded');
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         expect(chats.getChat(chat.chatId)).toEqual(chatBefore);
+    });
+    test('a future explicit due time suppresses an otherwise due automatic report without rewriting Last Generated', async () => {
+        field('worldProgressionNextDueAtMinutes', 10000);
+        const before = state.getComponent('campaign', chat.chatId, 'scheduler'), sent = [];
+        await execute(provider(request => sent.push(request)));
+        expect(sent).toEqual([]); expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(before);
+        expect(state.getGenerationRun(queued.runId).jobs.find(row => row.id === job.id).output.skipped).toBe('not_due');
+    });
+    test.each([0, 15])('an early due time %s fires without a fake negative baseline and clears only on acknowledged completion', async due => {
+        field('worldProgressionLastFiredPeriodLabel', ''); field('worldProgressionLastFiredAtMinutes', -1);
+        field('currentMemo', '[TIME]\nCurrent Time: 12:30 AM, Day 1\n[/TIME]'); field('worldProgressionNextDueAtMinutes', due);
+        let sent = false; await execute(provider(() => { sent = true; }));
+        const clock = state.getComponent('campaign', chat.chatId, 'scheduler').value;
+        expect(sent).toBe(true); expect(clock.worldProgressionNextDueAtMinutes).toBe(-1);
+        expect(clock.worldProgressionLastFiredAtMinutes).toBe(30); expect(clock.worldProgressionLastFiredPeriodLabel).not.toBe('');
+    });
+    test('provider failure does not consume the next-due promise or replace the factual report watermark', async () => {
+        field('worldProgressionNextDueAtMinutes', 0);
+        const before = state.getComponent('campaign', chat.chatId, 'scheduler');
+        await expect(execute({ async *dispatch() { throw new Error('injected provider failure'); } })).rejects.toBeDefined();
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(before);
+    });
+    test('invalid next-due values fail the component transaction without changing the clock', () => {
+        const before = state.getComponent('campaign', chat.chatId, 'scheduler');
+        for (const value of [-2, 1.5, '30', null]) expect(() => field('worldProgressionNextDueAtMinutes', value))
+            .toThrow(expect.objectContaining({ code: 'INVALID_SCHEDULE_OVERRIDE' }));
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(before);
+    });
+    test('an acknowledged due override and its retry receipt survive verified-base corruption recovery without altering history', async () => {
+        await maintainRecoveryBases(chats);
+        const clock = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const input = { scope: 'campaign', scopeId: chat.chatId, component: 'scheduler', expectedRevision: clock.revision,
+            mutationId: 'recover-due', operations: [{ type: 'set', path: 'worldProgressionNextDueAtMinutes', value: 30 }] };
+        const result = state.commitComponent(input);
+        state.close(); chats.close(); lore.close(); app.close(); fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable clock database');
+        recoverUserStateDatabase(directories);
+        app = new AppStateRepository(directories.root); lore = new LorebookRepository(directories.root);
+        chats = new ChatStateRepository(directories, { reconcileProjections: false }); state = new MultihogRepository(directories.root);
+        expect(state.commitComponent(input)).toEqual({ ...result, idempotent: true });
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value).toMatchObject({ worldProgressionNextDueAtMinutes: 30,
+            worldProgressionLastFiredPeriodLabel: clock.value.worldProgressionLastFiredPeriodLabel });
+        expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 
     test.each(['baseline', 'report'])('uses its owning scheduler clock policy for an automatic %s', async mode => {

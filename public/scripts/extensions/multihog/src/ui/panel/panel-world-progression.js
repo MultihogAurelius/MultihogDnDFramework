@@ -164,7 +164,7 @@ export function wireAgentWorldProgression({
                 const release = holdScheduleControl(worldResetBtn);
                 try {
                     const target = editor('scheduler');
-                    await target.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '' });
+                    await target.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 });
                     if (!target.isCurrent()) return;
                     toastr.info('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
                 } catch { /* No success notification after a failed reset. */ }

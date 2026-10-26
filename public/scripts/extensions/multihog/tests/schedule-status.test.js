@@ -19,6 +19,12 @@ describe('committed schedule status rendering', () => {
             .toEqual({ last: 'Day 2, 08:00', next: 'Day 3, 08:00', enabled: true });
         expect(worldScheduleStatus({ currentMemo: '', worldProgressionEnabled: false })).toEqual({ last: 'Never', next: '—', enabled: false });
     });
+    it('shows an explicit World due time without changing factual Last Generated, including midnight', () => {
+        const state = { worldProgressionEnabled: true, worldProgressionLastFiredPeriodLabel: 'Day 2, 08:00', use24hTime: true,
+            worldProgressionIntervalHours: 24, worldProgressionNextDueAtMinutes: 0 };
+        expect(worldScheduleStatus(state)).toEqual({ last: 'Day 2, 08:00', next: 'Day 1, 00:00', enabled: true });
+        expect(worldScheduleStatus({ ...state, worldProgressionNextDueAtMinutes: -1 }).next).toBe('Day 3, 08:00');
+    });
     it('uses compact site IDs, on-site intervals, overrides and explicit format flags for Evolution', () => {
         const state = { available: true, mapEvolutionEnabled: true, use24hTime: true, mapEvolutionLastFiredBySite: { 'LOC:1': 'Day 1, 01:00' },
             mapEvolutionLastSiteId: 'LOC:1', mapEvolutionIntervalHours: 8, mapEvolutionOnSiteIntervalHours: 0, mapEvolutionOnSiteIntervalMinutes: 30 };

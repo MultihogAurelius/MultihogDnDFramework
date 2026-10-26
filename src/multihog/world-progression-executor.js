@@ -36,11 +36,15 @@ function complete(repository, job, output, componentWrites = []) {
 }
 
 function watermarkWrite(scheduler, periodLabel, selectedLocations) {
+    const nextDue = scheduler.value.worldProgressionNextDueAtMinutes;
+    const completedAt = parseInWorldTime(periodLabel);
     return {
         component: MULTIHOG_COMPONENTS.SCHEDULER, expectedRevision: scheduler.revision,
         operations: [
             { type: 'set', path: 'worldProgressionLastFiredPeriodLabel', value: periodLabel },
             { type: 'set', path: 'worldProgressionLastFiredAtMinutes', value: parseInWorldTime(periodLabel) },
+            ...(Number.isSafeInteger(nextDue) && nextDue >= 0 && completedAt >= nextDue
+                ? [{ type: 'set', path: 'worldProgressionNextDueAtMinutes', value: -1 }] : []),
             { type: 'set', path: 'worldProgressionLocationLastAdvanced', value:
                 stampLocationAdvancement(scheduler.value.worldProgressionLocationLastAdvanced, selectedLocations, periodLabel) },
         ],
@@ -101,13 +105,16 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
     const lastLabel = String(settings.worldProgressionLastFiredPeriodLabel || '').trim();
-    if (!manual && !lastLabel) {
+    const nextDue = settings.worldProgressionNextDueAtMinutes;
+    const overridden = Number.isSafeInteger(nextDue) && nextDue >= 0;
+    if (!manual && overridden && nowMinutes < nextDue) return complete(repository, job, { changed: false, skipped: 'not_due' });
+    if (!manual && !overridden && !lastLabel) {
         return complete(repository, job, { changed: false, skipped: 'baseline' },
             [watermarkWrite(scheduler, formatInWorldTime(nowMinutes, settings), [])]);
     }
     const lastMinutes = parseInWorldTime(lastLabel);
     const interval = Math.max(1, Number(settings.worldProgressionIntervalHours) || 24) * 60;
-    if (!manual && (!Number.isFinite(lastMinutes) || nowMinutes - lastMinutes < interval)) {
+    if (!manual && !overridden && (!Number.isFinite(lastMinutes) || nowMinutes - lastMinutes < interval)) {
         return complete(repository, job, { changed: false, skipped: 'not_due' });
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);

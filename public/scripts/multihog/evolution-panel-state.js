@@ -5,19 +5,21 @@ import { MAP_EVOLUTION_TICK_SCOPES } from '../extensions/multihog/map-evolution-
 
 const fields = {
     'global-config': ['mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionOnSiteIntervalHours', 'mapEvolutionOnSiteIntervalMinutes'],
-    scheduler: ['mapEvolutionTickScope', 'mapEvolutionTickCount', 'mapEvolutionTickRandomize', 'mapEvolutionLastFiredBySite'],
+    scheduler: ['mapEvolutionTickScope', 'mapEvolutionTickCount', 'mapEvolutionTickRandomize', 'mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite'],
 };
 const emptyMap = value => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
 function valid(key, value) {
     if (key === 'mapEvolutionEnabled' || key === 'mapEvolutionTickRandomize') return typeof value === 'boolean';
     if (key === 'mapEvolutionTickScope') return MAP_EVOLUTION_TICK_SCOPES.includes(value);
-    if (key === 'mapEvolutionLastFiredBySite') return emptyMap(value);
+    if (['mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite'].includes(key)) return emptyMap(value);
     const bounds = { mapEvolutionIntervalHours: [1, 168], mapEvolutionOnSiteIntervalHours: [0, 168],
         mapEvolutionOnSiteIntervalMinutes: [0, 59], mapEvolutionTickCount: [0, 50] }[key];
     return bounds && Number.isSafeInteger(value) && value >= bounds[0] && value <= bounds[1];
 }
 export const EVOLUTION_PREFERENCE_SCHEMA = Object.freeze({ label: 'Evolution', fields, valid,
-    matches: (actual, expected, key) => key === 'mapEvolutionLastFiredBySite' ? emptyMap(actual) && emptyMap(expected) : Object.is(actual, expected) });
+    validGroup: (_component, keys) => !keys.some(key => ['mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite'].includes(key))
+        || ['mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite'].every(key => keys.includes(key)),
+    matches: (actual, expected, key) => ['mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite'].includes(key) ? emptyMap(actual) && emptyMap(expected) : Object.is(actual, expected) });
 
 export function readEvolutionPanelState({ identity = getChatIdentity, read = readStateComponent } = {}) {
     const target = identity();

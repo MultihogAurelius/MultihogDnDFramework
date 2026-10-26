@@ -13,8 +13,9 @@ const authorityFor = key => Object.keys(fields).find(component => fields[compone
 export function createNativeScheduleEditor(component, options = {}) {
     return createOwnedPreferenceEditor(component, { label: 'Schedule', fields,
         valid: (key, value) => schemaFor(key)?.valid(key, value),
-        validGroup: (_component, keys) => !keys.some(key => key.startsWith('worldProgressionLastFired'))
-            || ['worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel', 'worldProgressionNextDueAtMinutes'].every(key => keys.includes(key)),
+        validGroup: (component, keys) => (!keys.some(key => key.startsWith('worldProgressionLastFired'))
+            || ['worldProgressionLastFiredAtMinutes', 'worldProgressionLastFiredPeriodLabel', 'worldProgressionNextDueAtMinutes'].every(key => keys.includes(key)))
+            && evolution.validGroup(component, keys),
         matches: (actual, expected, key) => (schemaFor(key)?.matches || Object.is)(actual, expected, key),
     }, options);
 }
@@ -33,7 +34,7 @@ const controls = [
 ];
 const resets = [
     ['rpg_world_progression_reset_timeline', { worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 }, 'World Progression'],
-    ['rpg_map_evolution_reset_timeline', { mapEvolutionLastFiredBySite: {} }, 'Map Evolution'],
+    ['rpg_map_evolution_reset_timeline', { mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} }, 'Map Evolution'],
 ];
 const bindings = new WeakMap();
 export function refreshNativeScheduleControls(root = globalThis.document) { bindings.get(root)?.refresh(); }

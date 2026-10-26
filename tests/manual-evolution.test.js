@@ -62,6 +62,16 @@ describe('durable manual Map Evolution', () => {
     } }; }
     function worker(capture) { return new GenerationCoordinator(state, { chats, lore, directories,
         readSecret: () => 'fixture-secret', provider: provider(capture) }); }
+    test.each([100, 2000])('manual Evolution consumes only reached due override %i', async due => {
+        field('scheduler', 'mapEvolutionNextDueBySite', { [siteId]: due });
+        const queued = chats.queueEvolutionTask(request());
+        await worker([]).waitForIdle();
+        const result = state.getGenerationRun(queued.runId);
+        expect(result.status).toBe('finalized');
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler').value;
+        expect(scheduler.mapEvolutionNextDueBySite).toEqual(due <= 1800 ? {} : { [siteId]: due });
+        expect(scheduler.mapEvolutionLastFiredBySite[siteId]).toBe('06:00 AM, Day 2');
+    });
 
     test('queues one idempotent target, survives restart and never generates chat text', async () => {
         const input = request({ instruction: 'Add the ration notice.', lookback: 0 });

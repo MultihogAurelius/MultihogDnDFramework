@@ -37,7 +37,7 @@ const COMPONENT_KEYS = Object.freeze({
     ]),
     [MULTIHOG_COMPONENTS.SCHEDULER]: Object.freeze([
         'routerLastRunChatLength', 'routerLastRunAt', 'routerCompletedPasses', 'mapUpdaterLastRunChatLength',
-        'mapUpdaterLastRunAt', 'mapEvolutionLastFiredBySite', 'mapEvolutionTickScope',
+        'mapUpdaterLastRunAt', 'mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite', 'mapEvolutionTickScope',
         'mapEvolutionTickCount', 'mapEvolutionTickRandomize', 'mapEvolutionIntervalHoursBySite',
         'worldProgressionLocationLastAdvanced', 'worldProgressionLastFiredAtMinutes',
         'worldProgressionLastFiredPeriodLabel', 'use24hTime', 'useDdMmYyFormat',

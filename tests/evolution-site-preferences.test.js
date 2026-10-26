@@ -44,6 +44,33 @@ describe('scoped Evolution site preferences', () => {
         expect(JSON.stringify(current)).not.toMatch(/Secret MAP geometry|Faraway|dungeonMapRevealAll/);
         expect(state.bootstrap(chat.chatId)).toEqual(before); expect(lore.getBook('Mutable title')).toEqual(book);
     });
+    test('next-tick intent accepts midnight without falsifying a last-fired stamp and clears explicitly', () => {
+        const before = state.bootstrap(chat.chatId).campaign.scheduler.value.mapEvolutionLastFiredBySite;
+        const input = request([{ type: 'next-tick', minutes: 0 }]);
+        const result = state.commitEvolutionSitePreferences(input);
+        expect(result.inspection.nextDueBySite).toEqual({ [siteId]: 0 });
+        expect(state.commitEvolutionSitePreferences(input)).toEqual(result);
+        expect(state.bootstrap(chat.chatId).campaign.scheduler.value.mapEvolutionLastFiredBySite).toEqual(before);
+        state.commitEvolutionSitePreferences(request([{ type: 'next-tick', minutes: -1 }], 'clear-due'));
+        expect(view().nextDueBySite).toEqual({});
+    });
+    test('never-tick sites are not overridden and mixed policy intents fail atomically', () => {
+        state.commitEvolutionSitePreferences(request([{ type: 'interval', id: siteId, hours: 0 }], 'never'));
+        const before = view();
+        expect(() => state.commitEvolutionSitePreferences(request([{ type: 'next-tick', minutes: 1 }], 'due')))
+            .toThrow(expect.objectContaining({ code: 'NO_ELIGIBLE_SITES' }));
+        expect(() => state.commitEvolutionSitePreferences(request([{ type: 'select', ids: [] }, { type: 'next-tick', minutes: 1 }], 'mixed')))
+            .toThrow(expect.objectContaining({ status: 400 }));
+        expect(view()).toEqual(before);
+    });
+    test('next-tick lost acknowledgement retries exactly after restart and never changes Last Evolved', () => {
+        const input = request([{ type: 'next-tick', minutes: 15 }]);
+        state.testHooks = { afterCommit() { throw new Error('lost due acknowledgement'); } };
+        expect(() => state.commitEvolutionSitePreferences(input)).toThrow('lost due acknowledgement');
+        state.close(); state = new MultihogRepository(root);
+        expect(state.commitEvolutionSitePreferences(input).inspection.nextDueBySite).toEqual({ [siteId]: 15 });
+        expect(state.bootstrap(chat.chatId).campaign.scheduler.value.mapEvolutionLastFiredBySite).toEqual({ [siteId]: 'Day 1, 01:00' });
+    });
     test('selection and interval edits commit together and preserve unrelated state, bodies and clocks', () => {
         const book = lore.getBook('Mutable title');
         const result = state.commitEvolutionSitePreferences(request([{ type: 'select', ids: [siteId] }, { type: 'interval', id: siteId, hours: 0 }]));
@@ -118,5 +145,20 @@ describe('scoped Evolution site preferences', () => {
             expect(() => state.commitEvolutionSitePreferences(request(operations))).toThrow(expect.objectContaining({ status: 400 }));
         }
         expect(() => state.inspectEvolutionSites({ chatId: 'missing' })).toThrow(expect.objectContaining({ status: 404 }));
+    });
+    test('verified-base recovery retains acknowledged next-tick intent and exact receipt', async () => {
+        await maintainRecoveryBases(chats);
+        const input = request([{ type: 'next-tick', minutes: 0 }]);
+        const result = state.commitEvolutionSitePreferences(input);
+        state.close(); chats.close(); lore.close(); app.close();
+        fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupted disposable next-due database');
+        const dirs = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+            groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+        recoverUserStateDatabase(dirs);
+        app = new AppStateRepository(root); lore = new LorebookRepository(root);
+        chats = new ChatStateRepository(dirs, { reconcileProjections: false }); state = new MultihogRepository(root);
+        expect(state.commitEvolutionSitePreferences(input)).toEqual(result);
+        expect(view().nextDueBySite).toEqual({ [siteId]: 0 });
+        expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 });

@@ -2,6 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../map-evolution-prompt.js';
 import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../map-updater-prompt.js';
+import { siteEvolutionDue as overrideDue, pickSitesForEvolutionTick as overridePick, summarizeMapEvolutionSchedule as overrideSummary } from '../map-evolution-lib.js';
+
+describe('explicit Evolution due times', () => {
+    it('supports midnight and early targets without a fabricated baseline', () => {
+        expect(overrideDue(-1, 0, 8, 0)).toEqual({ due: true, baseline: false });
+        expect(overrideDue(0, 30, 8, 15)).toEqual({ due: true, baseline: false });
+        expect(overrideDue(-1, 30, 8, 60)).toEqual({ due: false, baseline: false });
+        expect(overrideDue(0, 1000, 8, 2000)).toEqual({ due: false, baseline: false });
+        expect(overrideDue(-1, 1000, 0, 0)).toEqual({ due: false, baseline: false });
+    });
+    it('retains quotas and never baselines sites with pending future overrides', () => {
+        const sites = [1, 2, 3].map(n => ({ entryId: `LOC:${n}`, siteRoot: `Site ${n}` }));
+        const result = overridePick(sites, { scope: 'all', count: 1, randomize: false, currentMinutes: 30,
+            lastFiredMinutesFor: () => -1, nextDueMinutesFor: id => id === 'LOC:3' ? 60 : 0 });
+        expect(result.baseline).toEqual([]); expect(result.due).toHaveLength(1);
+        expect(result.due[0].entryId).not.toBe('LOC:3');
+    });
+    it('shows the intended next time while keeping the factual last time', () => {
+        expect(overrideSummary({ 'LOC:1': 'Day 1, 01:00' }, { nextDueBySite: { 'LOC:1': 0 } }))
+            .toEqual({ lastMins: 60, nextMins: 0 });
+        expect(overrideSummary({}, { nextDueBySite: { 'LOC:1': 15 } }).nextMins).toBe(15);
+    });
+});
 import {
     appendEvolutionBacklogEntry,
     appendEvolutionThreads,

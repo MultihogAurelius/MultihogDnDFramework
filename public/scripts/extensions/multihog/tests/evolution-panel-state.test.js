@@ -38,16 +38,16 @@ describe('Evolution owning panel preferences', () => {
     });
     it('keeps an independent reset envelope and retries it exactly after an uncertain result', async () => {
         const f = fixture(); f.commit.mockRejectedValueOnce(new TypeError('lost ack'));
-        const reset = {}; f.editor.stage({ mapEvolutionLastFiredBySite: reset }, 0); reset.injected = 500;
+        const reset = {}; f.editor.stage({ mapEvolutionLastFiredBySite: reset, mapEvolutionNextDueBySite: {} }, 0); reset.injected = 500;
         await expect(f.editor.flush()).rejects.toThrow('lost ack'); expect(f.saved).not.toHaveBeenCalled();
         expect(f.editor.hasPending('mapEvolutionLastFiredBySite')).toBe(true);
         await f.editor.flush(); expect(f.commit.mock.calls[0]).toEqual(f.commit.mock.calls[1]);
-        expect(f.commit.mock.calls[0][0]).toEqual({ mapEvolutionLastFiredBySite: {} }); expect(f.saved).toHaveBeenCalledOnce();
+        expect(f.commit.mock.calls[0][0]).toEqual({ mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} }); expect(f.saved).toHaveBeenCalledOnce();
     });
     it('requires an empty acknowledged watermark map and preserves failed drafts', async () => {
         const f = fixture(); f.commit.mockResolvedValueOnce({ scopeId: 'a', component: 'scheduler', revision: 4,
             value: { mapEvolutionLastFiredBySite: { 'LOC:1': 120 } } });
-        await expect(f.editor.save({ mapEvolutionLastFiredBySite: {} })).rejects.toThrow('Invalid Evolution'); expect(f.saved).not.toHaveBeenCalled();
+        await expect(f.editor.save({ mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} })).rejects.toThrow('Invalid Evolution'); expect(f.saved).not.toHaveBeenCalled();
         expect(f.editor.hasPending('mapEvolutionLastFiredBySite')).toBe(true); f.fence.abort();
     });
     it('fences navigation and same-chat reload before dispatch and publication', async () => {

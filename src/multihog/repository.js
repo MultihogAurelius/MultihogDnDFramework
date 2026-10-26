@@ -997,6 +997,13 @@ export class MultihogRepository {
                 'SECRET_VALUE_REJECTED', 400);
         }
         const value = applyOperations(stripRetiredConnections(stored?.value || {}), operations);
+        if (component === MULTIHOG_COMPONENTS.SCHEDULER && Object.hasOwn(value, 'mapEvolutionNextDueBySite')) {
+            const due = value.mapEvolutionNextDueBySite;
+            if (!due || typeof due !== 'object' || Array.isArray(due) || Object.keys(due).length > 4096
+                || Object.entries(due).some(([id, minutes]) => !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id) || !Number.isSafeInteger(minutes) || minutes < 0)) {
+                throw new MultihogStateError('Evolution due times require compact site IDs and nonnegative integer minutes.', 'INVALID_SCHEDULE_OVERRIDE', 400);
+            }
+        }
         if (component === MULTIHOG_COMPONENTS.SCHEDULER && Object.hasOwn(value, 'worldProgressionNextDueAtMinutes')
             && (!Number.isSafeInteger(value.worldProgressionNextDueAtMinutes) || value.worldProgressionNextDueAtMinutes < -1)) {
             throw new MultihogStateError('A World due time must be a nonnegative integer or -1 to clear.', 'INVALID_SCHEDULE_OVERRIDE', 400);

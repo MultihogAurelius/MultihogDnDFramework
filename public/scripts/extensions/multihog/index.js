@@ -17,20 +17,20 @@ import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionT
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
-import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, memoScheduleMinutes } from '../../multihog/schedule-status.js';
-import { readEvolutionPanelState } from '../../multihog/evolution-panel-state.js';
+import { renderWorldScheduleStatus, renderEvolutionScheduleStatus } from '../../multihog/schedule-status.js';
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-controls.js';
 import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
+import { bindEvolutionNextDueControl } from '../../multihog/evolution-next-due-control.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
-import { summarizeMapEvolutionSchedule, stampEvolutionLastFired, evolutionIntervalHoursForSettings, getSiteEvolutionIntervalOverride } from './map-evolution-lib.js';
+import { evolutionIntervalHoursForSettings, getSiteEvolutionIntervalOverride } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
 import { appStateClient } from '../../app-state-client.js';
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
@@ -261,18 +261,6 @@ function notifyMapEvolutionPassResult(result) {
     else toastr.error('Could not apply a valid evolution update.', 'Map Evolution');
 }
 
-async function persistMapAgentFields(keys, delay = 0) {
-    try {
-        // The same owned-field queue handles typing and resets, so a queued
-        // pre-reset draft cannot later overwrite the immediate reset value.
-        await saveSettingsFieldsDebounced(keys, delay);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] Map agent settings could not be saved:', error);
-        toastr.error('Map agent settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
 
 async function persistTrackerSettingsFields(keys, delay = 0) {
     try {
@@ -485,9 +473,6 @@ async function refreshMapEvolutionSelectedList({ editor: acceptedEditor } = {}) 
     updateMapEvolutionScheduleDisplay(currentRoot);
 }
 
-function currentMemoMinutes() {
-    return memoScheduleMinutes(readEvolutionPanelState().currentMemo);
-}
 
 function updateMapEvolutionScheduleDisplay(currentRoot = '') {
     renderEvolutionScheduleStatus(globalThis.document, { currentSiteId: currentRoot });
@@ -3763,69 +3748,7 @@ export const multihogReady = (async function init() {
                 if (!editor || editor.isCurrent()) toastr.error(error.message, 'Map Evolution failed');
             } finally { release(); }
         });
-        $('#rpg_map_evolution_btn_override_next').on('click', async function () {
-            const s = getSettings();
-            let listed = [];
-            try {
-                listed = await listMappedEvolutionSites();
-            } catch (error) {
-                console.warn('[RPG Tracker] Failed to list mapped sites for Evolution override:', error);
-            }
-            const currentRoot = listed.find(site => site.current)?.entryId || s.mapEvolutionLastSiteId || '';
-            const hoursFor = evolutionIntervalHoursForSettings(s, currentRoot);
-            const schedule = summarizeMapEvolutionSchedule(s.mapEvolutionLastFiredBySite, {
-                intervalHours: s.mapEvolutionIntervalHours,
-                currentMinutes: currentMemoMinutes(),
-                intervalHoursFor: hoursFor,
-            });
-            const fallbackHours = Math.max(1, Number(s.mapEvolutionIntervalHours) || 8);
-            const currentNextMins = schedule.nextMins >= 0
-                ? schedule.nextMins
-                : currentMemoMinutes() >= 0 ? currentMemoMinutes() + fallbackHours * 60 : fallbackHours * 60;
-
-            function fmtHint(totalMins) {
-                if (totalMins < 0) return s.useDdMmYyFormat ? '01/01/2026, 08:00 AM' : (s.use24hTime ? 'Day 1, 00:00' : 'Day 1, 12:00 AM');
-                return formatInWorldTime(totalMins);
-            }
-
-            const acceptedFormats = s.useDdMmYyFormat
-                ? 'Accepted formats: "06/01/2026, 08:00 AM", "06/01/2026, 08:00", "06/01/2026"'
-                : 'Accepted formats: "Day 6, 08:00 AM", "Day 6, 08:00", "Day 6"';
-
-            const userInput = window.prompt(
-                'Enter the in-world time for the NEXT Map Evolution interval tick.\n' + acceptedFormats,
-                fmtHint(currentNextMins)
-            );
-            if (userInput === null) return;
-
-            const parsedNextMins = parseInWorldTime(userInput.trim());
-            if (parsedNextMins == null || parsedNextMins <= 0) {
-                const errorFormat = s.useDdMmYyFormat
-                    ? 'Could not parse the entered time. Please use a format like "06/01/26, 08:00 AM".'
-                    : 'Could not parse the entered time. Please use a format like "Day 6, 08:00 AM".';
-                toastr['warning'](errorFormat, 'Map Evolution');
-                return;
-            }
-
-            if (!listed.length) {
-                toastr.warning('No mapped sites to schedule.', 'Map Evolution');
-                return;
-            }
-            let stamps = {};
-            for (const site of listed) {
-                const hours = hoursFor(site.entryId);
-                if (!hours || hours <= 0) continue;
-                stamps = stampEvolutionLastFired(stamps, [site.entryId], formatInWorldTime(parsedNextMins - hours * 60));
-            }
-            if (!Object.keys(stamps).length) {
-                toastr.warning('Every mapped site is set to never auto-tick.', 'Map Evolution');
-                return;
-            }
-            s.mapEvolutionLastFiredBySite = stamps;
-            if (!await persistMapAgentFields(['mapEvolutionLastFiredBySite'])) return;
-            updateMapEvolutionScheduleDisplay();
-            toastr['success'](`Next interval tick set to ${fmtHint(parsedNextMins)}.`, 'Map Evolution');
-        });
+        bindEvolutionNextDueControl(document.getElementById('rpg_map_evolution_btn_override_next'));
         $('#rpg_map_evolution_testing_ground').on('click', async function () {
             const { openMapEvolutionTestingGround } = await import('./src/ui/panel/panel-map-evolution-debug.js');
             await openMapEvolutionTestingGround();

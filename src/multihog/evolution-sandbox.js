@@ -98,7 +98,7 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
     if (command.type === 'detach-map') {
         if (!extractDungeonMapSection(row.content)) invalid('The selected entry has no map.', 'MAP_CONTEXT_CHANGED', 409);
         for (const [component, fields] of Object.entries({ map: ['mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite',
-            'mapEvolutionWorldReportApplications'], scheduler: ['mapEvolutionLastFiredBySite', 'mapEvolutionIntervalHoursBySite'] })) {
+            'mapEvolutionWorldReportApplications'], scheduler: ['mapEvolutionLastFiredBySite', 'mapEvolutionIntervalHoursBySite', 'mapEvolutionNextDueBySite'] })) {
             for (const path of fields) {
                 const value = { ...(documents[component].value[path] || {}) };
                 delete value[siteId];

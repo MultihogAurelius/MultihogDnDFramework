@@ -253,7 +253,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(mapControls).not.toContain("persistMapAgentFields(['mapEvolutionSystemPrompt']");
         expect(mapControls).toContain('const roots = await persistMapEvolutionSelectedRootsFromUi(editor)');
         expect(mapControls).toContain('await editor.selectMode(mode)');
-        const siteControls = source.slice(source.indexOf('let evolutionSiteEditor ='), source.indexOf('function currentMemoMinutes()'));
+        const siteControls = source.slice(source.indexOf('let evolutionSiteEditor ='), source.indexOf('function updateMapEvolutionScheduleDisplay('));
         expect(siteControls).toContain('await openEvolutionSiteEditor()');
         expect(siteControls).toContain('await editor.interval(siteId, hours)');
         expect(siteControls).not.toContain('getSettings(');
@@ -312,6 +312,8 @@ describe('SQLite-only persistence architecture', () => {
         expect(timeline).not.toContain('saveChatState(');
         expect(timeline).toContain("bindWorldNextDueControl(document.getElementById('rpg_world_progression_btn_override_next'))");
         expect(source).not.toContain('persistWorldProgressionFields');
+        expect(source).not.toContain('persistMapAgentFields');
+        expect(source).toContain("bindEvolutionNextDueControl(document.getElementById('rpg_map_evolution_btn_override_next'))");
         const controller = readFileSync(new URL('../../../multihog/world-next-due-control.js', import.meta.url), 'utf8');
         expect(controller).not.toContain('getSettings');
         expect(controller).not.toContain('intervalMinutes');

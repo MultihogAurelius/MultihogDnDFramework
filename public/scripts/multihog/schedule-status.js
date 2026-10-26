@@ -41,6 +41,7 @@ export function worldScheduleStatus(state) {
 }
 export function evolutionScheduleStatus(state, currentSiteId = '') {
     const schedule = summarizeMapEvolutionSchedule(state.mapEvolutionLastFiredBySite, {
+        nextDueBySite: state.mapEvolutionNextDueBySite,
         intervalHours: state.mapEvolutionIntervalHours, currentMinutes: memoScheduleMinutes(state.currentMemo),
         intervalHoursFor: evolutionIntervalHoursForSettings(state, currentSiteId || state.mapEvolutionLastSiteId || ''),
     });

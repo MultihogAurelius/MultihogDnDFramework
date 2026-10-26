@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
-import { annotateEvolutionSitePresence, evolutionSiteId } from '../../public/scripts/extensions/multihog/map-evolution-lib.js';
+import { annotateEvolutionSitePresence, evolutionSiteId, evolutionIntervalHoursForSettings } from '../../public/scripts/extensions/multihog/map-evolution-lib.js';
 
 const fail = (message, code = 'INVALID_EVOLUTION_SITE_INTENT', status = 400) => { throw new MultihogStateError(message, code, status); };
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -21,6 +21,7 @@ export function inspectEvolutionSitePreferences(repository, { chatId } = {}) {
             revisions: { global: global.revision, config: config.revision, map: map.revision, scheduler: scheduler.revision },
             sites: annotated.sites.map(site => ({ id: site.entryId, label: site.siteRoot, current: Boolean(site.current), bookRevision: site.bookRevision })),
             selectedIds: map.value.mapEvolutionSelectedSiteIds || [], intervals: scheduler.value.mapEvolutionIntervalHoursBySite || {},
+            nextDueBySite: scheduler.value.mapEvolutionNextDueBySite || {},
             policy: { mapEvolutionIntervalHours: global.value.mapEvolutionIntervalHours ?? 8,
                 mapEvolutionOnSiteIntervalHours: global.value.mapEvolutionOnSiteIntervalHours ?? 1,
                 mapEvolutionOnSiteIntervalMinutes: global.value.mapEvolutionOnSiteIntervalMinutes ?? 0 } };
@@ -50,6 +51,10 @@ export function validateEvolutionSiteIntent(input) {
         } else if (operation.type === 'interval') {
             if (Object.keys(operation).some(key => !['type', 'id', 'hours'].includes(key)) || !evolutionSiteId(operation.id) || evolutionSiteId(operation.id) !== operation.id
                 || (operation.hours !== null && (!Number.isSafeInteger(operation.hours) || operation.hours < 0 || operation.hours > 168))) fail('A mapped entry ID and zero to 168 hours, or null to inherit, are required.');
+        } else if (operation.type === 'next-tick') {
+            if (Object.keys(operation).some(key => !['type', 'minutes'].includes(key))
+                || !Number.isSafeInteger(operation.minutes) || operation.minutes < -1) fail('Supply nonnegative due minutes or -1 to clear the override.');
+            if (input.operations.length !== 1) fail('A next-tick intent cannot be mixed with site policy edits.');
         } else fail('Unknown Evolution site operation.');
     }
     return structuredClone(input);
@@ -63,6 +68,21 @@ export function prepareEvolutionSiteIntent(repository, input) {
         fail('The campaign sites or preferences changed. Reload before editing.', 'REVISION_CONFLICT', 409);
     }
     const ids = new Set(inspection.sites.map(site => site.id));
+    if (input.operations[0].type === 'next-tick') {
+        const minutes = input.operations[0].minutes;
+        const due = structuredClone(inspection.nextDueBySite);
+        if (minutes === -1) {
+            for (const id of ids) delete due[id];
+        } else {
+            const hoursFor = evolutionIntervalHoursForSettings({ ...inspection.policy, mapEvolutionIntervalHoursBySite: inspection.intervals },
+                inspection.sites.find(site => site.current)?.id || '');
+            const eligible = inspection.sites.filter(site => hoursFor(site.id) > 0);
+            if (!eligible.length) fail('No mapped sites are eligible for automatic ticks.', 'NO_ELIGIBLE_SITES', 409);
+            for (const site of eligible) due[site.id] = minutes;
+        }
+        return [{ component: 'scheduler', expectedRevision: inspection.revisions.scheduler,
+            operations: [{ type: 'set', path: 'mapEvolutionNextDueBySite', value: due }] }];
+    }
     let selected = [...inspection.selectedIds], intervals = structuredClone(inspection.intervals);
     let selectionChanged = false, intervalChanged = false;
     for (const operation of input.operations) {

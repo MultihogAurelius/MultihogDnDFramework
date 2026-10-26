@@ -185,7 +185,7 @@ export function wireAgentMapEvolution({
             const release = holdScheduleControl(resetBtn);
             try {
                 const target = editor('scheduler');
-                await target.save({ mapEvolutionLastFiredBySite: {} });
+                await target.save({ mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} });
                 if (target.isCurrent()) toastr.info('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
             } catch { /* The captured editor reports failed acknowledgements. */ }
             finally { release(); }

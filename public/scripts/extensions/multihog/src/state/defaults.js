@@ -1310,6 +1310,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         mapEvolutionSystemPrompt: DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT,
 
         mapEvolutionLastFiredBySite: {},
+        mapEvolutionNextDueBySite: {}, // Intended due times; never fabricated last-evolved stamps.
 
         mapEvolutionBacklogBySite: {},
 

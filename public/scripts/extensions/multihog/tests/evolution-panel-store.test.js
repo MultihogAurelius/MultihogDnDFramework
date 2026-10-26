@@ -25,13 +25,13 @@ it('retries a sparse timeline reset through the actual owning store and receipt 
     await appStateClient.initialize(() => ({ 'Content-Type': 'application/json' })); appStateClient.markNativeLoaded();
     await initializeSqliteStateStore({ chatId: 'chat-a' });
     const editor = createEvolutionPanelEditor('scheduler', { mutationId: () => 'evo-reset-retry' });
-    editor.stage({ mapEvolutionLastFiredBySite: {} }, 0);
+    editor.stage({ mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} }, 0);
     await expect(flushStateSaves()).rejects.toThrow('Lost timeline');
     expect(readStateComponent('scheduler', { fields: ['mapEvolutionLastFiredBySite'] }).value.mapEvolutionLastFiredBySite).toEqual({ 'LOC:1': 120 });
     expect(appStateClient.writable).toBe(false); await flushStateSaves();
     expect(requests[0]).toEqual(requests[1]); expect(requests[0]).toMatchObject({ chatId: 'chat-a', component: 'scheduler', expectedRevision: 4, mutationId: 'evo-reset-retry',
         operations: [{ type: 'delete', path: 'mapEvolutionLastFiredBySite' }] });
-    expect(readStateComponent('scheduler', { fields: ['mapEvolutionLastFiredBySite', 'mapEvolutionTickCount'] }).value)
-        .toEqual({ mapEvolutionLastFiredBySite: {}, mapEvolutionTickCount: 3 });
+    expect(readStateComponent('scheduler', { fields: ['mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite', 'mapEvolutionTickCount'] }).value)
+        .toEqual({ mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {}, mapEvolutionTickCount: 3 });
     expect(appStateClient.writable).toBe(true); expect(getStateStoreStatus()).toMatchObject({ dirty: false, pending: false });
 });

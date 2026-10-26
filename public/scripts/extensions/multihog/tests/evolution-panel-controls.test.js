@@ -14,7 +14,7 @@ class Control extends EventTarget { value = ''; checked = false; disabled = fals
 beforeEach(() => {
     mocks.state = { available: true, mapEvolutionEnabled: true, mapEvolutionIntervalHours: 8, mapEvolutionOnSiteIntervalHours: 1,
         mapEvolutionOnSiteIntervalMinutes: 0, mapEvolutionTickScope: 'all', mapEvolutionTickCount: 2, mapEvolutionTickRandomize: true,
-        mapEvolutionLastFiredBySite: {}, mapEvolutionIntervalHoursBySite: {}, currentMemo: '' };
+        mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {}, mapEvolutionIntervalHoursBySite: {}, currentMemo: '' };
     mocks.identity = { state: 'loaded', chatId: 'a' }; mocks.fence = new AbortController(); mocks.editors.clear(); mocks.hooks.clear();
     mocks.flush.mockReset().mockResolvedValue(); mocks.run.mockReset().mockResolvedValue({ ok: true, applied: 1 });
     vi.stubGlobal('document', { activeElement: null });
@@ -59,7 +59,7 @@ it('does not report a successful reset after a failed owning scheduler write', a
     mocks.editors.set('scheduler', { isCurrent: () => true, hasPending: () => false, save });
     const { controls } = fixture(); const reset = controls['#rt-agent-map-evo-reset-timeline']; reset.dispatchEvent(new Event('click'));
     await vi.waitFor(() => expect(reset.disabled).toBe(false));
-    expect(save).toHaveBeenCalledWith({ mapEvolutionLastFiredBySite: {} }); expect(toastr.info).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith({ mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} }); expect(toastr.info).not.toHaveBeenCalled();
 });
 it('drains preferences before dispatch and cannot redirect a run across navigation during that drain', async () => {
     let release; mocks.flush.mockImplementation(() => new Promise(resolve => { release = resolve; }));

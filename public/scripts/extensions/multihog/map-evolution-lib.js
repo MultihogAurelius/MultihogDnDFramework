@@ -245,7 +245,10 @@ export function evolutionIntervalHoursForSettings(settings, currentSiteId = '') 
  * First visit stamps a baseline and does not fire. Later elapsed intervals fire.
  * intervalHours 0 means never auto-tick after the baseline.
  */
-export function siteEvolutionDue(lastMinutes, currentMinutes, intervalHours) {
+export function siteEvolutionDue(lastMinutes, currentMinutes, intervalHours, nextDueMinutes = -1) {
+    if (Number.isSafeInteger(nextDueMinutes) && nextDueMinutes >= 0) {
+        return { due: Number(intervalHours) !== 0 && Number.isFinite(currentMinutes) && currentMinutes >= nextDueMinutes, baseline: false };
+    }
     if (!Number.isFinite(lastMinutes) || lastMinutes < 0) return { due: false, baseline: true };
     if (!Number.isFinite(currentMinutes) || currentMinutes < 0) return { due: false, baseline: false };
     const hours = Number(intervalHours);
@@ -475,6 +478,7 @@ export function summarizeMapEvolutionSchedule(lastFiredBySite, {
     intervalHours = 4,
     intervalHoursFor = null,
     currentMinutes = -1,
+    nextDueBySite = {},
 } = {}) {
     const defaultHours = Math.max(1, Number(intervalHours) || 4);
     const hoursFor = typeof intervalHoursFor === 'function'
@@ -490,7 +494,11 @@ export function summarizeMapEvolutionSchedule(lastFiredBySite, {
     const lastMins = entries.length ? Math.max(...entries.map(entry => entry.mins)) : -1;
     const nextCandidates = entries
         .filter(entry => entry.hours > 0)
-        .map(entry => entry.mins + entry.hours * 60);
+        .map(entry => Number.isSafeInteger(nextDueBySite[entry.key]) && nextDueBySite[entry.key] >= 0
+            ? nextDueBySite[entry.key] : entry.mins + entry.hours * 60);
+    for (const [key, minutes] of Object.entries(nextDueBySite)) {
+        if (evolutionSiteId(key) && hoursFor(key) > 0 && Number.isSafeInteger(minutes) && minutes >= 0) nextCandidates.push(minutes);
+    }
     let nextMins = -1;
     if (nextCandidates.length) nextMins = Math.min(...nextCandidates);
     else if (!entries.length && Number.isFinite(currentMinutes) && currentMinutes >= 0) {
@@ -589,6 +597,7 @@ export function pickSitesForEvolutionTick(sites, {
     selectedSiteIds = [],
     currentRoot = '',
     lastFiredMinutesFor = () => -1,
+    nextDueMinutesFor = () => -1,
     currentMinutes = -1,
     intervalHours = 4,
     intervalHoursFor = null,
@@ -609,7 +618,7 @@ export function pickSitesForEvolutionTick(sites, {
     const baseline = [];
     const due = [];
     for (const site of pool) {
-        const status = siteEvolutionDue(lastFiredMinutesFor(site.entryId), currentMinutes, hoursFor(site.entryId));
+        const status = siteEvolutionDue(lastFiredMinutesFor(site.entryId), currentMinutes, hoursFor(site.entryId), nextDueMinutesFor(site.entryId));
         if (status.baseline) baseline.push({ ...site, stampBaselineOnly: true });
         else if (status.due) due.push(site);
     }

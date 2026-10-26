@@ -8,12 +8,17 @@ async function fixture() {
         revisions: { global: 1, config: 2, map: 3, scheduler: 4 },
         sites: [{ id: 'LOC:1', label: 'Ward', current: true, bookRevision: 1 },
             { id: 'WI:2', label: 'Harbor', current: false, bookRevision: 2 }],
-        selectedIds: [], intervals: {}, policy: { mapEvolutionIntervalHours: 8 } };
+        selectedIds: [], intervals: {}, nextDueBySite: {}, policy: { mapEvolutionIntervalHours: 8 } };
     const inspect = vi.fn(async () => structuredClone(snapshot));
     const acknowledge = input => {
         const next = structuredClone(snapshot);
         for (const operation of input.operations) {
             if (operation.type === 'select') { next.selectedIds = operation.ids; next.revisions.map++; }
+            else if (operation.type === 'next-tick') {
+                next.nextDueBySite = operation.minutes === -1 ? {} : Object.fromEntries(next.sites
+                    .filter(site => next.intervals[site.id] !== 0).map(site => [site.id, operation.minutes]));
+                next.revisions.scheduler++;
+            }
             else {
                 if (operation.hours === null) delete next.intervals[operation.id]; else next.intervals[operation.id] = operation.hours;
                 next.revisions.scheduler++;
@@ -30,6 +35,20 @@ async function fixture() {
 }
 
 describe('captured Evolution site intents', () => {
+    it('schedules midnight for eligible sites and retries the captured intent without rebasing', async () => {
+        const f = await fixture(); f.commit.mockRejectedValueOnce(new Error('lost acknowledgement'));
+        await expect(f.editor.nextTick(0)).rejects.toThrow('lost acknowledgement');
+        await expect(f.editor.nextTick(10)).rejects.toThrow('pending site edit');
+        await f.editor.nextTick(0);
+        expect(f.commit.mock.calls[0]).toEqual(f.commit.mock.calls[1]);
+        expect(f.editor.view.nextDueBySite).toEqual({ 'LOC:1': 0, 'WI:2': 0 });
+        await f.editor.nextTick(-1); expect(f.editor.view.nextDueBySite).toEqual({});
+    });
+    it('rejects a fabricated next-tick acknowledgement without consuming the pending intent', async () => {
+        const f = await fixture(); f.commit.mockImplementationOnce(input => ({ ...f.acknowledge(input),
+            inspection: { ...f.snapshot, nextDueBySite: {} } }));
+        await expect(f.editor.nextTick(15)).rejects.toThrow('requested preference'); expect(f.editor.pending).toBe(true);
+    });
     it('sends only inspected IDs/revisions and adopts acknowledged selection', async () => {
         const f = await fixture();
         await f.editor.selectMode('all');

@@ -177,6 +177,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     }
     const currentRoot = pickActiveSiteForLocation(sites, currentLocation)?.siteRoot || '';
     let fired = asObject(settings.mapEvolutionLastFiredBySite);
+    const nextDue = { ...asObject(settings.mapEvolutionNextDueBySite) };
     const intervalHoursFor = evolutionIntervalHoursForSettings(settings, pickActiveSiteForLocation(sites, currentLocation)?.entryId || '');
     const selection = manual ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
         scope: settings.mapEvolutionTickScope,
@@ -187,6 +188,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         currentMinutes,
         intervalHoursFor,
         lastFiredMinutesFor: root => lastMinutes(fired, root),
+        nextDueMinutesFor: id => nextDue[id],
     });
     // The same required job owns departure and interval work. Failure cannot consume
     // the departure marker, and names/renames are never the remembered identity.
@@ -251,6 +253,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             Object.assign(expectedBookRevisions, committed.expectedBookRevisions || {});
             const elapsed = describeEvolutionTimeWindow(lastLabel, currentTime).elapsedMinutes;
             fired = stampEvolutionLastFired(fired, [site.entryId], currentTime);
+            if (Number.isSafeInteger(nextDue[key]) && currentMinutes >= nextDue[key]) {
+                delete nextDue[key];
+                stateOperations.push({ type: 'set', path: 'mapEvolutionNextDueBySite', value: { ...nextDue } });
+            }
             const backlog = appendEvolutionBacklogEntry(settings.mapEvolutionBacklogBySite, site.entryId, {
                 kind: isEvolutionNoop(transaction) ? 'quiet' : 'commit', at: currentTime,
                 elapsedMinutes: elapsed, operationId: committed.operationId || '',

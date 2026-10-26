@@ -1,7 +1,19 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { inspectEvolutionSitePreferences, commitEvolutionSitePreferences } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { evolutionIntervalHoursForSettings } from '../extensions/multihog/map-evolution-lib.js';
 
 const id = value => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(value);
+function nextTickMatches(before, after, minutes) {
+    const hoursFor = evolutionIntervalHoursForSettings({ ...before.policy, mapEvolutionIntervalHoursBySite: before.intervals }, before.sites.find(site => site.current)?.id || '');
+    const expected = { ...(before.nextDueBySite || {}) };
+    for (const site of before.sites) {
+        if (minutes === -1) delete expected[site.id];
+        else if (hoursFor(site.id) > 0) expected[site.id] = minutes;
+    }
+    const actual = after.nextDueBySite;
+    return actual && Object.keys(actual).length === Object.keys(expected).length
+        && Object.entries(expected).every(([key, value]) => actual[key] === value);
+}
 function verify(view, target) {
     if (view?.chatId !== target.chatId || typeof view.scopeId !== 'string' || !view.scopeId || !/^[a-f0-9]{64}$/.test(view.token || '')
         || !['global', 'config', 'map', 'scheduler'].every(key => Number.isSafeInteger(view.revisions?.[key]) && view.revisions[key] >= 0)
@@ -17,7 +29,8 @@ function verify(view, target) {
 function sameOperations(a, b) {
     return a.length === b.length && a.every((operation, index) => operation.type === b[index].type
         && (operation.type === 'select' ? operation.ids.length === b[index].ids.length
-            && operation.ids.every((value, ordinal) => value === b[index].ids[ordinal]) : operation.id === b[index].id && operation.hours === b[index].hours));
+            && operation.ids.every((value, ordinal) => value === b[index].ids[ordinal]) : operation.type === 'next-tick'
+            ? operation.minutes === b[index].minutes : operation.id === b[index].id && operation.hours === b[index].hours));
 }
 
 export async function openEvolutionSiteEditor({ identity = getChatIdentity, signal = getChatViewSignal,
@@ -42,7 +55,8 @@ export async function openEvolutionSiteEditor({ identity = getChatIdentity, sign
             const next = verify(result.inspection, target);
             if (next.scopeId !== view.scopeId || pending.operations.some(operation => operation.type === 'select'
                 ? operation.ids.length !== next.selectedIds.length || operation.ids.some((value, index) => value !== next.selectedIds[index])
-                : operation.hours === null ? Object.hasOwn(next.intervals, operation.id) : next.intervals[operation.id] !== operation.hours)) {
+                : operation.type === 'next-tick' ? !nextTickMatches(view, next, operation.minutes)
+                    : operation.hours === null ? Object.hasOwn(next.intervals, operation.id) : next.intervals[operation.id] !== operation.hours)) {
                 throw new Error('The site acknowledgement did not contain the requested preference.');
             }
             view = next; pending = null; return { ok: true };
@@ -57,6 +71,10 @@ export async function openEvolutionSiteEditor({ identity = getChatIdentity, sign
         return apply([{ type: 'select', ids: [...ids] }]);
     }
     return { isCurrent, get view() { return structuredClone(view); }, get pending() { return Boolean(pending); }, select,
+        nextTick(minutes) {
+            if (!Number.isSafeInteger(minutes) || minutes < -1) throw new TypeError('Supply nonnegative due minutes or -1 to clear.');
+            return apply([{ type: 'next-tick', minutes }]);
+        },
         selectMode(mode) {
             if (!['all', 'none', 'current'].includes(mode)) throw new TypeError('Unknown site selection mode.');
             const sites = mode === 'current' ? view.sites.filter(site => site.current) : mode === 'all' ? view.sites : [];

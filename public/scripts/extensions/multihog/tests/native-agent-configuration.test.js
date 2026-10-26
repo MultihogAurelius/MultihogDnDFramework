@@ -89,6 +89,30 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('waits for Tracker pause acknowledgement and writes only the global paused field', async () => {
+        const f = fixture(), apply = f.write.getMockImplementation(); let finish;
+        f.write.mockImplementationOnce((...args) => new Promise(resolve => { finish = () => resolve(apply(...args)); }));
+        const pause = f.nodes.get('#rpg-tracker-pause-btn');
+        expect(pause.title).toBe('Pause Tracker');
+        pause.dispatchEvent(new Event('click'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledOnce());
+        expect(pause.title).toBe('Pause Tracker'); expect(pause.disabled).toBe(true);
+        expect(f.write.mock.calls[0][0]).toBe('global-config');
+        expect(f.write.mock.calls[0][1]).toEqual({ paused: true });
+        finish(); await vi.waitFor(() => expect(pause.title).toBe('Resume Tracker'));
+        expect(pause.disabled).toBe(false);
+    });
+    it('retains a failed pause envelope and never paints an unacknowledged pause', async () => {
+        const f = fixture(), pause = f.nodes.get('#rpg-tracker-pause-btn');
+        f.write.mockRejectedValueOnce(new Error('offline'));
+        pause.dispatchEvent(new Event('click'));
+        await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+        expect(pause.title).toBe('Pause Tracker');
+        const first = f.write.mock.calls[0];
+        await f.flush();
+        expect(f.write.mock.calls[1]).toEqual(first);
+        expect(pause.title).toBe('Resume Tracker');
+    });
     it('coalesces panel caps and native cadence with other global prompt edits', async () => {
         const f = fixture();
         for (const [id, value] of [['rt-agent-router-max-activations', '17'], ['rpg_tracker_router_run_every', '4'], ['rpg_tracker_router_prompt', 'New Lore Prompt']]) {

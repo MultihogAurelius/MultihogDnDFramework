@@ -1,3 +1,4 @@
+import { renderRuntimeStatus } from '../../../../../multihog/runtime-status.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { registerPromptConfigurationView } from '../../../../../multihog/prompt-configuration-views.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
@@ -40,7 +41,7 @@ import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
 import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent } from '../../state/sqlite-state-store.js';
-import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../state/section-enabled.js';
+import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
 import { readNpcLibrary } from '../../../npc-library.js';
@@ -625,7 +626,6 @@ export function createPanel(dependencies) {
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
         updateChatLinkUI,
-        updatePanelStatus,
     } = dependencies;
 
     const settings = getSettings();
@@ -753,18 +753,6 @@ export function createPanel(dependencies) {
         });
     }
 
-    const pauseBtn = panel.querySelector('#rpg-tracker-pause-btn');
-    if (pauseBtn) {
-        pauseBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const s = getSettings();
-            // Pause button only toggles the paused state, not the enabled state
-            s.paused = !s.paused;
-            persistOwnedFields(['paused'], 'Tracker pause');
-            updatePanelStatus();
-        });
-    }
-
     // Chat Link toggle lives in extension settings (General & Visuals) only.
 
     // ── Router Agent UI ──
@@ -871,23 +859,7 @@ export function createPanel(dependencies) {
             });
         }
 
-        /** Dims the agent panel when the framework power is off or LA preference is off. */
-        function updateAgentPanelDisabled() {
-            const s = getSettings();
-            const agentLive = isLorebookAgentRuntimeActive(s);
-            if (agentLive) {
-                agentPanel.classList.remove('is-agent-disabled');
-            } else {
-                agentPanel.classList.add('is-agent-disabled');
-            }
-            // Keep settings sidebar preference toggle in sync (does not clear on master power-off)
-            const sidebarCheck = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_router_enabled'));
-            if (sidebarCheck) sidebarCheck.checked = !!s.routerEnabled;
-        }
-
-        // Apply on open
-        updateAgentPanelDisabled();
-        runtimeState.updateAgentPanelDisabledRef = updateAgentPanelDisabled;
+        renderRuntimeStatus();
         updateAgentMapEvolutionStatus();
         updateAgentWorldStatus();
 
@@ -5504,7 +5476,7 @@ export function createPanel(dependencies) {
 
 
     updateChatLinkUI();
-    updatePanelStatus();
+    renderRuntimeStatus();
 
     // Handle manual edits to live memo
     const textarea = panel.querySelector('#rpg-tracker-memo');

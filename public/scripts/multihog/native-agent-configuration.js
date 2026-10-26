@@ -11,6 +11,7 @@ import { stateAuthorityForKey } from './schema-registry.js';
 import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
 import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js';
 import { AGENT_POLICY_CONTROLS, AGENT_POSITION_ROLES, AGENT_LOOKBACK_FIELDS, invalidAgentPolicy } from './agent-policy-contract.js';
+import { renderRuntimeStatus } from './runtime-status.js';
 
 const controls = [
     ...AGENT_POLICY_CONTROLS,
@@ -169,7 +170,9 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             } else if (kind === 'checkbox') node.checked = Boolean(values[key]);
             else if (kind === 'lookback-mode') node.checked = lookbackMode === mode;
             else if (kind === 'toggle') {
-                node.textContent = values[key] ? '▶' : '⏸'; node.title = values[key] ? 'Resume Agent (auto-runs paused)' : 'Pause Agent (skip auto-runs)';
+                node.textContent = values[key] ? '▶' : '⏸'; node.title = key === 'paused'
+                    ? values[key] ? 'Resume Tracker' : 'Pause Tracker'
+                    : values[key] ? 'Resume Agent (auto-runs paused)' : 'Pause Agent (skip auto-runs)';
                 node.style.color = values[key] ? '#ffa500' : '';
             }
             else node.value = reviewText && values.fullReviewStateMode
@@ -182,7 +185,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         for (const [id, key] of [['rpg_tracker_lore_injection_depth_container', 'loreInjectionPosition'], ['rpg_tracker_router_default_depth_container', 'routerDefaultPosition']]) {
             const row = root?.querySelector?.(`#${id}`); if (row) row.style.display = values[key] === 4 ? '' : 'none';
         }
-        root?.querySelector?.('#rpg-tracker-agent')?.classList.toggle('is-agent-disabled', !values.enabled || !values.routerEnabled);
+        renderRuntimeStatus(root, { state: values });
         const banner = root?.querySelector?.('#rt-agent-pause-banner'); if (banner) banner.textContent = values.routerPaused ? 'AGENT PAUSED' : '';
         const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
         if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';

@@ -369,7 +369,7 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFormat, updateSta…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFormat, syncNpcPo…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
@@ -381,7 +381,6 @@
         "syncTimeFormatSettingsUi",
         "setUse24hTime",
         "setUseDdMmYyFormat",
-        "updateStatusIndicator",
         "syncNpcPortraitDependentUi",
         "syncLocationImageDependentUi",
         "refreshQuestPrompt",
@@ -1807,18 +1806,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:ui-editors-js:module:updateStatusIndicator:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "updateStatusIndicator",
-      "role": "import",
-      "feature": "Module and prompt editors: Update tracker status indicator",
-      "owningController": "tracker-panel",
-      "sourceMatch": "updateStatusIndicator",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:ui-editors-js:applylive:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -2036,18 +2023,6 @@
     }
   ],
   "runtimeState": [
-    {
-      "id": "runtime-state:index-js:module:stateModelRunning:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "stateModelRunning",
-      "role": "writer",
-      "sourceMatch": "runtimeState.stateModelRunning = busy;",
-      "occurrenceIndex": 0,
-      "feature": "State Tracker committed job activity display",
-      "owningController": "state-tracker"
-    },
     {
       "id": "runtime-state:game-cartridges-js:loadcartridge:syncSettingsUi:reader:0",
       "kind": "runtime-state",
@@ -2359,42 +2334,6 @@
       "id": "runtime-state:index-js:opencommittedchat:updateUiMemo:reader:0",
       "feature": "Core chat session: immutable navigation and status reset",
       "owningController": "chat-session"
-    },
-    {
-      "id": "runtime-state:index-js:sidebarenablecheck:updateAgentPanelDisabledRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "sidebarEnableCheck",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "reader",
-      "feature": "Application entry: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.updateAgentPanelDisabledRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:sidebarenablecheck:updateAgentPanelDisabledRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "sidebarEnableCheck",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "reader",
-      "feature": "Application entry: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.updateAgentPanelDisabledRef()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:updatepanelstatus:stateModelRunning:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "updatePanelStatus",
-      "symbol": "stateModelRunning",
-      "role": "reader",
-      "feature": "Application entry: State Tracker running flag",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.stateModelRunning) {",
-      "occurrenceIndex": 0
     },
     {
       "id": "runtime-state:index-js:applyservercampaignrefresh:historyViewIndex:writer:0",
@@ -3105,30 +3044,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:index-js:syncsettingsui:updateAgentPanelDisabledRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "reader",
-      "feature": "Application entry: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.updateAgentPanelDisabledRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:syncsettingsui:updateAgentPanelDisabledRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "reader",
-      "feature": "Application entry: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.updateAgentPanelDisabledRef()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:index-js:syncsettingsui:renderAgentModules:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3213,18 +3128,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:narrative-hooks-js:registerdiceslashcommand:stateModelRunning:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/narrative-hooks.js",
-      "enclosingName": "registerDiceSlashCommand",
-      "symbol": "stateModelRunning",
-      "role": "reader",
-      "feature": "Narrative hooks: State Tracker running flag",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.stateModelRunning) {",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:narrative-hooks-js:registerdiceslashcommand:resetTrackerUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/narrative-hooks.js",
@@ -3246,18 +3149,6 @@
       "feature": "Onboarding quickstart: Render agent modules",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:stateModelRunning:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "stateModelRunning",
-      "role": "writer",
-      "feature": "Runtime state declarations: State Tracker running flag",
-      "owningController": "state-tracker",
-      "sourceMatch": "stateModelRunning:",
       "occurrenceIndex": 0
     },
     {
@@ -3390,18 +3281,6 @@
       "feature": "Runtime state declarations: Refresh NPC portrait manifest",
       "owningController": "portraits",
       "sourceMatch": "refreshNpcManifest:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:updateAgentPanelDisabledRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "updateAgentPanelDisabledRef:",
       "occurrenceIndex": 0
     },
     {
@@ -3906,18 +3785,6 @@
       "feature": "Tracker panel builder: Open PC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openPcDetail === 'function');",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:sidebarcheck:updateAgentPanelDisabledRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "sidebarCheck",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "writer",
-      "feature": "Tracker panel builder: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.updateAgentPanelDisabledRef = updateAgentPanelDisabled;",
       "occurrenceIndex": 0
     },
     {
@@ -4530,18 +4397,6 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView = refreshImmersionView;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:swipe-scheduler-debug-js:getschedulersnapshot:stateModelRunning:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/swipe-scheduler-debug.js",
-      "enclosingName": "getSchedulerSnapshot",
-      "symbol": "stateModelRunning",
-      "role": "reader",
-      "feature": "Swipe scheduler debug: State Tracker running flag",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.stateModelRunning,",
       "occurrenceIndex": 0
     },
     {

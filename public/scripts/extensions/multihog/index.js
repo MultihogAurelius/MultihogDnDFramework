@@ -1,3 +1,4 @@
+import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, formatTimeOfDay } from './constants.js';
 import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
@@ -1503,75 +1504,6 @@ async function applyChatLinkToggle(turningOn) {
 }
 
 /**
- * Update the visual status of the panel (active, running, paused, disabled)
- */
-function updatePanelStatus() {
-    const settings = getSettings();
-    const panel = document.getElementById('rpg-tracker-panel');
-    const indicator = document.getElementById('rpg-tracker-status');
-    const pauseBtn = document.getElementById('rpg-tracker-pause-btn');
-    const pauseBanner = document.getElementById('rpg-tracker-pause-banner');
-    const enableBtn = /** @type {HTMLElement|null} */ (document.getElementById('rpg-tracker-enable-btn'));
-
-    if (!panel || !indicator || !pauseBtn) return;
-
-    // Keep in-panel power button in sync
-    if (enableBtn) {
-        enableBtn.style.opacity = settings.enabled ? '' : '0.35';
-        enableBtn.title = settings.enabled ? 'Disable Multihog Framework' : 'Enable Multihog Framework';
-    }
-    // Keep settings sidebar checkbox in sync
-    const sidebarEnableCheck = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_enabled'));
-    if (sidebarEnableCheck) sidebarEnableCheck.checked = !!settings.enabled;
-
-    // Master power also dims Lorebook Agent; preference checkbox stays as stored.
-    if (typeof runtimeState.updateAgentPanelDisabledRef === 'function') {
-        runtimeState.updateAgentPanelDisabledRef();
-    } else {
-        const ap = document.getElementById('rpg-tracker-agent');
-        if (ap) {
-            if (isLorebookAgentRuntimeActive(settings)) ap.classList.remove('is-agent-disabled');
-            else ap.classList.add('is-agent-disabled');
-        }
-    }
-
-    if (!settings.enabled) {
-        // Fully disabled — transparent panel, no banner
-        panel.classList.add('is-disabled');
-        panel.classList.remove('is-paused');
-        indicator.classList.remove('active');
-        // Always keep the header clickable so the user can re-enable (belt-and-suspenders over the CSS rule)
-        const header = panel.querySelector('.rpg-tracker-header');
-        if (header) /** @type {HTMLElement} */ (header).style.pointerEvents = 'auto';
-        pauseBtn.textContent = '▶';
-        pauseBtn.title = 'Resume Tracker';
-        if (pauseBanner) pauseBanner.textContent = '';
-    } else if (settings.paused) {
-        // Paused — visible panel, pause banner shown
-        panel.classList.remove('is-disabled');
-        panel.classList.add('is-paused');
-        indicator.classList.add('active');
-        pauseBtn.textContent = '▶';
-        pauseBtn.title = 'Resume Tracker';
-        if (pauseBanner) pauseBanner.textContent = 'TRACKER UPDATES PAUSED';
-    } else {
-        // Active
-        panel.classList.remove('is-disabled');
-        panel.classList.remove('is-paused');
-        indicator.classList.add('active');
-        pauseBtn.textContent = '⏸';
-        pauseBtn.title = 'Pause Tracker';
-        if (pauseBanner) pauseBanner.textContent = '';
-    }
-
-    if (runtimeState.stateModelRunning) {
-        indicator.classList.add('running');
-    } else {
-        indicator.classList.remove('running');
-    }
-}
-
-/**
  * The State Model pass: Extract state changes from the narrative.
  * @param {string} narrativeOutput The last narrative message to parse.
  * @param {boolean} isFullContext Whether to perform a long-horizon audit of the entire chat.
@@ -1608,7 +1540,7 @@ function resetTrackerUi(opts = {}) {
     document.querySelectorAll('body > .rpg-tracker-detached-panel').forEach((el) => el.remove());
 
     createPanel();
-    if (typeof updatePanelStatus === 'function') updatePanelStatus();
+    renderRuntimeStatus();
     if (typeof applyPanelBackgroundToDom === 'function') applyPanelBackgroundToDom();
 
     const msg = 'Multihog UI reset: panels rebuilt, detached/layout state cleared.';
@@ -1700,9 +1632,7 @@ runtimeState.applyServerRunSnapshot = createServerRunSync({
     getActiveChatId: getActiveDatabaseCampaignId,
     onTrackerProgress: broadcastStateTrackerStep,
     setTrackerBusy: (busy) => {
-        runtimeState.stateModelRunning = busy;
-        updateStatusIndicator(busy ? 'running' : 'active');
-        if (!busy) updatePanelStatus();
+        setTrackerBusy(busy);
     },
     setAgentBusy: (busy) => {
         runtimeState.serverAgentRunning = busy;
@@ -3103,7 +3033,6 @@ function createPanel() {
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
         updateChatLinkUI,
-        updatePanelStatus,
     });
     return trackerPanel;
 }
@@ -3246,17 +3175,6 @@ function updateAgentStatusIndicator(running) {
     if (playBtn) playBtn.style.opacity = busy ? '0.3' : '';
 }
 
-export function updateStatusIndicator(state) {
-    const indicator = document.getElementById('rpg-tracker-status');
-    const stopBtn = /** @type {HTMLElement} */ (document.getElementById('rpg-tracker-stop-btn'));
-    if (!indicator) return;
-
-    indicator.className = 'rpg-tracker-status-indicator ' + state;
-    if (stopBtn) {
-        stopBtn.style.display = (state === 'running') ? 'flex' : 'none';
-    }
-}
-
 const RENDER_HINTS = {
     CHARACTER: {
         label: 'Entity Rows — HP Bars (Characters)',
@@ -3331,7 +3249,7 @@ export async function fetchBaseSyspromptRaw(settingsOverride = null) {
 async function handleTrackerEnabledChange(settings, enabled) {
     settings.enabled = !!enabled;
     await commitUiFields(['enabled']);
-    updatePanelStatus();
+    renderRuntimeStatus();
     if (settings.enabled) {
         await autoApplySysprompt(true);
     } else {
@@ -3565,7 +3483,6 @@ export const multihogReady = (async function init() {
         syncTimeFormatSettingsUi,
         setUse24hTime,
         setUseDdMmYyFormat,
-        updateStatusIndicator,
         syncNpcPortraitDependentUi,
         syncLocationImageDependentUi,
         refreshQuestPrompt,
@@ -6463,7 +6380,6 @@ export const multihogReady = (async function init() {
             $(`input[name="rpg_narrative_pacing"][value="${narrativePacing}"]`).prop('checked', true);
 
             // General toggles
-            $('#rpg_tracker_enabled').prop('checked', !!s.enabled);
             $('#rpg_tracker_chat_link_enabled').prop('checked', !!s.chatLinkEnabled);
             $('#rpg_tracker_debug').prop('checked', !!s.debugMode);
             $('#rpg_tracker_daynight_cycle').prop('checked', !!s.dayNightCycleEnabled);
@@ -6523,15 +6439,7 @@ export const multihogReady = (async function init() {
             $('#rpg_tracker_show_total_value').prop('checked', s.showTotalInventoryValue !== false);
 
             // Router Agent
-            if (typeof runtimeState.updateAgentPanelDisabledRef === 'function') {
-                runtimeState.updateAgentPanelDisabledRef();
-            } else {
-                const ap = document.getElementById('rpg-tracker-agent');
-                if (ap) {
-                    if (isLorebookAgentRuntimeActive(s)) ap.classList.remove('is-agent-disabled');
-                    else ap.classList.add('is-agent-disabled');
-                }
-            }
+            renderRuntimeStatus();
             $('#rpg_tracker_router_retire_basic').toggle(!!s.routerBasicMode);
 
             $('#rpg_tracker_router_source').val(s.routerConnectionSource || 'default');

@@ -4,7 +4,6 @@
  * of chat, history, and callback state.
  */
 export const runtimeState = {
-    stateModelRunning: false,
     serverAgentRunning: false,
     applyServerRunSnapshot: null,
     currentChatId: null,
@@ -16,7 +15,6 @@ export const runtimeState = {
     refreshImmersionView: async () => {},
     hasActiveDungeonMap: false,
     refreshNpcManifest: async () => {},
-    updateAgentPanelDisabledRef: null,
     refreshTrackerViewRef: null,
     isLoreOrMapAgentBusyRef: null,
     resetRouterAutoTick: () => {},

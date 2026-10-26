@@ -4,6 +4,7 @@ export const AGENT_POSITION_ROLES = Object.freeze({
 });
 export const AGENT_LOOKBACK_FIELDS = ['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser'];
 export const AGENT_POLICY_CONTROLS = [
+    ['rpg-tracker-pause-btn', 'paused', 'toggle'],
     ['rpg_tracker_lookback_since_last_user', 'lookbackSinceLastUser', 'checkbox'],
     ['rpg_tracker_lookback_messages', 'lookbackMessages', 'number', 1, Number.MAX_SAFE_INTEGER, 2],
     ['rpg_tracker_history_count', 'trackerHistoryCount', 'number', 1, Number.MAX_SAFE_INTEGER, 1],

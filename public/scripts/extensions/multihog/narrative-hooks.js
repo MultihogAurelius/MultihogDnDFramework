@@ -1,3 +1,4 @@
+import { isTrackerBusy } from '../../multihog/runtime-status.js';
 /**
  * narrative-hooks.js — Multihog D&D Framework
  * RNG engine, dice tools, swipe/relationship handlers, and narrative collector.
@@ -564,7 +565,7 @@ export function registerDiceSlashCommand() {
             if (!settings.enabled) {
                 return 'State Tracker is disabled.';
             }
-            if (runtimeState.stateModelRunning) {
+            if (isTrackerBusy()) {
                 return 'State Tracker is already running.';
             }
 

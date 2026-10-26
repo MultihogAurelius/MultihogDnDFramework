@@ -1,3 +1,4 @@
+import { isTrackerBusy } from '../../multihog/runtime-status.js';
 /**
  * swipe-scheduler-debug.js — Lorebook Agent run-every counter & swipe-rollback instrumentation.
  *
@@ -114,7 +115,7 @@ export function getSchedulerSnapshot() {
             routerLookbackSinceLastRun: settings.routerLookbackSinceLastRun !== false,
             routerSwipeRollback: settings.routerSwipeRollback !== false,
             isRouterRunning: typeof isRouterRunning === 'function' ? isRouterRunning() : null,
-            isStateModelRunning: runtimeState.stateModelRunning,
+            isStateModelRunning: isTrackerBusy(),
         },
         watermark: {
             routerLastRunChatLength: settings.routerLastRunChatLength ?? 0,

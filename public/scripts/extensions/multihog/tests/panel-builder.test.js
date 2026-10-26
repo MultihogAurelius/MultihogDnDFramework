@@ -96,7 +96,6 @@ describe('panel builder', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         for (const call of [
             "await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')",
-            "persistOwnedFields(['paused'], 'Tracker pause')",
             "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
             "'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView'",
             'await restoreTrackerHistory(runtimeState.historyViewIndex)',
@@ -108,6 +107,10 @@ describe('panel builder', () => {
         expect(source).toContain('bindMapUpdaterCadence(mapRunEveryInput)');
         expect(source).not.toContain("persistOwnedFieldsDebounced(['mapUpdaterRunEvery']");
         expect(source).toContain('refreshNativeAgentConfiguration(document)');
+        expect(source).not.toContain("persistOwnedFields(['paused']");
+        expect(source).not.toContain('s.paused = !s.paused');
+        const policies = readFileSync(new URL('../../../multihog/agent-policy-contract.js', import.meta.url), 'utf8');
+        expect(policies).toContain("['rpg-tracker-pause-btn', 'paused', 'toggle']");
         expect(source).not.toContain("persistOwnedFieldsDebounced(['routerMaxActivations']");
         const cadence = source.slice(source.indexOf('const mapRunEveryInput ='), source.indexOf('const manualRunBtn ='));
         expect(cadence).not.toContain('getSettings');
@@ -120,7 +123,6 @@ describe('panel builder', () => {
         expect(source).toContain('libraryEditor = createNpcLibraryEditor(record.id)');
         expect(source).toContain('await libraryEditor.save(');
         expect(source).toContain('createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision }).remove()');
-        expect(source).toContain('s.paused = !s.paused;');
         expect(source).toContain('applyNpcPortraitSetting(updS, newNpcPortraits);');
         expect(source).toContain('applyLocationImageSetting(updS, newLocImages);');
         expect(source).toContain('bindRouterLogClear({ button: logClear, renderRouter });');

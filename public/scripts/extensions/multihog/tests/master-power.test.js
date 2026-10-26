@@ -104,10 +104,13 @@ describe('master framework power button', () => {
     });
 
     it('dims Lorebook Agent from master power without clearing the LA preference', () => {
-        expect(indexSource).toContain('runtimeState.updateAgentPanelDisabledRef()');
-        expect(panelBuilderSource).toContain('const agentLive = isLorebookAgentRuntimeActive(s)');
-        expect(panelBuilderSource).toContain('sidebarCheck.checked = !!s.routerEnabled');
-        expect(indexSource).toContain('if (isLorebookAgentRuntimeActive(settings)) ap.classList.remove');
+        const renderer = readFileSync(new URL('../../../multihog/runtime-status.js', import.meta.url), 'utf8');
+        expect(renderer).toContain("fields: ['enabled', 'paused', 'routerEnabled']");
+        expect(renderer).toContain("classList.toggle('is-agent-disabled', !enabled || !state.routerEnabled)");
+        expect(renderer).toContain('lore.checked = Boolean(state.routerEnabled)');
+        expect(indexSource).not.toContain('updateAgentPanelDisabledRef');
+        expect(panelBuilderSource).not.toContain('updateAgentPanelDisabledRef');
+        expect(panelBuilderSource).toContain('renderRuntimeStatus()');
         expect(indexSource).not.toContain('syncCampaignPrefixAndWorldsForChat');
         expect(indexSource).not.toContain('refreshExtensionPrompt');
         expect(indexSource).not.toContain("setExtensionPrompt('rpg_tracker_lore'");

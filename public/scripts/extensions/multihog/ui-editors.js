@@ -13,7 +13,6 @@ import {
     refreshRenderedView, 
     setUse24hTime, 
     setUseDdMmYyFormat, 
-    updateStatusIndicator,
     syncMemoView,
     bindRenderedCardEvents,
     sectionPages as _sectionPages,

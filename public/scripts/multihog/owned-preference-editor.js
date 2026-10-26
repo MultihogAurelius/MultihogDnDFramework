@@ -23,7 +23,8 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
     const cancelTimer = () => { if (timer !== null) clearTimeout(timer); timer = null; };
     function onAbort() { cancelTimer(); staged = {}; unregister?.(); unregister = null; }
     async function flush() {
-        cancelTimer(); if (running) return running;
+        cancelTimer();
+        if (running) return running.then(() => { if (pending || Object.keys(staged).length) return flush(); });
         running = (async () => {
             while (pending || Object.keys(staged).length) {
                 assertCurrent();
@@ -50,7 +51,7 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
         assertCurrent();
         const keys = Object.keys(values || {});
         if (!keys.length || keys.some(key => !fields[component].includes(key) || !valid(key, values[key]))
-            || !validGroup(component, keys)) throw new TypeError(`Valid owning ${label} preference fields are required.`);
+            || !validGroup(component, keys, values)) throw new TypeError(`Valid owning ${label} preference fields are required.`);
         if (!pending && !running && !Object.keys(staged).length) inspect();
         staged = { ...staged, ...structuredClone(values) };
         if (!unregister) { unregister = register(flush); fence.addEventListener('abort', onAbort, { once: true }); }

@@ -97,11 +97,6 @@ describe('panel builder', () => {
         for (const call of [
             "await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')",
             "persistOwnedFields(['paused'], 'Tracker pause')",
-            "persistOwnedFieldsDebounced(['routerMaxActivations'], 'Lorebook Agent activation cap')",
-            "persistOwnedFieldsDebounced(['routerMaxKeywordOverflow'], 'Lorebook Agent keyword overflow')",
-            "persistOwnedFieldsDebounced(['routerMaxTurns'], 'Lorebook Agent turn cap')",
-            "persistOwnedFieldsDebounced(['routerLookback'], 'Lorebook Agent lookback')",
-            "persistOwnedFieldsDebounced(['routerRunEvery'], 'Lorebook Agent run interval')",
             "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
             "'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView'",
             'await restoreTrackerHistory(runtimeState.historyViewIndex)',
@@ -112,7 +107,9 @@ describe('panel builder', () => {
 
         expect(source).toContain('bindMapUpdaterCadence(mapRunEveryInput)');
         expect(source).not.toContain("persistOwnedFieldsDebounced(['mapUpdaterRunEvery']");
-        const cadence = source.slice(source.indexOf('const mapRunEveryInput ='), source.indexOf('// ── Agent pause button'));
+        expect(source).toContain('refreshNativeAgentConfiguration(document)');
+        expect(source).not.toContain("persistOwnedFieldsDebounced(['routerMaxActivations']");
+        const cadence = source.slice(source.indexOf('const mapRunEveryInput ='), source.indexOf('const manualRunBtn ='));
         expect(cadence).not.toContain('getSettings');
         expect(cadence).not.toContain("$('#rpg_map_updater_run_every')");
 

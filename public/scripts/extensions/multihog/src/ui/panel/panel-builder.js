@@ -35,7 +35,7 @@ import { createManifestPinAction } from './manifest-pin-control.js';
 import { createManifestEntryActions } from './manifest-entry-actions.js';
 import { bindRouterLogClear } from './router-log-control.js';
 import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
-import { bindMapUpdaterCadence } from '../../../../../multihog/native-agent-configuration.js';
+import { bindMapUpdaterCadence, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
@@ -1001,15 +1001,6 @@ export function createPanel(dependencies) {
             });
         }
 
-        const nativeKwCheck = agentPanel.querySelector('#rt-agent-router-native-kw');
-        if (nativeKwCheck) {
-            nativeKwCheck.addEventListener('change', (e) => {
-                const s = getSettings();
-                s.routerNativeKeywordActivation = (/** @type {HTMLInputElement} */ (e.target)).checked;
-                $('#rpg_tracker_router_native_keyword_activation').prop('checked', s.routerNativeKeywordActivation);
-                persistOwnedFields(['routerNativeKeywordActivation'], 'Lorebook Agent keyword activation');
-            });
-        }
 
         // Tracks which lorebook folders are open across refreshes
         const _manifestOpenFolders = new Set();
@@ -4910,134 +4901,10 @@ export function createPanel(dependencies) {
 
 
 
-        const maxAct = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-max-activations'));
-        if (maxAct) {
-            maxAct.addEventListener('input', () => {
-                const s = getSettings();
-                const val = parseInt(maxAct.value) || 12;
-                s.routerMaxActivations = val;
-                $('#rpg_tracker_router_max_activations').val(s.routerMaxActivations);
-                persistOwnedFieldsDebounced(['routerMaxActivations'], 'Lorebook Agent activation cap');
-            });
-        }
-
-        const kwOverflowInp = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-kw-overflow-cap'));
-        if (kwOverflowInp) {
-            kwOverflowInp.addEventListener('input', () => {
-                const s = getSettings();
-                s.routerMaxKeywordOverflow = parseInt(kwOverflowInp.value) || 0;
-                $('#rpg_tracker_router_max_keyword_overflow').val(s.routerMaxKeywordOverflow);
-                persistOwnedFieldsDebounced(['routerMaxKeywordOverflow'], 'Lorebook Agent keyword overflow');
-            });
-        }
-
-
-
-        const maxTur = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-max-turns'));
-        if (maxTur) {
-            maxTur.addEventListener('input', (e) => {
-                const s = getSettings();
-                s.routerMaxTurns = parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 5;
-                $('#rpg_tracker_router_max_turns').val(s.routerMaxTurns);
-                persistOwnedFieldsDebounced(['routerMaxTurns'], 'Lorebook Agent turn cap');
-            });
-        }
-
-        const lookbackInp = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-lookback'));
-        if (lookbackInp) {
-            lookbackInp.addEventListener('input', (e) => {
-                const s = getSettings();
-                s.routerLookback = parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 4;
-                $('#rpg_tracker_router_lookback').val(s.routerLookback);
-                persistOwnedFieldsDebounced(['routerLookback'], 'Lorebook Agent lookback');
-            });
-        }
-
-        // ── Lookback mode radio group ──
-        const lookbackContainer = /** @type {HTMLElement} */ (agentPanel.querySelector('#rt-agent-router-lookback-container'));
-        const applyPanelLookbackContainer = (mode) => {
-            if (lookbackContainer) {
-                const isFixed = mode === 'fixed';
-                lookbackContainer.style.opacity = isFixed ? '1' : '0.35';
-                lookbackContainer.style.pointerEvents = isFixed ? 'auto' : 'none';
-            }
-        };
-        agentPanel.querySelectorAll('input[name="rt-lookback-mode"]').forEach(radio => {
-            radio.addEventListener('change', () => {
-                const s = getSettings();
-                const mode = /** @type {HTMLInputElement} */ (radio).value;
-                s.routerLookbackSinceLastRun = mode === 'since_last_run';
-                s.routerLookbackSinceLastUser = mode === 'since_last_user';
-                applyPanelLookbackContainer(mode);
-
-                // Sync settings drawer radio group
-                const targetId = mode === 'since_last_run' ? 'rpg_tracker_router_lookback_since_last_run'
-                    : mode === 'since_last_user' ? 'rpg_tracker_router_lookback_since_last_user'
-                        : 'rpg_tracker_router_lookback_fixed';
-                const drawerRadio = $(`#${targetId}`);
-                if (drawerRadio.length) drawerRadio.prop('checked', true);
-                // Apply drawer numeric row state
-                const drawerRow = $('#rpg_tracker_router_lookback_numeric_row');
-                if (drawerRow.length) {
-                    drawerRow.css({ opacity: mode === 'fixed' ? '1' : '0.35', 'pointer-events': mode === 'fixed' ? 'auto' : 'none' });
-                }
-                persistOwnedFields(['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser'], 'Lorebook Agent lookback');
-            });
-        });
-
-
-        // ── Include hidden messages ──
-        const includeHiddenCheck = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-include-hidden'));
-        if (includeHiddenCheck) {
-            includeHiddenCheck.addEventListener('change', () => {
-                const s = getSettings();
-                s.routerIncludeHidden = includeHiddenCheck.checked;
-                $('#rpg_tracker_router_include_hidden').prop('checked', s.routerIncludeHidden);
-                persistOwnedFields(['routerIncludeHidden'], 'Lorebook Agent hidden messages');
-            });
-        }
-
-        const swipeRollbackCheck = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-swipe-rollback'));
-        if (swipeRollbackCheck) {
-            swipeRollbackCheck.addEventListener('change', () => {
-                const s = getSettings();
-                s.routerSwipeRollback = swipeRollbackCheck.checked;
-                $('#rpg_tracker_router_swipe_rollback').prop('checked', s.routerSwipeRollback);
-                persistOwnedFields(['routerSwipeRollback'], 'Lorebook Agent swipe rollback');
-            });
-        }
-
-        // ── Run-every counter ──
-        const runEveryInput = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-router-run-every'));
-        if (runEveryInput) {
-            runEveryInput.addEventListener('input', (e) => {
-                const s = getSettings();
-                s.routerRunEvery = parseInt((/** @type {HTMLInputElement} */ (e.target)).value) || 3;
-                $('#rpg_tracker_router_run_every').val(s.routerRunEvery);
-                persistOwnedFieldsDebounced(['routerRunEvery'], 'Lorebook Agent run interval');
-            });
-        }
         const mapRunEveryInput = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-map-updater-run-every'));
         const mapCadence = bindMapUpdaterCadence(mapRunEveryInput);
         scheduleViews.updater = () => mapCadence?.refresh();
 
-        // ── Agent pause button ──
-        const agentPauseBtn = queryAgentUi('#rt-agent-router-pause-btn');
-        const agentPauseBanner = /** @type {HTMLElement} */ (queryAgentUi('#rt-agent-pause-banner'));
-        if (agentPauseBtn) {
-            agentPauseBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const s = getSettings();
-                s.routerPaused = !s.routerPaused;
-                persistOwnedFields(['routerPaused'], 'Lorebook Agent pause');
-                agentPauseBtn.textContent = s.routerPaused ? '▶' : '⏸';
-                    /** @type {HTMLElement} */ (agentPauseBtn).title = s.routerPaused
-                    ? 'Resume Agent (auto-runs paused)'
-                    : 'Pause Agent (skip auto-runs)';
-                    /** @type {HTMLElement} */ (agentPauseBtn).style.color = s.routerPaused ? '#ffa500' : '';
-                if (agentPauseBanner) agentPauseBanner.textContent = s.routerPaused ? 'AGENT PAUSED' : '';
-            });
-        }
 
 
 
@@ -6130,6 +5997,7 @@ export function createPanel(dependencies) {
     syncMemoView();
 
     bindAdventureCompanion(/** @type {HTMLElement} */ (panel));
+    refreshNativeAgentConfiguration(document);
 
     return Object.freeze({ renderRouter, refreshSchedules() { scheduleViews?.world(); scheduleViews?.evolution(); scheduleViews?.updater?.(); } });
 }

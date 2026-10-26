@@ -4244,59 +4244,6 @@ export const multihogReady = (async function init() {
 
         refreshPortraitPromptPresetsList();
 
-        // Advanced Options
-        const sinceLastUserChk = $('#rpg_tracker_lookback_since_last_user');
-        const lookbackNumericRow = $('#rpg_tracker_lookback_numeric_row');
-        const lookbackInput = $('#rpg_tracker_lookback_messages');
-
-        const applySinceLastUserUI = (enabled) => {
-            lookbackNumericRow.css({ opacity: enabled ? '0.35' : '1', 'pointer-events': enabled ? 'none' : 'auto' });
-        };
-
-        if (sinceLastUserChk.length) {
-            const isEnabled = settings.lookbackSinceLastUser !== false; // default true
-            sinceLastUserChk.prop('checked', isEnabled);
-            applySinceLastUserUI(isEnabled);
-            sinceLastUserChk.on('change', function () {
-                settings.lookbackSinceLastUser = !!$(this).prop('checked');
-                applySinceLastUserUI(settings.lookbackSinceLastUser);
-                void persistTrackerSettingsFields(['lookbackSinceLastUser']);
-            });
-        }
-        if (lookbackInput.length) {
-            lookbackInput.val(settings.lookbackMessages !== undefined ? settings.lookbackMessages : 2).on('input', function () {
-                settings.lookbackMessages = parseInt(/** @type {string} */($(this).val())) || 2;
-                void persistTrackerSettingsFields(['lookbackMessages'], 600);
-            });
-        }
-        const historyCountInput = $('#rpg_tracker_history_count');
-        if (historyCountInput.length) {
-            historyCountInput.val(settings.trackerHistoryCount !== undefined ? settings.trackerHistoryCount : 1).on('input', function () {
-                settings.trackerHistoryCount = parseInt(/** @type {string} */($(this).val())) || 1;
-                void persistTrackerSettingsFields(['trackerHistoryCount'], 600);
-            });
-        }
-        const fullAuditMaxTokensInput = $('#rpg_tracker_full_audit_max_tokens');
-        if (fullAuditMaxTokensInput.length) {
-            fullAuditMaxTokensInput.val(settings.fullAuditMaxTokens !== undefined ? settings.fullAuditMaxTokens : 32000).on('input', function () {
-                settings.fullAuditMaxTokens = parseInt(/** @type {string} */($(this).val())) || 32000;
-                void persistTrackerSettingsFields(['fullAuditMaxTokens'], 600);
-            });
-        }
-        const stateRunEveryInput = $('#rpg_tracker_state_run_every');
-        if (stateRunEveryInput.length) {
-            stateRunEveryInput.val(settings.stateTrackerRunEvery !== undefined ? settings.stateTrackerRunEvery : 1).on('input', function () {
-                settings.stateTrackerRunEvery = Math.max(1, parseInt(/** @type {string} */($(this).val())) || 1);
-                void persistTrackerSettingsFields(['stateTrackerRunEvery'], 600);
-            });
-        }
-        const stateSwipeRollbackCb = $('#rpg_tracker_state_swipe_rollback');
-        if (stateSwipeRollbackCb.length) {
-            stateSwipeRollbackCb.prop('checked', settings.stateTrackerSwipeRollback !== false).on('change', function () {
-                settings.stateTrackerSwipeRollback = $(this).prop('checked');
-                void persistTrackerSettingsFields(['stateTrackerSwipeRollback']);
-            });
-        }
 
 
 
@@ -6064,19 +6011,6 @@ export const multihogReady = (async function init() {
         }
 
         // Router Agent Settings
-        $('#rpg_tracker_router_enabled').prop('checked', settings.routerEnabled).on('change', function () {
-            settings.routerEnabled = !!$(this).prop('checked');
-            queueUiFields(['routerEnabled']);
-            if (typeof runtimeState.updateAgentPanelDisabledRef === 'function') {
-                runtimeState.updateAgentPanelDisabledRef();
-            } else {
-                const ap = document.getElementById('rpg-tracker-agent');
-                if (ap) {
-                    if (isLorebookAgentRuntimeActive(settings)) ap.classList.remove('is-agent-disabled');
-                    else ap.classList.add('is-agent-disabled');
-                }
-            }
-        });
 
         $('#rpg_tracker_branch_campaign_btn').on('click', async function () {
             const btn = $(this);
@@ -6134,80 +6068,6 @@ export const multihogReady = (async function init() {
                 $('#rt-agent-retire-basic').remove();
                 syncRouterPromptUi();
             } else settings.routerBasicMode = true;
-        });
-        $('#rpg_tracker_router_native_keyword_activation').prop('checked', settings.routerNativeKeywordActivation).on('change', function () {
-            settings.routerNativeKeywordActivation = $(this).prop('checked');
-            $('#rt-agent-router-native-kw').prop('checked', settings.routerNativeKeywordActivation);
-            void persistLorebookAgentFields(['routerNativeKeywordActivation']);
-        });
-        $('#rpg_tracker_router_include_hidden').prop('checked', settings.routerIncludeHidden).on('change', function () {
-            settings.routerIncludeHidden = $(this).prop('checked');
-            $('#rt-agent-router-include-hidden').prop('checked', settings.routerIncludeHidden);
-            void persistLorebookAgentFields(['routerIncludeHidden']);
-        });
-        $('#rpg_tracker_router_swipe_rollback').prop('checked', settings.routerSwipeRollback !== false).on('change', function () {
-            settings.routerSwipeRollback = $(this).prop('checked');
-            $('#rt-agent-router-swipe-rollback').prop('checked', settings.routerSwipeRollback);
-            void persistLorebookAgentFields(['routerSwipeRollback']);
-        });
-        // Lorebook Agent lookback mode — three-option radio group
-        const routerLookbackNumericRow = $('#rpg_tracker_router_lookback_numeric_row');
-        const applyDrawerLookbackUI = (mode) => {
-            const isFixed = mode === 'fixed';
-            routerLookbackNumericRow.css({ opacity: isFixed ? '1' : '0.35', 'pointer-events': isFixed ? 'auto' : 'none' });
-        };
-
-        // Determine current mode from settings
-        const currentLookbackMode = settings.routerLookbackSinceLastRun !== false ? 'since_last_run'
-            : settings.routerLookbackSinceLastUser === true ? 'since_last_user' : 'fixed';
-
-        // Init radio selection and numeric row state
-        $(`#rpg_tracker_router_lookback_since_last_run`).prop('checked', currentLookbackMode === 'since_last_run');
-        $(`#rpg_tracker_router_lookback_since_last_user`).prop('checked', currentLookbackMode === 'since_last_user');
-        $(`#rpg_tracker_router_lookback_fixed`).prop('checked', currentLookbackMode === 'fixed');
-        applyDrawerLookbackUI(currentLookbackMode);
-
-        $('input[name="router_lookback_mode"]').on('change', function () {
-            const mode = String($(this).val());
-            settings.routerLookbackSinceLastRun = mode === 'since_last_run';
-            settings.routerLookbackSinceLastUser = mode === 'since_last_user';
-            applyDrawerLookbackUI(mode);
-
-            // Sync the agent panel radio group if present
-            const panelRadio = $(`#rt-agent-lookback-mode-${mode === 'since_last_run' ? 'run' : mode === 'since_last_user' ? 'user' : 'fixed'}`);
-            if (panelRadio.length) panelRadio.prop('checked', true);
-            const panelContainer = $('#rt-agent-router-lookback-container');
-            if (panelContainer.length) {
-                panelContainer.css({ opacity: mode === 'fixed' ? '1' : '0.35', 'pointer-events': mode === 'fixed' ? 'auto' : 'none' });
-            }
-            void persistLorebookAgentFields(['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser']);
-        });
-
-        $('#rpg_tracker_router_lookback').val(settings.routerLookback).on('input', function () {
-            settings.routerLookback = parseInt(String($(this).val() || '')) || 4;
-            $('#rt-agent-router-lookback').val(settings.routerLookback);
-            void persistLorebookAgentFields(['routerLookback'], 600);
-        });
-        $('#rpg_tracker_router_run_every').val(settings.routerRunEvery || 3).on('input', function () {
-            settings.routerRunEvery = parseInt(String($(this).val() || '')) || 3;
-            $('#rt-agent-router-run-every').val(settings.routerRunEvery);
-            void persistLorebookAgentFields(['routerRunEvery'], 600);
-        });
-        $('#rpg_tracker_router_max_turns').val(settings.routerMaxTurns).on('input', function () {
-            settings.routerMaxTurns = parseInt(String($(this).val() || '')) || 5;
-            $('#rt-agent-router-max-turns').val(settings.routerMaxTurns);
-            void persistLorebookAgentFields(['routerMaxTurns'], 600);
-        });
-        $('#rpg_tracker_router_max_activations').val(settings.routerMaxActivations).on('input', function () {
-            const val = parseInt(String($(this).val() || '')) || 12;
-            settings.routerMaxActivations = val;
-            $('#rt-agent-router-max-activations').val(settings.routerMaxActivations);
-            void persistLorebookAgentFields(['routerMaxActivations'], 600);
-        });
-        $('#rpg_tracker_router_max_keyword_overflow').val(settings.routerMaxKeywordOverflow ?? 6).on('input', function () {
-            settings.routerMaxKeywordOverflow = parseInt(String($(this).val() || '')) || 0;
-            $('#rt-agent-router-kw-overflow-cap').val(settings.routerMaxKeywordOverflow);
-            void persistLorebookAgentFields(['routerMaxKeywordOverflow'], 600);
         });
 
         // NPC and PC Card Settings bindings — delegated so toggles stay live if settings HTML is re-injected.
@@ -6315,71 +6175,6 @@ export const multihogReady = (async function init() {
             $(`input[name="rt-npc-add-as-is-mode"][value="${newMode}"]`).prop('checked', true);
         });
 
-        // New Entry Settings Bindings
-        const defPosSelect = $('#rpg_tracker_router_default_position');
-        const defaultPosition = settings.routerDefaultPosition ?? 4;
-        const defaultRole = settings.routerDefaultRole ?? 0;
-        const roleAttr = defaultPosition === 4 ? String(defaultRole) : '';
-        defPosSelect.find(`option[value="${defaultPosition}"][data-role="${roleAttr}"]`).prop('selected', true);
-
-        $('#rpg_tracker_router_default_depth').val(settings.routerDefaultDepth ?? 4);
-        $('#rpg_tracker_router_default_order').val(settings.routerDefaultOrder ?? 100);
-
-        function updateDefaultPositionFieldsVisibility() {
-            const posVal = parseInt(String(defPosSelect.val() || '4'));
-            jqueryToggleSlide($('#rpg_tracker_router_default_depth_container'), posVal === 4);
-        }
-        updateDefaultPositionFieldsVisibility();
-
-        defPosSelect.on('change', function () {
-            const selectedOpt = $(this).find(':selected');
-            const pos = parseInt(String(selectedOpt.val() || '4'));
-            const roleVal = selectedOpt.data('role');
-            settings.routerDefaultPosition = isNaN(pos) ? 4 : pos;
-            settings.routerDefaultRole = roleVal !== undefined && roleVal !== '' ? parseInt(String(roleVal)) : 0;
-            void persistLorebookAgentFields(['routerDefaultPosition', 'routerDefaultRole']);
-            updateDefaultPositionFieldsVisibility();
-        });
-
-        $('#rpg_tracker_router_default_depth').on('input', function () {
-            settings.routerDefaultDepth = parseInt(String($(this).val() || '')) || 0;
-            void persistLorebookAgentFields(['routerDefaultDepth'], 600);
-        });
-
-        $('#rpg_tracker_router_default_order').on('input', function () {
-            settings.routerDefaultOrder = parseInt(String($(this).val() || '')) || 0;
-            void persistLorebookAgentFields(['routerDefaultOrder'], 600);
-        });
-
-        // Active Lore Injection Settings Bindings
-        const lorePosSelect = $('#rpg_tracker_lore_injection_position');
-        const lorePosition = settings.loreInjectionPosition ?? 4;
-        const loreRole = settings.loreInjectionRole ?? 0;
-        const loreRoleAttr = lorePosition === 4 ? String(loreRole) : '';
-        lorePosSelect.find(`option[value="${lorePosition}"][data-role="${loreRoleAttr}"]`).prop('selected', true);
-
-        $('#rpg_tracker_lore_injection_depth').val(settings.loreInjectionDepth ?? 4);
-
-        function updateLorePositionFieldsVisibility() {
-            const posVal = parseInt(String(lorePosSelect.val() || '4'));
-            jqueryToggleSlide($('#rpg_tracker_lore_injection_depth_container'), posVal === 4);
-        }
-        updateLorePositionFieldsVisibility();
-
-        lorePosSelect.on('change', function () {
-            const selectedOpt = $(this).find(':selected');
-            const pos = parseInt(String(selectedOpt.val() || '4'));
-            const roleVal = selectedOpt.data('role');
-            settings.loreInjectionPosition = isNaN(pos) ? 4 : pos;
-            settings.loreInjectionRole = roleVal !== undefined && roleVal !== '' ? parseInt(String(roleVal)) : 0;
-            void persistLorebookAgentFields(['loreInjectionPosition', 'loreInjectionRole']);
-            updateLorePositionFieldsVisibility();
-        });
-
-        $('#rpg_tracker_lore_injection_depth').on('input', function () {
-            settings.loreInjectionDepth = parseInt(String($(this).val() || '')) || 0;
-            void persistLorebookAgentFields(['loreInjectionDepth'], 600);
-        });
 
         function syncRouterPromptUi() { refreshNativeAgentConfiguration(); }
         syncRouterPromptUi();
@@ -6728,7 +6523,6 @@ export const multihogReady = (async function init() {
             $('#rpg_tracker_show_total_value').prop('checked', s.showTotalInventoryValue !== false);
 
             // Router Agent
-            $('#rpg_tracker_router_enabled').prop('checked', !!s.routerEnabled);
             if (typeof runtimeState.updateAgentPanelDisabledRef === 'function') {
                 runtimeState.updateAgentPanelDisabledRef();
             } else {
@@ -6739,12 +6533,6 @@ export const multihogReady = (async function init() {
                 }
             }
             $('#rpg_tracker_router_retire_basic').toggle(!!s.routerBasicMode);
-            $('#rpg_tracker_router_native_keyword_activation').prop('checked', !!s.routerNativeKeywordActivation);
-            $('#rt-agent-router-native-kw').prop('checked', !!s.routerNativeKeywordActivation);
-            $('#rpg_tracker_router_include_hidden').prop('checked', !!s.routerIncludeHidden);
-            $('#rt-agent-router-include-hidden').prop('checked', !!s.routerIncludeHidden);
-            $('#rpg_tracker_router_swipe_rollback').prop('checked', s.routerSwipeRollback !== false);
-            $('#rt-agent-router-swipe-rollback').prop('checked', s.routerSwipeRollback !== false);
 
             $('#rpg_tracker_router_source').val(s.routerConnectionSource || 'default');
             $('#rpg_tracker_router_connection_profile').val(s.routerConnectionProfileId || '');

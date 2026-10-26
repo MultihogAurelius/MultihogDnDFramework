@@ -47,6 +47,7 @@ import { readCampaignMaps, readPresentSceneNpcs } from './campaign-lore-views.js
 import { inspectEvolutionSitePreferences, validateEvolutionSiteIntent, prepareEvolutionSiteIntent } from './evolution-site-preferences.js';
 import { inspectSkeletonSources, validateSkeletonSourceIntent, prepareSkeletonSourceIntent, SKELETON_SOURCE_FIELDS } from './skeleton-source-preferences.js';
 import { pruneVariantEffectData } from './effect-retention.js';
+import { invalidAgentPolicy } from '../../public/scripts/multihog/agent-policy-contract.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -1053,6 +1054,8 @@ export class MultihogRepository {
                     'FIELD_AUTHORITY_MISMATCH', 400, { component, field: key });
             }
         }
+        const policyError = invalidAgentPolicy(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (policyError) throw new MultihogStateError(policyError, 'INVALID_AGENT_POLICY', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {
                 throw new MultihogStateError('Existing visual references require verified conversion.', 'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);

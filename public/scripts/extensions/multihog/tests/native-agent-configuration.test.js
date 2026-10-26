@@ -4,6 +4,7 @@ import { stateAuthorityForKey } from '../../../multihog/schema-registry.js';
 import { DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT } from '../world-skeleton-prompt.js';
 import { buildDefaultSettings } from '../src/state/defaults.js';
 import { createHash } from 'node:crypto';
+import { AGENT_POLICY_CONTROLS } from '../../../multihog/agent-policy-contract.js';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
@@ -25,6 +26,12 @@ function fixture() {
         worldProgressionInjectionPosition: 4, worldProgressionInjectionRole: 0, worldProgressionInjectionDepth: 3,
         systemPromptTemplate: 'Custom Core', userPromptSuffix: 'Custom Suffix' } };
     const revisions = { 'global-config': 3, map: 4, 'campaign-config': 5 };
+    Object.assign(values['global-config'], { enabled: true, routerEnabled: true, routerPaused: false, lookbackSinceLastUser: true,
+        lookbackMessages: 2, trackerHistoryCount: 1, fullAuditMaxTokens: 32000, stateTrackerRunEvery: 1, stateTrackerSwipeRollback: true,
+        routerLookbackSinceLastRun: true, routerLookbackSinceLastUser: false, routerRunEvery: 3, routerMaxTurns: 5, routerMaxActivations: 12,
+        routerMaxKeywordOverflow: 6, routerNativeKeywordActivation: false, routerIncludeHidden: false, routerSwipeRollback: true });
+    Object.assign(values['campaign-config'], { routerLookback: 4, loreInjectionPosition: 4, loreInjectionRole: 0, loreInjectionDepth: 4,
+        routerDefaultPosition: 4, routerDefaultRole: 0, routerDefaultDepth: 4, routerDefaultOrder: 100 });
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
     const write = vi.fn(async (component, changes, options) => {
@@ -49,6 +56,18 @@ function fixture() {
     for (const id of ['full_review_mode', 'full_review_note', 'core_prompt', 'user_prompt_suffix', 'btn_reset_prompt', 'router_prompt', 'router_agent_context']) {
         const node = new Control(); node.style = {}; nodes.set('#rpg_tracker_' + id, node);
     }
+    for (const [id, key, kind] of AGENT_POLICY_CONTROLS) {
+        const node = new Control(); node.style = {}; nodes.set('#' + id, node);
+        if (kind === 'position-role') {
+            node.options = [...(key === 'routerDefaultPosition' ? [0, 1, 2, 3, 5, 6, 7] : [0])].map(n => ({ value: String(n), dataset: { role: '' } }))
+                .concat([0, 1, 2].map(role => ({ value: '4', dataset: { role: String(role) } })));
+            Object.defineProperty(node, 'selectedOptions', { get() { return node.options.filter(option => option.selected); } });
+        }
+    }
+    for (const id of ['rpg_tracker_lookback_numeric_row', 'rpg_tracker_router_lookback_numeric_row', 'rt-agent-router-lookback-container',
+        'rpg_tracker_lore_injection_depth_container', 'rpg_tracker_router_default_depth_container', 'rt-agent-pause-banner']) {
+        const node = new Control(); node.style = {}; nodes.set('#' + id, node);
+    }
     const position = nodes.get('#rpg_world_progression_injection_position');
     position.options = [{ value: '0', dataset: { role: '' } }, ...[0, 1, 2].map(role => ({ value: '4', dataset: { role: String(role) } }))];
     Object.defineProperty(position, 'selectedOptions', { get() { return position.options.filter(option => option.selected); } });
@@ -68,6 +87,55 @@ function fixture() {
         async flush() { for (const drain of [...drains]) await drain(); },
         navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
 }
+
+describe('shared native and Agent-panel policy ownership', () => {
+    it('coalesces panel caps and native cadence with other global prompt edits', async () => {
+        const f = fixture();
+        for (const [id, value] of [['rt-agent-router-max-activations', '17'], ['rpg_tracker_router_run_every', '4'], ['rpg_tracker_router_prompt', 'New Lore Prompt']]) {
+            const node = f.nodes.get('#' + id); node.value = value; node.dispatchEvent(new Event('input'));
+        }
+        expect(f.nodes.get('#rpg_tracker_router_max_activations').value).toBe('12'); await f.flush();
+        expect(f.write).toHaveBeenCalledExactlyOnceWith('global-config', { routerMaxActivations: 17, routerRunEvery: 4, routerSystemPromptTemplate: 'New Lore Prompt' }, expect.any(Object));
+        expect(f.nodes.get('#rpg_tracker_router_max_activations').value).toBe('17');
+        expect(f.nodes.get('#rt-agent-router-run-every').value).toBe('4');
+    });
+    it('commits lookback flags together and updates the other view only after acknowledgement', async () => {
+        const f = fixture(), apply = f.write.getMockImplementation(); let finish;
+        f.write.mockImplementationOnce((...args) => new Promise(resolve => { finish = () => resolve(apply(...args)); }));
+        const user = f.nodes.get('#rpg_tracker_router_lookback_since_last_user'); user.checked = true; user.dispatchEvent(new Event('change'));
+        expect(f.nodes.get('#rt-agent-lookback-mode-user').checked).toBe(false);
+        finish(); await vi.waitFor(() => expect(f.nodes.get('#rt-agent-lookback-mode-user').checked).toBe(true));
+        expect(f.write.mock.calls[0][1]).toEqual({ routerLookbackSinceLastRun: false, routerLookbackSinceLastUser: true });
+        const fixed = f.nodes.get('#rt-agent-lookback-mode-fixed'); fixed.checked = true; fixed.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.nodes.get('#rpg_tracker_router_lookback_numeric_row').style.opacity).toBe('1'));
+    });
+    it('saves placement role and depth as one campaign write, accepting zero depth and all entry positions', async () => {
+        const f = fixture(), position = f.nodes.get('#rpg_tracker_lore_injection_position');
+        for (const option of position.options) option.selected = option.value === '0'; position.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledOnce()); expect(f.write.mock.calls[0][1]).toEqual({ loreInjectionPosition: 0, loreInjectionRole: 0 });
+        expect(f.nodes.get('#rpg_tracker_lore_injection_depth_container').style.display).toBe('none');
+        const depth = f.nodes.get('#rpg_tracker_router_default_depth'); depth.value = '0'; depth.dispatchEvent(new Event('input')); await f.flush();
+        expect(f.write.mock.calls[1][1]).toEqual({ routerDefaultDepth: 0 });
+        expect(() => createAgentConfigurationEditor('campaign-config', { ...f.options }).stage({ loreInjectionPosition: 4 })).toThrow('owning');
+    });
+    it('retains the original editor and pending envelope when panel nodes are replaced', async () => {
+        const f = fixture(), old = f.nodes.get('#rt-agent-router-max-activations'); old.value = '18'; old.dispatchEvent(new Event('input'));
+        const replacement = new Control(); replacement.style = {}; f.nodes.set('#rt-agent-router-max-activations', replacement);
+        refreshNativeAgentConfiguration(f.root); expect(f.createEditor).toHaveBeenCalledOnce();
+        old.value = '9'; old.dispatchEvent(new Event('input')); await f.flush();
+        expect(f.write.mock.calls[0][1]).toEqual({ routerMaxActivations: 18 }); expect(replacement.value).toBe('18');
+    });
+    it('preserves zero keyword overflow, clamps declared bounds, and persists pause only on acknowledgement', async () => {
+        const f = fixture();
+        for (const [id, value] of [['rt-agent-router-kw-overflow-cap', '0'], ['rpg_tracker_router_max_activations', '99']]) {
+            const node = f.nodes.get('#' + id); node.value = value; node.dispatchEvent(new Event('input'));
+        }
+        await f.flush(); expect(f.write.mock.calls[0][1]).toEqual({ routerMaxKeywordOverflow: 0, routerMaxActivations: 20 });
+        const pause = f.nodes.get('#rt-agent-router-pause-btn'); pause.dispatchEvent(new Event('click'));
+        await vi.waitFor(() => expect(pause.textContent).toBe('▶')); expect(f.nodes.get('#rt-agent-pause-banner').textContent).toBe('AGENT PAUSED');
+        pause.dispatchEvent(new Event('click')); await vi.waitFor(() => expect(pause.textContent).toBe('⏸'));
+    });
+});
 
 describe('owning Tracker and Lore prompt inputs', () => {
     it('coalesces Core and suffix typing for 600ms without saving other components', async () => {

@@ -3009,30 +3009,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:init:updateAgentPanelDisabledRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "reader",
-      "feature": "Application entry: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.updateAgentPanelDisabledRef === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:updateAgentPanelDisabledRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateAgentPanelDisabledRef",
-      "role": "reader",
-      "feature": "Application entry: Enable/disable agent panel controls",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.updateAgentPanelDisabledRef()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:index-js:init:renderAgentModules:reader:2",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",

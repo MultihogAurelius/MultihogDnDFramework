@@ -287,7 +287,8 @@ describe('SQLite-only persistence architecture', () => {
         expect(controls).not.toContain('persistWorldProgressionFields');
         const owner = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         expect(owner).toContain("'rpg_world_progression_system_prompt', 'worldProgressionSystemPrompt', 'text'");
-        expect(owner).toContain("['worldProgressionInjectionPosition', 'worldProgressionInjectionRole'].every(key => selected.includes(key))");
+        expect(owner).toContain('Object.entries(AGENT_POSITION_ROLES)');
+        expect(owner).toContain('pair.every(key => selected.includes(key))');
         expect(source).toContain('await saveSettingsFieldsDebounced(keys, delay)');
     });
 
@@ -337,33 +338,27 @@ describe('SQLite-only persistence architecture', () => {
     it('saves State Tracker advanced controls without a startup settings write', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const controls = source.slice(
-            source.indexOf('// Advanced Options'),
-            source.indexOf("$('#rpg_tracker_lorebook_list_refresh')", source.indexOf('// Advanced Options')),
+            source.indexOf('// ── Lorebook Context UI'),
+            source.indexOf("$('#rpg_tracker_lorebook_list_refresh')", source.indexOf('// ── Lorebook Context UI')),
         );
         expect(controls).not.toContain('saveSettings(');
         expect(controls).not.toContain(".trigger('change')");
-        expect(controls).toContain("persistTrackerSettingsFields(['lookbackSinceLastUser'])");
-        expect(controls).toContain("persistTrackerSettingsFields(['trackerHistoryCount'], 600)");
+        const policy = readFileSync(new URL('../../../multihog/agent-policy-contract.js', import.meta.url), 'utf8');
+        expect(policy).toContain("'rpg_tracker_lookback_since_last_user', 'lookbackSinceLastUser', 'checkbox'");
+        expect(policy).toContain("'rpg_tracker_history_count', 'trackerHistoryCount', 'number'");
+        expect(source).not.toContain("persistTrackerSettingsFields(['lookbackSinceLastUser'])");
         expect(controls).toContain("persistTrackerSettingsFields(['lorebookFilter'])");
         expect(controls).toContain("persistTrackerSettingsFields(['ctxWorldInfo'])");
     });
 
     it('saves Lorebook Agent cadence and injection controls by their owning fields', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const cadence = source.slice(
-            source.indexOf("$('#rpg_tracker_router_retire_basic')"),
-            source.indexOf('// NPC and PC Card Settings bindings', source.indexOf("$('#rpg_tracker_router_retire_basic')")),
-        );
-        const injection = source.slice(
-            source.indexOf('// New Entry Settings Bindings'),
-            source.indexOf('let isSyncingRouterPrompt', source.indexOf('// New Entry Settings Bindings')),
-        );
-        expect(cadence).not.toContain('saveSettings(');
-        expect(injection).not.toContain('saveSettings(');
-        expect(cadence).toContain("persistLorebookAgentFields(['routerLookbackSinceLastRun', 'routerLookbackSinceLastUser'])");
-        expect(cadence).toContain("persistLorebookAgentFields(['routerMaxActivations'], 600)");
-        expect(injection).toContain("persistLorebookAgentFields(['routerDefaultPosition', 'routerDefaultRole'])");
-        expect(injection).toContain("persistLorebookAgentFields(['loreInjectionDepth'], 600)");
+        const policy = readFileSync(new URL('../../../multihog/agent-policy-contract.js', import.meta.url), 'utf8');
+        expect(policy).toContain("'rpg_tracker_lore_injection_position', 'loreInjectionPosition', 'position-role'");
+        expect(policy).toContain("'rpg_tracker_router_default_position', 'routerDefaultPosition', 'position-role'");
+        expect(policy).toContain("'rpg_tracker_router_max_activations', 'rt-agent-router-max-activations', 'routerMaxActivations'");
+        expect(source).not.toContain("persistLorebookAgentFields(['routerMaxActivations']");
+        expect(source).not.toContain('settings.loreInjectionPosition =');
     });
 
     it('saves Lorebook Agent prompt edits and resets by their exact fields', () => {

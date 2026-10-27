@@ -6,6 +6,7 @@ import { buildDefaultSettings } from '../src/state/defaults.js';
 import { createHash } from 'node:crypto';
 import { AGENT_POLICY_CONTROLS } from '../../../multihog/agent-policy-contract.js';
 import { GENERAL_CONFIGURATION_CONTROLS } from '../../../multihog/general-configuration-contract.js';
+import { RNG_CONTROLS } from '../../../multihog/rng-configuration-contract.js';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
@@ -34,7 +35,7 @@ function fixture() {
     Object.assign(values['campaign-config'], { routerLookback: 4, loreInjectionPosition: 4, loreInjectionRole: 0, loreInjectionDepth: 4,
         routerDefaultPosition: 4, routerDefaultRole: 0, routerDefaultDepth: 4, routerDefaultOrder: 100 });
     const defaults = buildDefaultSettings();
-    for (const [, key] of GENERAL_CONFIGURATION_CONTROLS) values[stateAuthorityForKey(key)][key] = defaults[key];
+    for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
     const write = vi.fn(async (component, changes, options) => {
@@ -67,7 +68,7 @@ function fixture() {
             Object.defineProperty(node, 'selectedOptions', { get() { return node.options.filter(option => option.selected); } });
         }
     }
-    for (const [id, , kind, mode] of GENERAL_CONFIGURATION_CONTROLS) {
+    for (const [id, , kind, mode] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS]) {
         const node = new Control(), classes = new Set(); node.style = {};
         node.classList = { toggle(key, active) { if (active) classes.add(key); else classes.delete(key); }, contains: key => classes.has(key) };
         node.value = ['choice-radio', 'choice-button'].includes(kind) ? mode : '';
@@ -99,6 +100,16 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('serializes mode and d100 transforms against acknowledged state, and drains both before navigation', async () => {
+        const f = fixture(), hybrid = f.nodes.get('input[name="rpg_sysprompt_rng_mode"][value="hybrid"]'), d100 = f.nodes.get('#rpg_tracker_dice_d100_mode');
+        hybrid.checked = true; hybrid.dispatchEvent(new Event('change'));
+        d100.checked = true; d100.dispatchEvent(new Event('change'));
+        await f.flush();
+        expect(f.write).toHaveBeenCalledTimes(2);
+        expect(f.write.mock.calls[0][1]).toMatchObject({ diceFunctionTool: true, rngToolD20: true });
+        expect(f.write.mock.calls[1][1]).toMatchObject({ diceD100Mode: true, rngToolD100: true, rngQueueD100: true, rngToolD20: false, rngQueueD20: false });
+        expect(f.values['campaign-config']).toMatchObject({ rngEnabled: true, diceFunctionTool: true, diceD100Mode: true });
+    });
     it('coalesces general fonts and agent prompt fields through the same inspected global owner', async () => {
         const f = fixture();
         for (const [id, value] of [['rpg_tracker_font_size', '21'], ['rpg_agent_font_size', '19'], ['rpg_tracker_router_prompt', 'Typed Agent']]) {

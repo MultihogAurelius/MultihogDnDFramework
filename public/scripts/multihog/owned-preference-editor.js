@@ -11,6 +11,7 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
     const target = identity(), fence = signal();
     if (component !== 'global-config' && (target.state !== 'loaded' || !target.chatId)) throw new Error(`A loaded ${label} campaign is required.`);
     let view, staged = {}, pending = null, running = null, timer = null, unregister = null;
+    let transformTail = Promise.resolve(), unregisterTransforms = null;
     const isCurrent = () => !fence.aborted && identity().chatId === target.chatId
         && (component === 'global-config' || identity().state === 'loaded');
     const assertCurrent = () => { if (!isCurrent()) throw Object.assign(new Error(`The ${label} panel campaign changed.`), { code: 'CHAT_CHANGED' }); };
@@ -59,6 +60,21 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
         if (!unregister) { unregister = register(flush); fence.addEventListener('abort', onAbort, { once: true }); }
         cancelTimer(); if (delay > 0) timer = setTimeout(() => { void flush().catch(() => {}); }, delay);
     }
-    return { isCurrent, stage, flush, hasPending: key => Object.hasOwn(staged, key) || Object.hasOwn(pending?.values || {}, key),
+    function transform(selected, derive) {
+        assertCurrent();
+        if (!Array.isArray(selected) || selected.some(key => !fields[component].includes(key)) || typeof derive !== 'function') throw new TypeError('Explicit owning transform fields are required.');
+        const inspectedFields = [...selected];
+        const task = transformTail.catch(() => {}).then(async () => {
+            await flush(); assertCurrent();
+            const current = read(component, { ...(component === 'global-config' ? {} : { chatId: target.chatId }), fields: inspectedFields });
+            if (current.scopeId !== (component === 'global-config' ? 'current' : target.chatId)) throw new Error(`The ${label} transform authority changed.`);
+            stage(derive(current.value), 0); await flush();
+        });
+        transformTail = task;
+        unregisterTransforms ||= register(() => transformTail);
+        void task.finally(() => { if (transformTail === task) { unregisterTransforms?.(); unregisterTransforms = null; } }).catch(() => {});
+        return task;
+    }
+    return { isCurrent, stage, flush, transform, hasPending: key => Object.hasOwn(staged, key) || Object.hasOwn(pending?.values || {}, key),
         async save(values) { stage(values, 0); await flush(); } };
 }

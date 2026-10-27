@@ -4,7 +4,7 @@ import { handleRecolor } from '../../../theme-manager.js';
 import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-control.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
-import { selectRngToolsFromMode } from '../../state/rng-mode.js';
+import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
 import { saveCampaignFields, saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
 import { LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { createLocationMappingControl } from '../../../../../multihog/location-mapping-control.js';
@@ -575,32 +575,8 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
         scheduleAutoApply();
     };
 
-    // RNG Mode Sync
-    const onboardingRngInputs = el.querySelectorAll('input[name="rt_onboarding_rng_mode"]');
-    onboardingRngInputs.forEach(input => {
-        let expectedValue = 'hybrid';
-        if (!s.rngEnabled) {
-            expectedValue = 'none';
-        } else if (!s.diceFunctionTool) {
-            expectedValue = 'legacy';
-        }
-        input.checked = (input.value === expectedValue);
-        input.addEventListener('change', () => {
-            syncSettingsAndUI(settings => {
-                if (input.value === 'hybrid') {
-                    settings.rngEnabled = true;
-                    settings.diceFunctionTool = true;
-                } else if (input.value === 'legacy') {
-                    settings.rngEnabled = true;
-                    settings.diceFunctionTool = false;
-                } else {
-                    settings.rngEnabled = false;
-                    settings.diceFunctionTool = false;
-                }
-                selectRngToolsFromMode(settings);
-            }, ['rngEnabled', 'diceFunctionTool', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100']);
-        });
-    });
+    bindOnboardingRng(el);
+
 
     el.querySelectorAll('.rt-narrative-pacing-help').forEach(button => {
         if (button._bound) return;

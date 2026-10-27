@@ -13,9 +13,11 @@ import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js
 import { AGENT_POLICY_CONTROLS, AGENT_POSITION_ROLES, AGENT_LOOKBACK_FIELDS, invalidAgentPolicy } from './agent-policy-contract.js';
 import { renderRuntimeStatus } from './runtime-status.js';
 import { GENERAL_CONFIGURATION_CONTROLS, renderGeneralConfiguration } from './general-configuration-contract.js';
+import { RNG_CONTROLS, RNG_FIELDS, rngMode, rngConfigurationChange, renderOnboardingRng } from './rng-configuration-contract.js';
 
 const controls = [
     ...GENERAL_CONFIGURATION_CONTROLS,
+    ...RNG_CONTROLS,
     ...AGENT_POLICY_CONTROLS,
     ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
     ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
@@ -83,7 +85,7 @@ const valid = (key, value) => {
     if (kind === 'text') return typeof value === 'string' && value.length <= 256 * 1024;
     if (kind === 'choice') return min.includes(value);
     if (['choice-button', 'choice-radio'].includes(kind)) return controls.filter(([, field]) => field === key).some(([, , , choice]) => choice === value);
-    if (['checkbox', 'toggle'].includes(kind)) return typeof value === 'boolean';
+    if (['checkbox', 'toggle', 'rng-mode', 'rng-d100', 'rng-flag'].includes(kind)) return typeof value === 'boolean';
     if (kind === 'select') return ['standard', 'dynamic'].includes(value);
     if (kind === 'position-role') return (key === 'routerDefaultPosition' ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 4]).includes(value);
     return Number.isSafeInteger(value) && value >= min && value <= max;
@@ -105,6 +107,15 @@ export function commitNativeConfigurationValues(component, values, { chatId, sig
     const binding = bindings.get(root);
     if (!binding) throw new Error('The configuration owner is not ready.');
     return binding.save(component, values);
+}
+
+export function commitNativeRngIntent(intent, { chatId, signal, root = globalThis.document } = {}) {
+    const target = getChatIdentity();
+    if (signal?.aborted || !chatId || target.state !== 'loaded' || target.chatId !== chatId) throw new Error('The RNG view campaign changed.');
+    const binding = bindings.get(root);
+    if (!binding) throw new Error('The configuration owner is not ready.');
+    const captured = structuredClone(intent);
+    return binding.transform('campaign-config', RNG_FIELDS, values => rngConfigurationChange(values, captured));
 }
 
 const cadenceBindings = new WeakMap();
@@ -181,6 +192,8 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values[AGENT_POSITION_ROLES[key]]);
             } else if (kind === 'checkbox') node.checked = Boolean(values[key]);
+            else if (['rng-d100', 'rng-flag'].includes(kind)) node.checked = Boolean(values[key]);
+            else if (kind === 'rng-mode') node.checked = rngMode(values) === mode;
             else if (kind === 'choice-radio') node.checked = values[key] === mode;
             else if (kind === 'choice-button') node.classList.toggle('active', values[key] === mode);
             else if (kind === 'lookback-mode') node.checked = lookbackMode === mode;
@@ -202,6 +215,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         }
         renderRuntimeStatus(root, { state: values });
         renderGeneralConfiguration(root, values);
+        renderOnboardingRng(root, values);
         const banner = root?.querySelector?.('#rt-agent-pause-banner'); if (banner) banner.textContent = values.routerPaused ? 'AGENT PAUSED' : '';
         const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
         if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';
@@ -235,7 +249,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             if (kind === 'number') listen(node, 'change', () => stage(true));
         } else listen(node, ['toggle', 'choice-button'].includes(kind) ? 'click' : 'change', async event => {
             if (node.disabled) return;
-            if (['lookback-mode', 'choice-radio'].includes(kind) && !node.checked) return;
+            if (['lookback-mode', 'choice-radio', 'rng-mode'].includes(kind) && !node.checked) return;
             if (['toggle', 'choice-button'].includes(kind)) event.stopPropagation();
             const target = identity(), fence = signal(), release = holdScheduleControl(node, fence); let editor;
             const checked = node.checked;
@@ -245,6 +259,13 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     if (fence.aborted || identity().chatId !== target.chatId) return;
                 }
                 editor = owner(authority(key));
+                if (kind.startsWith('rng-')) {
+                    const intent = kind === 'rng-mode' ? { type: 'mode', value: min }
+                        : kind === 'rng-d100' ? { type: 'd100', enabled: checked } : { type: 'flag', key, enabled: checked };
+                    refresh();
+                    await editor.transform(RNG_FIELDS, values => rngConfigurationChange(values, intent));
+                    return;
+                }
                 const selected = node.selectedOptions?.[0];
                 const changes = kind === 'position-role' ? { [key]: Number(selected?.value),
                     [AGENT_POSITION_ROLES[key]]: selected?.value === '4' ? Number(selected.dataset.role) : 0 }
@@ -269,7 +290,8 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             finally { release(); }
         });
     }
-    const record = { nodes, refresh, editors, save: (component, values) => owner(component).save(values), rebind: () => bindNativeAgentConfiguration(root,
+    const record = { nodes, refresh, editors, save: (component, values) => owner(component).save(values),
+        transform: (component, selected, derive) => owner(component).transform(selected, derive), rebind: () => bindNativeAgentConfiguration(root,
         { identity, signal, read, createEditor, afterSaved, report, notify, confirmReset, flush }), dispose: () => listeners.forEach(remove => remove()) };
     bindings.set(root, record); refresh(); return record;
 }

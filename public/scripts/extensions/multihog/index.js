@@ -5,7 +5,6 @@ import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, ge
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
-import { selectRngToolsFromMode } from './src/state/rng-mode.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
@@ -286,16 +285,6 @@ async function persistLorebookAgentFields(keys, delay = 0) {
     }
 }
 
-async function persistRngSettingsFields(keys) {
-    try {
-        await saveSettingsFieldsDebounced(keys, 0);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] RNG settings could not be saved:', error);
-        toastr.error('RNG settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
 
 async function persistVisualSettingsFields(keys, delay = 0) {
     try {
@@ -489,6 +478,10 @@ function applyMapEvolutionTickSettingsToUi() {
 
 function onNativeConfigurationSaved({ keys = [] } = {}) {
     trackerPanel?.refreshSchedules();
+    if (keys.some(key => ['legacyDiceNaming', 'rngEnabled', 'diceFunctionTool', 'diceD100Mode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100'].includes(key))) {
+        registerDiceFunctionTool();
+        registerDiceSlashCommand();
+    }
     if (keys.includes('dayNightCycleEnabled')) refreshDayNightCycleFromCurrentMemo();
     if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt'].includes(key))) refreshRenderedView();
     if (keys.includes('chatLinkEnabled')) {
@@ -1288,15 +1281,6 @@ function syncOnboardingUI() {
     const onboarding = document.querySelector('.rt-empty');
     if (!onboarding) return;
 
-    // RNG Mode Sync
-    const rngHybrid = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_rng_hybrid'));
-    const rngLegacy = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_rng_legacy'));
-    const rngNone = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_rng_none'));
-    if (rngHybrid && rngLegacy && rngNone) {
-        rngHybrid.checked = s.rngEnabled && !!s.diceFunctionTool;
-        rngLegacy.checked = s.rngEnabled && !s.diceFunctionTool;
-        rngNone.checked = !s.rngEnabled;
-    }
 
     refreshNativeAgentConfiguration();
 
@@ -3838,59 +3822,6 @@ export const multihogReady = (async function init() {
             showLorebookAgentDocumentation();
         });
 
-        $('#rpg_tracker_legacy_dice').prop('checked', settings.legacyDiceNaming).on('change', function () {
-            settings.legacyDiceNaming = !!$(this).prop('checked');
-            void persistRngSettingsFields(['legacyDiceNaming']);
-            registerDiceFunctionTool();
-            registerDiceSlashCommand();
-            toastr['info']("Dice logic updated.", "RPG Tracker");
-        });
-
-        $('#rpg_tracker_dice_d100_mode').prop('checked', !!settings.diceD100Mode).on('change', function () {
-            settings.diceD100Mode = !!$(this).prop('checked');
-            autoSelectRngToolsFromMode(settings);
-            void persistRngSettingsFields(['diceD100Mode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100']);
-            registerDiceFunctionTool();
-            registerDiceSlashCommand();
-            scheduleAutoApply();
-            toastr['info'](settings.diceD100Mode ? '🎲 d100 Mode enabled.' : '🎲 d100 Mode disabled — reverted to d20.', 'RPG Tracker');
-        });
-
-        $('#rpg_rng_tool_d20').prop('checked', !!settings.rngToolD20).on('change', function () {
-            settings.rngToolD20 = !!$(this).prop('checked');
-            updateD100ToggleState(settings);
-            void persistRngSettingsFields(['rngToolD20', 'diceD100Mode']);
-            registerDiceFunctionTool();
-            scheduleAutoApply();
-        });
-
-        $('#rpg_rng_tool_d100').prop('checked', !!settings.rngToolD100).on('change', function () {
-            settings.rngToolD100 = !!$(this).prop('checked');
-            updateD100ToggleState(settings);
-            void persistRngSettingsFields(['rngToolD100', 'diceD100Mode']);
-            registerDiceFunctionTool();
-            scheduleAutoApply();
-        });
-
-        $('#rpg_rng_queue_d20').prop('checked', !!settings.rngQueueD20).on('change', function () {
-            settings.rngQueueD20 = !!$(this).prop('checked');
-            updateD100ToggleState(settings);
-            void persistRngSettingsFields(['rngQueueD20', 'diceD100Mode']);
-            scheduleAutoApply();
-        });
-
-        $('#rpg_rng_queue_d100').prop('checked', !!settings.rngQueueD100).on('change', function () {
-            settings.rngQueueD100 = !!$(this).prop('checked');
-            updateD100ToggleState(settings);
-            void persistRngSettingsFields(['rngQueueD100', 'diceD100Mode']);
-            scheduleAutoApply();
-        });
-
-        $('#rpg_tracker_dice_function_tool').prop('checked', settings.diceFunctionTool).on('change', function () {
-            settings.diceFunctionTool = !!$(this).prop('checked');
-            void persistRngSettingsFields(['diceFunctionTool']);
-            registerDiceFunctionTool();
-        });
 
 
         $('#rpg_tracker_tutorial_help').on('click', function () {
@@ -5759,36 +5690,6 @@ export const multihogReady = (async function init() {
 
 
         // Quests Help Trigger
-        const rngModeRadios = document.querySelectorAll('input[name="rpg_sysprompt_rng_mode"]');
-        if (rngModeRadios.length) {
-            const s = getSettings();
-            let currentRngMode = 'hybrid';
-            if (!s.rngEnabled) {
-                currentRngMode = 'none';
-            } else if (s.diceFunctionTool === false) {
-                currentRngMode = 'legacy';
-            }
-            $(`input[name="rpg_sysprompt_rng_mode"][value="${currentRngMode}"]`).prop('checked', true);
-
-            $('input[name="rpg_sysprompt_rng_mode"]').on('change', function () {
-                const fresh = getSettings();
-                const val = $(this).val();
-                if (val === 'hybrid') {
-                    fresh.rngEnabled = true;
-                    fresh.diceFunctionTool = true;
-                } else if (val === 'legacy') {
-                    fresh.rngEnabled = true;
-                    fresh.diceFunctionTool = false;
-                } else {
-                    fresh.rngEnabled = false;
-                    fresh.diceFunctionTool = false;
-                }
-                autoSelectRngToolsFromMode(fresh);
-                registerDiceFunctionTool();
-                queueUiFields(['rngEnabled', 'diceFunctionTool', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100']);
-                scheduleAutoApply();
-            });
-        }
 
         // Router Agent Settings
 
@@ -6190,42 +6091,14 @@ export const multihogReady = (async function init() {
             }
         });
 
-        function syncRngToolsUi(s) {
-            $('#rpg_rng_tool_d20').prop('checked', !!s.rngToolD20);
-            $('#rpg_rng_tool_d100').prop('checked', !!s.rngToolD100);
-            $('#rpg_rng_queue_d20').prop('checked', !!s.rngQueueD20);
-            $('#rpg_rng_queue_d100').prop('checked', !!s.rngQueueD100);
-        }
-
-        function updateD100ToggleState(s) {
-            const hasD100 = !!(s.rngToolD100 || s.rngQueueD100);
-            s.diceD100Mode = hasD100;
-            $('#rpg_tracker_dice_d100_mode').prop('checked', hasD100);
-        }
-
-        function autoSelectRngToolsFromMode(s) {
-            selectRngToolsFromMode(s);
-            syncRngToolsUi(s);
-        }
 
         function syncSettingsUi() {
             const s = getSettings();
 
-            // RNG toggles
-            let currentRngMode = 'hybrid';
-            if (!s.rngEnabled) {
-                currentRngMode = 'none';
-            } else if (s.diceFunctionTool === false) {
-                currentRngMode = 'legacy';
-            }
-            $(`input[name="rpg_sysprompt_rng_mode"][value="${currentRngMode}"]`).prop('checked', true);
-            syncRngToolsUi(s);
 
             // General toggles
             if (typeof runtimeState.syncPanelBgSettingsUi === 'function') runtimeState.syncPanelBgSettingsUi();
             else applyPanelBackgroundToDom();
-            $('#rpg_tracker_legacy_dice').prop('checked', !!s.legacyDiceNaming);
-            $('#rpg_tracker_dice_d100_mode').prop('checked', !!s.diceD100Mode);
             $('#rpg_tracker_enable_portraits').prop('checked', s.enablePortraits !== false);
             $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'pollinations');
             $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'pollinations') === 'pollinations');

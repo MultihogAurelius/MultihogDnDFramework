@@ -7,6 +7,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import { RNG_DEFAULTS, rngConfigurationChange } from '../public/scripts/multihog/rng-configuration-contract.js';
 let root, directories, app, chats, state, chat;
 function open() { app = new AppStateRepository(root); chats = new ChatStateRepository(directories, { reconcileProjections: false }); state = new MultihogRepository(root); }
 function close() { state?.close(); chats?.close(); app?.close(); }
@@ -21,6 +22,18 @@ beforeEach(() => {
     open(); chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Policy', mutationId: 'create', messages: [] });
 });
 afterEach(() => { close(); fs.rmSync(root, { recursive: true, force: true }); });
+test('coupled RNG writes are atomic, reject nonboolean leaves and recover acknowledged flags', async () => {
+    const values = rngConfigurationChange({ ...RNG_DEFAULTS, diceD100Mode: true }, { type: 'mode', value: 'hybrid' });
+    const request = input('campaign-config', values), before = state.bootstrap(chat.chatId);
+    expect(() => state.commitComponent({ ...request, operations: [...request.operations, { type: 'set', path: 'rngQueueD100', value: 'true' }] }))
+        .toThrow(expect.objectContaining({ code: 'INVALID_RNG_CONFIGURATION' }));
+    expect(state.bootstrap(chat.chatId)).toEqual(before);
+    state.testHooks = { beforeCommit() { throw new Error('RNG rollback'); } };
+    expect(() => state.commitComponent(request)).toThrow('RNG rollback'); expect(state.bootstrap(chat.chatId)).toEqual(before); state.testHooks = {};
+    await maintainRecoveryBases(chats); const saved = state.commitComponent(request);
+    close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupted disposable RNG database'); recoverUserStateDatabase(directories); open();
+    expect(state.commitComponent(request)).toMatchObject({ revision: saved.revision, value: values, idempotent: true });
+});
 test.each(['worldProgressionInjection', 'loreInjection', 'routerDefault'])('%s position and role remain a valid atomic pair', prefix => {
     state.commitComponent(input('campaign-config', { [prefix + 'Position']: 4, [prefix + 'Role']: 2 }));
     const before = state.bootstrap(chat.chatId);

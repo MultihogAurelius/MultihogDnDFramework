@@ -512,9 +512,9 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             onError: error => { throw error; },
         });
         subscriber.start();
-        const committed = await fetch(`${base}/global/commit`, { method: 'POST',
+        const committed = await fetch(`${base}/runtime/power`, { method: 'POST',
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: 0,
-                mutationId: 'http-config', operations: [{ type: 'set', path: 'enabled', value: false }] }) });
+                mutationId: 'http-config', chatId: '', enabled: false }) });
         expect(committed.status).toBe(200);
         await subscriber.poll();
         await subscriber.poll();

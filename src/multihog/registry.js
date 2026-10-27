@@ -103,6 +103,11 @@ export function abortNarratorGeneration(userRoot, runId, options) {
     return coordinator ? coordinator.abortGeneration(runId, options) : getMultihogRepository(userRoot).abortGeneration(runId, options);
 }
 
+export function commitRuntimePower(userRoot, input) {
+    const coordinator = coordinators.get(userRoot);
+    return coordinator ? coordinator.commitRuntimePower(input) : getMultihogRepository(userRoot).commitRuntimePower(input);
+}
+
 export function closeMultihogRepository(userRoot) {
     coordinators.get(userRoot)?.stop();
     coordinators.delete(userRoot);

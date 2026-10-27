@@ -1,4 +1,5 @@
 import { renderRuntimeStatus } from '../../../../../multihog/runtime-status.js';
+import { bindRuntimePower } from '../../../../../multihog/runtime-power.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { registerPromptConfigurationView } from '../../../../../multihog/prompt-configuration-views.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
@@ -573,7 +574,6 @@ export function createPanel(dependencies) {
         getNpcRelationshipMaxDefault,
         getRequestHeaders,
         getSettings,
-        handleTrackerEnabledChange,
         importNpcPackages,
         isMapUpdaterRunning,
         isMapEvolutionRunning,
@@ -744,14 +744,6 @@ export function createPanel(dependencies) {
         });
     }
 
-    const enableBtn = panel.querySelector('#rpg-tracker-enable-btn');
-    if (enableBtn) {
-        enableBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const s = getSettings();
-            void handleTrackerEnabledChange(s, !s.enabled);
-        });
-    }
 
     // Chat Link toggle lives in extension settings (General & Visuals) only.
 
@@ -5970,6 +5962,7 @@ export function createPanel(dependencies) {
 
     bindAdventureCompanion(/** @type {HTMLElement} */ (panel));
     refreshNativeAgentConfiguration(document);
+    bindRuntimePower(document);
 
     return Object.freeze({ renderRouter, refreshSchedules() { scheduleViews?.world(); scheduleViews?.evolution(); scheduleViews?.updater?.(); } });
 }

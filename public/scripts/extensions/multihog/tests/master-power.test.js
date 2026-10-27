@@ -91,16 +91,16 @@ describe('master framework power button', () => {
     });
 
     it('leaves managed Main unchanged and aborts agents when master power turns off', () => {
-        expect(indexSource).toContain('async function handleTrackerEnabledChange(settings, enabled)');
-        const start = indexSource.indexOf('async function handleTrackerEnabledChange(settings, enabled)');
-        const end = indexSource.indexOf('let _autoApplyTimer', start);
-        const body = indexSource.slice(start, end);
-        expect(body).not.toContain('restoreTrackedMainSysprompt');
-        expect(body).toContain('stopRouterPass()');
-        expect(body).toContain('stopMapUpdaterPass()');
-        expect(body).toContain('stopMapEvolutionPass()');
-        expect(body).toContain('await autoApplySysprompt(true)');
-        expect(body).not.toContain('settings.routerEnabled = false');
+        expect(indexSource).not.toContain('handleTrackerEnabledChange');
+        expect(panelBuilderSource).not.toContain('handleTrackerEnabledChange');
+        expect(indexSource).toContain('bindRuntimePower(document)');
+        expect(panelBuilderSource).toContain('bindRuntimePower(document)');
+        const server = readFileSync(new URL('../../../../../src/multihog/repository.js', import.meta.url), 'utf8');
+        const body = server.split('commitRuntimePower(input = {})')[1].split('abortGeneration(runId')[0];
+        expect(body).toContain("json_extract(r.prompt_snapshot_json, '$.mode') = 'manual'");
+        expect(body).toContain("j.kind IN ('lorebook-agent', 'map-updater', 'map-evolution')");
+        expect(body).not.toContain('routerEnabled');
+        expect(body).not.toContain('Sysprompt');
     });
 
     it('dims Lorebook Agent from master power without clearing the LA preference', () => {

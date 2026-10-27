@@ -2625,6 +2625,41 @@ export class MultihogRepository {
         return { ...result, run: this.getGenerationRun(runId) };
     }
 
+    commitRuntimePower(input = {}) {
+        const { chatId, enabled, expectedRevision, mutationId } = input;
+        if (Object.keys(input).some(key => !['chatId', 'enabled', 'expectedRevision', 'mutationId'].includes(key))
+            || typeof chatId !== 'string' || (chatId && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(chatId))
+            || typeof enabled !== 'boolean') {
+            throw new MultihogStateError('An immutable chat target (or empty global target) and boolean power value are required.', 'INVALID_RUNTIME_POWER', 400);
+        }
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0
+            || typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128) {
+            throw new MultihogStateError('An inspected revision and mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'runtime.power', ...input }, apply: () => {
+            if (chatId && !this.database.prepare('SELECT id FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId)) {
+                throw new MultihogStateError('The power action chat no longer exists.', 'CHAT_NOT_FOUND', 404);
+            }
+            const current = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            const now = Date.now();
+            const result = this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID,
+                component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision, mutationId,
+                operations: [enabled ? { type: 'delete', path: 'enabled' } : { type: 'set', path: 'enabled', value: false }] }, now);
+            const cancelledRunIds = [];
+            if (!enabled && current.value.enabled !== false && chatId) {
+                const runs = this.database.prepare(`SELECT r.id FROM multihog_generation_runs r
+                    WHERE r.chat_id = ? AND json_extract(r.prompt_snapshot_json, '$.mode') = 'manual'
+                    AND r.status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')
+                    AND EXISTS (SELECT 1 FROM multihog_generation_jobs j WHERE j.run_id = r.id
+                        AND j.kind IN ('lorebook-agent', 'map-updater', 'map-evolution')) ORDER BY r.id`).all(chatId);
+                for (const run of runs) {
+                    if (this.#abortGenerationWithinTransaction(this.getGenerationRun(run.id), mutationId, now).aborted) cancelledRunIds.push(run.id);
+                }
+            }
+            return { ...result, chatId, mutationId, enabled, cancelledRunIds };
+        } });
+    }
+
     abortGeneration(runId, { expectedRevision, mutationId = `generation-abort:${crypto.randomUUID()}` } = {}) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {
@@ -2632,26 +2667,32 @@ export class MultihogRepository {
             request: { action: 'generation.abort', runId, ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
                 const run = this.getGenerationRun(runId);
                 this.#assertGenerationActionRevision(run, expectedRevision);
-                if (run.mode !== 'manual' && run.selectedVariantId && run.jobs.some(job => job.required
-                    && !['succeeded', 'waived', 'cancelled'].includes(job.status))) {
-                    throw new MultihogStateError('The reply is committed. Required post-turn work must finish or be explicitly waived.',
-                        'TURN_BARRIER_ABORT_REJECTED', 409);
-                }
-                const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
-                WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
-                if (result.changes && !run.selectedVariantId) releaseAbortedNarratorToolEffects(this.database, runId);
-                this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
-                lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
-                AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
-                const draft = this.database.prepare('SELECT draft_id FROM multihog_generation_runs WHERE id = ?').get(runId);
-                if (draft?.draft_id) {
-                    this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
-                }
-                if (result.changes) this.#recordRunLifecycle(runId, 'generation:failed', mutationId, { status: 'aborted' }, now);
-                this.#maintainGenerationHistoryWithinTransaction(now, runId);
-                return { aborted: Boolean(result.changes) };
+                return this.#abortGenerationWithinTransaction(run, mutationId, now);
             } });
         return { ...result, run: this.getGenerationRun(runId) };
+    }
+
+    /** Caller owns BEGIN IMMEDIATE, receipts and recovery; never opens a nested transaction. */
+    #abortGenerationWithinTransaction(run, mutationId, now) {
+        const runId = run.id;
+        if (run.mode !== 'manual' && run.selectedVariantId && run.jobs.some(job => job.required
+            && !['succeeded', 'waived', 'cancelled'].includes(job.status))) {
+            throw new MultihogStateError('The reply is committed. Required post-turn work must finish or be explicitly waived.',
+                'TURN_BARRIER_ABORT_REJECTED', 409);
+        }
+        const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
+        WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
+        if (result.changes && !run.selectedVariantId) releaseAbortedNarratorToolEffects(this.database, runId);
+        this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
+        lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
+        AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
+        const draft = this.database.prepare('SELECT draft_id FROM multihog_generation_runs WHERE id = ?').get(runId);
+        if (draft?.draft_id) {
+            this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
+        }
+        if (result.changes) this.#recordRunLifecycle(runId, 'generation:failed', mutationId, { status: 'aborted' }, now);
+        this.#maintainGenerationHistoryWithinTransaction(now, runId);
+        return { aborted: Boolean(result.changes) };
     }
 
     pruneVariantEffects() {

@@ -683,6 +683,37 @@ export async function saveGlobalFields(keys) {
     await persistGlobalValues(captured, defaults);
 }
 
+/** Power and captured-chat cancellation share one server transaction and receipt. */
+export function commitRuntimePower({ chatId, enabled, expectedRevision, mutationId }) {
+    if (!componentReadsReady) throw Object.assign(new Error('Multihog state is not loaded.'), { code: 'STATE_NOT_READY' });
+    if (typeof chatId !== 'string' || typeof enabled !== 'boolean' || !Number.isSafeInteger(expectedRevision)
+        || expectedRevision < 0 || typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128) {
+        throw new TypeError('An inspected runtime power intent is required.');
+    }
+    const request = { chatId, enabled, expectedRevision, mutationId };
+    const queued = globalQueue.catch(() => {}).then(async () => {
+        const result = await postStateWrite('/api/multihog/runtime/power', request);
+        if (result.scope !== 'global' || result.scopeId !== 'current' || result.component !== 'global-config'
+            || result.revision !== expectedRevision + 1 || result.chatId !== chatId || result.mutationId !== mutationId
+            || result.enabled !== enabled || !result.value || typeof result.value !== 'object' || Array.isArray(result.value)
+            || (Object.hasOwn(result.value, 'enabled') && result.value.enabled !== enabled) || !Array.isArray(result.cancelledRunIds)
+            || result.cancelledRunIds.some(id => typeof id !== 'string' || !id)) {
+            const error = Object.assign(new Error('Invalid runtime power acknowledgement. Reload before editing.'), { code: 'INVALID_POWER_ACK' });
+            failed = revisionConflict = error; appStateClient.blockWrites(error);
+            statusListener({ unsafe: true, error: error.message }); throw error;
+        }
+        // A receipt may predate an already-adopted feed update. Never roll that view back.
+        if (result.revision >= globalRevision) {
+            globalRevision = result.revision; globalValue = clone(result.value);
+            runtimeSettings.enabled = enabled;
+            notifyManagedMainChanged();
+        }
+        return result;
+    });
+    globalQueue = queued;
+    return queued;
+}
+
 /** Commit explicit editor values without first mutating the compatibility view. */
 export async function commitGlobalValues(values, { expectedRevision, mutationId } = {}) {
     if (!componentReadsReady) throw Object.assign(new Error('Multihog state is not loaded.'), { code: 'STATE_NOT_READY' });
@@ -690,6 +721,7 @@ export async function commitGlobalValues(values, { expectedRevision, mutationId 
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('An inspected global revision is required.');
     if (mutationId !== undefined && (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128)) throw new TypeError('A valid global mutation ID is required.');
     const fields = Object.keys(values);
+    if (fields.includes('enabled')) throw new TypeError('Master power requires its captured runtime intent.');
     assertGenericConfigurationFields(fields);
     const view = readStateComponent(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, { fields });
     if (view.revision !== expectedRevision) throw Object.assign(new Error('Global configuration changed. Reopen the editor before saving.'), { code: 'REVISION_CONFLICT' });

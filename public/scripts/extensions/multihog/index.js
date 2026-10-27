@@ -1,4 +1,5 @@
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
+import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, formatTimeOfDay } from './constants.js';
 import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
@@ -2979,7 +2980,6 @@ function createPanel() {
         getNpcRelationshipMaxDefault,
         getRequestHeaders,
         getSettings,
-        handleTrackerEnabledChange,
         importNpcPackages,
         isMapUpdaterRunning,
         isMapEvolutionRunning,
@@ -3246,18 +3246,6 @@ export async function fetchBaseSyspromptRaw(settingsOverride = null) {
     return content || '';
 }
 
-async function handleTrackerEnabledChange(settings, enabled) {
-    settings.enabled = !!enabled;
-    await commitUiFields(['enabled']);
-    renderRuntimeStatus();
-    if (settings.enabled) {
-        await autoApplySysprompt(true);
-    } else {
-        try { stopRouterPass(); } catch (_) { /* ignore */ }
-        try { stopMapUpdaterPass(); } catch (_) { /* ignore */ }
-        try { stopMapEvolutionPass(); } catch (_) { /* ignore */ }
-    }
-}
 
 let _autoApplyTimer = null;
 let _lastDynamicRngCombatState = null;
@@ -3683,9 +3671,7 @@ export const multihogReady = (async function init() {
         // customs (e.g. Warhammer COMBAT) every time the editor reopened.
         if (!settings.stockPrompts) settings.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
 
-        $('#rpg_tracker_enabled').prop('checked', settings.enabled).on('change', function () {
-            void handleTrackerEnabledChange(settings, !!$(this).prop('checked'));
-        });
+        bindRuntimePower(document);
 
         bindSettingsHelpIcons();
 

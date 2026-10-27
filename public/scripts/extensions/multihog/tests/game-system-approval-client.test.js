@@ -82,7 +82,7 @@ describe('atomic acknowledged Game System approval client', () => {
         });
         await expect(store.commitCartridgeValues({ type: 'create', metadata: { name: 'Rules', description: '', icon: 'G' } },
             { context: context(), mutationId: 'library-create' })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
-        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 5 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ debugMode: true }, { expectedRevision: 5 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
     });
     it('cartridge loading sends only stored identity and groups, then installs acknowledged components', async () => {
         const original = service.post.getMockImplementation();
@@ -105,7 +105,7 @@ describe('atomic acknowledged Game System approval client', () => {
                 revisions: { 'global-config': 5, 'campaign-config': 3 } })) : original(url, body));
         await expect(store.loadCartridgeValues('stored', ['cyoa'], { context: context(), mutationId: 'forged-load' }))
             .rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
-        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ debugMode: true }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
     });
     it('bulk clearing sends inspected tracker revision and no browser memo snapshot', async () => {
         const moduleIds = ['e0c9ee79-f0ed-4da4-8d81-d68698903dc7'];
@@ -138,7 +138,7 @@ describe('atomic acknowledged Game System approval client', () => {
             ? json({ ok: true, chatId: 'other', created: [], affectedModuleIds: [], revisions: { 'global-config': 5, 'campaign-config': 3 } }) : original(url, body));
         await expect(store.commitCustomModuleValues([{ type: 'delete', moduleId: 'e0c9ee79-f0ed-4da4-8d81-d68698903dc7' }], { context: context() }))
             .rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
-        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ debugMode: true }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
     });
     it('custom-field approval sends a strict captured intent and installs only acknowledged values', async () => {
         const field = { tag: 'COURAGE', label: 'Courage' };
@@ -163,7 +163,7 @@ describe('atomic acknowledged Game System approval client', () => {
             ? json({ chatId: 'other', fieldId: 'not-an-id', fieldTag: body.field.tag, revisions: { 'global-config': 5 } }) : original(url, body));
         await expect(store.approveCustomFieldValue({ tag: 'COURAGE' }, { context: context() }))
             .rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
-        await expect(store.commitGlobalValues({ enabled: false }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ debugMode: true }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
     });
     it('does not expose definitions or activation before acknowledgement; one request carries both revisions', async () => {
         const original = service.post.getMockImplementation(); let release;

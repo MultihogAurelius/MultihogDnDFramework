@@ -356,6 +356,17 @@ export class GenerationCoordinator {
         return result;
     }
 
+    commitRuntimePower(input) {
+        const result = this.repository.commitRuntimePower(input);
+        // Durable cancellation is already committed. This only shortens provider teardown;
+        // crash/restart and a missed notification remain protected by revoked leases.
+        const cancelled = new Set(result.cancelledRunIds);
+        for (const value of this.inFlight.values()) {
+            if (cancelled.has(value.runId)) value.controller.abort();
+        }
+        return result;
+    }
+
     start() {
         if (this.running) return;
         this.stopped = false;

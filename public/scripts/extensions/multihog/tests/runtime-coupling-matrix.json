@@ -1730,10 +1730,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:refreshRenderedView:reader:0",
+      "id": "bridge-call:ui-editors-js:rendermoduleorderlist:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
+      "enclosingName": "renderModuleOrderList",
       "symbol": "refreshRenderedView",
       "role": "reader",
       "feature": "Module and prompt editors: Refresh tracker card view",
@@ -1742,10 +1742,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:autoApplySysprompt:reader:0",
+      "id": "bridge-call:ui-editors-js:rendermoduleorderlist:autoApplySysprompt:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
+      "enclosingName": "renderModuleOrderList",
       "symbol": "autoApplySysprompt",
       "role": "reader",
       "feature": "Module and prompt editors: Apply the managed system prompt",
@@ -1754,46 +1754,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:refreshRenderedView:reader:1",
+      "id": "bridge-call:ui-editors-js:submit:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:refreshRenderedView:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:ui-editors-js:move:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "move",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:onboardingcb:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "onboardingCb",
+      "enclosingName": "submit",
       "symbol": "refreshRenderedView",
       "role": "reader",
       "feature": "Module and prompt editors: Refresh tracker card view",

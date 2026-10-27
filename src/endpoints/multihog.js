@@ -56,6 +56,14 @@ router.post('/npc-card/preferences/inspect', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectNpcCardPreferences(request.body || {})); }
     catch (error) { sendError(response, error); }
 });
+router.post('/tracker/modules/inspect', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectTrackerModules(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+router.post('/tracker/modules/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitTrackerModuleIntent(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
 router.post('/npc-card/preferences/commit', (request, response) => {
     try { response.json(repositoryFor(request).commitNpcCardPreferences(request.body || {})); }
     catch (error) { sendError(response, error); }

@@ -1,5 +1,5 @@
-import { getSettings, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getChatSetupItemScope } from './state-manager.js';
-import { getChatViewSignal } from '../../chat-state-client.js';
+import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getChatSetupItemScope } from './state-manager.js';
+import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { registerPromptConfigurationView } from '../../multihog/prompt-configuration-views.js';
 import { generateModuleRevision } from '../../multihog/module-generation-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
@@ -10,11 +10,12 @@ import { bindCalendarConfiguration } from '../../multihog/calendar-configuration
 import { createCategoryAppearanceEditor } from '../../multihog/category-appearance-editor.js';
 import { createStockModulePromptEditor } from '../../multihog/stock-module-prompt-editor.js';
 import { readRendererConfiguration } from '../../multihog/renderer-state.js';
+import { createTrackerModulePanel } from '../../multihog/tracker-module-panel.js';
 import { inspectCustomModuleImport } from '../../multihog/custom-module-import.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
-import { saveSettingsFields, readStateComponent, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
+import { readStateComponent, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
 import { 
     refreshRenderedView, 
     syncMemoView,
@@ -23,7 +24,6 @@ import {
     autoApplySysprompt
 } from './src/app/runtime-bridge.js';
 import { renderMemoAsCards } from './renderer.js';
-import { moveDisplayGroupInOrder, normalizeDisplayGroups } from './src/features/display-groups.js';
 
 
 function reportEditorSaveError(label, error) {
@@ -31,15 +31,6 @@ function reportEditorSaveError(label, error) {
     toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
 }
 
-async function persistEditorFields(fields, label) {
-    try {
-        await saveSettingsFields(fields);
-        return true;
-    } catch (error) {
-        reportEditorSaveError(label, error);
-        return false;
-    }
-}
 
 let disposeCategoryPopup = null;
 export async function handleCategorySettings(tag, targetEl) {
@@ -980,12 +971,34 @@ export async function importModulesFromJson(jsonString) {
 }
 
 
+let modulePanelRefresh = 0;
 export function refreshOrderList() {
     registerPromptConfigurationView(document, 'tracker-modules', refreshOrderList);
-    const s = getSettings();
     const list = document.getElementById('rpg_tracker_order_list');
     if (!list) return;
-
+    const target = getChatIdentity();
+    if (target.state !== 'loaded' || !target.chatId) {
+        modulePanelRefresh++; list.inert = false; list.textContent = 'Load a chat to configure Tracker modules.'; return;
+    }
+    const version = ++modulePanelRefresh; list.inert = true;
+    void renderModuleOrderList(list, version).catch(error => {
+        if (version === modulePanelRefresh && list.isConnected) reportEditorSaveError('Module panel', error);
+    }).finally(() => { if (version === modulePanelRefresh) list.inert = false; });
+}
+async function renderModuleOrderList(list, version) {
+    const panel = await createTrackerModulePanel();
+    if (version !== modulePanelRefresh || !list.isConnected || !panel.isCurrent()) return;
+    const s = panel.settings, order = s.blockOrder;
+    const submit = async (operation, label = 'Module') => {
+        list.inert = true;
+        try {
+            const result = await panel.submit(operation);
+            if (result.detached || !list.isConnected) return false;
+            if (version === modulePanelRefresh) refreshOrderList();
+            refreshRenderedView(); return true;
+        } catch (error) { reportEditorSaveError(label, error); return false; }
+        finally { if (version === modulePanelRefresh) list.inert = false; }
+    };
     list.innerHTML = '';
 
     const getIcon = (tag) => {
@@ -994,37 +1007,6 @@ export function refreshOrderList() {
         return custom?.icon || '📄';
     };
 
-    if (!s.blockOrder) s.blockOrder = [...BLOCK_ORDER];
-
-    const seenTags = new Set(BLOCK_ORDER);
-    (s.customFields || []).forEach(f => {
-        let baseTag = f.tag.toUpperCase().replace(/[^A-Z0-9_]/g, '');
-        if (!baseTag) baseTag = 'CUSTOM';
-        let finalTag = baseTag;
-        let counter = 1;
-        while (seenTags.has(finalTag)) {
-            finalTag = `${baseTag}_${counter++}`;
-        }
-        if (f.tag !== finalTag) {
-            console.log(`[RPG Tracker] Sanitized tag: ${f.tag} -> ${finalTag}`);
-            f.tag = finalTag;
-        }
-        seenTags.add(finalTag);
-    });
-
-    const allCustomTags = (s.customFields || []).map(f => f.tag.toUpperCase());
-    [...BLOCK_ORDER, ...allCustomTags].forEach(tag => {
-        if (!s.blockOrder.includes(tag)) s.blockOrder.push(tag);
-    });
-
-    const validCustomTags = new Set(allCustomTags);
-    const order = s.blockOrder.filter(tag => {
-        const isStock = BLOCK_ORDER.includes(tag);
-        if (!isStock && !validCustomTags.has(tag)) return false;
-        if (tag === 'QUESTS' && s.syspromptModules?.quests === false) return false;
-        return true;
-    });
-    s.blockOrder = order;
 
     const isTagEnabled = (tag) => {
         const isStock = BLOCK_ORDER.includes(tag);
@@ -1039,7 +1021,7 @@ export function refreshOrderList() {
     // Render a Display Group at its first member so its position is visible
     // and editable without hiding the members' existing module controls.
     const displayGroupsByFirstMember = new Map();
-    normalizeDisplayGroups(s.displayGroups).forEach(displayGroup => {
+    s.displayGroups.forEach(displayGroup => {
         const firstMember = order.find(tag => displayGroup.members.includes(tag));
         if (firstMember) displayGroupsByFirstMember.set(firstMember, displayGroup);
     });
@@ -1054,9 +1036,8 @@ export function refreshOrderList() {
 
         group.tags.forEach((tag, groupIndex) => {
         const displayGroup = displayGroupsByFirstMember.get(tag);
-        if (displayGroup) list.appendChild(buildDisplayGroupOrderRow(s, order, displayGroup));
+        if (displayGroup) list.appendChild(buildDisplayGroupOrderRow(s, order, displayGroup, submit));
 
-        const index = order.indexOf(tag);
         const isStock = BLOCK_ORDER.includes(tag);
         const customIndex = s.customFields.findIndex(f => f.tag.toUpperCase() === tag);
         const field = isStock ? null : s.customFields[customIndex];
@@ -1086,14 +1067,8 @@ export function refreshOrderList() {
             cb.disabled = true;
             try {
                 if (isStock) {
-                    s.modules[tag.toLowerCase()] = cb.checked;
-                    if (tag === 'PARTY' && !cb.checked && (s.modules['benched party'] ?? true)) {
-                        s.modules['benched party'] = false;
-                        s.syspromptModules ||= {};
-                        s.syspromptModules.party_bench = false;
-                    }
-                    const saved = await persistEditorFields(tag === 'PARTY' && !cb.checked ? ['modules', 'syspromptModules'] : ['modules'], 'Module');
-                    if (!saved) return;
+                    if (!await submit({ type: 'enabled', tag, enabled: cb.checked }, 'Module activation')) cb.checked = isEnabled;
+                    return;
                 } else {
                     if (!linkedGameSystem && !moduleEditor) throw new Error('The selected module UUID is unavailable. Reopen the panel.');
                     const result = linkedGameSystem
@@ -1180,6 +1155,7 @@ export function refreshOrderList() {
         editBtn.title = isStock ? 'Edit Prompt' : 'Edit Custom Field';
         editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
         editBtn.onclick = () => {
+            if (!panel.isCurrent()) { reportEditorSaveError('Module editor', new Error('The inspected module panel changed. Reopen it.')); return; }
             if (isStock) {
                 let mod = tag.toLowerCase();
                 let displayTag = tag;
@@ -1188,11 +1164,10 @@ export function refreshOrderList() {
                     displayTag = resolveTimePromptDisplayTag(mod);
                 }
 
-                if (!s.stockPrompts) s.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
                 openPromptEditor(
                     tag,
                     `Edit Default [${displayTag}] Prompt`,
-                    s.stockPrompts[mod] || DEFAULT_STOCK_PROMPTS[mod],
+                    DEFAULT_STOCK_PROMPTS[mod],
                     DEFAULT_STOCK_PROMPTS[mod],
                     mod
                 );
@@ -1209,14 +1184,8 @@ export function refreshOrderList() {
             resetBtn.title = 'Reset Prompt to Default';
             resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i>';
             resetBtn.onclick = async () => {
-                let mod = tag.toLowerCase();
-                if (tag === 'TIME') mod = resolveTimePromptKey(s);
-
                 if (confirm(`Reset [${tag}] prompt to default? This will lose any custom changes.`)) {
-                    if (!s.stockPrompts) s.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
-                    s.stockPrompts[mod] = DEFAULT_STOCK_PROMPTS[mod];
-                    const saved = await persistEditorFields(['stockPrompts'], 'Module prompt');
-                    if (saved) toastr['success'](`[${tag}] prompt reset.`, 'RPG Tracker');
+                    if (await submit({ type: 'reset', tag }, 'Module prompt')) toastr.success(`[${tag}] prompt reset.`, 'RPG Tracker');
                 }
             };
         }
@@ -1227,13 +1196,7 @@ export function refreshOrderList() {
         upBtn.innerHTML = '<i class="fa-solid fa-arrow-up"></i>';
         upBtn.disabled = groupIndex === 0;
         upBtn.onclick = async () => {
-            const newOrder = [...order];
-            const previousIndex = order.indexOf(group.tags[groupIndex - 1]);
-            [newOrder[previousIndex], newOrder[index]] = [newOrder[index], newOrder[previousIndex]];
-            s.blockOrder = newOrder;
-            refreshOrderList();
-            const saved = await persistEditorFields(['blockOrder'], 'Module order');
-            if (saved) refreshRenderedView();
+            await submit({ type: 'move', target: isStock ? { kind: 'stock', tag } : { kind: 'custom', id: field.id }, direction: 'up' }, 'Module order');
         };
 
         const downBtn = document.createElement('button');
@@ -1242,13 +1205,7 @@ export function refreshOrderList() {
         downBtn.innerHTML = '<i class="fa-solid fa-arrow-down"></i>';
         downBtn.disabled = groupIndex === group.tags.length - 1;
         downBtn.onclick = async () => {
-            const newOrder = [...order];
-            const nextIndex = order.indexOf(group.tags[groupIndex + 1]);
-            [newOrder[nextIndex], newOrder[index]] = [newOrder[index], newOrder[nextIndex]];
-            s.blockOrder = newOrder;
-            refreshOrderList();
-            const saved = await persistEditorFields(['blockOrder'], 'Module order');
-            if (saved) refreshRenderedView();
+            await submit({ type: 'move', target: isStock ? { kind: 'stock', tag } : { kind: 'custom', id: field.id }, direction: 'down' }, 'Module order');
         };
 
         item.appendChild(cb);
@@ -1302,14 +1259,14 @@ export function refreshOrderList() {
         // muted, no up/down/reorder controls) rather than as a normal flat peer entry,
         // since it's never independently positioned or rendered as its own module.
         if (tag === 'PARTY') {
-            list.appendChild(buildBenchedPartySubRow(s));
+            list.appendChild(buildBenchedPartySubRow(s, submit));
         }
         });
     });
 }
 
 /** Builds the compact, reorderable row for a display-only module group. */
-function buildDisplayGroupOrderRow(settings, order, group) {
+function buildDisplayGroupOrderRow(settings, order, group, submit) {
     const memberSet = new Set(group.members);
     const firstIndex = order.findIndex(tag => memberSet.has(tag));
     const lastIndex = Math.max(...order.map((tag, index) => memberSet.has(tag) ? index : -1));
@@ -1333,10 +1290,7 @@ function buildDisplayGroupOrderRow(settings, order, group) {
     const controls = document.createElement('div');
     controls.className = 'flex-container gap-1';
     const move = async (direction) => {
-        settings.blockOrder = moveDisplayGroupInOrder(order, group.members, direction);
-        refreshOrderList();
-        const saved = await persistEditorFields(['blockOrder'], 'Display group order');
-        if (saved) refreshRenderedView();
+        await submit({ type: 'move-group', groupId: group.id, direction }, 'Display group order');
     };
     const upBtn = document.createElement('button');
     upBtn.className = 'menu_button interactable rt-order-btn';
@@ -1359,9 +1313,8 @@ function buildDisplayGroupOrderRow(settings, order, group) {
 }
 
 /** Builds the nested "⛺ Benched Party" sub-row shown directly under PARTY in the module list. */
-function buildBenchedPartySubRow(s) {
+function buildBenchedPartySubRow(s, submit) {
     const modKey = 'benched party';
-    if (!s.modules) s.modules = {};
     const isEnabled = s.modules[modKey] ?? true;
 
     const item = document.createElement('div');
@@ -1385,20 +1338,9 @@ function buildBenchedPartySubRow(s) {
     cb.style.margin = '0 5px';
     cb.title = 'Sub-module of PARTY — Tracker emits [BENCH]/[UNBENCH] commands; code moves full stat sheets to the camp roster.';
     cb.onchange = async () => {
-        s.modules[modKey] = cb.checked;
-        if (cb.checked) {
-            s.modules.party = true;
-        }
-        if (!s.syspromptModules) s.syspromptModules = {};
-        s.syspromptModules.party_bench = cb.checked;
-        const quickAccessCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_sysprompt_mod_party_bench'));
-        if (quickAccessCb) quickAccessCb.checked = cb.checked;
-        const onboardingCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rt_onboarding_mod_party_bench'));
-        if (onboardingCb) onboardingCb.checked = cb.checked;
-        const saved = await persistEditorFields(['modules', 'syspromptModules'], 'Benched party');
-        if (!saved) return;
-        refreshOrderList();
-        refreshRenderedView();
+        const enabled = cb.checked; cb.disabled = true;
+        try { if (!await submit({ type: 'enabled', tag: 'BENCHED PARTY', enabled }, 'Benched party')) cb.checked = isEnabled; }
+        finally { cb.disabled = false; }
     };
 
     const label = document.createElement('span');
@@ -1414,11 +1356,10 @@ function buildBenchedPartySubRow(s) {
     editBtn.title = 'Edit Prompt';
     editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
     editBtn.onclick = () => {
-        if (!s.stockPrompts) s.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
         openPromptEditor(
             'BENCHED PARTY',
             'Edit Default [BENCHED PARTY] Prompt',
-            s.stockPrompts[modKey] || DEFAULT_STOCK_PROMPTS[modKey],
+            DEFAULT_STOCK_PROMPTS[modKey],
             DEFAULT_STOCK_PROMPTS[modKey],
             modKey
         );
@@ -1431,10 +1372,7 @@ function buildBenchedPartySubRow(s) {
     resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i>';
     resetBtn.onclick = async () => {
         if (confirm('Reset [BENCHED PARTY] prompt to default? This will lose any custom changes.')) {
-            if (!s.stockPrompts) s.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
-            s.stockPrompts[modKey] = DEFAULT_STOCK_PROMPTS[modKey];
-            const saved = await persistEditorFields(['stockPrompts'], 'Benched party prompt');
-            if (saved) toastr['success']('[BENCHED PARTY] prompt reset.', 'RPG Tracker');
+            if (await submit({ type: 'reset', tag: 'BENCHED PARTY' }, 'Benched party prompt')) toastr.success('[BENCHED PARTY] prompt reset.', 'RPG Tracker');
         }
     };
 

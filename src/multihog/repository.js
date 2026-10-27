@@ -55,6 +55,7 @@ import { invalidImagePreferences } from '../../public/scripts/multihog/image-pre
 import { invalidSectionPreferences } from '../../public/scripts/multihog/section-preferences.js';
 import { invalidCalendarConfiguration } from '../../public/scripts/multihog/calendar-configuration-contract.js';
 import { invalidModuleEditorConfiguration } from '../../public/scripts/multihog/module-editor-contract.js';
+import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
@@ -852,6 +853,47 @@ export class MultihogRepository {
                 ...(moduleResult ? { created: moduleResult.created, affectedModuleIds: moduleResult.affectedModuleIds } : {}),
                 ...(!controlOperations && !customField && !moduleOperations ? { systemId: operation?.systemId || existingSystemId
                 || settings.gameSystems.find(item => !before.gameSystems.some(prior => prior.id === item.id))?.id } : {}) };
+        } });
+    }
+
+    inspectTrackerModules({ chatId } = {}) {
+        const own = !this.database.isTransaction;
+        if (own) this.database.exec('BEGIN');
+        try {
+            if (typeof chatId !== 'string' || !/^[0-9a-f-]{36}$/i.test(chatId)) throw new MultihogStateError('An immutable chat ID is required.', 'INVALID_CHAT_ID', 400);
+            const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
+            if (!chat) throw new MultihogStateError('The campaign no longer exists.', 'CHAT_NOT_FOUND', 404);
+            const global = this.getStoredComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, 'global-config');
+            const campaign = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, 'campaign-config');
+            const scheduler = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, 'scheduler');
+            const result = { chatId, chatRevision: Number(chat.revision), revisions: { 'global-config': global.revision,
+                'campaign-config': campaign.revision, scheduler: scheduler.revision },
+            settings: trackerModulePanelSettings(global.value, campaign.value, scheduler.value) };
+            if (own) this.database.exec('COMMIT'); return result;
+        } catch (error) { if (own) this.database.exec('ROLLBACK'); throw error; }
+    }
+
+    commitTrackerModuleIntent(input) {
+        const { chatId, expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, expectedSchedulerRevision, mutationId, operation } = input;
+        try { validateTrackerModuleOperation(operation); } catch (error) { throw new MultihogStateError(error.message, 'INVALID_TRACKER_MODULE_INTENT', 400); }
+        if (Object.keys(input).some(key => !['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'expectedSchedulerRevision', 'mutationId', 'operation'].includes(key))
+            || typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128
+            || [expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, expectedSchedulerRevision].some(value => !Number.isSafeInteger(value) || value < 0)) {
+            throw new MultihogStateError('Captured revisions and a mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'tracker-module-panel', ...input }, apply: () => {
+            const before = this.inspectTrackerModules({ chatId });
+            if (before.chatRevision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, before.chatRevision);
+            for (const [component, revision] of Object.entries({ 'global-config': expectedGlobalRevision, 'campaign-config': expectedCampaignRevision, scheduler: expectedSchedulerRevision })) {
+                if (before.revisions[component] !== revision) throw new MultihogRevisionConflictError(revision, before.revisions[component]);
+            }
+            this.#assertCampaignIdle(chatId);
+            const operations = trackerModuleOperations(before.settings, operation);
+            const stored = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, 'campaign-config');
+            const next = applyOperations(stored.value, operations);
+            if (serialize(next) !== serialize(stored.value)) this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId,
+                component: 'campaign-config', expectedRevision: stored.revision, mutationId, operations }, Date.now());
+            return { ok: true, operation: clone(operation), ...this.inspectTrackerModules({ chatId }) };
         } });
     }
 

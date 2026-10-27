@@ -882,6 +882,10 @@ export async function manageGameSystemValues(operation, { context, mutationId = 
 export async function commitControlRoomValues(operations, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/control-room/commit', { operations: clone(operations) }, context, mutationId);
 }
+export async function commitTrackerModuleValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/tracker/modules/commit', { operation: clone(operation),
+        expectedSchedulerRevision: context?.schedulerView?.revision }, context, mutationId);
+}
 
 export async function loadCartridgeValues(cartridgeId, groups, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/cartridges/load', { cartridgeId, groups: clone(groups) }, context, mutationId);
@@ -895,12 +899,14 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
     const clearsModules = route === '/api/multihog/custom-modules/clear';
     const npcPreferences = route === '/api/multihog/npc-card/preferences/commit';
+    const trackerModules = route === '/api/multihog/tracker/modules/commit';
     const writesTracker = clearsModules || npcPreferences;
     const assertCurrent = () => {
         if (!context || context.viewSignal?.aborted || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
             || globalRevision !== context.globalView.revision
             || (chatId && Number(campaignRevisions.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) || 0) !== context.campaignView.revision)
-            || (writesTracker && (!context.trackerView || Number(campaignRevisions.get(MULTIHOG_COMPONENTS.TRACKER) || 0) !== context.trackerView.revision))) {
+            || (writesTracker && (!context.trackerView || Number(campaignRevisions.get(MULTIHOG_COMPONENTS.TRACKER) || 0) !== context.trackerView.revision))
+            || (trackerModules && (!context.schedulerView || Number(campaignRevisions.get(MULTIHOG_COMPONENTS.SCHEDULER) || 0) !== context.schedulerView.revision))) {
             throw Object.assign(new Error('The reviewed catalog context changed. Reopen it before approving.'), { code: 'REVISION_CONFLICT' });
         }
     };
@@ -918,6 +924,14 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
     if (writesTracker && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
     const result = await queued;
+    if (trackerModules && (result.ok !== true || result.chatId !== chatId || result.chatRevision !== context.chat.revision
+        || JSON.stringify(result.operation) !== JSON.stringify(intent.operation)
+        || result.revisions?.['global-config'] !== context.globalView.revision || result.revisions?.scheduler !== context.schedulerView.revision
+        || !Number.isSafeInteger(result.revisions?.['campaign-config']) || result.revisions['campaign-config'] < context.campaignView.revision
+        || result.revisions['campaign-config'] > context.campaignView.revision + 1)) {
+        revisionConflict = Object.assign(new Error('Module panel acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
     if (npcPreferences && (result.ok !== true || result.chatId !== chatId || result.chatRevision !== context.chat.revision
         || Object.entries(intent.values).some(([key, value]) => result.preferences?.[key] !== value)
         || Object.entries({ 'global-config': context.globalView.revision, 'campaign-config': context.campaignView.revision, tracker: context.trackerView.revision })
@@ -972,7 +986,7 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
         await refreshDatabaseCampaign(chatId, { includeGlobal: true });
         if (epoch === campaignLoadEpoch && chatId === activeCampaignId) {
             for (const [component, revision] of Object.entries(result.revisions || {})) {
-                if (!['global-config', 'campaign-config', 'tracker'].includes(component) || !Number.isSafeInteger(revision)
+                if (!['global-config', 'campaign-config', 'tracker', ...(trackerModules ? ['scheduler'] : [])].includes(component) || !Number.isSafeInteger(revision)
                     || (component === 'global-config' ? globalRevision : Number(campaignRevisions.get(component) || 0)) < revision) {
                     throw new Error('The refreshed catalog/component view is older than its acknowledged commit.');
                 }

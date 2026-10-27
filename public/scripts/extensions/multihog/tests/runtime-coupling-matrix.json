@@ -415,7 +415,6 @@
         "parseMemoBlocks",
         "refreshAgentManifest",
         "refreshNpcManifest",
-        "registerDiceFunctionTool",
         "resolveActivePersonaDescription",
         "saveActiveTab",
         "saveBenchedExpanded",
@@ -554,7 +553,6 @@
         "refreshAgentManifest",
         "refreshNpcManifest",
         "refreshRenderedView",
-        "registerDiceFunctionTool",
         "resolveActivePersonaDescription",
         "saveActiveTab",
         "saveBenchedExpanded",
@@ -1299,18 +1297,6 @@
       "feature": "Rendered-card events: Read live settings object",
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:syncsettingsandui:registerDiceFunctionTool:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "syncSettingsAndUI",
-      "symbol": "registerDiceFunctionTool",
-      "role": "reader",
-      "feature": "Rendered-card events: Register dice function tool",
-      "owningController": "narrative-hooks",
-      "sourceMatch": "registerDiceFunctionTool()",
       "occurrenceIndex": 0
     },
     {
@@ -2780,18 +2766,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:index-js:syncmemoview:historyViewIndex:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncMemoView",
-      "symbol": "historyViewIndex",
-      "role": "reader",
-      "feature": "Application entry: Tracker memo history cursor",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.historyViewIndex === -1) {",
-      "occurrenceIndex": 2
-    },
-    {
       "id": "runtime-state:index-js:syncmemoview:refreshImmersionView:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -2837,18 +2811,6 @@
       "feature": "Application entry: Server-owned agent busy flag",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.serverAgentRunning;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:module:syncDynamicRngPrompt:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "syncDynamicRngPrompt",
-      "role": "writer",
-      "feature": "Application entry: Sync dynamic RNG prompt",
-      "owningController": "narrative-hooks",
-      "sourceMatch": "runtimeState.syncDynamicRngPrompt = syncDynamicRngPrompt;",
       "occurrenceIndex": 0
     },
     {
@@ -3341,18 +3303,6 @@
       "feature": "Runtime state declarations: Write tracker memo into the UI",
       "owningController": "state-tracker",
       "sourceMatch": "updateUiMemo:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:syncDynamicRngPrompt:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "syncDynamicRngPrompt",
-      "role": "writer",
-      "feature": "Runtime state declarations: Sync dynamic RNG prompt",
-      "owningController": "narrative-hooks",
-      "sourceMatch": "syncDynamicRngPrompt:",
       "occurrenceIndex": 0
     },
     {

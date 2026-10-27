@@ -20,7 +20,6 @@ export const runtimeState = {
     resetRouterAutoTick: () => {},
     resetTrackerUi: async () => {},
     updateUiMemo: () => {},
-    syncDynamicRngPrompt: async () => {},
     syncAgentImmersionUi: () => {},
     syncLocationImageDependentUi: () => {},
     refreshLorebookAgentViews: async () => {},

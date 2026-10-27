@@ -6,14 +6,13 @@ import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
-import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { reviewRetainedImage } from '../../multihog/retained-image-review.js';
 import { readVisualState } from '../../multihog/visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
 import { createMemoActorRename, showMemoActorRename } from '../../multihog/memo-actor-rename.js';
-import { registerDiceFunctionTool, syncLocationMappingRuntime, syncDiceFunctionToolForRngContext, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
+import { syncLocationMappingRuntime, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
@@ -56,7 +55,7 @@ import { bindQuickStartEvents } from './quickstart.js';
 import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
-import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState, isSectionUnlocked } from './game-systems.js';
+import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
 import { createLocationMappingControl } from '../../multihog/location-mapping-control.js';
 import {
@@ -478,10 +477,6 @@ function applyMapEvolutionTickSettingsToUi() {
 
 function onNativeConfigurationSaved({ keys = [] } = {}) {
     trackerPanel?.refreshSchedules();
-    if (keys.some(key => ['legacyDiceNaming', 'rngEnabled', 'diceFunctionTool', 'diceD100Mode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100'].includes(key))) {
-        registerDiceFunctionTool();
-        registerDiceSlashCommand();
-    }
     if (keys.includes('dayNightCycleEnabled')) refreshDayNightCycleFromCurrentMemo();
     if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt'].includes(key))) refreshRenderedView();
     if (keys.includes('chatLinkEnabled')) {
@@ -1461,7 +1456,6 @@ export async function openCommittedChat(identity) {
     scheduleAgentManifestRefresh(true);
     refreshNativeAgentConfiguration();
     void syncActivePersonaDescriptionFromAvatar();
-    void syncDynamicRngPrompt(s.currentMemo, s);
 }
 
 
@@ -1528,7 +1522,6 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
         const deltaPanel = document.getElementById('rpg-tracker-delta-content');
         if (deltaPanel) deltaPanel.innerHTML = s.lastDelta || '<span class="delta-empty">No changes yet.</span>';
         runtimeState.updateUiMemo(s.currentMemo);
-        void syncDynamicRngPrompt(s.currentMemo, s);
     }
     if (loreScopeChanged || components.some(component => component !== 'tracker')) {
         void trackerPanel?.renderRouter();
@@ -3111,10 +3104,6 @@ export function syncMemoView() {
         deltaPanel.innerHTML = deltaHtml;
     }
 
-    if (runtimeState.historyViewIndex === -1) {
-        void syncDynamicRngPrompt(s.currentMemo, s);
-    }
-
     // Day/Night Cycle — tint all tracker panels + header sky badge from [TIME].
     refreshDayNightCycleFromMemo(textarea.value || '');
     applyPanelBackgroundToDom();
@@ -3214,38 +3203,6 @@ export async function fetchBaseSyspromptRaw(settingsOverride = null) {
 
 
 let _autoApplyTimer = null;
-let _lastDynamicRngCombatState = null;
-
-
-/**
- * Rebuild the managed narrator prompt only when hybrid RNG crosses the same
- * [COMBAT] boundary used by Combat API Override. Unlocked/custom prompts are
- * intentionally left entirely under the user's control.
- */
-export async function syncDynamicRngPrompt(memo, settings = getSettings()) {
-    const canManage = settings.enabled
-        && !settings.paused
-        && !settings.customSysprompt
-        && settings.rngEnabled
-        && settings.diceFunctionTool
-        && !isSectionUnlocked(settings, 'rng_system');
-    if (!canManage) {
-        if (_lastDynamicRngCombatState !== null) {
-            syncDiceFunctionToolForRngContext(memo, false);
-        }
-        _lastDynamicRngCombatState = null;
-        return;
-    }
-
-    const combatActive = isCombatActive(memo);
-    if (_lastDynamicRngCombatState === combatActive) return;
-    _lastDynamicRngCombatState = combatActive;
-    syncDiceFunctionToolForRngContext(memo, true);
-    await autoApplySysprompt(true);
-}
-
-runtimeState.syncDynamicRngPrompt = syncDynamicRngPrompt;
-
 function scheduleAutoApply() {
     syncLocationMappingRuntime();
     const s = getSettings();
@@ -3471,7 +3428,6 @@ export const multihogReady = (async function init() {
         parseMemoBlocks,
         refreshAgentManifest: (...args) => runtimeState.refreshAgentManifest(...args),
         refreshNpcManifest: (...args) => runtimeState.refreshNpcManifest(...args),
-        registerDiceFunctionTool,
         resolveActivePersonaDescription,
         saveActiveTab,
         saveBenchedExpanded,
@@ -3886,7 +3842,6 @@ export const multihogReady = (async function init() {
         }
 
         // ─── Dice System ───
-        registerDiceFunctionTool();
         syncLocationMappingRuntime();
         registerDiceSlashCommand();
 

@@ -9,7 +9,6 @@ import { isTrackerBusy } from '../../multihog/runtime-status.js';
  */
 
 import { getSettings } from './state-manager.js';
-import { isCombatMemoActive as isCombatActive } from '../../multihog/combat-state.js';
 import { cleanMessageContent } from './memo-processor.js';
 import { saveSceneToLorebook, isRouterRunning } from './router.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
@@ -275,47 +274,6 @@ export async function doDiceRoll(customDiceFormula, quiet = false) {
 
 // ── Tool & slash command registration ─────────────────────────────────────────
 
-/**
- * Shared RollTheDice / RollTheDiceD100 action body.
- * @param {object} args
- * @param {{ defaultFormula?: string, forceLte?: boolean, isLegacy?: boolean }} [opts]
- */
-async function executeDiceToolAction(args, opts = {}) {
-    const isLegacy = !!opts.isLegacy;
-    const requestedFormula = args?.formula || opts.defaultFormula || (isLegacy ? '1d6' : '1d20');
-    const roll = await doDiceRoll(requestedFormula, true);
-    const total = parseInt(roll.total) || 0;
-    const formula = roll.formula || requestedFormula;
-    const invalidNote = roll.invalidFormula
-        ? ` (requested formula "${roll.invalidFormula}" was invalid, defaulted to ${formula})`
-        : '';
-
-    if (isLegacy) {
-        return (args.who
-            ? `${args.who} rolls a ${formula}. The result is: ${total}. Individual rolls: ${roll.rolls.join(', ')}`
-            : `The result of a ${formula} roll is: ${total}. Individual rolls: ${roll.rolls.join(', ')}`) + invalidNote;
-    }
-
-    const dc = Number(args?.dc) || 0;
-    const compare = opts.forceLte ? 'lte' : resolveDiceCompare(args?.compare, formula);
-    const forStr = args.for ? ` (${args.for})` : ''
-    let result = (args.who
-        ? `${args.who}${forStr} rolls a ${formula} against DC ${dc}. The result is: ${total}. Individual rolls: ${roll.rolls.join(', ')}`
-        : `The result${forStr} of a ${formula} roll against DC ${dc} is: ${total}. Individual rolls: ${roll.rolls.join(', ')}`) + invalidNote;
-
-    if (dc > 0) {
-        if (compare === 'lte') {
-            const success = total <= dc;
-            result += ` (Result: ${total} ≤ ${dc}% → ${success ? 'HIT' : 'MISS'})`;
-        } else {
-            const success = total >= dc;
-            result += ` (Result: ${success ? 'SUCCESS' : 'FAILURE'})`;
-        }
-    }
-    return result;
-}
-
-
 /** Abort manual map work and clear immersion when Persistent Maps is off. */
 export function syncLocationMappingRuntime() {
     if (isLocationMappingEnabled(getSettings())) return;
@@ -325,115 +283,6 @@ export function syncLocationMappingRuntime() {
         runtimeState.hasActiveDungeonMap = false;
         runtimeState.syncAgentImmersionUi();
         void runtimeState.refreshImmersionView();
-    }
-}
-
-export function registerDiceFunctionTool() {
-    try {
-        const ctx = SillyTavern.getContext();
-        const { registerFunctionTool, unregisterFunctionTool } = ctx;
-        if (!registerFunctionTool || !unregisterFunctionTool) return;
-
-        unregisterFunctionTool('RollTheDice');
-        unregisterFunctionTool('RollTheDiceD100');
-        unregisterFunctionTool('FatbodyRollTheDice');
-        unregisterFunctionTool('MultihogRollTheDice');
-
-        const settings = getSettings();
-        const isLegacy = settings.legacyDiceNaming;
-
-        // Unified roller: skill/attack DCs (gte) and percentage/existence checks (lte / 1d100).
-        // Global d100 Mode still uses RollTheDiceD100 below; it is not removed.
-        if (settings.rngToolD20) {
-            const baseFormula = '1d20';
-            const formulaDescription = `A SINGLE dice formula to roll per invocation, e.g. "${baseFormula}", "1d100", "2d6+3", "${baseFormula}+5". Supports one or more die groups joined by + or - (e.g. "${baseFormula}+1d4+2"), and keep/drop modifiers (e.g. "2d20kh1" for advantage, "2d20kl1" for disadvantage). Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDice invocations in the same turn (e.g. initiative for each combatant, existence check then detection, or random-event occurrence + type). Use formula "1d100" with compare "lte" for percentage / existence checks.`;
-
-            const rollDiceSchema = isLegacy ? {
-                type: 'object',
-                properties: {
-                    who: { type: 'string', description: 'The name of the persona rolling the dice' },
-                    formula: { type: 'string', description: formulaDescription.replace(baseFormula, '1d6') },
-                },
-                required: ['who', 'formula'],
-            } : {
-                type: 'object',
-                properties: {
-                    who: { type: 'string', description: 'The name of the persona rolling the dice' },
-                    for: { type: 'string', description: 'What is being rolled for, 1-3 words' },
-                    formula: { type: 'string', description: formulaDescription },
-                    dc: { type: 'number', description: 'For skill/attack checks (compare=gte): Difficulty Class — roll ≥ dc = SUCCESS. For percentage / existence checks (compare=lte or formula 1d100): the trigger % chance — roll ≤ dc = HIT. Always pass the probability directly (e.g. 35 for Dangerous-tier existence). Anchors difficulty BEFORE the roll is made.' },
-                    compare: { type: 'string', description: 'Optional. "gte" (default for non-d100 formulas): roll ≥ dc = SUCCESS. "lte" (default for 1d100 / percentage formulas): roll ≤ dc% = HIT. Use lte for existence checks and other percentage odds.' },
-                },
-                required: ['who', 'for', 'formula', 'dc'],
-            };
-
-            registerFunctionTool({
-                name: 'RollTheDice',
-                displayName: isLegacy ? 'Dice Roll' : 'Dice Roll (with DC)',
-                description: 'Rolls dice using the provided formula and returns the numeric result. Use for skill/attack checks (1d20+mod vs DC, compare gte) and percentage / existence checks (1d100 vs %, compare lte). Each invocation takes one formula. For multiple independent rolls, issue parallel invocations in the same turn — never comma-join formulas into one call.',
-                parameters: rollDiceSchema,
-                action: async (args) => executeDiceToolAction(args, {
-                    defaultFormula: isLegacy ? '1d6' : '1d20',
-                    isLegacy,
-                }),
-                formatMessage: () => '',
-            });
-        }
-
-        // Explicit global d100 Mode / dedicated d100 tool — kept for percentage-based rulesets.
-        // Thin alias of the unified roller with forced 1d100 + lte semantics.
-        if (settings.rngToolD100) {
-            const baseFormula = '1d100';
-            const formulaDescription = `A SINGLE dice formula to roll per invocation, e.g. "${baseFormula}", "2d6+3", "${baseFormula}+5". Supports one or more die groups joined by + or - (e.g. "${baseFormula}+1d4+2"), and keep/drop modifiers. Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDiceD100 invocations in the same turn.`;
-
-            const rollDiceSchema = {
-                type: 'object',
-                properties: {
-                    who: { type: 'string', description: 'The name of the persona rolling the dice' },
-                    for: { type: 'string', description: 'What is being rolled for, 1-3 words' },
-                    formula: { type: 'string', description: formulaDescription },
-                    dc: { type: 'number', description: 'The success/trigger percentage chance for this roll (roll-under system). Set this to the actual % probability of success or occurrence (e.g. 83 for an 83% chance to hit/succeed, or 25 for a 25% hazard failure chance). A roll ≤ dc = HIT/SUCCESS/TRIGGER, a roll > dc = MISS/FAILURE/NO-TRIGGER. Do NOT invert the percentage — always pass the probability directly.' },
-                },
-                required: ['who', 'for', 'formula', 'dc'],
-            };
-
-            registerFunctionTool({
-                name: 'RollTheDiceD100',
-                displayName: 'Dice Roll d100 (with DC)',
-                description: 'Rolls a d100 (1-100) using the provided formula and returns the numeric result. Use for percentage-based rulesets (global d100 Mode) and percentage probability checks. Each invocation takes one formula (e.g. "1d100"). For multiple independent rolls, issue parallel invocations in the same turn. The dc parameter is the direct success/trigger percentage (roll ≤ dc = success). In a normal d20 game, prefer RollTheDice with formula "1d100" and compare "lte" instead.',
-                parameters: rollDiceSchema,
-                action: async (args) => executeDiceToolAction(args, {
-                    defaultFormula: '1d100',
-                    forceLte: true,
-                }),
-                formatMessage: () => '',
-            });
-        }
-    } catch (error) {
-        console.error('[RPG Tracker] Error registering dice function tools', error);
-    }
-}
-
-/**
- * Keeps function-tool visibility aligned with managed hybrid RNG context.
- * During combat the queue is the only mechanic, so remove the dice schemas;
- * outside combat restore the user's configured dice tools.
- */
-export function syncDiceFunctionToolForRngContext(memo, manageHybrid = false) {
-    if (!manageHybrid || !isCombatActive(memo)) {
-        registerDiceFunctionTool();
-        return;
-    }
-
-    try {
-        const { unregisterFunctionTool } = SillyTavern.getContext();
-        if (!unregisterFunctionTool) return;
-        unregisterFunctionTool('RollTheDice');
-        unregisterFunctionTool('RollTheDiceD100');
-        unregisterFunctionTool('FatbodyRollTheDice');
-        unregisterFunctionTool('MultihogRollTheDice');
-    } catch (e) {
-        console.warn('[RPG Tracker] Failed to unregister combat-disabled dice tools:', e);
     }
 }
 

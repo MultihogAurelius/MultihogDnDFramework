@@ -1,5 +1,6 @@
 import { MultihogStateError } from './errors.js';
 import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
+import { createNarratorDiceTools, DICE_TOOL_NAMES } from './dice-tools.js';
 import {
     composeNarratorMessages,
     redactSecrets,
@@ -100,7 +101,10 @@ export async function executeNarratorJob({
     if (job.payload?.clientToolResult && job.payload?.clientToolCall) {
         messages = appendToolMessages(messages, job.payload.clientToolCall, job.payload.clientToolResult);
     }
-    const registeredTools = Object.entries(asObject(tools)).map(([name, spec]) => spec.definition || ({
+    const activeTools = { ...tools };
+    for (const name of DICE_TOOL_NAMES) delete activeTools[name];
+    Object.assign(activeTools, createNarratorDiceTools(run.promptSnapshot));
+    const registeredTools = Object.entries(activeTools).map(([name, spec]) => spec.definition || ({
         type: 'function',
         function: { name, description: spec.description || name, parameters: spec.parameters || { type: 'object', properties: {} } },
     }));
@@ -210,7 +214,10 @@ export async function executeNarratorJob({
 
         for (const [toolIndex, pending] of pendingTools.entries()) {
             const call = { ...pending, id: pending.id || `${run.id}:${round}:${toolIndex}`, assistantContent };
-            const handler = tools[call.name];
+            const handler = activeTools[call.name];
+            if (!handler && DICE_TOOL_NAMES.includes(call.name)) {
+                throw new MultihogStateError('This dice tool is unavailable in the committed prompt.', 'DICE_TOOL_UNAVAILABLE', 409);
+            }
             if (!handler || typeof handler.execute !== 'function') {
                 return repository.pauseForClientTool({
                     jobId: job.id,

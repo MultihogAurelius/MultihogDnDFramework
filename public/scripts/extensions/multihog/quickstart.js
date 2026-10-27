@@ -1,4 +1,6 @@
-import { getSettings } from './state-manager.js';
+import { readCreatorPreferences } from '../../multihog/character-creator-state.js';
+import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
+import { captureCharacterSetupSession } from '../../multihog/character-setup-client.js';
 import {
     getArchetypesForGenre,
     generateQuickStartCharacter,
@@ -7,7 +9,7 @@ import {
     activateSillyTavernPersona,
 } from './character-creator.js';
 import { autoApplySysprompt } from './src/app/runtime-bridge.js';
-import { saveGlobalFields } from './src/state/sqlite-state-store.js';
+import { flushStateSaves } from './src/state/sqlite-state-store.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
 import { runtimeState } from './src/app/runtime-state.js';
@@ -114,12 +116,16 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
     setQuickStartBusy(root, true);
 
     try {
+        const session = captureCharacterSetupSession();
+        await flushStateSaves(); session.assertCurrent();
         setQuickStartStatus(root, 'Enabling systems…');
         await applyQuickStartConfiguration();
+        session.assertCurrent();
 
-        const s = getSettings();
-        s.onboardingGenre = validGenre;
-        await saveGlobalFields(['onboardingGenre']);
+        await saveCharacterCreatorValues(root || {}, { onboardingGenre: validGenre });
+        session.assertCurrent();
+        const s = readCreatorPreferences(['onboardingLevel', 'onboardingInstantActionRandomLevel', 'onboardingGearTier',
+            'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage']);
 
         const archetypes = getArchetypesForGenre(validGenre);
         const className = pickRandomArchetype(archetypes);
@@ -156,6 +162,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
             nameVal,
             instantActionInstructions,
         });
+        session.assertCurrent();
 
         setQuickStartStatus(root, 'Creating Lorebook Agent Player Card…');
         const bio = await generatePersonaBio(
@@ -163,21 +170,25 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
             wordCount,
             buildInstantActionPromptSection(instantActionInstructions),
         );
+        session.assertCurrent();
         if (!bio) {
             throw new Error('Persona generation returned empty.');
         }
         const ok = await addPlayerCardToLorebookAgent(charName, bio, wordCount);
+        session.assertCurrent();
         if (!ok) {
             throw new Error('Could not add Player Card — no active chat.');
         }
 
         setQuickStartStatus(root, 'Creating name-only chat persona…');
-        await activateSillyTavernPersona(charName);
+        await activateSillyTavernPersona(charName, { session });
+        session.assertCurrent();
 
         const readyDetail = instantActionInstructions ? 'custom instructions' : className;
         if (s.onboardingSendStarterMessage !== false) {
             setQuickStartStatus(root, 'Starting adventure…');
             await sendOutgoingChatMessage(buildInstantActionOpeningMessage(instantActionInstructions));
+            session.assertCurrent();
             setQuickStartStatus(root, `Ready — ${charName} (${readyDetail})`);
         } else {
             setQuickStartStatus(root, `Ready — ${charName} (${readyDetail}). Type your first action.`);
@@ -217,19 +228,15 @@ export function bindQuickStartEvents(rootEl) {
     let selectedName = '';
 
     const persistQuickStartOptions = async () => {
-        const s = getSettings();
-        if (wordCountSelect) s.onboardingPersonaWords = wordCountSelect.value || '150';
-        if (wordCountCustom) s.onboardingPersonaWordsCustom = wordCountCustom.value;
+        const values = {};
+        if (wordCountSelect) values.onboardingPersonaWords = wordCountSelect.value || '150';
+        if (wordCountCustom) values.onboardingPersonaWordsCustom = wordCountCustom.value;
         if (wordCountCustom) wordCountCustom.style.display = wordCountSelect?.value === 'other' ? 'block' : 'none';
-        if (sendStarterCheckbox) s.onboardingSendStarterMessage = !!sendStarterCheckbox.checked;
-        if (randomLevelCheckbox) s.onboardingInstantActionRandomLevel = !!randomLevelCheckbox.checked;
-        await saveGlobalFields([
-            'onboardingPersonaWords',
-            'onboardingPersonaWordsCustom',
-            'onboardingSendStarterMessage',
-            'onboardingInstantActionRandomLevel',
-        ]);
+        if (sendStarterCheckbox) values.onboardingSendStarterMessage = !!sendStarterCheckbox.checked;
+        if (randomLevelCheckbox) values.onboardingInstantActionRandomLevel = !!randomLevelCheckbox.checked;
+        if (Object.keys(values).length) await saveCharacterCreatorValues(rootEl, values);
     };
+    const reportSaveFailure = error => { if (rootEl.isConnected) toastr.error(error.message, 'Quick Start settings were not saved'); };
 
     genreButtons.forEach((btn) => {
         btn.addEventListener('click', (e) => {
@@ -266,16 +273,19 @@ export function bindQuickStartEvents(rootEl) {
         }
     });
 
-    wordCountSelect?.addEventListener('change', () => void persistQuickStartOptions());
-    wordCountCustom?.addEventListener('input', () => void persistQuickStartOptions());
-    sendStarterCheckbox?.addEventListener('change', () => void persistQuickStartOptions());
-    randomLevelCheckbox?.addEventListener('change', () => void persistQuickStartOptions());
+    wordCountSelect?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
+    wordCountCustom?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
+    sendStarterCheckbox?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
+    randomLevelCheckbox?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
 
     startButton?.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (!selectedGenre) return;
-        await persistQuickStartOptions();
-        void runQuickStart(selectedGenre, rootEl, selectedName, instructionsInput?.value || '');
+        try {
+            const session = captureCharacterSetupSession();
+            await persistQuickStartOptions(); session.assertCurrent();
+            void runQuickStart(selectedGenre, rootEl, selectedName, instructionsInput?.value || '');
+        } catch (error) { reportSaveFailure(error); }
     });
 }

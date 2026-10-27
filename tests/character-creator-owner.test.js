@@ -51,3 +51,14 @@ test('duplicate names, duplicate IDs and oversized preset collections fail close
         expect(state.getComponent('global', 'current', 'global-config')).toEqual(before);
     }
 });
+test('Quick Start validates the owned genre, flags and bounded word preferences together', () => {
+    const values = { onboardingGenre: 'scifi', onboardingPersonaWords: 'other', onboardingPersonaWordsCustom: '2500',
+        onboardingSendStarterMessage: false, onboardingInstantActionRandomLevel: true };
+    expect(state.commitComponent(request(values)).value).toMatchObject(values);
+    for (const invalid of [{ onboardingGenre: 'unknown' }, { onboardingPersonaWords: 'unbounded' }, { onboardingPersonaWordsCustom: '5001' },
+        { onboardingPersonaWordsCustom: '-1' }, { onboardingSendStarterMessage: 'false' }, { onboardingInstantActionRandomLevel: 1 }]) {
+        const before = state.getComponent('global', 'current', 'global-config');
+        expect(() => state.commitComponent(request({ ...values, ...invalid }))).toThrow(expect.objectContaining({ code: 'INVALID_CHARACTER_CREATOR_CONFIGURATION' }));
+        expect(state.getComponent('global', 'current', 'global-config')).toEqual(before);
+    }
+});

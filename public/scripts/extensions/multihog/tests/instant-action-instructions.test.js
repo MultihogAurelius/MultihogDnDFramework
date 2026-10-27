@@ -85,7 +85,7 @@ describe('Instant Action instructions', () => {
         expect(rendererSource).toContain('id="rt-quickstart-random-level"');
         expect(rendererSource).toContain('Random Level?');
         expect(rendererSource).toContain("obSettings.onboardingInstantActionRandomLevel === true ? 'checked' : ''");
-        expect(quickStartSource).toMatch(/randomLevelCheckbox\?\.addEventListener\('change', \(\) => void persistQuickStartOptions\(\)\)/);
+        expect(quickStartSource).toContain("randomLevelCheckbox?.addEventListener('change'");
     });
 
     it('exposes a selectable Player Card word count in Instant Action', () => {
@@ -101,8 +101,9 @@ describe('Instant Action instructions', () => {
         expect(rendererSource).toContain('If this is checked, the AI automatically starts the campaign as soon as the rolled character is ready.');
         expect(rendererSource).toContain("obSettings.onboardingSendStarterMessage !== false ? 'checked' : ''");
         expect(quickStartSource).toMatch(/if \(s\.onboardingSendStarterMessage !== false\)/);
-        expect(quickStartSource).toMatch(/sendStarterCheckbox\?\.addEventListener\('change', \(\) => void persistQuickStartOptions\(\)\)/);
-        expect(quickStartSource).toContain("await saveGlobalFields([");
+        expect(quickStartSource).toContain("sendStarterCheckbox?.addEventListener('change'");
+        expect(quickStartSource).toContain('await saveCharacterCreatorValues(rootEl, values)');
+        expect(quickStartSource).not.toMatch(/\bgetSettings\s*\(|\bsaveGlobalFields\s*\(/);
         expect(quickStartSource).toContain('Type your first action.');
     });
 });

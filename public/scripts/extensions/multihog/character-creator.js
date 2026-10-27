@@ -820,6 +820,7 @@ async function injectAsSillyTavernPersona(name, options = {}) {
         import('../../power-user.js'),
         import('../../../script.js'),
     ]);
+    options.session.assertCurrent();
 
     const identity = buildNameOnlyPersonaIdentity(name);
     const trimmedName = identity.name;
@@ -857,12 +858,16 @@ async function injectAsSillyTavernPersona(name, options = {}) {
     } else {
         avatarId = `${Date.now()}-${trimmedName.replace(/[^a-zA-Z0-9]/g, '')}.png`;
         await initPersona(avatarId, trimmedName, identity.description, '');
+        options.session.assertCurrent();
         await uploadDefaultPersonaAvatar(default_user_avatar, avatarId, getUserAvatars);
+        options.session.assertCurrent();
     }
 
     await setUserAvatar(avatarId);
+    options.session.assertCurrent();
     setPersonaDescription();
     await saveNativeSettings();
+    options.session.assertCurrent();
     await getUserAvatars(true, avatarId);
     return avatarId;
 }
@@ -873,12 +878,15 @@ async function injectAsSillyTavernPersona(name, options = {}) {
  * the sole rich biography. Persona-derived onboarding may preserve the existing
  * source description.
  * @param {string} name
- * @param {{ preserveExistingDescription?: boolean }} [options]
+ * @param {{ preserveExistingDescription?: boolean, session?: { chatId: string, assertCurrent: () => void } }} [options]
  * @returns {Promise<string>} avatarId
  */
 export async function activateSillyTavernPersona(name, options = {}) {
+    options = { ...options, session: options.session || captureCharacterSetupSession() };
+    options.session.assertCurrent();
     const identity = buildNameOnlyPersonaIdentity(name);
     const avatarId = await injectAsSillyTavernPersona(identity.name, options);
+    options.session.assertCurrent();
 
     try {
         const ctx = SillyTavern.getContext();

@@ -8,9 +8,18 @@ const bindings = new WeakMap();
 export function bindNarrativePacing(root, { identity = getChatIdentity, signal = getChatViewSignal,
     read = readStateComponent, commit = commitNativeConfigurationValues,
     report = error => globalThis.toastr?.error(error.message, 'Pacing was not saved') } = {}) {
-    if (bindings.has(root)) return bindings.get(root);
     const target = identity(), fence = signal(), nodes = [...root.querySelectorAll('input[name="rt_onboarding_narrative_pacing"]')];
-    const current = () => !fence.aborted && root.isConnected !== false && target.state === 'loaded'
+    const previous = bindings.get(root);
+    if (previous?.isCurrent() && previous.nodes.length === nodes.length && nodes.every((node, i) => node === previous.nodes[i])) return previous;
+    previous?.dispose();
+    if (!nodes.length) return null;
+    // An unloaded startup view is expected, not a failed user save.
+    if (target.state !== 'loaded' || !target.chatId || root.isConnected === false || fence.aborted) {
+        for (const node of nodes) node.disabled = true;
+        return null;
+    }
+    let disposed = false;
+    const current = () => !disposed && !fence.aborted && root.isConnected !== false && target.state === 'loaded'
         && identity().state === 'loaded' && identity().chatId === target.chatId;
     const refresh = () => {
         if (!current()) return;
@@ -19,8 +28,8 @@ export function bindNarrativePacing(root, { identity = getChatIdentity, signal =
         renderNarrativePacing(root, view.value.narrativePacing);
     };
     try {
-        if (target.state !== 'loaded' || !target.chatId) throw new Error('A loaded pacing campaign is required.');
         refresh();
+        for (const node of nodes) node.disabled = false;
     } catch (error) { for (const node of nodes) node.disabled = true; report(error); return null; }
     const listeners = [];
     for (const node of nodes) {
@@ -42,6 +51,6 @@ export function bindNarrativePacing(root, { identity = getChatIdentity, signal =
         };
         node.addEventListener('change', action); listeners.push(() => node.removeEventListener('change', action));
     }
-    const binding = { refresh, dispose: () => { listeners.forEach(remove => remove()); bindings.delete(root); } };
+    const binding = { nodes, isCurrent: current, refresh, dispose: () => { disposed = true; listeners.forEach(remove => remove()); bindings.delete(root); } };
     bindings.set(root, binding); return binding;
 }

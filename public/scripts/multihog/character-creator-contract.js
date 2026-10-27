@@ -1,6 +1,6 @@
 export const CREATOR_FORM_FIELDS = Object.freeze(['characterCreatorDraft', 'onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide',
     'onboardingGenre', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage', 'onboardingInstantActionRandomLevel',
-    'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona']);
+    'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona', 'onboardingCustomInstructions']);
 export function validCreatorDraft(value) {
     return value === null || !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length <= 64
         && new TextEncoder().encode(JSON.stringify(value)).length <= 128 * 1024
@@ -19,6 +19,7 @@ export function validCreatorPresets(rows) {
 }
 export function validCreatorFormValue(key, value) {
     if (key === 'characterCreatorDraft') return validCreatorDraft(value);
+    if (key === 'onboardingCustomInstructions') return typeof value === 'string' && new TextEncoder().encode(value).length <= 64 * 1024;
     if (key === 'onboardingLevel') return value === 'none' || Number.isSafeInteger(value) && value >= 1 && value <= 1000;
     if (key === 'onboardingGearTier') return ['auto', 'none', 'mundane', 'low', 'standard', 'well_equipped', 'heroic'].includes(value);
     if (key === 'onboardingGenre') return ['', 'fantasy', 'realistic', 'scifi', 'horror'].includes(value);

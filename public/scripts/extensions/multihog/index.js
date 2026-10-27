@@ -21,6 +21,7 @@ import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../..
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
+import { refreshOnboardingPreferences } from '../../multihog/onboarding-preferences.js';
 import { isCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
@@ -1088,18 +1089,7 @@ function syncOnboardingUI() {
     }
 
     bindCalendarConfiguration(onboarding);
-    const gearTier = s.onboardingGearTier || 'auto';
-    onboarding.querySelectorAll('#rt-onboarding-gear-tier, #rt-cr-gear-tier').forEach(sel => {
-        if (sel instanceof HTMLSelectElement && sel.value !== gearTier) sel.value = gearTier;
-    });
-    const levelPref = s.onboardingLevel === 'none' ? 'none' : String(s.onboardingLevel || 1);
-    onboarding.querySelectorAll('#rt-starting-level, #rt-cr-level').forEach(sel => {
-        if (sel instanceof HTMLSelectElement && sel.value !== levelPref) sel.value = levelPref;
-    });
-    const useCombatGuide = s.onboardingUseCombatScalingGuide !== false;
-    onboarding.querySelectorAll('#rt-onboarding-combat-guide-cb, #rt-cr-combat-guide-cb').forEach(cb => {
-        if (cb instanceof HTMLInputElement) cb.checked = useCombatGuide;
-    });
+    refreshOnboardingPreferences(onboarding);
 
     // Hide the Abilities preference field entirely when the [ABILITIES] module is
     // disabled — the prompt no longer references it either, so leaving it visible
@@ -1107,17 +1097,6 @@ function syncOnboardingUI() {
     const abilitiesField = /** @type {HTMLElement|null} */ (onboarding.querySelector('#rt-cr-abilities'))?.closest('.rt-cr-field');
     if (abilitiesField) abilitiesField.style.display = s.modules?.abilities ? '' : 'none';
 
-    const playerCardCbSync = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt-onboarding-player-card-cb'));
-    if (playerCardCbSync) playerCardCbSync.checked = !!s.onboardingCreatePersona;
-    const stPersonaCbSync = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt-onboarding-st-persona-cb'));
-    if (stPersonaCbSync) stPersonaCbSync.checked = s.onboardingCreateSillyTavernPersona !== false;
-    const personaWordsSync = /** @type {HTMLSelectElement|null} */ (onboarding.querySelector('#rt-onboarding-persona-words'));
-    const personaWordsCustomSync = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt-onboarding-persona-words-custom'));
-    if (personaWordsSync) personaWordsSync.value = s.onboardingPersonaWords || '150';
-    if (personaWordsCustomSync) {
-        personaWordsCustomSync.value = s.onboardingPersonaWordsCustom || '';
-        personaWordsCustomSync.style.display = (personaWordsSync?.value === 'other') ? 'inline-block' : 'none';
-    }
 }
 
 // ── Renderer / navigation state ──
@@ -2967,7 +2946,6 @@ export const multihogReady = (async function init() {
         showQuestsHardcoreExplanation,
         showRngExplanation,
         showSettingsHelpPopup,
-        syncOnboardingUI,
         getPillDeselectHandler: () => _pillDeselectHandler,
         setPillDeselectHandler: (handler) => { _pillDeselectHandler = handler; },
     });

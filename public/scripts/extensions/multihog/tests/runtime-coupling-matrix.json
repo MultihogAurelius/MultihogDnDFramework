@@ -325,10 +325,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:index-js:module:sectionPages:reader:0",
+      "id": "bridge-call:index-js:abilitiesfield:sectionPages:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
+      "enclosingName": "abilitiesField",
       "symbol": "sectionPages",
       "role": "reader",
       "feature": "Application entry: Shared tracker pagination object",
@@ -400,7 +400,6 @@
         "showQuestsHardcoreExplanation",
         "showRngExplanation",
         "showSettingsHelpPopup",
-        "syncOnboardingUI",
         "getPillDeselectHandler",
         "setPillDeselectHandler"
       ],
@@ -532,8 +531,7 @@
         "showPortraitSettingsMenu",
         "showQuestsHardcoreExplanation",
         "showRngExplanation",
-        "showSettingsHelpPopup",
-        "syncOnboardingUI"
+        "showSettingsHelpPopup"
       ]
     },
     {
@@ -631,138 +629,6 @@
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
       "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindlevelselect:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindLevelSelect",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindlevelselect:syncOnboardingUI:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindLevelSelect",
-      "symbol": "syncOnboardingUI",
-      "role": "reader",
-      "feature": "Rendered-card events: Sync onboarding UI",
-      "owningController": "onboarding",
-      "sourceMatch": "syncOnboardingUI()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindcombatguidecb:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindCombatGuideCb",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindcombatguidecb:syncOnboardingUI:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindCombatGuideCb",
-      "symbol": "syncOnboardingUI",
-      "role": "reader",
-      "feature": "Rendered-card events: Sync onboarding UI",
-      "owningController": "onboarding",
-      "sourceMatch": "syncOnboardingUI()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindgeartierselect:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindGearTierSelect",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindgeartierselect:syncOnboardingUI:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindGearTierSelect",
-      "symbol": "syncOnboardingUI",
-      "role": "reader",
-      "feature": "Rendered-card events: Sync onboarding UI",
-      "owningController": "onboarding",
-      "sourceMatch": "syncOnboardingUI()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:getSettings:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:onboardingplayercardcb:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "onboardingPlayerCardCb",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:onboardingstpersonacb:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "onboardingStPersonaCb",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:onboardingpersonawordscustom:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "onboardingPersonaWordsCustom",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:getSettings:reader:3",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 3
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:opencrhelp:showSettingsHelpPopup:reader:0",
@@ -921,18 +787,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:getSettings:reader:4",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 4
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:syncsettingsandui:getSettings:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1087,18 +941,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "savePartyCompact(!loadPartyCompact())",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:getSettings:reader:5",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 5
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:extractCharNameFromMemo:reader:0",

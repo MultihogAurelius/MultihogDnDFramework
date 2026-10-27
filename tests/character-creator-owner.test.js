@@ -57,7 +57,7 @@ test('Quick Start validates the owned genre, flags and bounded word preferences 
     expect(state.commitComponent(request(values)).value).toMatchObject(values);
     for (const invalid of [{ onboardingGenre: 'unknown' }, { onboardingPersonaWords: 'unbounded' }, { onboardingPersonaWordsCustom: '5001' },
         { onboardingPersonaWordsCustom: '-1' }, { onboardingSendStarterMessage: 'false' }, { onboardingInstantActionRandomLevel: 1 },
-        { onboardingCreatePersona: 'false' }, { onboardingCreateSillyTavernPersona: 1 }]) {
+        { onboardingCreatePersona: 'false' }, { onboardingCreateSillyTavernPersona: 1 }, { onboardingCustomInstructions: 'x'.repeat(64 * 1024 + 1) }]) {
         const before = state.getComponent('global', 'current', 'global-config');
         expect(() => state.commitComponent(request({ ...values, ...invalid }))).toThrow(expect.objectContaining({ code: 'INVALID_CHARACTER_CREATOR_CONFIGURATION' }));
         expect(state.getComponent('global', 'current', 'global-config')).toEqual(before);

@@ -70,7 +70,7 @@ describe('genre character-name pools', () => {
         expect(cardEventsSource).toMatch(/selectedOnboardingName = pickGenreCharacterName\(genre\)/);
         expect(cardEventsSource).toMatch(/selectedOnboardingName = onboardingRolledName\.value\.trim\(\)/);
         expect(cardEventsSource).toMatch(/const selectedName = selectedOnboardingName/);
-        expect(cardEventsSource).toMatch(/clearOnboardingName\(\)/);
+        expect(cardEventsSource).toContain('onGenreChanged: clearOnboardingName');
         expect(cardEventsSource).toContain('Roll a character name before generating.');
     });
 });

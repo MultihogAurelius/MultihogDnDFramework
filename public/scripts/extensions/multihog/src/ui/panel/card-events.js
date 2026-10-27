@@ -15,21 +15,16 @@ import { createDetachedPanel } from './detached-panel.js';
 import { bindQuestArchiveDismissals } from '../../../../../multihog/quest-archive-control.js';
 import { captureCharacterSetupSession } from '../../../../../multihog/character-setup-client.js';
 import { runOnboardingCharacter } from '../../../../../multihog/onboarding-persona.js';
-import { readCharacterCreationConfiguration } from '../../../../../multihog/character-creator-state.js';
+import { readCharacterCreationConfiguration, readCreatorPreferences } from '../../../../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../../../../multihog/character-creator-editor.js';
+import { bindOnboardingPreferences } from '../../../../../multihog/onboarding-preferences.js';
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingUI } = runtime;
+const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
-    const persistOnboardingPreference = (...keys) => {
-        void saveGlobalFields(keys).catch(error => {
-            console.error('[Multihog] Could not save onboarding preference:', error);
-        });
-    };
-
     bindQuickStartEvents(el);
     bindCharacterCreationConnectionSettings(el);
 
@@ -99,12 +94,6 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
 
     // Genre tab toggle listener & persistent preference save
     const genreSelect = el.querySelector('#rt-onboarding-genre');
-    const genreGroups = {
-        fantasy: el.querySelector('.rt-fantasy-buttons'),
-        realistic: el.querySelector('.rt-realistic-buttons'),
-        scifi: el.querySelector('.rt-scifi-buttons'),
-        horror: el.querySelector('.rt-horror-buttons'),
-    };
     const onboardingRollNameBtn = /** @type {HTMLButtonElement|null} */ (el.querySelector('#rt-onboarding-roll-name'));
     const onboardingRolledName = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-rolled-name'));
     const onboardingNameHint = /** @type {HTMLElement|null} */ (el.querySelector('#rt-onboarding-name-hint'));
@@ -122,21 +111,11 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
         setNameRequiredButtonsEnabled(false);
     };
 
-    if (genreSelect) {
-        genreSelect.addEventListener('change', () => {
-            const val = genreSelect.value;
-            getSettings().onboardingGenre = val;
-            persistOnboardingPreference('onboardingGenre');
-            Object.entries(genreGroups).forEach(([key, groupEl]) => {
-                if (groupEl) groupEl.style.display = key === val ? 'flex' : 'none';
-            });
-            clearOnboardingName();
-        });
-    }
+    bindOnboardingPreferences(el, { onGenreChanged: clearOnboardingName });
     onboardingRollNameBtn?.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        const genre = genreSelect?.value || getSettings().onboardingGenre || 'fantasy';
+        const genre = genreSelect?.value || readCreatorPreferences(['onboardingGenre']).onboardingGenre || 'fantasy';
         selectedOnboardingName = pickGenreCharacterName(genre);
         if (onboardingRolledName) onboardingRolledName.value = selectedOnboardingName;
         if (onboardingNameHint) onboardingNameHint.textContent = 'Name ready — reroll or choose Custom.';
@@ -151,88 +130,6 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
         }
         setNameRequiredButtonsEnabled(!!selectedOnboardingName);
     });
-
-    // Starting Level change & persistent preference save (including "none").
-    const bindLevelSelect = (selectEl) => {
-        if (!selectEl || selectEl._levelBound) return;
-        selectEl._levelBound = true;
-        selectEl.addEventListener('change', () => {
-            getSettings().onboardingLevel = selectEl.value === 'none'
-                ? 'none'
-                : (parseInt(selectEl.value, 10) || 1);
-            persistOnboardingPreference('onboardingLevel');
-            syncOnboardingUI();
-        });
-    };
-    bindLevelSelect(el.querySelector('#rt-starting-level'));
-    bindLevelSelect(el.querySelector('#rt-cr-level'));
-
-    // Combat & Skill Scaling Guide toggle (shared across onboarding + Character Creator)
-    const bindCombatGuideCb = (cb) => {
-        if (!cb || cb._bound) return;
-        cb._bound = true;
-        cb.addEventListener('change', () => {
-            getSettings().onboardingUseCombatScalingGuide = !!cb.checked;
-            persistOnboardingPreference('onboardingUseCombatScalingGuide');
-            syncOnboardingUI();
-        });
-    };
-    bindCombatGuideCb(/** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-combat-guide-cb')));
-    bindCombatGuideCb(/** @type {HTMLInputElement|null} */ (el.querySelector('#rt-cr-combat-guide-cb')));
-
-    const bindGearTierSelect = (selectEl) => {
-        if (!selectEl || selectEl._gearTierBound) return;
-        selectEl._gearTierBound = true;
-        selectEl.addEventListener('change', () => {
-            getSettings().onboardingGearTier = selectEl.value || 'auto';
-            persistOnboardingPreference('onboardingGearTier');
-            syncOnboardingUI();
-        });
-    };
-    bindGearTierSelect(el.querySelector('#rt-onboarding-gear-tier'));
-    bindGearTierSelect(el.querySelector('#rt-cr-gear-tier'));
-
-    // Custom Instructions input & persistent preference save
-    const customInstructionsInput = el.querySelector('#rt-onboarding-custom-instructions');
-    if (customInstructionsInput) {
-        customInstructionsInput.addEventListener('input', () => {
-            getSettings().onboardingCustomInstructions = customInstructionsInput.value;
-            persistOnboardingPreference('onboardingCustomInstructions');
-        });
-    }
-
-    // Player Card + name-only ST persona (Other Ways to Begin)
-    const onboardingPlayerCardCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-player-card-cb'));
-    if (onboardingPlayerCardCb) {
-        onboardingPlayerCardCb.addEventListener('change', () => {
-            getSettings().onboardingCreatePersona = !!onboardingPlayerCardCb.checked;
-            persistOnboardingPreference('onboardingCreatePersona');
-        });
-    }
-    const onboardingStPersonaCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-st-persona-cb'));
-    if (onboardingStPersonaCb) {
-        onboardingStPersonaCb.addEventListener('change', () => {
-            getSettings().onboardingCreateSillyTavernPersona = !!onboardingStPersonaCb.checked;
-            persistOnboardingPreference('onboardingCreateSillyTavernPersona');
-        });
-    }
-    const onboardingPersonaWords = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-persona-words'));
-    const onboardingPersonaWordsCustom = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-persona-words-custom'));
-    if (onboardingPersonaWords) {
-        onboardingPersonaWords.addEventListener('change', () => {
-            getSettings().onboardingPersonaWords = onboardingPersonaWords.value || '150';
-            if (onboardingPersonaWordsCustom) {
-                onboardingPersonaWordsCustom.style.display = onboardingPersonaWords.value === 'other' ? 'inline-block' : 'none';
-            }
-            persistOnboardingPreference('onboardingPersonaWords');
-        });
-    }
-    if (onboardingPersonaWordsCustom) {
-        onboardingPersonaWordsCustom.addEventListener('input', () => {
-            getSettings().onboardingPersonaWordsCustom = onboardingPersonaWordsCustom.value;
-            persistOnboardingPreference('onboardingPersonaWordsCustom');
-        });
-    }
 
     bindCalendarConfiguration(el);
 

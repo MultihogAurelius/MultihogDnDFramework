@@ -1,18 +1,7 @@
-import { buildGenerationProfileDraft } from '../generation-client.js';
+import { captureNativeGenerationProfile } from './native-profile-capture-client.js';
 import { getRequestHeaders } from '../../script.js';
 import { callGenericPopup, POPUP_TYPE } from '../popup.js';
 import { deleteGenerationProfile, listGenerationProfiles, saveGenerationProfile, selectableGenerationProfiles } from './generation-profile-client.js';
-
-/** Capture native configuration once. Never switch connections or copy secret values. */
-export function captureCurrentGenerationProfile(context) {
-    const settings = context.chatCompletionSettings || {};
-    const draft = buildGenerationProfileDraft({
-        mainApi: context.mainApi, chatCompletionSettings: settings,
-        model: context.getChatCompletionModel?.(settings) || '',
-    });
-    if (!draft) throw new Error('Select a supported Chat Completion connection first.');
-    return { ...draft, id: crypto.randomUUID(), expectedRevision: 0 };
-}
 
 /** Small first-party profile library; provider/model discovery stays in native Connections. */
 export async function showGenerationProfiles() {
@@ -49,6 +38,7 @@ export async function showGenerationProfiles() {
         const profiles = selectableGenerationProfiles(await listGenerationProfiles(headers()));
         list.replaceChildren();
         for (const profile of profiles) {
+            let pendingReplacement = null;
             const row = document.createElement('div');
             const summary = document.createElement('p');
             summary.textContent = `${profile.name} — ${profile.provider} / ${profile.config.model || '(no model)'} (revision ${profile.revision})`;
@@ -59,10 +49,12 @@ export async function showGenerationProfiles() {
                 return saveGenerationProfile({ ...profile, name: String(value).trim(), expectedRevision: profile.revision }, headers());
             });
             action(row, 'Replace with current connection', async () => {
+                if (pendingReplacement) return saveGenerationProfile(pendingReplacement, headers());
                 const confirmed = await callGenericPopup('Replace this profile’s provider and settings with the current API connection? Agents selecting its ID will use the new configuration on their next run.', POPUP_TYPE.CONFIRM);
                 if (!confirmed) return;
-                const draft = captureCurrentGenerationProfile(SillyTavern.getContext());
-                return saveGenerationProfile({ ...draft, id: profile.id, name: profile.name, expectedRevision: profile.revision }, headers());
+                const draft = await captureNativeGenerationProfile();
+                pendingReplacement = { ...draft, id: profile.id, name: profile.name, expectedRevision: profile.revision, mutationId: crypto.randomUUID() };
+                return saveGenerationProfile(pendingReplacement, headers());
             });
             action(row, 'Delete', async () => {
                 const confirmed = await callGenericPopup('Delete this saved profile? Agents selecting it will report an unavailable profile until you choose another. Queued runs retain their snapshots.', POPUP_TYPE.CONFIRM);
@@ -79,7 +71,7 @@ export async function showGenerationProfiles() {
         }
         save.disabled = true;
         try {
-            pendingCreate ||= { ...captureCurrentGenerationProfile(SillyTavern.getContext()),
+            pendingCreate ||= { ...await captureNativeGenerationProfile(),
                 name: name.value.trim(), mutationId: crypto.randomUUID() };
             await saveGenerationProfile(pendingCreate, headers());
             pendingCreate = null;

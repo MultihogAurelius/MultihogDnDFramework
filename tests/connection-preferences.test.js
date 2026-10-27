@@ -10,6 +10,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { readConnectionCatalog } from '../src/multihog/connection-catalog.js';
 import { copiedConnectionPreferences, CONNECTION_PREFERENCE_FIELDS } from '../public/scripts/multihog/connection-preferences-contract.js';
 import { componentKeys } from '../public/scripts/multihog/schema-registry.js';
+import { readNativeGenerationProfile } from '../src/multihog/native-profile-capture.js';
 let root, app, chats, state, lore, chat, directories;
 beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'connections-owner-')); app = new AppStateRepository(root); lore = new LorebookRepository(root);
@@ -21,6 +22,53 @@ afterEach(() => { state.close(); chats.close(); lore.close(); app.close(); fs.rm
 const current = () => state.getComponent('global', 'current', 'global-config');
 const request = values => ({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: current().revision,
     mutationId: crypto.randomUUID(), operations: Object.entries(values).map(([path, value]) => ({ type: 'set', path, value })) });
+
+const nativeValue = () => ({ main_api: 'openai', oai_settings: { chat_completion_source: 'openrouter', openrouter_model: 'test-model',
+    reasoning_effort: 'high', openrouter_providers: ['fixture'], openrouter_allow_fallbacks: false }, api_key_openai: 'SECRET_SENTINEL', unrelated: 'UNRELATED_SENTINEL' });
+function writeNative(value = nativeValue()) {
+    const old = app.getDocument('native-settings', 'current');
+    return app.commitDocument({ type: 'native-settings', key: 'current', value, expectedRevision: old?.revision || 0, mutationId: crypto.randomUUID() });
+}
+test('native profile capture verifies acknowledged settings, preserves routing, and omits unrelated data and secrets', () => {
+    const doc = writeNative(), before = app.getDocument('native-settings', 'current');
+    const captured = readNativeGenerationProfile(state, { expectedRevision: doc.revision });
+    expect(captured).toMatchObject({ nativeSettingsRevision: doc.revision, provider: 'openrouter', config: { model: 'test-model',
+        reasoning: { effort: 'high' }, provider: { order: ['fixture'], allow_fallbacks: false } }, secretRefs: { apiKey: 'api_key_openrouter' } });
+    expect(JSON.stringify(captured)).not.toMatch(/SENTINEL/); expect(app.getDocument('native-settings', 'current')).toEqual(before);
+    expect(() => readNativeGenerationProfile(state, {})).toThrow(expect.objectContaining({ code: 'REVISION_CONTRACT_REQUIRED' }));
+    expect(() => readNativeGenerationProfile(state, { expectedRevision: doc.revision + 1 })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+});
+
+test('captured profile save rejects intervening native changes but exact acknowledged retries survive native changes and restart', () => {
+    const doc = writeNative(), capture = readNativeGenerationProfile(state, { expectedRevision: doc.revision });
+    const input = { ...capture, id: 'captured', name: 'Captured', expectedRevision: 0, mutationId: 'capture-save' };
+    state.testHooks.afterCommit = () => { throw Error('lost ack'); };
+    expect(() => state.saveGenerationProfile(input)).toThrow('lost ack'); state.close(); state = new MultihogRepository(root);
+    const changed = nativeValue(); changed.oai_settings.openrouter_model = 'different'; writeNative(changed);
+    expect(state.saveGenerationProfile(input).revision).toBe(1);
+    expect(() => state.saveGenerationProfile({ ...input, id: 'stale', mutationId: 'stale-capture' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    expect(state.listGenerationProfiles().map(p => p.id)).toEqual(['captured']);
+});
+
+test('corrupt, unsupported or substituted native captures fail closed without storing profiles', () => {
+    let doc = writeNative({ main_api: 'textgenerationwebui' });
+    expect(() => readNativeGenerationProfile(state, { expectedRevision: doc.revision })).toThrow(expect.objectContaining({ code: 'GENERATION_PROFILE_UNAVAILABLE' }));
+    doc = writeNative(); const capture = readNativeGenerationProfile(state, { expectedRevision: doc.revision });
+    expect(() => state.saveGenerationProfile({ ...capture, config: { model: 'substituted' }, id: 'invalid', name: 'Invalid', expectedRevision: 0,
+        mutationId: 'mismatch' })).toThrow(expect.objectContaining({ code: 'NATIVE_PROFILE_MISMATCH' }));
+    state.database.prepare("UPDATE documents SET checksum = 'corrupt' WHERE document_type = 'native-settings'").run();
+    expect(() => readNativeGenerationProfile(state, { expectedRevision: doc.revision })).toThrow(expect.objectContaining({ code: 'COMPONENT_CORRUPT' }));
+    expect(state.listGenerationProfiles()).toEqual([]);
+});
+
+test('native capture refuses authenticated endpoint URLs before exposing profile data to the browser', () => {
+    for (const custom_url of ['https://name:SECRET_SENTINEL@example.test/v1', 'https://example.test/v1?api_key=SECRET_SENTINEL']) {
+        const doc = writeNative({ main_api: 'openai', oai_settings: { chat_completion_source: 'custom', custom_model: 'test', custom_url } });
+        let failure; try { readNativeGenerationProfile(state, { expectedRevision: doc.revision }); } catch (error) { failure = error; }
+        expect(failure).toMatchObject({ code: 'SECRET_VALUE_REJECTED', status: 400 });
+        expect(JSON.stringify({ error: failure.message, details: failure.details })).not.toContain('SECRET_SENTINEL');
+    }
+});
 test('the catalog returns selectable profile metadata and preset names without configuration or secret bodies', () => {
     fs.mkdirSync(directories.openAI_Settings, { recursive: true });
     fs.writeFileSync(path.join(directories.openAI_Settings, 'Careful.json'), JSON.stringify({ api_key_openai: 'PRESET_SECRET_SENTINEL' }));

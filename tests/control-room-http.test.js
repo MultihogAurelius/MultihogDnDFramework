@@ -18,7 +18,7 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
     Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
     let server;
     try {
-        initializeAppStateRoot(root);
+        const appState = initializeAppStateRoot(root);
         const chats = initializeChatStateRoot(directories);
         const repo = initializeMultihogRoot(root, { directories, chats });
         const chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Control Room', mutationId: 'create' });
@@ -37,6 +37,17 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         const catalog = await post({ directory: '../not-a-request-path' }, 'connections/catalog');
         expect(catalog).toEqual({ status: 200, body: { profiles: [{ id: 'user-visible', name: 'Visible', revision: 1 }], completionPresets: ['Careful'] } });
         expect(JSON.stringify(catalog)).not.toMatch(/SENTINEL|secretRefs|config|provider/);
+        const nativeDoc = appState.commitDocument({ type: 'native-settings', key: 'current', expectedRevision: 1, mutationId: 'native-http',
+            value: { main_api: 'openai', oai_settings: { chat_completion_source: 'openai', openai_model: 'native-model' }, unrelated: 'NATIVE_PRIVATE_SENTINEL' } });
+        expect((await post({}, 'profiles/native')).status).toBe(428);
+        const captured = await post({ expectedRevision: nativeDoc.revision }, 'profiles/native');
+        expect(captured.status).toBe(200); expect(captured.body.config.model).toBe('native-model');
+        expect(JSON.stringify(captured)).not.toContain('NATIVE_PRIVATE_SENTINEL');
+        const saveNative = { ...captured.body, id: 'native-captured', name: 'Native captured', expectedRevision: 0, mutationId: 'native-save-http' };
+        const savedNative = await post(saveNative, 'profiles/save'); expect(savedNative.status).toBe(200);
+        appState.commitDocument({ type: 'native-settings', key: 'current', value: {}, expectedRevision: nativeDoc.revision, mutationId: 'native-change-http' });
+        expect(await post(saveNative, 'profiles/save')).toEqual(savedNative);
+        expect((await post({ ...saveNative, id: 'another-native', mutationId: 'native-stale-http' }, 'profiles/save')).status).toBe(409);
         const input = { chatId: chat.chatId, expectedChatRevision: chat.revision,
             expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
             expectedCampaignRevision: 0, mutationId: 'toggle-loot',

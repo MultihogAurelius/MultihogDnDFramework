@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { readNativeGenerationProfile } from './native-profile-capture.js';
 import { reconcileMemoActorBindings, memoHistoryValue, memoHistoryText, decodeMemoHistory, prepareMemoActorRename, validateMemoActorBindings } from './memo-actors.js';
 import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, saveCompanionProgress } from './companion-run.js';
 import { releaseAbortedNarratorToolEffects } from './narrator-tool-store.js';
@@ -1631,7 +1632,7 @@ export class MultihogRepository {
         }));
     }
 
-    saveGenerationProfile({ id = null, name, provider, config = {}, secretRefs = {}, expectedRevision, mutationId }) {
+    saveGenerationProfile({ id = null, name, provider, config = {}, secretRefs = {}, expectedRevision, mutationId, nativeSettingsRevision }) {
         const cleanName = String(name || '').trim();
         const cleanProvider = String(provider || '').trim().toLowerCase();
         if (!cleanName || cleanName.length > 120 || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(cleanProvider)
@@ -1641,6 +1642,9 @@ export class MultihogRepository {
             throw new MultihogStateError('A profile name, provider, and expectedRevision are required.', 'INVALID_PROFILE', 400);
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        if (nativeSettingsRevision !== undefined && (!Number.isSafeInteger(nativeSettingsRevision) || nativeSettingsRevision < 1)) {
+            throw new MultihogStateError('An acknowledged native settings revision is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
         const forbidden = credentialConfigPaths(config);
         if (forbidden.length) {
             throw new MultihogStateError('Generation profiles may contain secret references, never secret values.',
@@ -1659,7 +1663,13 @@ export class MultihogRepository {
         const now = Date.now();
         return commitGenerationMutation(this, { mutationId,
             request: { action: 'generation.profile.save', id, name: cleanName, provider: cleanProvider,
-                config, secretRefs, expectedRevision }, apply: () => {
+                config, secretRefs, expectedRevision, ...(nativeSettingsRevision === undefined ? {} : { nativeSettingsRevision }) }, apply: () => {
+                if (nativeSettingsRevision !== undefined) {
+                    const native = readNativeGenerationProfile(this, { expectedRevision: nativeSettingsRevision });
+                    if (native.provider !== cleanProvider || serialize(native.config) !== configJson || serialize(native.secretRefs) !== secretRefsJson) {
+                        throw new MultihogStateError('The captured connection no longer matches native settings.', 'NATIVE_PROFILE_MISMATCH', 409);
+                    }
+                }
                 const profileId = id || crypto.randomUUID();
                 const current = this.database.prepare('SELECT revision FROM multihog_generation_profiles WHERE id = ?').get(profileId);
                 const actualRevision = Number(current?.revision || 0);

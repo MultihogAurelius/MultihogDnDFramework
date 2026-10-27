@@ -4,6 +4,7 @@ import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-regist
 import { MultihogStateError } from '../multihog/errors.js';
 import { companionRunStatus } from '../multihog/companion-run.js';
 import { readConnectionCatalog } from '../multihog/connection-catalog.js';
+import { readNativeGenerationProfile } from '../multihog/native-profile-capture.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 import { abortImageGeneration, abortUtilityGeneration, commitRuntimePower, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
@@ -289,6 +290,11 @@ router.get('/profiles', (request, response) => {
 
 router.post('/profiles/save', (request, response) => {
     try { response.json(repositoryFor(request).saveGenerationProfile(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/profiles/native', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(readNativeGenerationProfile(repositoryFor(request), request.body || {})); }
     catch (error) { sendError(response, error); }
 });
 

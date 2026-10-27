@@ -57,6 +57,31 @@ describe('atomic acknowledged Game System approval client', () => {
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('CYOA retries an uncertain composite receipt and adopts both canonical authorities once', async () => {
+        const original = service.post.getMockImplementation(), operation = { type: 'settings', values: { buttonColor: '#112233', useXmlTag: false } };
+        let lost = true, committed = 0;
+        service.post.mockImplementation((url, body) => {
+            if (url !== '/api/multihog/cyoa/commit') return original(url, body);
+            posted.push(structuredClone(body));
+            if (!committed) { committed++; global = { revision: 5, value: { cyoaVisualConfig: { buttonColor: '#112233' } } }; campaign = { revision: 3, value: { cyoaConfig: { useXmlTag: false } } }; }
+            if (lost) { lost = false; return Promise.reject(new Error('lost acknowledgement')); }
+            return Promise.resolve(json({ ok: true, type: 'settings', chatId: 'original', chatRevision: 8, revisions: { 'global-config': 5, 'campaign-config': 3 } }));
+        });
+        const options = { context: context(), mutationId: 'cyoa-retry' };
+        await expect(store.commitCyoaConfigurationValue(operation, options)).rejects.toThrow('lost acknowledgement');
+        await store.commitCyoaConfigurationValue(operation, options);
+        expect(posted[1]).toEqual(posted[0]); expect(committed).toBe(1);
+        expect(store.readStateComponent('global-config', { fields: ['cyoaVisualConfig'] }).value.cyoaVisualConfig).toEqual({ buttonColor: '#112233' });
+        expect(store.readStateComponent('campaign-config', { fields: ['cyoaConfig'] }).value.cyoaConfig).toEqual({ useXmlTag: false });
+    });
+    it('a substituted CYOA acknowledgement blocks adoption and further writes', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/cyoa/commit'
+            ? Promise.resolve(json({ ok: true, type: 'settings', chatId: 'foreign', chatRevision: 8, revisions: { 'global-config': 4, 'campaign-config': 3 } })) : original(url, body));
+        await expect(store.commitCyoaConfigurationValue({ type: 'settings', values: { useXmlTag: false } }, { context: context(), mutationId: 'cyoa-forged' }))
+            .rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ debugMode: true }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+    });
     it('cartridge library operations send no configuration and publish the refreshed canonical record', async () => {
         const original = service.post.getMockImplementation(), id = '5568a559-814e-426d-a1fb-079d2f19650d';
         service.post.mockImplementation((url, body) => {

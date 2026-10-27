@@ -64,8 +64,10 @@ import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdven
 import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
-import { isCyoaEnabled, isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
-import { bindNativeNarratorOptions } from '../../multihog/narrator-options.js';
+import { isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
+import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
+import { createCyoaConfigurationEditor, readCyoaConfiguration, readCyoaVisualConfiguration } from '../../multihog/cyoa-configuration-editor.js';
+import { parseCyoaPresetExport } from '../../multihog/cyoa-configuration-contract.js';
 import {
     AGENT_CONNECTION_SETUPS,
     applyConnectionSetupToAll,
@@ -3664,9 +3666,7 @@ export const multihogReady = (async function init() {
         }
 
         function updateCyoaStyle() {
-            const s = getSettings();
-            if (!s.cyoaConfig) return;
-            const st = readCyoaStyleSettings(s.cyoaConfig);
+            const st = readCyoaStyleSettings(readCyoaVisualConfiguration());
             const css = `
                 .mes_text .rt-cyoa-choices,
                 .mes_text choices {
@@ -4089,9 +4089,9 @@ export const multihogReady = (async function init() {
         }
 
         function cyoaBindChoiceButtons({ allowFlatten = true, root = document } = {}) {
-            const s = getSettings();
-            if (!s.cyoaConfig?.useButtonTags) return;
-            if (!isCyoaEnabled(s)) return;
+            const narrator = readNarratorOptions();
+            if (!narrator.available || !narrator.values.CYOA_mode || readStateComponent('global-config', { fields: ['enabled'] }).value.enabled === false) return;
+            if (!readCyoaConfiguration().useButtonTags) return;
             const blocks = root instanceof Element && root.matches('.mes_text')
                 ? [root]
                 : root.querySelectorAll(root === document ? '#chat .mes_text' : '.mes_text');
@@ -4187,7 +4187,7 @@ export const multihogReady = (async function init() {
 
             const hasInput = slotType === 'trait' || slotType === 'prefix' || slotType === 'custom';
 
-            return `<div class="cyoa-slot-row" data-idx="${idx}" style="display:flex;align-items:center;gap:5px;margin-bottom:5px;">
+            return `<div class="cyoa-slot-row" data-slot="${escapeCyoaSlotAttribute(JSON.stringify(slot))}" data-idx="${idx}" style="display:flex;align-items:center;gap:5px;margin-bottom:5px;">
                 <span style="width:20px;text-align:right;font-size:11px;opacity:0.5;flex-shrink:0;">${idx + 1}.</span>
                 <select class="text_pole cyoa-slot-type" style="width:145px;font-size:11px;height:24px;padding:2px 4px;flex-shrink:0;">${typeOpts}</select>
                 <div class="cyoa-slot-input" style="flex:1;display:${hasInput ? 'block' : 'none'}">
@@ -4199,14 +4199,16 @@ export const multihogReady = (async function init() {
 
         function readSlotsFromPopup(container) {
             return Array.from(container.querySelectorAll('.cyoa-slot-row')).map(row => {
+                const original = JSON.parse(row.dataset.slot || '{}');
+                delete original.label; delete original.text;
                 let type  = row.querySelector('.cyoa-slot-type').value;
                 if (type === 'roll') type = 'narrative';
                 if (type === 'custom') {
                     const text = row.querySelector('.cyoa-slot-custom-text')?.value?.trim() || '';
-                    return { type, ...(text ? { text } : {}) };
+                    return { ...original, type, ...(text ? { text } : {}) };
                 }
                 const label = row.querySelector('.cyoa-slot-label')?.value?.trim() || '';
-                return { type, ...(label ? { label } : {}) };
+                return { ...original, type, ...(label ? { label } : {}) };
             });
         }
 
@@ -4276,19 +4278,18 @@ export const multihogReady = (async function init() {
             return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         }
 
-        function refreshCyoaPresetSelect(dlg, selectedName = '') {
+        function refreshCyoaPresetSelect(dlg, editor, selectedName = '') {
             const select = dlg?.querySelector('#cyoa-preset-select');
             if (!select) return;
-            const presets = getSettings().cyoaConfig?.presets || {};
+            const presets = editor.read().presets || {};
             select.innerHTML = '<option value="">-- Select Preset --</option>'
                 + Object.keys(presets).map(name => `<option value="${escapeCyoaPresetHtml(name)}" ${name === selectedName ? 'selected' : ''}>${escapeCyoaPresetHtml(name)}</option>`).join('');
         }
 
         function showCyoaPresetExportPopup(presetName, visibleSlots = null) {
-            const presets = getSettings().cyoaConfig?.presets || {};
             // Export the rows currently visible in the editor. This includes unsaved
             // Prefix/Trait text, rather than exporting an older stored snapshot.
-            const slots = Array.isArray(visibleSlots) ? visibleSlots : presets[presetName];
+            const slots = visibleSlots;
             if (!presetName || !Array.isArray(slots)) {
                 toastr.warning('Select a preset to export first.', 'CYOA');
                 return;
@@ -4301,8 +4302,8 @@ export const multihogReady = (async function init() {
                 slots,
             }, null, 2);
             const escapedJson = escapeCyoaPresetHtml(json);
-            const { Popup } = SillyTavern.getContext();
-            Popup.show.confirm('📤 Export CYOA Presets', `
+            const { Popup, POPUP_TYPE } = SillyTavern.getContext();
+            const popup = new Popup(`
                 <div style="display:flex;flex-direction:column;gap:8px;min-width:360px;">
                     <div style="font-size:12px;opacity:0.75;">This exports the selected preset, “${escapeCyoaPresetHtml(presetName)}”. Share the JSON or import it on another installation.</div>
                     <textarea id="cyoa-preset-export-json" readonly rows="12" class="text_pole" style="font-family:monospace;font-size:11px;resize:vertical;width:100%;">${escapedJson}</textarea>
@@ -4310,9 +4311,8 @@ export const multihogReady = (async function init() {
                         <button id="cyoa-preset-export-copy" class="menu_button interactable" style="flex:1;"><i class="fa-solid fa-copy"></i> Copy to Clipboard</button>
                         <button id="cyoa-preset-export-download" class="menu_button interactable" style="flex:1;"><i class="fa-solid fa-file-download"></i> Export .json</button>
                     </div>
-                </div>`, { okButton: 'Done', cancelButton: false });
-            setTimeout(() => {
-                document.getElementById('cyoa-preset-export-copy')?.addEventListener('click', async () => {
+                </div>`, POPUP_TYPE.CONFIRM, '', { okButton: 'Done', cancelButton: false });
+                popup.dlg.querySelector('#cyoa-preset-export-copy')?.addEventListener('click', async () => {
                     try {
                         await navigator.clipboard.writeText(json);
                         toastr.success(`CYOA preset "${presetName}" copied to clipboard!`, 'CYOA');
@@ -4321,7 +4321,7 @@ export const multihogReady = (async function init() {
                         toastr.error('Could not copy automatically. Please select the text manually.', 'CYOA');
                     }
                 });
-                document.getElementById('cyoa-preset-export-download')?.addEventListener('click', () => {
+                popup.dlg.querySelector('#cyoa-preset-export-download')?.addEventListener('click', () => {
                     const blob = new Blob([json], { type: 'application/json' });
                     const url = URL.createObjectURL(blob);
                     const link = document.createElement('a');
@@ -4333,51 +4333,28 @@ export const multihogReady = (async function init() {
                     document.body.removeChild(link);
                     URL.revokeObjectURL(url);
                 });
-            }, 50);
+            void popup.show();
         }
 
-        async function importCyoaPresets() {
-            const { Popup } = SillyTavern.getContext();
-            let value = '';
-            const content = `
-                <div style="display:flex;flex-direction:column;gap:8px;min-width:360px;">
-                    <div style="font-size:12px;opacity:0.75;">Paste one exported CYOA preset. It will be added without overwriting an existing preset.</div>
-                    <textarea id="cyoa-preset-import-json" rows="12" class="text_pole" style="font-family:monospace;font-size:11px;resize:vertical;width:100%;" placeholder='{"format":"multihog-cyoa-preset", ...}'></textarea>
-                </div>`;
-            setTimeout(() => {
-                document.getElementById('cyoa-preset-import-json')?.addEventListener('input', (event) => { value = event.target.value; });
-            }, 50);
-            const result = await Popup.show.confirm('📥 Import CYOA Presets', content, { okButton: 'Import', cancelButton: 'Cancel' });
-            if (!result || !value.trim()) return null;
-
-            let parsed;
-            try { parsed = JSON.parse(value); } catch (_) {
-                toastr.error('Could not parse that as JSON.', 'CYOA');
-                return null;
-            }
-            if (parsed?.format !== CYOA_PRESET_EXPORT_FORMAT || typeof parsed.name !== 'string' || !Array.isArray(parsed.slots)) {
-                toastr.error('That is not a recognized CYOA preset export.', 'CYOA');
-                return null;
-            }
-
-            const config = getSettings().cyoaConfig || (getSettings().cyoaConfig = {});
-            if (!config.presets || typeof config.presets !== 'object') config.presets = {};
-            const baseName = parsed.name.trim().slice(0, 100) || 'Imported Preset';
-            let name = baseName;
-            let suffix = 2;
-            while (Object.prototype.hasOwnProperty.call(config.presets, name)) name = `${baseName} (${suffix++})`;
-            // Keep the full slot object intact: label and custom text are part of
-            // the preset's definition and must round-trip exactly through export/import.
-            config.presets[name] = parsed.slots.map(slot => slot?.type === 'roll' ? { ...slot, type: 'narrative' } : { ...slot });
-            await commitUiFields(['cyoaConfig']);
-            toastr.success(`CYOA preset "${name}" imported!`, 'CYOA');
-            return { name, slots: config.presets[name] };
+        async function importCyoaPresets(editor, saveOperation) {
+            const { Popup, POPUP_TYPE, POPUP_RESULT: PR } = SillyTavern.getContext();
+            const popup = new Popup('<div style="min-width:360px;">Paste an exported CYOA preset.<textarea id="cyoa-preset-import-json" rows="12" class="text_pole" style="width:100%;font-family:monospace;"></textarea></div>',
+                POPUP_TYPE.CONFIRM, '', { okButton: 'Import', cancelButton: 'Cancel' });
+            const field = popup.dlg.querySelector('#cyoa-preset-import-json');
+            const result = await popup.show();
+            if ((result !== PR.YES && result !== 1) || !field.value.trim() || !editor.isCurrent()) return null;
+            const operation = parseCyoaPresetExport(field.value);
+            const saved = await saveOperation(operation);
+            if (!saved) return null;
+            toastr.success('CYOA preset imported!', 'CYOA');
+            return { name: saved.name, slots: editor.read().presets[saved.name] };
         }
 
-        function showCyoaSettingsPopup() {
-            const s = getSettings();
-            if (!s.cyoaConfig) s.cyoaConfig = {};
-            const cfg = s.cyoaConfig;
+        async function showCyoaSettingsPopup() {
+            let editor;
+            try { editor = await createCyoaConfigurationEditor(); }
+            catch (error) { toastr.error(error.message, 'CYOA editor unavailable'); return; }
+            const cfg = editor.read();
 
             const slots = (Array.isArray(cfg.slots) && cfg.slots.length ? cfg.slots : DEFAULT_CYOA_SLOTS)
                 .map((sl) => (sl?.type === 'roll' ? { ...sl, type: 'narrative' } : sl));
@@ -4486,7 +4463,7 @@ export const multihogReady = (async function init() {
                         <button id="cyoa-reset-prompt" style="font-size:11px;background:none;border:1px solid rgba(255,255,255,0.2);border-radius:4px;color:inherit;padding:2px 10px;cursor:pointer;opacity:0.7;" title="Regenerate from slots above">↺ Regenerate</button>
                     </div>
                     <div style="font-size:10px;opacity:0.5;margin-bottom:5px;">Live preview — edits are saved on Apply. Changing slots/format auto-regenerates.</div>
-                    <textarea id="cyoa-prompt-textarea" class="text_pole" rows="10" style="width:100%;font-size:11px;font-family:monospace;resize:vertical;background:rgba(0,0,0,0.3);box-sizing:border-box;">${initialPrompt}</textarea>
+                    <textarea id="cyoa-prompt-textarea" class="text_pole" rows="10" style="width:100%;font-size:11px;font-family:monospace;resize:vertical;background:rgba(0,0,0,0.3);box-sizing:border-box;">${escapeHtml(initialPrompt)}</textarea>
                 </div>
             </div>`;
 
@@ -4496,6 +4473,15 @@ export const multihogReady = (async function init() {
             // persists on the object even after ST removes the element from the document.
             const dlg = popup.dlg;
             refreshCyoaStylePreview(dlg);
+            let saving = false;
+            async function saveOperation(operation) {
+                if (saving) throw new Error('Wait for the pending CYOA change.');
+                saving = true;
+                const controls = [...dlg.querySelectorAll('button')].map(node => [node, node.disabled]);
+                controls.forEach(([node]) => { node.disabled = true; });
+                try { const result = await editor.commit(operation); return result.detached ? null : result; }
+                finally { saving = false; controls.forEach(([node, disabled]) => { node.disabled = disabled; }); }
+            }
 
             // Wire up all interactivity directly on dlg — no requestAnimationFrame needed
             if (dlg) {
@@ -4536,8 +4522,7 @@ export const multihogReady = (async function init() {
                     if (e.target.id === 'cyoa-preset-select') {
                         const name = e.target.value;
                         if (!name) return;
-                        const freshS = getSettings();
-                        const pSlots = freshS.cyoaConfig.presets?.[name];
+                        const pSlots = editor.read().presets?.[name];
                         if (!pSlots) return;
                         const list = dlg.querySelector('#cyoa-slot-list');
                         list.innerHTML = pSlots.map((sl, i) => buildCyoaSlotRow(sl, i)).join('');
@@ -4566,6 +4551,8 @@ export const multihogReady = (async function init() {
                 });
 
                 dlg.addEventListener('click', async (e) => {
+                    if (saving || !editor.isCurrent()) return;
+                    try {
                     if (e.target.id === 'cyoa-colors-reset') {
                         const setVal = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.value = val; };
                         const setChk = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.checked = val; };
@@ -4621,23 +4608,18 @@ export const multihogReady = (async function init() {
                             toastr.warning('Select a preset to save, or use Save As… to create one.', 'CYOA');
                             return;
                         }
-                        const freshS = getSettings();
-                        if (!freshS.cyoaConfig.presets) freshS.cyoaConfig.presets = {};
-                        freshS.cyoaConfig.presets[name] = readSlotsFromPopup(dlg);
-                        await commitUiFields(['cyoaConfig']);
+                        if (!await saveOperation({ type: 'preset-save', name, slots: readSlotsFromPopup(dlg), overwrite: true })) return;
                         toastr.success(`Preset "${name}" updated!`, 'CYOA');
-                        refreshCyoaPresetSelect(dlg, name);
+                        refreshCyoaPresetSelect(dlg, editor, name);
                     }
                     if (e.target.id === 'cyoa-preset-save-as') {
                         const name = prompt('Enter a name for this preset:')?.trim();
                         if (!name) return;
-                        const freshS = getSettings();
-                        if (!freshS.cyoaConfig.presets) freshS.cyoaConfig.presets = {};
-                        if (freshS.cyoaConfig.presets[name] && !confirm(`Overwrite preset "${name}"?`)) return;
-                        freshS.cyoaConfig.presets[name] = readSlotsFromPopup(dlg);
-                        await commitUiFields(['cyoaConfig']);
+                        const overwrite = Object.hasOwn(editor.read().presets || {}, name);
+                        if (overwrite && !confirm(`Overwrite preset "${name}"?`)) return;
+                        if (!await saveOperation({ type: 'preset-save', name, slots: readSlotsFromPopup(dlg), overwrite })) return;
                         toastr.success(`Preset "${name}" saved!`, 'CYOA');
-                        refreshCyoaPresetSelect(dlg, name);
+                        refreshCyoaPresetSelect(dlg, editor, name);
                     }
                     if (e.target.id === 'cyoa-preset-export') {
                         showCyoaPresetExportPopup(
@@ -4646,57 +4628,41 @@ export const multihogReady = (async function init() {
                         );
                     }
                     if (e.target.id === 'cyoa-preset-import') {
-                        void importCyoaPresets().then((imported) => {
-                            if (!imported) return;
-                            refreshCyoaPresetSelect(dlg, imported.name);
+                        const imported = await importCyoaPresets(editor, saveOperation);
+                        if (imported) {
+                            refreshCyoaPresetSelect(dlg, editor, imported.name);
                             const list = dlg.querySelector('#cyoa-slot-list');
                             if (list) list.innerHTML = imported.slots.map((slot, index) => buildCyoaSlotRow(slot, index)).join('');
                             regeneratePromptPreview(dlg);
-                        });
+                        }
                     }
                     if (e.target.id === 'cyoa-preset-del') {
                         const sel = dlg.querySelector('#cyoa-preset-select');
                         const name = sel?.value;
                         if (!name) return;
                         if (!confirm(`Delete preset "${name}"?`)) return;
-                        const freshS = getSettings();
-                        if (freshS.cyoaConfig.presets) {
-                            delete freshS.cyoaConfig.presets[name];
-                            await commitUiFields(['cyoaConfig']);
-                            toastr.success(`Preset "${name}" deleted!`, 'CYOA');
-                            sel.innerHTML = '<option value="">-- Select Preset --</option>' + Object.keys(freshS.cyoaConfig.presets).map(k => `<option value="${k}">${k}</option>`).join('');
-                        }
+                        if (!await saveOperation({ type: 'preset-delete', name })) return;
+                        toastr.success('CYOA preset deleted!', 'CYOA');
+                        refreshCyoaPresetSelect(dlg, editor);
                     }
+                    } catch (error) { if (editor.isCurrent()) toastr.error(error.message, 'CYOA was not saved'); }
                 });
             }
 
-            popup.show().then(async (result) => {
-                if (result !== PR.YES && result !== 1) return;
-
-                // dlg is still valid (ST keeps the object alive) — read directly from it
-                const freshS = getSettings();
-                if (!freshS.cyoaConfig) freshS.cyoaConfig = {};
-                freshS.cyoaConfig.slots          = readSlotsFromPopup(dlg);
-                freshS.cyoaConfig.useEmojis      = !!dlg.querySelector('#cyoa-use-emojis')?.checked;
-                freshS.cyoaConfig.useXmlTag      = !!dlg.querySelector('#cyoa-use-xml')?.checked;
-                freshS.cyoaConfig.useButtonTags  = !!dlg.querySelector('#cyoa-use-buttons')?.checked;
-                freshS.cyoaConfig.stripOldChoicesFromPrompt = !!dlg.querySelector('#cyoa-strip-old-prompt')?.checked;
-                const styleCfg = readCyoaStyleFromDialog(dlg);
-                Object.assign(freshS.cyoaConfig, styleCfg);
-                const promptTa = dlg.querySelector('#cyoa-prompt-textarea')?.value?.trim() || '';
-                const generated = buildCyoaPrompt(freshS.cyoaConfig);
-                if (promptTa && promptTa !== generated) {
-                    freshS.cyoaConfig.useCustomPrompt = true;
-                    freshS.cyoaConfig.customPromptText = promptTa;
-                } else {
-                    freshS.cyoaConfig.useCustomPrompt = false;
-                    freshS.cyoaConfig.customPromptText = '';
-                }
-
-                await commitUiFields(['cyoaConfig']);
-                updateCyoaStyle();
-                scheduleAutoApply();
-            });
+            popup.onClosing = async closing => {
+                if (saving) return false;
+                if (closing.result !== PR.YES && closing.result !== 1) return true;
+                try {
+                    const values = { ...readConfigFromPopup(dlg), ...readCyoaStyleFromDialog(dlg),
+                        stripOldChoicesFromPrompt: !!dlg.querySelector('#cyoa-strip-old-prompt')?.checked };
+                    const prompt = dlg.querySelector('#cyoa-prompt-textarea')?.value.trim() || '';
+                    values.useCustomPrompt = !!prompt && prompt !== buildCyoaPrompt(values);
+                    values.customPromptText = values.useCustomPrompt ? prompt : '';
+                    if (!await saveOperation({ type: 'settings', values })) return true;
+                    updateCyoaStyle(); return true;
+                } catch (error) { if (editor.isCurrent()) toastr.error(error.message, 'CYOA was not saved'); return false; }
+            };
+            await popup.show();
         }
 
         // Native settings and onboarding use the same revisioned narrator owner.

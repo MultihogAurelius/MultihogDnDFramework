@@ -57,6 +57,7 @@ import { invalidCalendarConfiguration } from '../../public/scripts/multihog/cale
 import { invalidModuleEditorConfiguration } from '../../public/scripts/multihog/module-editor-contract.js';
 import { invalidCharacterCreatorConfiguration } from '../../public/scripts/multihog/character-creator-contract.js';
 import { invalidFullViewPreference } from '../../public/scripts/multihog/general-configuration-contract.js';
+import { prepareCyoaIntent, validateCyoaIntent, invalidCyoaConfiguration } from '../../public/scripts/multihog/cyoa-configuration-contract.js';
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
@@ -216,8 +217,8 @@ function validComponent(scope, component) {
 }
 
 function pathParts(value) {
-    const parts = String(value || '').split('.').filter(Boolean);
-    if (!parts.length || parts.some(part => ['__proto__', 'prototype', 'constructor'].includes(part))) {
+    const parts = Array.isArray(value) ? value : String(value || '').split('.').filter(Boolean);
+    if (!parts.length || parts.some(part => typeof part !== 'string' || !part || ['__proto__', 'prototype', 'constructor'].includes(part))) {
         throw new MultihogStateError('A safe component path is required.', 'INVALID_COMPONENT_PATH', 400);
     }
     return parts;
@@ -765,6 +766,34 @@ export class MultihogRepository {
         return this.#mutateGameSystem(input);
     }
 
+    commitCyoaConfiguration(input) {
+        const allowed = ['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'mutationId', 'operation'];
+        if (!input || Object.keys(input).some(key => !allowed.includes(key))) throw new MultihogStateError('An explicit CYOA intent is required.', 'INVALID_CYOA_CONFIGURATION', 400);
+        const { chatId, expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, mutationId, operation } = input;
+        validateCyoaIntent(operation);
+        if (typeof chatId !== 'string' || !/^[0-9a-f-]{36}$/i.test(chatId) || !mutationId
+            || [expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision].some(value => !Number.isSafeInteger(value) || value < 0)) {
+            throw new MultihogStateError('Reviewed chat/global/campaign revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'cyoa-configuration', ...input }, apply: () => {
+            const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
+            if (!chat) throw new MultihogStateError('The campaign no longer exists.', 'CHAT_NOT_FOUND', 404);
+            if (Number(chat.revision) !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, Number(chat.revision));
+            const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            const campaign = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+            if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
+            if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
+            this.#assertCampaignIdle(chatId);
+            const prepared = prepareCyoaIntent(global.value, campaign.value, operation), revisions = {};
+            for (const [scope, scopeId, component, current, operations] of [
+                [GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG, global, prepared.globalOperations],
+                [CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, campaign, prepared.campaignOperations],
+            ]) revisions[component] = operations.length ? this.#applyComponentWrite({ scope, scopeId, component,
+                expectedRevision: current.revision, mutationId, operations }, Date.now()).revision : current.revision;
+            return { ok: true, chatId, chatRevision: Number(chat.revision), revisions, type: operation.type, ...(prepared.name ? { name: prepared.name } : {}) };
+        } });
+    }
+
     commitControlRoom(input) {
         validateControlRoomOperations(input.operations);
         if (Object.hasOwn(input, 'draft') || Object.hasOwn(input, 'operation') || Object.hasOwn(input, 'existingSystemId')) {
@@ -1175,6 +1204,8 @@ export class MultihogRepository {
         if (creatorError) throw new MultihogStateError(creatorError, 'INVALID_CHARACTER_CREATOR_CONFIGURATION', 400);
         const fullViewError = invalidFullViewPreference(value, operations.map(operation => pathParts(operation.path)[0]));
         if (fullViewError) throw new MultihogStateError(fullViewError, 'INVALID_SECTION_VIEW_PREFERENCE', 400);
+        const cyoaError = invalidCyoaConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (cyoaError) throw new MultihogStateError(cyoaError, 'INVALID_CYOA_CONFIGURATION', 400);
         if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {

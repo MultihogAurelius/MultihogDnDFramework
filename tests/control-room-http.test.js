@@ -26,8 +26,8 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         app.use((request, _response, next) => { request.user = { directories }; next(); });
         app.use('/api/multihog', router);
         server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
-        const post = async body => {
-            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/control-room/commit`, {
+        const post = async (body, endpoint = 'control-room/commit') => {
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/${endpoint}`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
             });
             return { status: response.status, body: await response.json() };
@@ -52,6 +52,16 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         const policy = await post(policyInput); expect(policy.status).toBe(200); expect(await post(policyInput)).toEqual(policy);
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules)
             .toMatchObject({ questsDeadlines: false, questsFrustration: false, loot: false });
+        const cyoaInput = { chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            mutationId: 'cyoa-http', operation: { type: 'settings', values: { buttonColor: '#112233', useXmlTag: false } } };
+        const cyoa = await post(cyoaInput, 'cyoa/commit'); expect(cyoa.status).toBe(200);
+        expect(await post(cyoaInput, 'cyoa/commit')).toEqual(cyoa);
+        expect((await post({ ...cyoaInput, mutationId: 'cyoa-stale' }, 'cyoa/commit')).status).toBe(409);
+        expect((await post({ ...cyoaInput, mutationId: 'cyoa-invalid', operation: { type: 'settings', values: { presets: {} } } }, 'cyoa/commit')).status).toBe(400);
+        expect(repo.getComponent('global', 'current', 'global-config').value.cyoaVisualConfig.buttonColor).toBe('#112233');
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.cyoaConfig.useXmlTag).toBe(false);
         const globalBefore = repo.getComponent('global', 'current', 'global-config');
         const receiptCount = repo.database.prepare('SELECT COUNT(*) n FROM multihog_mutation_receipts').get().n;
         for (const field of ['customFields', 'customSyspromptLibrary', 'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'gameCartridges']) {

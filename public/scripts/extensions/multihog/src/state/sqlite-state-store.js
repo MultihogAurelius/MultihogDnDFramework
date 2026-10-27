@@ -1,6 +1,7 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
+import { validCyoaAcknowledgement } from '../../../../multihog/cyoa-configuration-contract.js';
 import { stripRetiredConnections, assertGenericConfigurationFields } from '../../../../multihog/configuration-policy.js';
 import { hydrateRuntimeView } from './state-hydration.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
@@ -882,6 +883,9 @@ export async function manageGameSystemValues(operation, { context, mutationId = 
 export async function commitControlRoomValues(operations, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/control-room/commit', { operations: clone(operations) }, context, mutationId);
 }
+export async function commitCyoaConfigurationValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/cyoa/commit', { operation: clone(operation) }, context, mutationId);
+}
 export async function commitTrackerModuleValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/tracker/modules/commit', { operation: clone(operation),
         expectedSchedulerRevision: context?.schedulerView?.revision }, context, mutationId);
@@ -924,6 +928,10 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
     if (writesTracker && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
     const result = await queued;
+    if (route === '/api/multihog/cyoa/commit' && !validCyoaAcknowledgement(result, intent.operation, context)) {
+        revisionConflict = Object.assign(new Error('CYOA acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
     if (trackerModules && (result.ok !== true || result.chatId !== chatId || result.chatRevision !== context.chat.revision
         || JSON.stringify(result.operation) !== JSON.stringify(intent.operation)
         || result.revisions?.['global-config'] !== context.globalView.revision || result.revisions?.scheduler !== context.schedulerView.revision

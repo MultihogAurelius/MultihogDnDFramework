@@ -61,14 +61,15 @@ test('world reset resets all six prompts identically in automatic and explicit p
 });
 test('Main reset preserves non-prompt CYOA preferences and resets custom slots without touching story data', () => {
     write('global-config', { customSysprompt: true, cyoaVisualConfig: { buttonColor: '#abcdef' } });
-    write('campaign-config', { cyoaConfig: { enabled: false, slots: [{ id: 'custom', prompt: 'CUSTOM' }], useCustomPrompt: true, customPromptText: 'CUSTOM' } });
+    const customSlot = { type: 'custom', text: 'CUSTOM', id: 'custom', prompt: 'CUSTOM' };
+    write('campaign-config', { cyoaConfig: { enabled: false, slots: [customSlot], useCustomPrompt: true, customPromptText: 'CUSTOM' } });
     const before = state.bootstrap(chat.chatId).campaign.tracker;
     state.commitPromptRelease(request(['sysprompt'])); const after = state.bootstrap(chat.chatId);
     expect(after.global.value.customSysprompt).not.toBe(true);
     expect(after.global.value.cyoaVisualConfig).toEqual({ buttonColor: '#abcdef' });
     expect(after.campaign['campaign-config'].value.cyoaConfig).not.toHaveProperty('buttonColor');
     expect(after.campaign['campaign-config'].value.cyoaConfig).toMatchObject({ enabled: false, useCustomPrompt: false, customPromptText: '' });
-    expect(after.campaign['campaign-config'].value.cyoaConfig.slots).not.toContainEqual({ id: 'custom', prompt: 'CUSTOM' });
+    expect(after.campaign['campaign-config'].value.cyoaConfig.slots).not.toContainEqual(customSlot);
     expect(after.campaign.tracker).toEqual(before);
 });
 test('section and Lore resets preserve module enable choices and custom modules while rebuilding stock instructions', () => {

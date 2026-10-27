@@ -57,9 +57,10 @@ describe('shared Character Creation connection', () => {
 
     it('stores SQLite profile IDs without name migration or extension ownership', () => {
         const source = readFileSync(new URL('../character-creation-connection.js', import.meta.url), 'utf8');
-        expect(source).toContain('tryBindConnectionProfileDropdown(');
-        expect(source).toContain("persist('characterCreationConnectionProfileId', id)");
-        expect(source).toContain('commitGlobalValues({ [key]: value }, { expectedRevision: view.revision })');
+        expect(source).toContain("readStateComponent('global-config', { fields: CONNECTION_FIELDS })");
+        expect(source).not.toContain('addEventListener');
+        const controls = readFileSync(new URL('../../../multihog/connection-controls.js', import.meta.url), 'utf8');
+        expect(controls).toContain('AGENT_CONNECTION_SETUPS.map'); expect(controls).toContain('owner.set(key, value)');
         expect(source).not.toContain('getSettings(');
         expect(source).not.toContain('saveSettings(');
         expect(source).not.toContain('connectionManager');

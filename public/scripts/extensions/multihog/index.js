@@ -48,8 +48,7 @@ import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { captureWorldHistoryPurge } from '../../multihog/world-history-actions.js';
 import { readCampaignLoreCatalog } from '../../multihog/lore-catalog.js';
 import { isSkeletonEntry } from './src/state/lore-entry-role.js';
-import { tryBindConnectionProfileDropdown } from './connection-profile-dropdown.js';
-import { bindCompletionPresetDropdown } from './completion-preset-dropdown.js';
+import { bindConnectionControls, refreshConnectionControls } from '../../multihog/connection-controls.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
 import { fileToDataUrl, scaleImageTo512Square, scaleImageToLandscape, applyPortraitData, applyLocationImageData, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey } from './immersion.js';
@@ -58,7 +57,6 @@ import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, mak
 import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
 import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate } from './character-creator.js';
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
-import { bindCharacterCreationConnectionSettings } from './character-creation-connection.js';
 import { bindQuickStartEvents } from './quickstart.js';
 import { bindAdventureCompanion, bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
@@ -68,11 +66,6 @@ import { isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './sr
 import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
 import { createCyoaConfigurationEditor, readCyoaConfiguration, readCyoaVisualConfiguration } from '../../multihog/cyoa-configuration-editor.js';
 import { parseCyoaPresetExport } from '../../multihog/cyoa-configuration-contract.js';
-import {
-    AGENT_CONNECTION_SETUPS,
-    applyConnectionSetupToAll,
-    findAgentConnectionSetup,
-} from './src/state/connection-setups.js';
 import { openManageGameCartridges, promptAndSaveCurrentAsCartridge } from './game-cartridges.js';
 import {
     deleteNpcFromLibrary,
@@ -288,28 +281,7 @@ async function persistLorebookAgentFields(keys, delay = 0) {
 }
 
 
-async function persistVisualSettingsFields(keys, delay = 0) {
-    try {
-        await saveSettingsFieldsDebounced(keys, delay);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] Visual settings could not be saved:', error);
-        toastr.error('Visual settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
 
-
-async function persistConnectionSettingsFields(keys, delay = 0) {
-    try {
-        await saveSettingsFieldsDebounced(keys, delay);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] Connection settings could not be saved:', error);
-        toastr.error('Connection settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
 
 let evolutionSiteEditor = null;
 let evolutionSiteReadSequence = 0;
@@ -496,122 +468,6 @@ runtimeState.refreshTrackerViewRef = () => {
     updateMapEvolutionScheduleDisplay();
 };
 runtimeState.isLoreOrMapAgentBusyRef = () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning();
-
-function applyMapRuntimeConnectionSettingsToUi(settings) {
-    const s = settings || getSettings();
-    $('#rpg_map_runtime_connection_source').val(s.mapRuntimeConnectionSource || 'default');
-    $('#rpg_map_runtime_connection_profile').val(s.mapRuntimeConnectionProfileId || '');
-    $('#rpg_map_runtime_completion_preset').val(s.mapRuntimeCompletionPresetId || '');
-
-    $('#rpg_map_runtime_profile_group').toggle(s.mapRuntimeConnectionSource === 'profile');
-
-
-}
-
-function applyMapEvolutionConnectionSettingsToUi(settings) {
-    const s = settings || getSettings();
-    $('#rpg_map_evolution_connection_source').val(s.mapEvolutionConnectionSource || 'default');
-    $('#rpg_map_evolution_connection_profile').val(s.mapEvolutionConnectionProfileId || '');
-    $('#rpg_map_evolution_completion_preset').val(s.mapEvolutionCompletionPresetId || '');
-
-    $('#rpg_map_evolution_profile_group').toggle(s.mapEvolutionConnectionSource === 'profile');
-
-
-}
-
-/**
- * Push one agent connection setup from settings into its DOM controls.
- * @param {import('./src/state/connection-setups.js').AgentConnectionSetupDef} def
- * @param {Record<string, any>} settings
- */
-function applyAgentConnectionSetupToUi(def, settings) {
-    if (!def?.ui || !settings) return;
-    const sourceVal = String(settings[def.settingsKeys.connectionSource] || 'default');
-    const profileVal = String(settings[def.settingsKeys.connectionProfileId] || '');
-    const presetVal = String(settings[def.settingsKeys.completionPresetId] || '');
-
-    const ensureSelectValue = (selector, value) => {
-        const el = $(selector);
-        if (!el.length || !value) {
-            el.val(value);
-            return;
-        }
-        if (!el.find(`option[value="${CSS.escape(value)}"]`).length) {
-            el.append($('<option></option>').val(value).text(value));
-        }
-        el.val(value);
-    };
-
-    $(def.ui.source).val(sourceVal);
-    ensureSelectValue(def.ui.profile, profileVal);
-    ensureSelectValue(def.ui.preset, presetVal);
-
-    const setGroupVisible = (selector, visible, useFlex) => {
-        const el = document.querySelector(selector);
-        if (el instanceof HTMLElement) {
-            el.style.display = visible ? (useFlex ? 'flex' : '') : 'none';
-            return;
-        }
-        $(selector).toggle(!!visible);
-    };
-    setGroupVisible(def.ui.profileGroup, sourceVal === 'profile', false);
-}
-
-/** Refresh every agent connection drawer from live settings. */
-function syncAllAgentConnectionSetupsToUi(settings) {
-    const s = settings || getSettings();
-    for (const def of AGENT_CONNECTION_SETUPS) {
-        applyAgentConnectionSetupToUi(def, s);
-        tryBindConnectionProfileDropdown(def.ui.profile, s[def.settingsKeys.connectionProfileId], id => {
-            s[def.settingsKeys.connectionProfileId] = id;
-            void persistConnectionSettingsFields([def.settingsKeys.connectionProfileId]);
-        });
-    }
-}
-
-function populateConnectionApplyAllSourceSelect() {
-    const select = /** @type {HTMLSelectElement|null} */ (document.getElementById('rpg_connection_apply_all_source'));
-    if (!select) return;
-    const previous = select.value || 'state_tracker';
-    select.innerHTML = '';
-    for (const def of AGENT_CONNECTION_SETUPS) {
-        const option = document.createElement('option');
-        option.value = def.key;
-        option.textContent = def.label;
-        select.appendChild(option);
-    }
-    select.value = findAgentConnectionSetup(previous) ? previous : 'state_tracker';
-}
-
-function bindConnectionApplyAllControls() {
-    populateConnectionApplyAllSourceSelect();
-    const btn = document.getElementById('rpg_connection_apply_all_btn');
-    if (!btn || btn.dataset.rtBound === '1') return;
-    btn.dataset.rtBound = '1';
-    btn.addEventListener('click', async () => {
-        if (btn.disabled) return;
-        const select = /** @type {HTMLSelectElement|null} */ (document.getElementById('rpg_connection_apply_all_source'));
-        const sourceKey = String(select?.value || 'state_tracker');
-        const settings = getSettings();
-        const result = applyConnectionSetupToAll(settings, sourceKey);
-        if (!result) {
-            toastr['error']('Could not apply that connection setup.', 'Connections & Models');
-            return;
-        }
-        const fields = AGENT_CONNECTION_SETUPS.filter(def => def.key !== sourceKey)
-            .flatMap(def => Object.values(def.settingsKeys));
-        btn.disabled = true;
-        const committed = await persistConnectionSettingsFields(fields);
-        btn.disabled = false;
-        if (!committed) return;
-        syncAllAgentConnectionSetupsToUi(settings);
-        toastr['success'](
-            `Applied ${result.sourceLabel} connection to ${result.appliedCount} other features.`,
-            'Connections & Models',
-        );
-    });
-}
-
 
 /** Confirm the inspected immutable campaign targets, then await one atomic commit. */
 async function confirmAndPurgeWorldHistory() {
@@ -2382,37 +2238,6 @@ export function buildSysprompt(rawText) {
     return buildManagedMainPrompt(rawText, getSettings());
 }
 
-/**
- * Bind one feature-specific connection drawer to the standard request settings
- * shape without coupling that feature to the State Tracker connection.
- *
- * @param {{definition:object, settings:Record<string, any>}} options
- */
-async function bindFeatureConnectionSettings({ definition, settings }) {
-    const { ui, settingsKeys: keys } = definition;
-    const source = $(ui.source);
-    if (!source.length) return;
-    const savedSource = String(settings[keys.connectionSource] || 'default');
-    if (!['default', 'profile'].includes(savedSource)) {
-        source.append($('<option></option>').val(savedSource).text('Unavailable legacy mode — select Main API or Saved profile'));
-    }
-    const updatePanels = () => $(ui.profileGroup).toggle(source.val() === 'profile');
-    source.val(savedSource).on('change', function () {
-        settings[keys.connectionSource] = String($(this).val() || 'default');
-        updatePanels();
-        void persistConnectionSettingsFields([keys.connectionSource]);
-    });
-    updatePanels();
-    tryBindConnectionProfileDropdown(ui.profile, settings[keys.connectionProfileId], id => {
-        settings[keys.connectionProfileId] = id;
-        void persistConnectionSettingsFields([keys.connectionProfileId]);
-    });
-    bindCompletionPresetDropdown($(ui.preset), settings[keys.completionPresetId], preset => {
-        settings[keys.completionPresetId] = preset;
-        void persistConnectionSettingsFields([keys.completionPresetId]);
-    }, '-- Keep profile / current samplers --');
-}
-
 const CONNECTION_SETTINGS_UI = [
     { key: 'state_tracker', control: '#rpg_tracker_connection_source', slot: '#rpg_connection_slot_state_tracker', label: 'State Tracker', recommendation: 'I recommend a cheap mid-tier model such as GPT-5.6 Luna, Gemini Flash/Flash-Lite series, or Deepseek V4 Flash latest.' },
     { key: 'combat_override', control: '#rpg_combat_api_override', slot: '#rpg_connection_slot_combat_override', label: 'Combat API Override' },
@@ -2624,7 +2449,7 @@ export const multihogReady = (async function init() {
         } });
 
         organizeConnectionSettingsUI();
-        bindConnectionApplyAllControls();
+        bindConnectionControls(document);
 
         // Bind drawer toggles ONLY for our own content to avoid global conflicts.
         // IMPORTANT: expand each comma-root before appending `.inline-drawer-toggle`.
@@ -2666,12 +2491,11 @@ export const multihogReady = (async function init() {
         });
 
         bindMapThemeControls({ readFile: fileToDataUrl, scale: scalePanelBackgroundImage });
-        bindCharacterCreationConnectionSettings(getSettingsOverlayRoot() || document.querySelector('.rpg-tracker-settings'));
         bindAdventureCompanionSettingsDrawer();
-        for (const definition of AGENT_CONNECTION_SETUPS.filter(def => def.key !== 'character_creation')) {
-            await bindFeatureConnectionSettings({ definition, settings });
-        }
-        $('#multihog_generation_profiles').on('click', () => { void showGenerationProfiles(); });
+        $('#multihog_generation_profiles').on('click', async () => {
+            try { await showGenerationProfiles(); await refreshConnectionControls(document, { reloadCatalog: true }); }
+            catch (error) { toastr.error(error.message, 'Generation profiles'); }
+        });
         $('#rpg_map_evolution_selected_refresh').on('click', function () {
             void refreshMapEvolutionSelectedList();
         });
@@ -2762,30 +2586,6 @@ export const multihogReady = (async function init() {
             else toastr['error']('Could not store the Pollinations key.', 'RPG Tracker');
         });
 
-
-        const combatProfileGroup = $('#rpg_combat_profile_group');
-
-        function updateCombatProfilePanel() {
-            combatProfileGroup.toggle(!!settings.combatProfileAutoSwitch);
-        }
-
-        $('#rpg_tracker_combat_profile_auto_switch').prop('checked', !!settings.combatProfileAutoSwitch).on('change', function () {
-            settings.combatProfileAutoSwitch = !!$(this).prop('checked');
-            updateCombatProfilePanel();
-            void persistVisualSettingsFields(['combatProfileAutoSwitch']);
-        });
-        updateCombatProfilePanel();
-
-        tryBindConnectionProfileDropdown('#rpg_combat_connection_profile', settings.combatConnectionProfileId, id => {
-            settings.combatConnectionProfileId = id;
-            void persistVisualSettingsFields(['combatConnectionProfileId']);
-        });
-
-        const combatPresetSelect = $('#rpg_combat_completion_preset');
-        bindCompletionPresetDropdown(combatPresetSelect, settings.combatCompletionPresetId, preset => {
-            settings.combatCompletionPresetId = preset;
-            void persistVisualSettingsFields(['combatCompletionPresetId']);
-        }, '-- Use Profile Preset --');
 
         // RNG Help Popup Trigger (Settings)
         $('.rt-rng-help-icon').on('click', (e) => {
@@ -4718,24 +4518,7 @@ export const multihogReady = (async function init() {
             refreshNativeAgentConfiguration();
             $('#rpg_tracker_pollinations_key').val('').attr('placeholder', hasPollinationsKey() ? 'Stored securely' : 'sk_… or pk_…');
 
-            $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');
-            $('#rpg_portrait_connection_profile').val(s.portraitConnectionProfileId || '');
-            $('#rpg_portrait_completion_preset').val(s.portraitCompletionPresetId || '');
-
-            $('#rpg_portrait_profile_group').toggle(s.portraitConnectionSource === 'profile');
-
-
-
-            // Persistent Maps
-            $('#rpg_map_architect_connection_source').val(s.mapArchitectConnectionSource || 'default');
-            $('#rpg_map_architect_connection_profile').val(s.mapArchitectConnectionProfileId || '');
-            $('#rpg_map_architect_completion_preset').val(s.mapArchitectCompletionPresetId || '');
-
-            $('#rpg_map_architect_profile_group').toggle(s.mapArchitectConnectionSource === 'profile');
-
-
-            applyMapRuntimeConnectionSettingsToUi(s);
-            applyMapEvolutionConnectionSettingsToUi(s);
+            refreshConnectionControls();
             applyMapEvolutionTickSettingsToUi();
             refreshMapThemeControls();
 
@@ -4743,9 +4526,6 @@ export const multihogReady = (async function init() {
             renderRuntimeStatus();
             $('#rpg_tracker_router_retire_basic').toggle(!!s.routerBasicMode);
 
-            $('#rpg_tracker_router_source').val(s.routerConnectionSource || 'default');
-            $('#rpg_tracker_router_connection_profile').val(s.routerConnectionProfileId || '');
-            $('#rpg_tracker_router_completion_preset').val(s.routerCompletionPresetId || '');
 
             // NPC Relationship & Time Settings
             $('#rpg_tracker_animate_all_custom_bars').prop('checked', !!s.animateAllCustomBarChanges);

@@ -3,6 +3,7 @@ import express from 'express';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from '../multihog/errors.js';
 import { companionRunStatus } from '../multihog/companion-run.js';
+import { readConnectionCatalog } from '../multihog/connection-catalog.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 import { abortImageGeneration, abortUtilityGeneration, commitRuntimePower, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
@@ -277,6 +278,10 @@ router.get('/jobs/status', (request, response) => {
     }
 });
 
+router.post('/connections/catalog', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(readConnectionCatalog(repositoryFor(request), request.user.directories)); }
+    catch (error) { sendError(response, error); }
+});
 router.get('/profiles', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json({ profiles: repositoryFor(request).listGenerationProfiles() }); }
     catch (error) { sendError(response, error); }

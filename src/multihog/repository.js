@@ -59,6 +59,7 @@ import { invalidCharacterCreatorConfiguration } from '../../public/scripts/multi
 import { invalidFullViewPreference } from '../../public/scripts/multihog/general-configuration-contract.js';
 import { prepareCyoaIntent, validateCyoaIntent, invalidCyoaConfiguration } from '../../public/scripts/multihog/cyoa-configuration-contract.js';
 import { prepareMapThemeIntent, validateMapThemeIntent, invalidMapThemeConfiguration } from '../../public/scripts/multihog/map-theme-contract.js';
+import { invalidConnectionPreferences } from '../../public/scripts/multihog/connection-preferences-contract.js';
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
@@ -1237,6 +1238,8 @@ export class MultihogRepository {
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && operations.some(operation => ['mapTheme', 'savedMapThemePresets'].includes(pathParts(operation.path)[0]))) externalizeMapThemeImports(this.database, value);
         const themeError = invalidMapThemeConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (themeError) throw new MultihogStateError(themeError, 'INVALID_MAP_THEME', 400);
+        const connectionError = invalidConnectionPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (connectionError) throw new MultihogStateError(connectionError, 'INVALID_CONNECTION_PREFERENCE', 400);
         if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {

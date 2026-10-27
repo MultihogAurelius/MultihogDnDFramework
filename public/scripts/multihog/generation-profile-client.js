@@ -1,4 +1,5 @@
 /** Revisioned first-party profiles. Secret values never belong in this contract. */
+export { selectableGenerationProfiles } from './connection-preferences-contract.js';
 export async function listGenerationProfiles({ headers = {}, fetchImpl = globalThis.fetch } = {}) {
     const response = await fetchImpl('/api/multihog/profiles', { headers, cache: 'no-store' });
     const result = await response.json();
@@ -27,9 +28,4 @@ async function mutateProfile(action, profile, { headers, fetchImpl }) {
         throw error;
     }
     return result;
-}
-
-/** Automatic snapshots are implementation details, not selectable configuration bundles. */
-export function selectableGenerationProfiles(profiles) {
-    return profiles.filter(profile => !/^st-(?:connection$|agent-|utility-|combat-)/.test(profile.id));
 }

@@ -1,5 +1,5 @@
 import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
-import { bindCharacterCreationConnectionSettings, getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
+import { getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
 import { handleRecolor } from '../../../theme-manager.js';
 import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-control.js';
 import { bindCalendarConfiguration } from '../../../../../multihog/calendar-configuration.js';
@@ -27,7 +27,6 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
 
     const refresh = onRefresh || refreshRenderedView;
     bindQuickStartEvents(el);
-    bindCharacterCreationConnectionSettings(el);
 
     const characterConnectionShortcut = el.querySelector('#rt-open-character-creation-connection-settings');
     if (characterConnectionShortcut && !characterConnectionShortcut._bound) {

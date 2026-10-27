@@ -14,7 +14,7 @@ const { router } = await import('../src/endpoints/multihog.js');
 test('Control Room HTTP actions acknowledge once and reject a stale review without changing state', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'control-room-http-'));
     const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
-        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds'), openAI_Settings: path.join(root, 'OpenAI Settings') };
     Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
     let server;
     try {
@@ -32,6 +32,11 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
             });
             return { status: response.status, body: await response.json() };
         };
+        fs.writeFileSync(path.join(directories.openAI_Settings, 'Careful.json'), JSON.stringify({ api_key_openai: 'PRESET_SECRET_SENTINEL' }));
+        repo.saveGenerationProfile({ id: 'user-visible', name: 'Visible', provider: 'openai', config: { model: 'PRIVATE_MODEL_SENTINEL' }, secretRefs: {}, expectedRevision: 0, mutationId: 'catalog-profile' });
+        const catalog = await post({ directory: '../not-a-request-path' }, 'connections/catalog');
+        expect(catalog).toEqual({ status: 200, body: { profiles: [{ id: 'user-visible', name: 'Visible', revision: 1 }], completionPresets: ['Careful'] } });
+        expect(JSON.stringify(catalog)).not.toMatch(/SENTINEL|secretRefs|config|provider/);
         const input = { chatId: chat.chatId, expectedChatRevision: chat.revision,
             expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
             expectedCampaignRevision: 0, mutationId: 'toggle-loot',
@@ -84,6 +89,10 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         }
         expect(repo.getComponent('global', 'current', 'global-config')).toEqual(globalBefore);
         expect(repo.database.prepare('SELECT COUNT(*) n FROM multihog_mutation_receipts').get().n).toBe(receiptCount);
+        const invalidConnection = await post({ expectedRevision: globalBefore.revision, mutationId: 'invalid-connection-http',
+            operations: [{ type: 'set', path: 'debugMode', value: true }, { type: 'set', path: 'connectionSource', value: 'ollama' }] }, 'global/commit');
+        expect(invalidConnection.status).toBe(400); expect(invalidConnection.body.code).toBe('INVALID_CONNECTION_PREFERENCE');
+        expect(repo.getComponent('global', 'current', 'global-config')).toEqual(globalBefore);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

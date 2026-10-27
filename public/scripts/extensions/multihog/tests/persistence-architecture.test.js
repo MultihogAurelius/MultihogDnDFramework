@@ -403,13 +403,10 @@ describe('SQLite-only persistence architecture', () => {
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
         expect(store).toContain('externalizePanelBackgroundImages(captured)');
         expect(store).not.toContain('externalizePanelBackgroundImages(runtimeSettings)');
-        const inventoryAndCombat = source.slice(
-            source.indexOf("const combatProfileGroup ="),
-            source.indexOf('// RNG Help Popup Trigger (Settings)', source.indexOf("const combatProfileGroup =")),
-        );
-        expect(inventoryAndCombat).not.toContain('saveSettings(');
-        expect(inventoryAndCombat).toContain("persistVisualSettingsFields(['combatConnectionProfileId'])");
-        expect(inventoryAndCombat).toContain("persistVisualSettingsFields(['combatCompletionPresetId'])");
+        const connections = readFileSync(new URL('../../../multihog/connection-controls.js', import.meta.url), 'utf8');
+        expect(connections).not.toContain('saveSettings(');
+        expect(connections).toContain("[combat.profile, 'combatConnectionProfileId']");
+        expect(connections).toContain("[combat.preset, 'combatCompletionPresetId']");
     });
 
     it('saves portrait and State Tracker prompt editors by owning fields', () => {
@@ -427,47 +424,32 @@ describe('SQLite-only persistence architecture', () => {
         expect(trackerPrompts).not.toContain('getSettings');
     });
 
-    it('saves shared connection selections only through their owning fields', () => {
+    it('saves every connection drawer through the shared owning primitive writer', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const binder = source.slice(
-            source.indexOf('async function bindFeatureConnectionSettings('),
-            source.indexOf('let _portraitMigrationDone = false;'),
-        );
-        expect(binder).not.toContain('saveSettings(');
-        for (const field of ['connectionSource', 'connectionProfileId', 'completionPresetId']) {
-            expect(binder).toContain(`persistConnectionSettingsFields([keys.${field}])`);
-        }
-        expect(binder).not.toMatch(/OpenaiKey|Ollama|fetchOpenAI|testOpenAI/);
-        const applyAll = source.slice(source.indexOf('function bindConnectionApplyAllControls()'),
-            source.indexOf('async function confirmAndPurgeWorldHistory()'));
-        expect(applyAll).not.toContain('saveSettings(');
-        expect(applyAll).toContain('await persistConnectionSettingsFields(fields)');
-        expect(applyAll).toContain('if (!committed) return;');
+        const owner = readFileSync(new URL('../../../multihog/connection-preferences.js', import.meta.url), 'utf8');
+        const ui = readFileSync(new URL('../../../multihog/connection-controls.js', import.meta.url), 'utf8');
+        expect(source).toContain('bindConnectionControls(document)');
+        expect(source).not.toContain('persistConnectionSettingsFields'); expect(source).not.toContain('bindFeatureConnectionSettings');
+        expect(owner).toContain('await owned.save({ [intent.key]: intent.value })');
+        expect(owner).toContain('await owned.transform(CONNECTION_PREFERENCE_FIELDS');
+        expect(ui).not.toMatch(/getSettings|SillyTavern|saveSettingsFields/);
     });
 
-    it('routes shared Companion and map-agent connection controls through owned fields', () => {
-        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const binder = source.slice(
-            source.indexOf('async function bindFeatureConnectionSettings('),
-            source.indexOf('let _portraitMigrationDone = false;'),
-        );
-        expect(binder).not.toContain('saveSettings(');
-        expect(binder).toContain('persistConnectionSettingsFields([keys.connectionProfileId])');
-        expect(binder).toContain('persistConnectionSettingsFields([keys.completionPresetId])');
-        expect(source).toContain("AGENT_CONNECTION_SETUPS.filter(def => def.key !== 'character_creation')");
-        expect(source).toContain('await bindFeatureConnectionSettings({ definition, settings })');
+    it('reads profile identities and preset names through the first-party catalog', () => {
+        const client = readFileSync(new URL('../../../multihog/connection-catalog-client.js', import.meta.url), 'utf8');
+        expect(client).toContain("'/api/multihog/connections/catalog'");
+        expect(client).not.toMatch(/SillyTavern|getPresetManager|connectionManager/);
+        const controls = readFileSync(new URL('../../../multihog/connection-controls.js', import.meta.url), 'utf8');
+        expect(controls).toContain('AGENT_CONNECTION_SETUPS.map');
+        expect(controls).toContain('owner.applyAll(applySource.value)');
+        expect(controls).toContain('acknowledged = true; if (viewError) throw viewError; refresh(); notify(result)');
     });
 
-    it('saves Narrator and Lorebook Agent profile selectors without a full settings write', () => {
+    it('keeps connection choices free of provider credentials and old DOM adapters', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const binder = source.slice(source.indexOf('async function bindFeatureConnectionSettings('),
-            source.indexOf('let _portraitMigrationDone = false;'));
-        expect(binder).not.toContain('saveSettings(');
-        expect(binder).toContain('tryBindConnectionProfileDropdown(ui.profile');
-        expect(source).toContain('await bindFeatureConnectionSettings({ definition, settings })');
+        expect(source).not.toMatch(/tryBindConnectionProfileDropdown|bindCompletionPresetDropdown/);
         const definitions = readFileSync(new URL('../src/state/connection-setups.js', import.meta.url), 'utf8');
-        expect(definitions).toContain("key: 'state_tracker'");
-        expect(definitions).toContain("key: 'lorebook_agent'");
+        expect(definitions).toContain("key: 'state_tracker'"); expect(definitions).toContain("key: 'lorebook_agent'");
         expect(definitions).not.toMatch(/OpenaiKey|ollamaUrl/);
     });
 

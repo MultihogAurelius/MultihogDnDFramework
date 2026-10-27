@@ -114,7 +114,8 @@ describe('connection setup apply-to-all', () => {
         expect(connectionsMarkup).toContain('Apply Connection Setup to All');
         expect(connectionsMarkup.indexOf('rpg_connection_slot_portraits'))
             .toBeLessThan(connectionsMarkup.indexOf('rpg_connection_apply_all_box'));
-        expect(indexSource).toContain('bindConnectionApplyAllControls()');
-        expect(indexSource).toContain('applyConnectionSetupToAll');
+        expect(indexSource).toContain('bindConnectionControls(document)');
+        const owner = readFileSync(new URL('../../../multihog/connection-preferences.js', import.meta.url), 'utf8');
+        expect(owner).toContain('copiedConnectionPreferences'); expect(owner).toContain('await owned.transform(CONNECTION_PREFERENCE_FIELDS');
     });
 });

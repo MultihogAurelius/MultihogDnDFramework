@@ -56,6 +56,7 @@ import { invalidSectionPreferences } from '../../public/scripts/multihog/section
 import { invalidCalendarConfiguration } from '../../public/scripts/multihog/calendar-configuration-contract.js';
 import { invalidModuleEditorConfiguration } from '../../public/scripts/multihog/module-editor-contract.js';
 import { invalidCharacterCreatorConfiguration } from '../../public/scripts/multihog/character-creator-contract.js';
+import { invalidFullViewPreference } from '../../public/scripts/multihog/general-configuration-contract.js';
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
@@ -823,7 +824,16 @@ export class MultihogRepository {
             const revisions = {}; const now = Date.now();
             for (const write of writes) {
                 const operations = write.fields.filter(field => JSON.stringify(before[field]) !== JSON.stringify(settings[field]))
-                    .map(path => ({ type: 'set', path, value: settings[path] }));
+                    .flatMap(path => {
+                        if (controlOperations && ['modules', 'syspromptModules'].includes(path)) {
+                            const defaults = resolvePromptSettings({})[path] || {};
+                            return [...new Set([...Object.keys(before[path] || {}), ...Object.keys(settings[path] || {})])]
+                                .filter(key => before[path]?.[key] !== settings[path]?.[key])
+                                .map(key => settings[path]?.[key] === undefined || settings[path][key] === defaults[key]
+                                    ? { type: 'delete', path: `${path}.${key}` } : { type: 'set', path: `${path}.${key}`, value: settings[path][key] });
+                        }
+                        return [{ type: 'set', path, value: settings[path] }];
+                    });
                 revisions[write.component] = operations.length ? this.#applyComponentWrite({ ...write, expectedRevision: write.current.revision,
                     mutationId, operations }, now).revision : write.current.revision;
             }
@@ -1163,6 +1173,8 @@ export class MultihogRepository {
         if (moduleEditorError) throw new MultihogStateError(moduleEditorError, 'INVALID_MODULE_EDITOR_CONFIGURATION', 400);
         const creatorError = invalidCharacterCreatorConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (creatorError) throw new MultihogStateError(creatorError, 'INVALID_CHARACTER_CREATOR_CONFIGURATION', 400);
+        const fullViewError = invalidFullViewPreference(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (fullViewError) throw new MultihogStateError(fullViewError, 'INVALID_SECTION_VIEW_PREFERENCE', 400);
         if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {

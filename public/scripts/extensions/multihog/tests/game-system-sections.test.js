@@ -140,7 +140,8 @@ describe('effective system-prompt section state', () => {
         expect(indexSource).toContain('await mappingControl.set(checked)');
         const onboardingEvents = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
         expect(onboardingEvents).not.toContain('setLocationMappingEnabled(');
-        expect(onboardingEvents).toContain('await mappingControl.set(!!cb.checked)');
+        expect(onboardingEvents).toContain('bindNarratorOptions(el');
+        expect(onboardingEvents).toContain('key === LOCATION_MAPPING_SECTION_TAG');
         expect(indexSource).not.toContain('syncMapArchitectOpenerNestedVisibility');
         expect(indexSource).toContain('syncLocationMappingRuntime()');
         expect(indexSource).toMatch(/function scheduleAutoApply\(\) \{\s*syncLocationMappingRuntime\(\);/s);

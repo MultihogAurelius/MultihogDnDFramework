@@ -32,3 +32,12 @@ export function renderGeneralConfiguration(root, values) {
 export function renderNarrativePacing(root, mode) {
     for (const node of root?.querySelectorAll?.('input[name="rt_onboarding_narrative_pacing"]') || []) node.checked = node.value === mode;
 }
+
+export function validFullViewSections(value) {
+    return Array.isArray(value) && value.length <= 128 && new Set(value).size === value.length
+        && value.every(tag => typeof tag === 'string' && !!tag.trim() && tag.length <= 80 && !['__proto__', 'constructor', 'prototype'].includes(tag));
+}
+export function invalidFullViewPreference(value, changed) {
+    return changed.includes('fullViewSections') && value.fullViewSections !== undefined && !validFullViewSections(value.fullViewSections)
+        ? 'Full-view sections must contain at most 128 unique bounded tags.' : null;
+}

@@ -3,16 +3,20 @@ import { extractTopLevelSections } from './prompt-sections.js';
 import { normalizeGmContent } from '../extensions/multihog/src/state/sysprompt-content.js';
 import { findActiveUnlockedBaseOverride, setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from '../extensions/multihog/src/state/section-enabled.js';
 import { removeChatSetupCatalogEntries, setChatSetupItemEnabled, setChatSetupItemScope, syncChatSetupCatalogs, captureChatSetupRecord } from '../extensions/multihog/src/state/chat-setup.js';
+import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 
-export const KNOWN_TOGGLE_DEFAULTS = Object.freeze({ loot: true, random_events: true, resting: true, party_bench: true,
-    quests: true, CYOA_mode: false, dungeon_reality_and_hidden_mapping: true });
+const factoryOptions = buildDefaultSettings().syspromptModules;
+export const KNOWN_TOGGLE_DEFAULTS = Object.freeze(Object.fromEntries(['loot', 'random_events', 'resting', 'party_bench', 'quests',
+    'CYOA_mode', 'dungeon_reality_and_hidden_mapping'].map(key => [key, factoryOptions[key]])));
+export const QUEST_POLICY_DEFAULTS = Object.freeze(Object.fromEntries(['questsDeadlines', 'questsFrustration', 'questsShowArchive']
+    .map(key => [key, factoryOptions[key]])));
 export const CONTROL_ROOM_GLOBAL_FIELDS = Object.freeze(['customSyspromptLibrary', 'customFields', 'gameSystems',
     'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'customSysprompt']);
-export const CONTROL_ROOM_CAMPAIGN_FIELDS = Object.freeze(['setup', 'blockOrder', 'syspromptSectionOrder', 'syspromptModules', 'npcRelationshipBars']);
+export const CONTROL_ROOM_CAMPAIGN_FIELDS = Object.freeze(['setup', 'blockOrder', 'syspromptSectionOrder', 'syspromptModules', 'npcRelationshipBars', 'modules']);
 const fail = message => { throw Object.assign(new Error(message), { code: 'INVALID_CONTROL_ROOM_OPERATION', status: 400 }); };
 const string = (value, limit = 160) => typeof value === 'string' && value.length <= limit && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value);
 const specs = {
-    'main-mode': ['enabled'], order: ['keys'], 'section-enabled': ['key', 'enabled'], 'section-scope': ['id', 'scope'],
+    'main-mode': ['enabled'], order: ['keys'], 'section-enabled': ['key', 'enabled'], 'quest-policy': ['key', 'enabled'], 'section-scope': ['id', 'scope'],
     create: ['id', 'tag', 'content', 'description', 'enabled', 'scope', 'icon'], edit: ['id', 'tag', 'content', 'description'],
     delete: ['id'], unlock: ['id', 'tag'], relock: ['tag'], reset: [], 'bundle-delete': ['id'],
 };
@@ -31,7 +35,8 @@ export function validateControlRoomOperations(operations) {
         if ('description' in operation && !string(operation.description, 8000)) fail('Description is too large.');
         if ('icon' in operation && !['fa-pen-to-square', 'fa-wand-magic-sparkles'].includes(operation.icon)) fail('Unknown section icon.');
         if ('scope' in operation && !['chat', 'global'].includes(operation.scope)) fail('Unknown section scope.');
-        if ('key' in operation && (!string(operation.key) || !/^(base|lib):/.test(operation.key))) fail('A typed section key is required.');
+        if ('key' in operation && (operation.type === 'quest-policy' ? !Object.hasOwn(QUEST_POLICY_DEFAULTS, operation.key)
+            : !string(operation.key) || !/^(base|lib):/.test(operation.key))) fail('A typed section or quest-policy key is required.');
         if ('keys' in operation && (!Array.isArray(operation.keys) || operation.keys.length > 1000
             || new Set(operation.keys).size !== operation.keys.length || operation.keys.some(key => !string(key) || !/^(base|lib):/.test(key)))) fail('Section order must contain unique typed keys.');
     }
@@ -64,13 +69,26 @@ export function applyControlRoomOperations(settings, operations, { raw, chatId =
                 if (key.startsWith('base:')) requireBase(key.slice(5)); else item(key.slice(4));
             }
             settings.syspromptSectionOrder = [...operation.keys];
+        } else if (type === 'quest-policy') {
+            settings.syspromptModules ||= {};
+            if (operation.key === 'questsFrustration' && operation.enabled && settings.syspromptModules.questsDeadlines !== true) fail('Enable quest deadlines before frustration tracking.');
+            settings.syspromptModules[operation.key] = operation.enabled;
+            if (operation.key === 'questsDeadlines' && !operation.enabled) settings.syspromptModules.questsFrustration = false;
         } else if (type === 'section-enabled') {
             if (operation.key.startsWith('lib:')) setChatSetupItemEnabled(settings, 'syspromptSnippet', item(operation.key.slice(4)), operation.enabled);
             else {
-                const tag = operation.key.slice(5); requireBase(tag);
+                const tag = operation.key.slice(5); if (tag !== 'party_bench') requireBase(tag);
                 if (tag === LOCATION_MAPPING_SECTION_TAG) setLocationMappingEnabled(operation.enabled, settings);
                 else if (tag === 'relationship_tracking') settings.npcRelationshipBars = operation.enabled;
                 else { settings.syspromptModules ||= {}; settings.syspromptModules[tag] = operation.enabled; }
+                if (Object.hasOwn(KNOWN_TOGGLE_DEFAULTS, tag)) {
+                    const override = findActiveUnlockedBaseOverride(settings.customSyspromptLibrary, tag);
+                    if (override) setChatSetupItemEnabled(settings, 'syspromptSnippet', override, operation.enabled);
+                }
+                if (tag === 'party_bench') {
+                    settings.modules ||= {}; settings.modules['benched party'] = operation.enabled;
+                    if (operation.enabled) settings.modules.party = true;
+                }
             }
         } else if (type === 'section-scope') {
             if (owner(operation.id)) fail('A linked section inherits its bundle scope.');

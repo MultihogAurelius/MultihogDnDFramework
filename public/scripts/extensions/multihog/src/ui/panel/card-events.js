@@ -7,21 +7,22 @@ import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
 import { bindNpcRelationshipBars, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
-import { saveCampaignFields, saveGlobalFields, saveSettingsFields, flushStateSaves } from '../../state/sqlite-state-store.js';
+import { flushStateSaves } from '../../state/sqlite-state-store.js';
 import { LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
-import { createLocationMappingControl } from '../../../../../multihog/location-mapping-control.js';
+import { bindNarratorOptions } from '../../../../../multihog/narrator-options.js';
+import { createFullViewControl, readSectionRenderType } from '../../../../../multihog/section-view-controls.js';
 import { capturePortraitReferenceEditor } from '../../../portraits.js';
 import { createDetachedPanel } from './detached-panel.js';
 import { bindQuestArchiveDismissals } from '../../../../../multihog/quest-archive-control.js';
 import { captureCharacterSetupSession } from '../../../../../multihog/character-setup-client.js';
-import { runOnboardingCharacter } from '../../../../../multihog/onboarding-persona.js';
+import { runOnboardingCharacter, createPlayerCardFromTracker } from '../../../../../multihog/onboarding-persona.js';
 import { readCharacterCreationConfiguration, readCreatorPreferences } from '../../../../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../../../../multihog/character-creator-editor.js';
 import { bindOnboardingPreferences } from '../../../../../multihog/onboarding-preferences.js';
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
+const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, fileToDataUrl, getPageSize, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -429,20 +430,15 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
         });
     });
 
-    // --- Onboarding Narrator Configuration (Salad Bar Sync) ---
-    const s = getSettings();
-
-    // Keep startup controls on the same persistence path as their sidebar counterparts.
-    // This intentionally lives here because this renderer can be mounted independently
-    // of the sidebar settings panel.
-    const syncSettingsAndUI = (mutator, fields) => {
-        const settings = getSettings();
-        mutator(settings);
-        void saveSettingsFields(fields).catch(error => {
-            console.error('[Multihog] Could not save Narrator Configuration:', error);
-        });
-        scheduleAutoApply();
-    };
+    bindNarratorOptions(el, { onSaved: async (key, _result, isCurrent) => {
+        if (key === LOCATION_MAPPING_SECTION_TAG) {
+            runtimeState.hasActiveDungeonMap = false;
+            runtimeState.syncAgentImmersionUi();
+            await runtimeState.refreshImmersionView();
+            if (!isCurrent()) return;
+        }
+        refresh();
+    } });
 
     bindOnboardingRng(el);
 
@@ -457,124 +453,6 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
     });
 
     bindNarrativePacing(el);
-
-    // Quests Enabled Sync
-    const onboardingQuestsCb = el.querySelector('#rt_onboarding_quests_enabled');
-    if (onboardingQuestsCb) {
-        onboardingQuestsCb.checked = s.syspromptModules?.quests !== false;
-        const optionsDiv = el.querySelector('#rt_onboarding_quest_options');
-        if (optionsDiv) optionsDiv.style.display = onboardingQuestsCb.checked ? 'flex' : 'none';
-
-        onboardingQuestsCb.addEventListener('change', () => {
-            const isEnabled = !!onboardingQuestsCb.checked;
-            if (optionsDiv) optionsDiv.style.display = isEnabled ? 'flex' : 'none';
-            syncSettingsAndUI(settings => {
-                if (!settings.syspromptModules) settings.syspromptModules = {};
-                settings.syspromptModules.quests = isEnabled;
-            }, ['syspromptModules']);
-        });
-    }
-
-    // Deadlines Sync
-    const onboardingDeadlinesCb = el.querySelector('#rt_onboarding_quests_deadlines');
-    const onboardingFrustrationWrap = el.querySelector('#rt_onboarding_quests_frustration_wrap');
-    const syncOnboardingFrustrationVisibility = () => {
-        if (onboardingFrustrationWrap) onboardingFrustrationWrap.style.display = onboardingDeadlinesCb?.checked ? '' : 'none';
-    };
-    if (onboardingDeadlinesCb) {
-        onboardingDeadlinesCb.checked = !!s.syspromptModules?.questsDeadlines;
-        syncOnboardingFrustrationVisibility();
-        onboardingDeadlinesCb.addEventListener('change', () => {
-            if (!onboardingDeadlinesCb.checked) {
-                const fCb = el.querySelector('#rt_onboarding_quests_frustration');
-                if (fCb) fCb.checked = false;
-                syncSettingsAndUI(settings => {
-                    if (!settings.syspromptModules) settings.syspromptModules = {};
-                    settings.syspromptModules.questsDeadlines = false;
-                    settings.syspromptModules.questsFrustration = false;
-                }, ['syspromptModules']);
-            } else {
-                syncSettingsAndUI(settings => {
-                    if (!settings.syspromptModules) settings.syspromptModules = {};
-                    settings.syspromptModules.questsDeadlines = true;
-                }, ['syspromptModules']);
-            }
-            syncOnboardingFrustrationVisibility();
-        });
-    }
-
-    // Frustration Levels Sync
-    const onboardingFrustrationCb = el.querySelector('#rt_onboarding_quests_frustration');
-    if (onboardingFrustrationCb) {
-        onboardingFrustrationCb.checked = !!s.syspromptModules?.questsFrustration;
-        onboardingFrustrationCb.addEventListener('change', () => {
-            syncSettingsAndUI(settings => {
-                if (!settings.syspromptModules) settings.syspromptModules = {};
-                settings.syspromptModules.questsFrustration = !!onboardingFrustrationCb.checked;
-            }, ['syspromptModules']);
-        });
-    }
-
-    const onboardingShowArchiveCb = el.querySelector('#rt_onboarding_quests_show_archive');
-    if (onboardingShowArchiveCb) {
-        onboardingShowArchiveCb.checked = s.syspromptModules?.questsShowArchive !== false;
-        onboardingShowArchiveCb.addEventListener('change', () => {
-            syncSettingsAndUI(settings => {
-                if (!settings.syspromptModules) settings.syspromptModules = {};
-                settings.syspromptModules.questsShowArchive = !!onboardingShowArchiveCb.checked;
-            }, ['syspromptModules']);
-            refresh();
-        });
-    }
-
-
-    // Optional Components Sync
-    const syncOptionalMod = (onboardingId, settingKey) => {
-        const cb = el.querySelector(onboardingId);
-        if (cb) {
-            const mappingControl = settingKey === LOCATION_MAPPING_SECTION_TAG ? createLocationMappingControl() : null;
-            cb.checked = settingKey === 'CYOA_mode'
-                ? s.syspromptModules?.CYOA_mode === true
-                : (s.syspromptModules?.[settingKey] ?? true);
-            cb.addEventListener('change', async () => {
-                if (mappingControl) {
-                    cb.disabled = true;
-                    try {
-                        const result = await mappingControl.set(!!cb.checked);
-                        if (result.detached) return;
-                    } catch (error) {
-                        if (error.detached) return;
-                        cb.checked = !cb.checked;
-                        console.error('[Multihog] Mapping change could not be confirmed:', error); toastr.error(error.message, 'Multihog');
-                        return;
-                    }
-                    finally { cb.disabled = false; }
-                    try {
-                        runtimeState.hasActiveDungeonMap = false;
-                        runtimeState.syncAgentImmersionUi();
-                        await runtimeState.refreshImmersionView(); refresh();
-                    }
-                    catch (error) { console.error('[Multihog] Mapping was saved, but its view did not refresh:', error); }
-                    return;
-                }
-                syncSettingsAndUI(settings => {
-                    if (!settings.syspromptModules) settings.syspromptModules = {};
-                    settings.syspromptModules[settingKey] = !!cb.checked;
-                    if (settingKey === 'party_bench') {
-                        if (!settings.modules) settings.modules = {};
-                        settings.modules['benched party'] = !!cb.checked;
-                        if (cb.checked) settings.modules.party = true;
-                    }
-                }, settingKey === 'party_bench' ? ['syspromptModules', 'modules'] : ['syspromptModules']);
-            });
-        }
-    };
-    syncOptionalMod('#rt_onboarding_mod_loot', 'loot');
-    syncOptionalMod('#rt_onboarding_mod_random_events', 'random_events');
-    syncOptionalMod('#rt_onboarding_mod_resting', 'resting');
-    syncOptionalMod('#rt_onboarding_mod_party_bench', 'party_bench');
-    syncOptionalMod('#rt_onboarding_mod_dungeon_reality_and_hidden_mapping', 'dungeon_reality_and_hidden_mapping');
-    syncOptionalMod('#rt_onboarding_mod_cyoa_mode', 'CYOA_mode');
 
     bindNpcRelationshipBars(el.querySelector('#rt_onboarding_mod_npc_rel_bars'));
     refreshNativeAgentConfiguration();
@@ -623,8 +501,7 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
             const curBlocks = parseMemoBlocks(memo);
             const items = blockToItems(tag, curBlocks[tag] ?? '');
 
-            const customField = (getSettings().customFields || []).find(f => f.tag.toUpperCase() === tag);
-            const renderType = customField?.renderType || tag;
+            const renderType = readSectionRenderType(tag);
             const localPageSize = getPageSize(renderType);
 
             const totalPages = Math.ceil(items.length / localPageSize);
@@ -634,19 +511,16 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
         });
     });
 
-    el.querySelectorAll('.rt-fullview-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
+    const fullViewButtons = [...el.querySelectorAll('.rt-fullview-btn')];
+    const fullView = fullViewButtons.length ? createFullViewControl() : null;
+    fullViewButtons.forEach(btn => {
+        btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const tag = btn.dataset.tag;
-            if (!tag) return;
-            const s = getSettings();
-            const idx = s.fullViewSections.indexOf(tag);
-            if (idx === -1) s.fullViewSections.push(tag);
-            else s.fullViewSections.splice(idx, 1);
-            void saveGlobalFields(['fullViewSections']).catch(error => {
-                console.error('[Multihog] Could not save full-view sections:', error);
-            });
-            refresh();
+            const tag = btn.dataset.tag; if (!tag || btn.disabled) return;
+            btn.disabled = true;
+            try { await fullView.toggle(tag); if (fullView.isCurrent()) refresh(); }
+            catch (error) { if (fullView.isCurrent()) toastr.error(error.message, 'Section view was not saved'); }
+            finally { if (btn.isConnected) btn.disabled = false; }
         });
     });
 
@@ -664,31 +538,14 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
             e.stopPropagation();
             e.preventDefault();
             if (btn.disabled) return;
-            const s = getSettings();
-            const memo = s.currentMemo || '';
-            if (!/\[CHARACTER\]/i.test(memo)) {
-                toastr['warning']('No [CHARACTER] block found in the state memo.', 'RPG Tracker');
-                return;
-            }
-            const charName = extractCharNameFromMemo(memo) || 'My Character';
-            const wordsRaw = s.onboardingPersonaWords === 'other'
-                ? s.onboardingPersonaWordsCustom
-                : (s.onboardingPersonaWords || '150');
-            const wordCount = parseInt(String(wordsRaw || '150'), 10) || 150;
-            const personaOpts = { chatLookback: 3, preferCharacterBlock: true };
-            const extraHints = '\n\nSource: existing [CHARACTER] sheet. Match its stats, class, gear, and traits. Use the last 3 story messages only for voice, relationships, and current situation.';
             const prev = btn.dataset.idleLabel || btn.textContent.trim() || 'Create PC Card';
             btn.dataset.idleLabel = prev;
             btn.disabled = true;
             btn.textContent = 'Creating…';
             try {
-                toastr['info'](`Generating Lorebook Agent persona for "${charName}"…`, 'RPG Tracker');
-                const bio = await generatePersonaBio(charName, wordCount, extraHints, personaOpts);
-                if (bio) {
-                    showPersonaConfirmOverlay(bio, charName, wordCount, extraHints, personaOpts);
-                } else {
-                    toastr['warning']('Player Card generation failed.', 'RPG Tracker');
-                }
+                await createPlayerCardFromTracker();
+            } catch (error) {
+                if (btn.isConnected) toastr.error(error.message, 'Player Card was not created');
             } finally {
                 btn.disabled = false;
                 btn.textContent = prev;

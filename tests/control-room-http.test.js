@@ -47,6 +47,11 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         expect(stale.body.code).toBe('REVISION_CONFLICT');
         expect((await post({ operations: [] })).status).toBe(400);
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(committed);
+        const policyInput = { ...input, expectedCampaignRevision: committed.revision, mutationId: 'quest-policy-http',
+            operations: [{ type: 'quest-policy', key: 'questsDeadlines', enabled: false }] };
+        const policy = await post(policyInput); expect(policy.status).toBe(200); expect(await post(policyInput)).toEqual(policy);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules)
+            .toMatchObject({ questsDeadlines: false, questsFrustration: false, loot: false });
         const globalBefore = repo.getComponent('global', 'current', 'global-config');
         const receiptCount = repo.database.prepare('SELECT COUNT(*) n FROM multihog_mutation_receipts').get().n;
         for (const field of ['customFields', 'customSyspromptLibrary', 'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'gameCartridges']) {

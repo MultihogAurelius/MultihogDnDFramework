@@ -56,7 +56,7 @@ import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationTe
 import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
-import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo } from './character-creator.js';
+import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate } from './character-creator.js';
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 import { bindCharacterCreationConnectionSettings } from './character-creation-connection.js';
 import { bindQuickStartEvents } from './quickstart.js';
@@ -2915,9 +2915,7 @@ export const multihogReady = (async function init() {
         buildOnboardingXpHint,
         buildStartingGearHint,
         createOrSelectGameMasterCard,
-        extractCharNameFromMemo,
         fileToDataUrl,
-        generatePersonaBio,
         getPageSize,
         getSettings,
         handleCategorySettings,
@@ -2941,7 +2939,6 @@ export const multihogReady = (async function init() {
         showLorebookAgentDocumentation,
         showNarrativePacingExplanation,
         showPcImportPanel,
-        showPersonaConfirmOverlay,
         showPortraitSettingsMenu,
         showQuestsHardcoreExplanation,
         showRngExplanation,

@@ -1,6 +1,6 @@
 import { readCreatorPreferences, readCharacterCreationMemo } from './character-creator-state.js';
 import { saveCharacterCreatorValues } from './character-creator-editor.js';
-import { runCharacterSetupInstruction } from './character-setup-client.js';
+import { captureCharacterSetupSession, runCharacterSetupInstruction } from './character-setup-client.js';
 import { flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
 const fields = ['onboardingCreatePersona', 'onboardingCreateSillyTavernPersona', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom'];
@@ -53,3 +53,22 @@ export async function runOnboardingCharacter(root, instruction, hints, options) 
         activate: feature.activateSillyTavernPersona, biography: feature.generatePersonaBio, show: feature.showPersonaConfirmOverlay });
     return actions.run(root, instruction, hints, options);
 }
+
+export function createTrackerCardAction({ capture = captureCharacterSetupSession, read = readCreatorPreferences, memo = readCharacterCreationMemo,
+    load = () => import('../extensions/multihog/character-creator.js') } = {}) {
+    return async () => {
+        const session = capture(); session.assertCurrent();
+        const preferences = read(['onboardingPersonaWords', 'onboardingPersonaWordsCustom']), text = memo(session.chatId);
+        if (!/\[CHARACTER\]/i.test(text)) throw new Error('No [CHARACTER] block found in the state memo.');
+        const feature = await load(); session.assertCurrent();
+        const name = feature.extractCharNameFromMemo(text) || 'My Character';
+        const words = preferences.onboardingPersonaWords === 'other' ? preferences.onboardingPersonaWordsCustom : preferences.onboardingPersonaWords;
+        const count = Math.max(50, Math.min(5000, parseInt(String(words || '150'), 10) || 150));
+        const options = { chatLookback: 3, preferCharacterBlock: true };
+        const hints = '\n\nSource: existing [CHARACTER] sheet. Match its stats, class, gear, and traits. Use the last 3 story messages only for voice, relationships, and current situation.';
+        const bio = await feature.generatePersonaBio(name, count, hints, options); session.assertCurrent();
+        if (!bio) throw new Error('Player Card generation failed.');
+        feature.showPersonaConfirmOverlay(bio, name, count, hints, options);
+    };
+}
+export const createPlayerCardFromTracker = () => createTrackerCardAction()();

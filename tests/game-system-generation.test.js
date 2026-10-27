@@ -9,6 +9,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { parseGeneratedGameSystem } from '../src/multihog/game-system-generation.js';
+import { resolvePromptSettings } from '../public/scripts/multihog/managed-main.js';
 
 const gm = '<gm_section tag="fuel">You narrate fuel use for {{user}}.</gm_section>';
 const tracker = '<tracker_module tag="FUEL" label="Fuel" icon="⛽">You track fuel.\n[FUEL]20/100[/FUEL]</tracker_module>';
@@ -311,16 +312,55 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('global', 'current', 'global-config').value.customSysprompt).toBe(true);
         expect(repository.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(campaign);
     });
-    test('Control Room unlock seeds shipped text server-side; re-lock removes the override and restores its default', () => {
-        repository.commitControlRoom(control([{ type: 'unlock', tag: 'loot', id: sectionId }]));
+    test('quest policies couple deadlines/frustration atomically and preserve unrelated sparse flags', () => {
+        const input = control([{ type: 'quest-policy', key: 'questsDeadlines', enabled: true }, { type: 'quest-policy', key: 'questsFrustration', enabled: true }]);
+        const result = repository.commitControlRoom(input);
+        expect(repository.commitControlRoom(input)).toEqual(result);
+        let campaign = repository.getComponent('campaign', chat.chatId, 'campaign-config');
+        expect(resolvePromptSettings(campaign.value).syspromptModules).toMatchObject({ questsDeadlines: true, questsFrustration: true, resting: false });
+        expect(campaign.value.syspromptModules).not.toHaveProperty('questsDeadlines');
+        repository.commitControlRoom(control([{ type: 'quest-policy', key: 'questsDeadlines', enabled: false }], { mutationId: 'disable-deadlines' }));
+        campaign = repository.getComponent('campaign', chat.chatId, 'campaign-config');
+        expect(campaign.value.syspromptModules).toMatchObject({ questsDeadlines: false, questsFrustration: false });
+        expect(campaign.value.syspromptModules.resting).toBe(false);
+    });
+    test('invalid quest policy or injected failure rolls back every option and coupled party field', () => {
+        repository.commitControlRoom(control([{ type: 'quest-policy', key: 'questsDeadlines', enabled: false }], { mutationId: 'fixture-no-deadlines' }));
+        const before = repository.getComponent('campaign', chat.chatId, 'campaign-config');
+        expect(() => repository.commitControlRoom(control([{ type: 'section-enabled', key: 'base:party_bench', enabled: false },
+            { type: 'quest-policy', key: 'questsFrustration', enabled: true }]))).toThrow('Enable quest deadlines');
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(before);
+        const input = control([{ type: 'quest-policy', key: 'questsDeadlines', enabled: true }, { type: 'section-enabled', key: 'base:party_bench', enabled: false }]);
+        repository.testHooks.beforeCommit = () => { throw new Error('policy crash'); };
+        expect(() => repository.commitControlRoom(input)).toThrow('policy crash'); delete repository.testHooks.beforeCommit;
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config')).toEqual(before);
+        repository.commitControlRoom(input);
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.modules['benched party']).toBe(false);
+    });
+    test('Party/Bench toggles persist coupled module leaves without copying factory modules', () => {
+        repository.commitControlRoom(control([{ type: 'section-enabled', key: 'base:party_bench', enabled: false }]));
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.modules).toEqual({ 'benched party': false });
+        repository.commitControlRoom(control([{ type: 'section-enabled', key: 'base:party_bench', enabled: true }], { mutationId: 'enable-bench' }));
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.modules).toEqual({});
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules).not.toHaveProperty('party_bench');
+    });
+    test('optional toggles follow an active unlocked override and keep catalog identity intact', () => {
+        const before = repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(row => row.id === fixtureSectionId);
+        repository.commitControlRoom(control([{ type: 'section-enabled', key: 'base:resting', enabled: false }]));
+        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.setup.syspromptSnippetStates[fixtureSectionId]).toBe(false);
+        expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(row => row.id === fixtureSectionId)).toEqual(before);
+    });
+    test.each(['loot', 'CYOA_mode'])('Control Room %s unlock seeds shipped text; re-lock removes the override and restores its default', tag => {
+        repository.commitControlRoom(control([{ type: 'unlock', tag, id: sectionId }]));
         const snippet = repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === sectionId);
-        expect(snippet).toMatchObject({ origin: 'unlocked_base', baseTag: 'loot' });
+        expect(snippet).toMatchObject({ origin: 'unlocked_base', baseTag: tag });
         expect(snippet.content.length).toBeGreaterThan(100);
-        repository.commitControlRoom(control([{ type: 'edit', id: sectionId, tag: 'loot', content: 'Custom loot.', description: 'Custom' }], { mutationId: 'edit-loot' }));
+        repository.commitControlRoom(control([{ type: 'edit', id: sectionId, tag, content: 'Custom loot.', description: 'Custom' }], { mutationId: 'edit-loot' }));
         expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === sectionId).content).toContain('Custom loot.');
-        repository.commitControlRoom(control([{ type: 'relock', tag: 'loot' }], { mutationId: 'relock' }));
+        repository.commitControlRoom(control([{ type: 'relock', tag }], { mutationId: 'relock' }));
         expect(repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.some(item => item.id === sectionId)).toBe(false);
-        expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules.loot).toBe(true);
+        const restored = repository.getComponent('campaign', chat.chatId, 'campaign-config').value;
+        expect(restored.syspromptModules).not.toHaveProperty(tag); expect(resolvePromptSettings(restored).syspromptModules[tag]).toBe(true);
     });
     test('Control Room invalid later operations and a crash roll back the entire catalog and campaign write', () => {
         const before = repository.getComponent('global', 'current', 'global-config');

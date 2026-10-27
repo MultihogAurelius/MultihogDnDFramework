@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 vi.mock('../character-creator.js', () => ({ activateSillyTavernPersona: vi.fn(), generatePersonaBio: vi.fn(), showPersonaConfirmOverlay: vi.fn(), extractCharNameFromMemo: vi.fn() }));
-vi.mock('../../../multihog/character-setup-client.js', () => ({ runCharacterSetupInstruction: vi.fn() }));
+vi.mock('../../../multihog/character-setup-client.js', () => ({ runCharacterSetupInstruction: vi.fn(), captureCharacterSetupSession: vi.fn() }));
 import { createOnboardingPersonaActions } from '../../../multihog/onboarding-persona.js';
 function fixture() {
     const session = { chatId: 'original', assertCurrent: vi.fn() }, root = { querySelector: () => null };

@@ -63,3 +63,11 @@ test('Quick Start validates the owned genre, flags and bounded word preferences 
         expect(state.getComponent('global', 'current', 'global-config')).toEqual(before);
     }
 });
+test('full-view preferences retain unrelated settings and reject unbounded or duplicate tags atomically', () => {
+    state.commitComponent(request({ fullViewSections: ['SPELLS', 'INVENTORY'], onboardingLevel: 7 }));
+    const before = state.getComponent('global', 'current', 'global-config');
+    for (const fullViewSections of [['SPELLS', 'SPELLS'], Array.from({ length: 129 }, (_, i) => `TAG_${i}`), ['__proto__']]) {
+        expect(() => state.commitComponent(request({ fullViewSections, onboardingLevel: 8 }))).toThrow(expect.objectContaining({ code: 'INVALID_SECTION_VIEW_PREFERENCE' }));
+        expect(state.getComponent('global', 'current', 'global-config')).toEqual(before);
+    }
+});

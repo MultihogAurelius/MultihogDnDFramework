@@ -16,11 +16,14 @@ import { GENERAL_CONFIGURATION_CONTROLS, renderGeneralConfiguration } from './ge
 import { RNG_CONTROLS, RNG_FIELDS, rngMode, rngConfigurationChange, renderOnboardingRng } from './rng-configuration-contract.js';
 import { PORTRAIT_PROMPT_CONTROLS, PORTRAIT_PROMPT_READ_FIELDS, PORTRAIT_PROMPT_FIELDS, PORTRAIT_TEXT_FIELDS,
     validPortraitPromptValue, portraitPromptIntent } from './portrait-prompt-contract.js';
+import { IMAGE_PREFERENCE_CONTROLS, IMAGE_PREFERENCE_FIELDS, imagePreferenceChange, validImagePreferenceValue } from './image-preferences-contract.js';
+import { syncLocationImageControls } from './location-image-controls.js';
 
 const controls = [
     ...GENERAL_CONFIGURATION_CONTROLS,
     ...RNG_CONTROLS,
     ...PORTRAIT_PROMPT_CONTROLS,
+    ...IMAGE_PREFERENCE_CONTROLS,
     ...AGENT_POLICY_CONTROLS,
     ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
     ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
@@ -79,11 +82,12 @@ const resets = [
     ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT, 'Map Evolution compression'],
 ];
 const authority = stateAuthorityForKey;
-const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, 'enabled'])];
+const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, 'enabled'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));
 const valid = (key, value) => {
     if (PORTRAIT_PROMPT_FIELDS.includes(key)) return validPortraitPromptValue(key, value);
+    if (IMAGE_PREFERENCE_FIELDS.includes(key)) return validImagePreferenceValue(key, value);
     if (Object.values(AGENT_POSITION_ROLES).includes(key)) return [0, 1, 2].includes(value);
     if (AGENT_LOOKBACK_FIELDS.includes(key)) return typeof value === 'boolean';
     const definition = controls.find(([, field]) => field === key);
@@ -133,6 +137,15 @@ export function commitNativePortraitPromptIntent(intent, { chatId = '', signal, 
     if (!binding) throw new Error('The configuration owner is not ready.');
     const captured = structuredClone(intent);
     return binding.transform('global-config', PORTRAIT_PROMPT_READ_FIELDS, values => portraitPromptIntent(values, captured));
+}
+
+export function commitNativeImagePreferenceIntent(intent, { chatId = '', signal, root = globalThis.document } = {}) {
+    const target = getChatIdentity();
+    if (signal?.aborted || (target.chatId || '') !== chatId || (chatId && target.state !== 'loaded')) throw new Error('The image preference view campaign changed.');
+    const binding = bindings.get(root);
+    if (!binding) throw new Error('The configuration owner is not ready.');
+    const captured = structuredClone(intent);
+    return binding.transform('global-config', IMAGE_PREFERENCE_FIELDS, values => imagePreferenceChange(values, captured));
 }
 
 const cadenceBindings = new WeakMap();
@@ -209,7 +222,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             if (kind === 'position-role') {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values[AGENT_POSITION_ROLES[key]]);
-            } else if (kind === 'checkbox' || kind === 'portrait-npcs') node.checked = Boolean(values[key]);
+            } else if (['checkbox', 'portrait-npcs', 'image-toggle'].includes(kind)) node.checked = Boolean(values[key]);
             else if (['rng-d100', 'rng-flag'].includes(kind)) node.checked = Boolean(values[key]);
             else if (kind === 'rng-mode') node.checked = rngMode(values) === mode;
             else if (kind === 'choice-radio') node.checked = values[key] === mode;
@@ -234,6 +247,14 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         renderRuntimeStatus(root, { state: values });
         renderGeneralConfiguration(root, values);
         renderOnboardingRng(root, values);
+        syncLocationImageControls(values, { root, isBusy: isScheduleControlBusy,
+            isPending: key => [...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key)) });
+        const autoNpc = root?.querySelector?.('#rpg_tracker_portrait_auto_npcs');
+        if (autoNpc) { autoNpc.disabled ||= values.npcPortraits === false; if (values.npcPortraits === false) autoNpc.checked = false; }
+        const story = root?.querySelector?.('#rpg_tracker_portrait_story_lookback_row');
+        if (story) { story.style.opacity = values.portraitUseStoryLookback ? '1' : '0.35'; story.style.pointerEvents = values.portraitUseStoryLookback ? 'auto' : 'none'; }
+        const pollinations = root?.querySelector?.('#rpg_tracker_pollinations_group');
+        if (pollinations) pollinations.style.display = values.portraitGeneratorSource === 'pollinations' ? '' : 'none';
         const banner = root?.querySelector?.('#rt-agent-pause-banner'); if (banner) banner.textContent = values.routerPaused ? 'AGENT PAUSED' : '';
         const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
         if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';
@@ -280,6 +301,12 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     if (fence.aborted || identity().chatId !== target.chatId) return;
                 }
                 editor = owner(authority(key));
+                if (kind.startsWith('image-')) {
+                    const value = kind === 'image-toggle' ? checked : node.value;
+                    refresh();
+                    await editor.transform(IMAGE_PREFERENCE_FIELDS, values => imagePreferenceChange(values, { key, value }));
+                    return;
+                }
                 if (kind === 'portrait-npcs') {
                     refresh();
                     await editor.transform(PORTRAIT_PROMPT_READ_FIELDS, values => portraitPromptIntent(values, { type: 'include-npcs', enabled: checked }));

@@ -1,7 +1,7 @@
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getDefaultPortraitLocationSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
@@ -22,6 +22,7 @@ import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
+import { IMAGE_PREFERENCE_FIELDS } from '../../multihog/image-preferences-contract.js';
 import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-controls.js';
 import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
 import { bindEvolutionNextDueControl } from '../../multihog/evolution-next-due-control.js';
@@ -76,7 +77,6 @@ import {
 import { RENDERING_TAGS_LIBRARY, sectionPages, configureRuntimeActions } from './src/app/runtime-bridge.js';
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
 import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
-import { syncLocationImageControls } from '../../multihog/location-image-controls.js';
 import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerThemeToDom, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
@@ -469,6 +469,15 @@ function applyMapEvolutionTickSettingsToUi() {
 
 function onNativeConfigurationSaved({ keys = [] } = {}) {
     trackerPanel?.refreshSchedules();
+    if (keys.some(key => IMAGE_PREFERENCE_FIELDS.includes(key))) {
+        refreshRenderedView();
+        void refreshLorebookAgentViewsNow({ forceLayoutRefresh: true }).catch(error => console.error('[Multihog] Image view refresh failed:', error));
+        const auto = ['portraitAutoGeneratePlayer', 'portraitAutoGenerateParty', 'portraitAutoGenerateEnemies', 'portraitAutoGenerateNpcs'];
+        const selected = keys.filter(key => auto.includes(key));
+        if (selected.length && Object.values(readStateComponent('global-config', { fields: selected }).value).some(Boolean)) {
+            void forceCheckAutoGenerations(refreshAll).catch(error => console.error('[Multihog] Automatic image check failed:', error));
+        }
+    }
     if (keys.some(key => PORTRAIT_PROMPT_FIELDS.includes(key))) refreshPortraitPromptLibrary();
     if (keys.includes('dayNightCycleEnabled')) refreshDayNightCycleFromCurrentMemo();
     if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt'].includes(key))) refreshRenderedView();
@@ -1001,112 +1010,9 @@ function applyNpcPortraitSetting(settings, enabled) {
     if (!settings.npcPortraits) {
         settings.portraitAutoGenerateNpcs = false;
     }
-    syncNpcPortraitDependentUi(settings);
+    refreshNativeAgentConfiguration();
 }
 
-/** When location images are disabled, turn off location auto-generation and sync dependent UI. */
-function applyLocationImageSetting(settings, enabled) {
-    settings.locationImages = !!enabled;
-    if (!settings.locationImages) {
-        settings.portraitAutoGenerateLocations = false;
-        settings.portraitAutoGenerateSceneView = false;
-        settings.portraitRegenerateVisitedLocations = false;
-        settings.portraitLocationIncludePresentNpcs = false;
-        settings.agentImmersionMode = false;
-    }
-    syncLocationImageDependentUi(settings);
-}
-
-/**
- * Real-Time Mode enables a fixed bundle of location portrait options.
- * Regenerate-on-revisit is always on while Real-Time Mode is active (no separate toggle).
- * @param {object} settings
- */
-function applyRealTimeModeBundle(settings) {
-    settings.portraitAutoGenerateSceneView = true;
-    settings.portraitAutoGenerateLocations = false;
-    settings.portraitRegenerateVisitedLocations = true;
-    settings.locationImages = true;
-    settings.portraitLocationIncludePresentNpcs = true;
-}
-
-/**
- * Real-Time Mode (portraitAutoGenerateSceneView) and Lorebook Locations auto-gen
- * are mutually exclusive — arrival-based art must not be overwritten by agent passes.
- */
-function applyLocationImageAutoMode(settings, { realTimeMode, lorebookLocations } = {}) {
-    if (realTimeMode !== undefined) {
-        if (realTimeMode) {
-            applyRealTimeModeBundle(settings);
-            // Only auto-swap when still on a shipped default; keep custom Location Scene Prompts.
-            syncPortraitLocationPromptForNpcToggle(settings, true);
-        } else {
-            settings.portraitAutoGenerateSceneView = false;
-            settings.portraitRegenerateVisitedLocations = false;
-        }
-    }
-    if (lorebookLocations !== undefined) {
-        settings.portraitAutoGenerateLocations = !!lorebookLocations;
-        if (settings.portraitAutoGenerateLocations) {
-            settings.locationImages = true;
-            settings.portraitAutoGenerateSceneView = false;
-            settings.portraitRegenerateVisitedLocations = false;
-        }
-    }
-    syncLocationImageDependentUi(settings);
-}
-
-/** Sync NPC portrait toggle and disable auto-generate-NPCs when portraits are off. */
-export function syncNpcPortraitDependentUi(settings) {
-    const enabled = settings.npcPortraits !== false;
-    const mainCb = document.getElementById('rpg_tracker_npc_portraits');
-    if (mainCb) mainCb.checked = enabled;
-    $('#rpg_tracker_npc_portraits').prop('checked', enabled);
-
-    const autoNpcCb = document.getElementById('rpg_tracker_portrait_auto_npcs');
-    if (autoNpcCb) {
-        autoNpcCb.disabled = !enabled;
-        autoNpcCb.checked = enabled ? !!settings.portraitAutoGenerateNpcs : false;
-    }
-    $('#rpg_tracker_portrait_auto_npcs').prop('disabled', !enabled);
-    if (!enabled) {
-        $('#rpg_tracker_portrait_auto_npcs').prop('checked', false);
-    } else {
-        $('#rpg_tracker_portrait_auto_npcs').prop('checked', !!settings.portraitAutoGenerateNpcs);
-    }
-}
-
-/** Sync location image toggle and mutually exclusive auto-gen modes when images are off/on. */
-export function syncLocationImageDependentUi(settings) {
-    syncLocationImageControls(settings, { syncSceneUi: () => runtimeState.syncAgentImmersionUi() });
-}
-
-// portraits.js owns the asynchronous generation failure path and cannot import
-// this controller without creating a circular dependency. Give it the same UI
-// refresh used by manual toggle changes.
-runtimeState.syncLocationImageDependentUi = () => {
-    syncLocationImageDependentUi(getSettings());
-};
-
-/**
- * When the present-NPC toggle changes, swap Location Scene Prompt to the matching factory default
- * if the committed setting still matches a shipped/legacy default.
- * Custom Location Scene Prompts are never overwritten unless opts.force is set.
- * @param {object} settings
- * @param {boolean} includePresentNpcs
- * @param {{ force?: boolean }} [opts] force=true always overwrites (avoid for normal UI toggles).
- */
-function syncPortraitLocationPromptForNpcToggle(settings, includePresentNpcs, opts = {}) {
-    const fromSettings = settings.portraitLocationSystemPrompt || '';
-    const styleId = findShippedPortraitLocationPresetId(fromSettings)
-        || settings.activePortraitPromptPresetId
-        || DEFAULT_PORTRAIT_PROMPT_PRESET_ID;
-    const shouldSwap = !!opts.force
-        || !fromSettings.trim()
-        || isShippedPortraitLocationSystemPrompt(fromSettings);
-    if (!shouldSwap) return;
-    settings.portraitLocationSystemPrompt = getDefaultPortraitLocationSystemPrompt(includePresentNpcs, styleId);
-}
 
 /**
  * Sync portrait-related extension checkboxes, then refresh the open Lorebook Agent view.
@@ -1114,8 +1020,7 @@ function syncPortraitLocationPromptForNpcToggle(settings, includePresentNpcs, op
  */
 export async function refreshLorebookAgentViewsNow(opts = {}) {
     const s = getSettings();
-    syncNpcPortraitDependentUi(s);
-    syncLocationImageDependentUi(s);
+    refreshNativeAgentConfiguration();
     if (!isAgentPanelVisible()) {
         // Still probe the mapped site so Visuals/Map is ready on first open.
         if (typeof runtimeState.refreshImmersionView === 'function') {
@@ -1413,9 +1318,7 @@ const loadChatState = createChatStateLoader({
     sanitizeRouterState,
     scheduleAgentManifestRefresh,
     scheduleAutoApply,
-    syncLocationImageDependentUi,
     syncMemoView,
-    syncNpcPortraitDependentUi,
 });
 
 
@@ -2750,7 +2653,6 @@ function createPanel() {
         DEFAULT_NPC_SECTIONS,
         DEFAULT_PC_SECTIONS,
         applyLocationImageData,
-        applyLocationImageSetting,
         applyNpcPortraitSetting,
         applyPanelBackgroundToDom,
         applyPortraitData,
@@ -3235,8 +3137,6 @@ export const multihogReady = (async function init() {
         syncTimeFormatSettingsUi,
         setUse24hTime,
         setUseDdMmYyFormat,
-        syncNpcPortraitDependentUi,
-        syncLocationImageDependentUi,
         refreshQuestPrompt,
         syncMemoView,
         bindRenderedCardEvents,
@@ -3454,124 +3354,7 @@ export const multihogReady = (async function init() {
         };
 
 
-        $('#rpg_tracker_enable_portraits').prop('checked', settings.enablePortraits !== false).on('change', async function () {
-            settings.enablePortraits = !!$(this).prop('checked');
-            await persistVisualSettingsFields(['enablePortraits']);
-            refreshRenderedView();
-            await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
-        });
-
         $('#multihog_image_jobs').on('click', () => { void showImageJobs().catch(error => toastr.error(error.message, 'Image jobs')); });
-        $('#rpg_portrait_generator_source').val(settings.portraitGeneratorSource || 'pollinations').on('change', function () {
-            settings.portraitGeneratorSource = String($(this).val());
-            void persistVisualSettingsFields(['portraitGeneratorSource']);
-            $('#rpg_tracker_pollinations_group').toggle(settings.portraitGeneratorSource === 'pollinations');
-        });
-        $('#rpg_tracker_pollinations_group').toggle((settings.portraitGeneratorSource || 'pollinations') === 'pollinations');
-
-        $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!settings.portraitSkipPromptDialog).on('change', function () {
-            settings.portraitSkipPromptDialog = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['portraitSkipPromptDialog']);
-        });
-
-        $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!settings.hideImageGenToasts).on('change', function () {
-            settings.hideImageGenToasts = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['hideImageGenToasts']);
-        });
-
-        const portraitStoryLookbackRow = $('#rpg_tracker_portrait_story_lookback_row');
-        const applyPortraitStoryLookbackUI = (enabled) => {
-            portraitStoryLookbackRow.css({
-                opacity: enabled ? '1' : '0.35',
-                'pointer-events': enabled ? 'auto' : 'none',
-            });
-        };
-        $('#rpg_tracker_portrait_use_story_lookback').prop('checked', !!settings.portraitUseStoryLookback).on('change', function () {
-            settings.portraitUseStoryLookback = !!$(this).prop('checked');
-            applyPortraitStoryLookbackUI(settings.portraitUseStoryLookback);
-            void persistVisualSettingsFields(['portraitUseStoryLookback']);
-        });
-        applyPortraitStoryLookbackUI(!!settings.portraitUseStoryLookback);
-        $('#rpg_tracker_portrait_story_lookback').val(settings.portraitStoryLookback ?? 5).on('input', function () {
-            settings.portraitStoryLookback = Math.max(0, Math.min(100, parseInt(String($(this).val() || ''), 10) || 0));
-            $(this).val(settings.portraitStoryLookback);
-            void persistVisualSettingsFields(['portraitStoryLookback'], 600);
-        });
-
-        $('#rpg_tracker_portrait_auto_player').prop('checked', !!settings.portraitAutoGeneratePlayer).on('change', function () {
-            settings.portraitAutoGeneratePlayer = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['portraitAutoGeneratePlayer']);
-            if (settings.portraitAutoGeneratePlayer) {
-                forceCheckAutoGenerations(refreshAll);
-            }
-        });
-
-        $('#rpg_tracker_portrait_auto_party').prop('checked', !!settings.portraitAutoGenerateParty).on('change', function () {
-            settings.portraitAutoGenerateParty = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['portraitAutoGenerateParty']);
-            if (settings.portraitAutoGenerateParty) {
-                forceCheckAutoGenerations(refreshAll);
-            }
-        });
-
-        $('#rpg_tracker_portrait_auto_enemies').prop('checked', !!settings.portraitAutoGenerateEnemies).on('change', function () {
-            settings.portraitAutoGenerateEnemies = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['portraitAutoGenerateEnemies']);
-            if (settings.portraitAutoGenerateEnemies) {
-                forceCheckAutoGenerations(refreshAll);
-            }
-        });
-
-        $('#rpg_tracker_portrait_auto_npcs').prop('checked', !!settings.portraitAutoGenerateNpcs).on('change', function () {
-            if (settings.npcPortraits === false) return;
-            settings.portraitAutoGenerateNpcs = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['portraitAutoGenerateNpcs']);
-            if (settings.portraitAutoGenerateNpcs) {
-                forceCheckAutoGenerations(refreshAll);
-            }
-        });
-
-        $('#rpg_tracker_portrait_auto_locations').prop('checked', !!settings.portraitAutoGenerateLocations).on('change', function () {
-            if (settings.portraitAutoGenerateSceneView) return;
-            applyLocationImageAutoMode(settings, { lorebookLocations: !!$(this).prop('checked') });
-            void persistVisualSettingsFields([
-                'portraitAutoGenerateLocations', 'locationImages', 'portraitAutoGenerateSceneView',
-                'portraitRegenerateVisitedLocations',
-            ]);
-            if (settings.portraitAutoGenerateLocations) {
-                forceCheckAutoGenerations(refreshAll);
-            }
-        });
-
-        $('#rpg_tracker_portrait_auto_scene_view').prop('checked', !!settings.portraitAutoGenerateSceneView).on('change', async function () {
-            const enabled = !!$(this).prop('checked');
-            await flushStateSaves();
-            applyLocationImageAutoMode(settings, { realTimeMode: enabled });
-            await persistVisualSettingsFields([
-                'portraitAutoGenerateSceneView', 'portraitAutoGenerateLocations', 'portraitRegenerateVisitedLocations',
-                'locationImages', 'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt',
-            ]);
-            refreshNativeAgentConfiguration();
-            void refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
-        });
-
-        $('#rpg_tracker_portrait_realtime_trigger').val(settings.portraitRealtimeTriggerMode || 'location_change').on('change', function () {
-            const mode = String($(this).val() || 'location_change');
-            settings.portraitRealtimeTriggerMode = ['location_enter', 'location_change', 'every_n_outputs'].includes(mode)
-                ? mode
-                : 'location_change';
-            syncLocationImageDependentUi(settings);
-            void persistVisualSettingsFields(['portraitRealtimeTriggerMode']);
-        });
-
-        $('#rpg_tracker_portrait_realtime_every_n').val(Math.max(1, Number(settings.portraitRealtimeEveryNOutputs) || 1)).on('change input', function () {
-            settings.portraitRealtimeEveryNOutputs = Math.max(1, Math.floor(Number($(this).val()) || 1));
-            $(this).val(String(settings.portraitRealtimeEveryNOutputs));
-            syncLocationImageDependentUi(settings);
-            void persistVisualSettingsFields(['portraitRealtimeEveryNOutputs'], 600);
-        });
-
-        syncLocationImageDependentUi(settings);
 
         $('#rpg_tracker_pollinations_key').val('').attr('placeholder', hasPollinationsKey() ? 'Stored securely' : 'sk_… or pk_…').on('change', async function () {
             const input = $(this);
@@ -5432,26 +5215,7 @@ export const multihogReady = (async function init() {
             } else settings.routerBasicMode = true;
         });
 
-        // NPC and PC Card Settings bindings — delegated so toggles stay live if settings HTML is re-injected.
-        $(document).off('change.rpgPortraitDisplay', '#rpg_tracker_npc_portraits, #rpg_tracker_location_images');
-        $(document).on('change.rpgPortraitDisplay', '#rpg_tracker_npc_portraits', async function () {
-            const s = getSettings();
-            applyNpcPortraitSetting(s, !!$(this).prop('checked'));
-            await commitUiFields(['npcPortraits', 'portraitAutoGenerateNpcs']);
-            await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
-        });
-        $(document).on('change.rpgPortraitDisplay', '#rpg_tracker_location_images', async function () {
-            const s = getSettings();
-            const enabled = !!$(this).prop('checked');
-            applyLocationImageSetting(s, enabled);
-            await commitUiFields(['locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations', 'portraitLocationIncludePresentNpcs', 'agentImmersionMode']);
-            await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
-        });
-        $('#rpg_tracker_npc_portraits').prop('checked', settings.npcPortraits !== false);
-        syncNpcPortraitDependentUi(settings);
-
-        $('#rpg_tracker_location_images').prop('checked', !!settings.locationImages);
-        syncLocationImageDependentUi(settings);
+        refreshNativeAgentConfiguration();
 
         $('#rpg_tracker_npc_major_words').val(settings.npcMajorWords ?? 225).on('change', function () {
             // Use 'change' instead of 'input' to only save once the user is done editing.
@@ -5780,26 +5544,7 @@ export const multihogReady = (async function init() {
             // General toggles
             if (typeof runtimeState.syncPanelBgSettingsUi === 'function') runtimeState.syncPanelBgSettingsUi();
             else applyPanelBackgroundToDom();
-            $('#rpg_tracker_enable_portraits').prop('checked', s.enablePortraits !== false);
-            $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'pollinations');
-            $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'pollinations') === 'pollinations');
-            $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!s.portraitSkipPromptDialog);
-    $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!s.hideImageGenToasts);
-            $('#rpg_tracker_portrait_use_story_lookback').prop('checked', !!s.portraitUseStoryLookback);
-            $('#rpg_tracker_portrait_story_lookback').val(s.portraitStoryLookback ?? 5);
-            $('#rpg_tracker_portrait_story_lookback_row').css({
-                opacity: s.portraitUseStoryLookback ? '1' : '0.35',
-                'pointer-events': s.portraitUseStoryLookback ? 'auto' : 'none',
-            });
-            $('#rpg_tracker_portrait_auto_party').prop('checked', !!s.portraitAutoGenerateParty);
-            $('#rpg_tracker_portrait_auto_player').prop('checked', !!s.portraitAutoGeneratePlayer);
-            $('#rpg_tracker_portrait_auto_enemies').prop('checked', !!s.portraitAutoGenerateEnemies);
-            $('#rpg_tracker_portrait_auto_npcs').prop('checked', !!s.portraitAutoGenerateNpcs);
-            $('#rpg_tracker_portrait_auto_locations').prop('checked', !!s.portraitAutoGenerateLocations);
-            $('#rpg_tracker_portrait_auto_scene_view').prop('checked', !!s.portraitAutoGenerateSceneView);
-            $('#rpg_tracker_location_images').prop('checked', !!s.locationImages);
-            syncLocationImageDependentUi(s);
-            syncNpcPortraitDependentUi(s);
+            refreshNativeAgentConfiguration();
             $('#rpg_tracker_pollinations_key').val('').attr('placeholder', hasPollinationsKey() ? 'Stored securely' : 'sk_… or pk_…');
 
             $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');

@@ -16,9 +16,7 @@ export function createChatStateLoader({
     resetAutoGenerationTracking,
     scheduleAgentManifestRefresh,
     scheduleAutoApply,
-    syncLocationImageDependentUi,
     syncMemoView,
-    syncNpcPortraitDependentUi,
 }) {
     return function loadChatState(chatId) {
     if (!chatId) return false;
@@ -33,20 +31,6 @@ export function createChatStateLoader({
     refreshNativeAgentConfiguration();
     void refreshSkeletonSourceControls();
 
-    // Sync portrait connection settings UI
-    $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'pollinations');
-    $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'native') === 'pollinations');
-    $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!s.portraitSkipPromptDialog);
-    $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!s.hideImageGenToasts);
-    $('#rpg_tracker_portrait_auto_party').prop('checked', !!s.portraitAutoGenerateParty);
-    $('#rpg_tracker_portrait_auto_player').prop('checked', !!s.portraitAutoGeneratePlayer);
-    $('#rpg_tracker_portrait_auto_enemies').prop('checked', !!s.portraitAutoGenerateEnemies);
-    $('#rpg_tracker_portrait_auto_npcs').prop('checked', !!s.portraitAutoGenerateNpcs);
-    $('#rpg_tracker_portrait_auto_locations').prop('checked', !!s.portraitAutoGenerateLocations);
-    $('#rpg_tracker_portrait_auto_scene_view').prop('checked', !!s.portraitAutoGenerateSceneView);
-    $('#rpg_tracker_location_images').prop('checked', !!s.locationImages);
-    syncNpcPortraitDependentUi(s);
-    syncLocationImageDependentUi(s);
     $('#rpg_tracker_show_total_value').prop('checked', s.showTotalInventoryValue !== false);
     $('#rpg_tracker_inventory_worth_mode').val(s.inventoryWorthMode || 'hover');
     $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');

@@ -10,8 +10,9 @@ import { createNpcLibraryEditor } from '../../../../../multihog/npc-library-edit
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
-import { getChatIdentity } from '../../../../../chat-state-client.js';
+import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
+import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -544,7 +545,6 @@ export function createPanel(dependencies) {
         DEFAULT_NPC_SECTIONS,
         DEFAULT_PC_SECTIONS,
         applyLocationImageData,
-        applyLocationImageSetting,
         applyNpcPortraitSetting,
         applyPanelBackgroundToDom,
         applyPortraitData,
@@ -1994,6 +1994,7 @@ export function createPanel(dependencies) {
                                 if (settingsBtn) {
                                     settingsBtn.addEventListener('click', async (e) => {
                                         e.stopPropagation();
+                                        const settingsChatId = getChatIdentity().chatId, settingsSignal = getChatViewSignal();
                                         const ctx = SillyTavern.getContext();
                                         if (!ctx.callGenericPopup) return;
                                         const curS = getSettings();
@@ -2177,6 +2178,7 @@ export function createPanel(dependencies) {
                                         });
 
                                         if (result) {
+                                            if (settingsSignal.aborted || getChatIdentity().chatId !== settingsChatId) return;
                                             const finalMajor = Math.max(1, Math.min(5000, newMajor));
                                             const finalMinor = Math.max(1, Math.min(5000, newMinor));
                                             const finalRelMax = getNpcRelationshipMax({ npcRelationshipMax: newRelMax });
@@ -2257,47 +2259,11 @@ export function createPanel(dependencies) {
                                 if (locSettingsBtn) {
                                     locSettingsBtn.addEventListener('click', async (e) => {
                                         e.stopPropagation();
-                                        const ctx = SillyTavern.getContext();
-                                        if (!ctx.callGenericPopup) return;
-                                        const curS = getSettings();
-                                        const popupHtml = `<div style="padding:16px;width:320px;text-align:left;font-family:var(--rt-font, system-ui, sans-serif);">
-                                    <div style="font-size:16px;font-weight:bold;color:#5eb8d4;margin-bottom:16px;">⚙️ Location Settings</div>
-                                    <div style="margin-bottom:6px;display:flex;align-items:center;gap:10px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);flex:1;">Show Location Images</label>
-                                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                                            <input type="checkbox" id="rt-loc-images" ${!!curS.locationImages ? 'checked' : ''}
-                                                style="width:16px;height:16px;accent-color:#5eb8d4;cursor:pointer;">
-                                            <span style="font-size:11px;color:rgba(255,255,255,0.5);">${!!curS.locationImages ? 'Enabled' : 'Disabled'}</span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size:10px;color:rgba(255,255,255,0.35);">When disabled, locations use the plain tree list without thumbnails or scene detail popups. Location auto-generation is turned off.</div>
-                                </div>`;
-
-                                        let newLocImages = !!curS.locationImages;
-                                        setTimeout(() => {
-                                            const locEl = document.getElementById('rt-loc-images');
-                                            if (locEl) {
-                                                locEl.addEventListener('change', () => {
-                                                    newLocImages = locEl.checked;
-                                                    if (locEl.nextElementSibling) locEl.nextElementSibling.textContent = newLocImages ? 'Enabled' : 'Disabled';
-                                                });
-                                            }
-                                        }, 0);
-
-                                        const result = await ctx.callGenericPopup(popupHtml, ctx.POPUP_TYPE?.CONFIRM ?? 3, '', {
-                                            okButton: 'Save', cancelButton: 'Cancel', wide: false,
-                                        });
-
-                                        if (result) {
-                                            const updS = getSettings();
-                                            applyLocationImageSetting(updS, newLocImages);
-                                            const saved = await persistOwnedFieldsNow([
-                                                'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView',
-                                                'portraitRegenerateVisitedLocations', 'portraitLocationIncludePresentNpcs', 'agentImmersionMode',
-                                            ], 'Location settings');
-                                            if (saved) toastr['success']('Location settings saved.', 'Location Settings');
-                                            await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
-                                        }
+                                        if (locSettingsBtn.disabled) return;
+                                        locSettingsBtn.disabled = true;
+                                        try { await showLocationDisplaySettings({ onSaved: () => refreshLorebookAgentViewsNow({ forceLayoutRefresh: true }) }); }
+                                        catch (error) { toastr.error(error.message, 'Location settings were not saved'); }
+                                        finally { locSettingsBtn.disabled = false; }
                                     });
                                 }
                             }

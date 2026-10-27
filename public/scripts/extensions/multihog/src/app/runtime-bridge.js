@@ -46,8 +46,6 @@ export const refreshAgentManifestNow = (...args) => invoke('refreshAgentManifest
 export const syncTimeFormatSettingsUi = (...args) => invoke('syncTimeFormatSettingsUi', args);
 export const setUse24hTime = (...args) => invoke('setUse24hTime', args);
 export const setUseDdMmYyFormat = (...args) => invoke('setUseDdMmYyFormat', args);
-export const syncNpcPortraitDependentUi = (...args) => invoke('syncNpcPortraitDependentUi', args);
-export const syncLocationImageDependentUi = (...args) => invoke('syncLocationImageDependentUi', args);
 export const refreshQuestPrompt = (...args) => invoke('refreshQuestPrompt', args);
 export const syncMemoView = (...args) => invoke('syncMemoView', args);
 export const bindRenderedCardEvents = (...args) => invoke('bindRenderedCardEvents', args);

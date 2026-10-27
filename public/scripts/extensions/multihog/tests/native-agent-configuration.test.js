@@ -8,6 +8,7 @@ import { AGENT_POLICY_CONTROLS } from '../../../multihog/agent-policy-contract.j
 import { GENERAL_CONFIGURATION_CONTROLS } from '../../../multihog/general-configuration-contract.js';
 import { RNG_CONTROLS } from '../../../multihog/rng-configuration-contract.js';
 import { PORTRAIT_PROMPT_CONTROLS } from '../../../multihog/portrait-prompt-contract.js';
+import { IMAGE_PREFERENCE_CONTROLS } from '../../../multihog/image-preferences-contract.js';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
@@ -36,7 +37,8 @@ function fixture() {
     Object.assign(values['campaign-config'], { routerLookback: 4, loreInjectionPosition: 4, loreInjectionRole: 0, loreInjectionDepth: 4,
         routerDefaultPosition: 4, routerDefaultRole: 0, routerDefaultDepth: 4, routerDefaultOrder: 100 });
     const defaults = buildDefaultSettings();
-    for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS, ...PORTRAIT_PROMPT_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
+    for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS, ...PORTRAIT_PROMPT_CONTROLS, ...IMAGE_PREFERENCE_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
+    values['global-config'].locationImages = true;
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
     const write = vi.fn(async (component, changes, options) => {
@@ -46,6 +48,7 @@ function fixture() {
     });
     const nodes = new Map();
     for (const [id] of PORTRAIT_PROMPT_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
+    for (const [id] of IMAGE_PREFERENCE_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
     for (const kind of ['npc', 'character', 'location']) nodes.set(`#rpg_portrait_${kind}_btn_reset_prompt`, new Control());
     for (const id of ['onsite_preset', 'lookback', 'max_tokens', 'compress_enabled', 'compress_threshold',
         'narrator_commit_tokens', 'world_report_lookback', 'system_prompt', 'compress_prompt', 'reset_prompt', 'reset_compress_prompt']) {
@@ -103,6 +106,27 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('waits for canonical image flags and saves the Real-Time bundle as one global write', async () => {
+        const f = fixture(), node = f.nodes.get('#rpg_tracker_portrait_auto_scene_view');
+        let finish; f.write.mockImplementationOnce((component, changes) => new Promise(resolve => { finish = () => {
+            Object.assign(f.values[component], changes); resolve({ ...f.read(component), revision: 4 });
+        }; }));
+        node.checked = true; node.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledOnce()); expect(node.checked).toBe(false); expect(node.disabled).toBe(true);
+        expect(f.afterSaved).not.toHaveBeenCalled();
+        finish(); await vi.waitFor(() => expect(node.disabled).toBe(false)); expect(node.checked).toBe(true);
+        expect(f.afterSaved).toHaveBeenCalledOnce();
+        expect(f.write.mock.calls[0][0]).toBe('global-config');
+        expect(f.write.mock.calls[0][1]).toMatchObject({ portraitAutoGenerateSceneView: true, portraitAutoGenerateLocations: false,
+            portraitRegenerateVisitedLocations: true, locationImages: true, portraitLocationIncludePresentNpcs: true });
+    });
+    it('drains custom scene typing before Real-Time enable and never replaces that custom prompt', async () => {
+        const f = fixture(), input = f.nodes.get('#rpg_portrait_location_system_prompt'), node = f.nodes.get('#rpg_tracker_portrait_auto_scene_view');
+        input.value = 'Hand-written custom scene'; input.dispatchEvent(new Event('input'));
+        node.checked = true; node.dispatchEvent(new Event('change')); await f.flush();
+        expect(f.values['global-config'].portraitLocationSystemPrompt).toBe('Hand-written custom scene');
+        expect(f.write.mock.calls[1][1]).not.toHaveProperty('portraitLocationSystemPrompt');
+    });
     it('drains portrait typing before NPC policy and preserves the custom prompt', async () => {
         const f = fixture(), input = f.nodes.get('#rpg_portrait_location_system_prompt'), toggle = f.nodes.get('#rpg_portrait_location_include_present_npcs');
         input.value = 'My custom scene'; input.dispatchEvent(new Event('input'));

@@ -395,8 +395,10 @@ describe('SQLite-only persistence architecture', () => {
         expect(visuals).not.toContain('saveSettings(');
         expect(visuals).toContain('bindPanelBackgroundControls({');
         expect(source).not.toContain('persistPanelBackgroundField');
-        expect(visuals).toContain("persistVisualSettingsFields(['portraitStoryLookback'], 600)");
-        expect(visuals).toContain("'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt'");
+        const controls = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
+        expect(controls).toContain('imagePreferenceChange(values, { key, value })');
+        expect(source).not.toContain("persistVisualSettingsFields(['portraitStoryLookback']");
+        expect(source).not.toMatch(/applyLocationImageAutoMode|applyRealTimeModeBundle|syncPortraitLocationPromptForNpcToggle|syncLocationImageDependentUi/);
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
         expect(store).toContain('externalizePanelBackgroundImages(captured)');
         expect(store).not.toContain('externalizePanelBackgroundImages(runtimeSettings)');

@@ -51,6 +51,7 @@ import { pruneVariantEffectData } from './effect-retention.js';
 import { invalidAgentPolicy } from '../../public/scripts/multihog/agent-policy-contract.js';
 import { invalidRngConfiguration } from '../../public/scripts/multihog/rng-configuration-contract.js';
 import { invalidPortraitPromptConfiguration } from '../../public/scripts/multihog/portrait-prompt-contract.js';
+import { invalidImagePreferences } from '../../public/scripts/multihog/image-preferences-contract.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -1063,6 +1064,8 @@ export class MultihogRepository {
         if (rngError) throw new MultihogStateError(rngError, 'INVALID_RNG_CONFIGURATION', 400);
         const portraitError = invalidPortraitPromptConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (portraitError) throw new MultihogStateError(portraitError, 'INVALID_PORTRAIT_PROMPTS', 400);
+        const imageError = invalidImagePreferences(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (imageError) throw new MultihogStateError(imageError, 'INVALID_IMAGE_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {
                 throw new MultihogStateError('Existing visual references require verified conversion.', 'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);

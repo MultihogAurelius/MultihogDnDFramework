@@ -46,7 +46,7 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
                 view = result; pending = null;
             }
             cancelTimer(); unregister?.(); unregister = null; fence.removeEventListener('abort', onAbort);
-            onSaved({ component, keys: [...changed] });
+            if (changed.size) onSaved({ component, keys: [...changed] });
         })().catch(error => { if (isCurrent()) onError(error); throw error; }).finally(() => { running = null; });
         return running;
     }

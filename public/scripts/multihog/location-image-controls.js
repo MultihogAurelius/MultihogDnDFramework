@@ -4,23 +4,20 @@ export const LOCATION_IMAGE_CONTROL_FIELDS = Object.freeze([
     'portraitLocationIncludePresentNpcs', 'portraitRealtimeTriggerMode', 'portraitRealtimeEveryNOutputs',
 ]);
 
-export function syncLocationImageControls(settings, { syncSceneUi = () => {} } = {}) {
+export function syncLocationImageControls(settings, { root = globalThis.document, syncSceneUi = () => {}, isPending = () => false, isBusy = () => false } = {}) {
+    const get = id => root?.querySelector?.(`#${id}`) || root?.getElementById?.(id);
     const realTimeOn = !!settings.portraitAutoGenerateSceneView;
     const imagesEnabled = realTimeOn || !!settings.locationImages || !!settings.portraitAutoGenerateLocations;
     const lorebookAutoOn = !realTimeOn && !!settings.portraitAutoGenerateLocations;
-    const mainCb = document.getElementById('rpg_tracker_location_images');
+    const mainCb = get('rpg_tracker_location_images');
     if (mainCb) mainCb.checked = imagesEnabled;
-    $('#rpg_tracker_location_images').prop('checked', imagesEnabled);
 
     const syncCheckbox = (id, checked, disabled) => {
-        const el = document.getElementById(id);
+        const el = get(id);
         if (el) {
-            el.disabled = !!disabled;
+            el.disabled = !!disabled || isBusy(el);
             el.checked = !!checked;
         }
-        const $el = $(`#${id}`);
-        $el.prop('disabled', !!disabled);
-        $el.prop('checked', !!checked);
     };
 
     // Auto-gen locations requires Show Location Images; RT mode is always toggleable (enables location images when turned on).
@@ -33,22 +30,20 @@ export function syncLocationImageControls(settings, { syncSceneUi = () => {} } =
 
     const triggerMode = settings.portraitRealtimeTriggerMode || 'location_change';
     const everyN = Math.max(1, Number(settings.portraitRealtimeEveryNOutputs) || 1);
-    const triggerSelect = document.getElementById('rpg_tracker_portrait_realtime_trigger');
-    if (triggerSelect) triggerSelect.value = triggerMode;
-    $('#rpg_tracker_portrait_realtime_trigger').val(triggerMode);
-    const everyNInput = document.getElementById('rpg_tracker_portrait_realtime_every_n');
-    if (everyNInput) everyNInput.value = String(everyN);
-    $('#rpg_tracker_portrait_realtime_every_n').val(String(everyN));
+    const triggerSelect = get('rpg_tracker_portrait_realtime_trigger');
+    if (triggerSelect && !isPending('portraitRealtimeTriggerMode')) triggerSelect.value = triggerMode;
+    const everyNInput = get('rpg_tracker_portrait_realtime_every_n');
+    if (everyNInput && !isPending('portraitRealtimeEveryNOutputs')) everyNInput.value = String(everyN);
 
-    const triggerGroup = document.getElementById('rpg_loc_realtime_trigger_group');
-    const everyNWrap = document.getElementById('rpg_loc_realtime_every_n_wrap');
+    const triggerGroup = get('rpg_loc_realtime_trigger_group');
+    const everyNWrap = get('rpg_loc_realtime_every_n_wrap');
     if (triggerGroup) triggerGroup.style.display = realTimeOn ? '' : 'none';
     if (everyNWrap) everyNWrap.style.display = realTimeOn && triggerMode === 'every_n_outputs' ? 'flex' : 'none';
 
-    const standardCore = document.getElementById('rpg_loc_images_standard_core');
-    const realtimeGroup = document.getElementById('rpg_loc_images_realtime_group');
-    const realtimeNote = document.getElementById('rpg_loc_realtime_active_note');
-    const realtimeBadge = document.getElementById('rpg_loc_realtime_badge');
+    const standardCore = get('rpg_loc_images_standard_core');
+    const realtimeGroup = get('rpg_loc_images_realtime_group');
+    const realtimeNote = get('rpg_loc_realtime_active_note');
+    const realtimeBadge = get('rpg_loc_realtime_badge');
     if (standardCore) standardCore.style.display = realTimeOn ? 'none' : '';
     if (realtimeBadge) realtimeBadge.style.display = realTimeOn ? 'inline-flex' : 'none';
     if (realtimeNote) {

@@ -3,7 +3,7 @@ const session = vi.hoisted(() => ({ chatId: 'chat-a', fence: new AbortController
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: session.chatId }), getChatViewSignal: () => session.fence.signal }));
 import { appStateClient } from '../../../app-state-client.js';
 import { initializeSqliteStateStore, flushStateSaves, readStateComponent } from '../src/state/sqlite-state-store.js';
-import { bindNativeAgentConfiguration, commitNativePortraitPromptIntent } from '../../../multihog/native-agent-configuration.js';
+import { bindNativeAgentConfiguration, commitNativePortraitPromptIntent, commitNativeImagePreferenceIntent } from '../../../multihog/native-agent-configuration.js';
 import { getDefaultPortraitLocationSystemPrompt } from '../src/state/portrait-prompts.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -15,7 +15,7 @@ it('portrait typing, save, NPC policy and reset share the real global queue with
         querySelector: selector => nodes.get(selector) || null, querySelectorAll: () => [] };
     vi.stubGlobal('window', { addEventListener: vi.fn() }); vi.stubGlobal('document', document);
     let revision = 1;
-    const values = { portraitNpcSystemPrompt: 'Old NPC', portraitCharacterSystemPrompt: 'Party', portraitPromptWordTarget: 200,
+    const values = { locationImages: true, portraitNpcSystemPrompt: 'Old NPC', portraitCharacterSystemPrompt: 'Party', portraitPromptWordTarget: 200,
         portraitLocationSystemPrompt: getDefaultPortraitLocationSystemPrompt(false), savedPortraitPromptPresets: {},
         savedCartridges: [{ name: 'Unrelated large payload', values: { custom: 'x'.repeat(10000) } }] };
     const requests = [];
@@ -54,10 +54,19 @@ it('portrait typing, save, NPC policy and reset share the real global queue with
     const reset = nodes.get('#rpg_portrait_location_btn_reset_prompt'); reset.dispatchEvent(new Event('click'));
     await vi.waitFor(() => expect(requests).toHaveLength(5)); await flushStateSaves();
     expect(location.value).toBe(getDefaultPortraitLocationSystemPrompt(true));
+    const context = { chatId: session.chatId, signal: session.fence.signal, root: document };
+    await commitNativeImagePreferenceIntent({ key: 'portraitAutoGenerateSceneView', value: true }, context);
+    expect(requests).toHaveLength(6);
+    expect(readStateComponent('global-config', { fields: ['portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations', 'portraitAutoGenerateLocations', 'portraitLocationIncludePresentNpcs'] }).value)
+        .toEqual({ portraitAutoGenerateSceneView: true, portraitRegenerateVisitedLocations: true, portraitAutoGenerateLocations: false, portraitLocationIncludePresentNpcs: true });
+    await commitNativeImagePreferenceIntent({ key: 'locationImages', value: false }, context);
+    expect(requests).toHaveLength(7);
+    expect(readStateComponent('global-config', { fields: ['locationImages', 'portraitAutoGenerateSceneView', 'portraitRegenerateVisitedLocations', 'portraitLocationIncludePresentNpcs'] }).value)
+        .toEqual({ locationImages: false, portraitAutoGenerateSceneView: false, portraitRegenerateVisitedLocations: false, portraitLocationIncludePresentNpcs: false });
     for (const request of requests) {
         expect(request).not.toHaveProperty('chatId'); expect(payloadPaths(request)).not.toContain('savedCartridges');
         expect(JSON.stringify(request)).not.toContain('x'.repeat(10000));
     }
     npc.value = 'Detached edit'; npc.dispatchEvent(new Event('input')); session.chatId = 'chat-b'; session.fence.abort();
-    await flushStateSaves(); expect(requests).toHaveLength(5);
+    await flushStateSaves(); expect(requests).toHaveLength(7);
 });

@@ -21,7 +21,6 @@ export const runtimeState = {
     resetTrackerUi: async () => {},
     updateUiMemo: () => {},
     syncAgentImmersionUi: () => {},
-    syncLocationImageDependentUi: () => {},
     refreshLorebookAgentViews: async () => {},
     renderAgentModules: () => {},
     renderAgentCustomTags: () => {},

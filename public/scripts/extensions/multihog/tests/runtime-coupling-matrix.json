@@ -369,7 +369,7 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFormat, syncNpcPo…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFormat, refreshQu…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
@@ -381,8 +381,6 @@
         "syncTimeFormatSettingsUi",
         "setUse24hTime",
         "setUseDdMmYyFormat",
-        "syncNpcPortraitDependentUi",
-        "syncLocationImageDependentUi",
         "refreshQuestPrompt",
         "syncMemoView",
         "bindRenderedCardEvents",
@@ -2142,30 +2140,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:synclocationimagedependentui:syncAgentImmersionUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncLocationImageDependentUi",
-      "symbol": "syncAgentImmersionUi",
-      "role": "reader",
-      "feature": "Application entry: Sync agent immersion UI",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:module:syncLocationImageDependentUi:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "syncLocationImageDependentUi",
-      "role": "writer",
-      "feature": "Application entry: Sync location-image dependent UI",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.syncLocationImageDependentUi = () => {",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:refreshlorebookagentviewsnow:refreshImmersionView:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -3315,18 +3289,6 @@
       "feature": "Runtime state declarations: Sync agent immersion UI",
       "owningController": "immersion",
       "sourceMatch": "syncAgentImmersionUi:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:syncLocationImageDependentUi:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "syncLocationImageDependentUi",
-      "role": "writer",
-      "feature": "Runtime state declarations: Sync location-image dependent UI",
-      "owningController": "immersion",
-      "sourceMatch": "syncLocationImageDependentUi:",
       "occurrenceIndex": 0
     },
     {

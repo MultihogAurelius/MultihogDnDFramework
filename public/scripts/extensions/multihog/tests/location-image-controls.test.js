@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { LOCATION_IMAGE_CONTROL_FIELDS, syncLocationImageControls } from '../../../multihog/location-image-controls.js';
 import { CHAT_LOAD_FIELDS } from '../../../multihog/chat-load-state.js';
+import { IMAGE_PREFERENCE_FIELDS } from '../../../multihog/image-preferences-contract.js';
 
 let nodes, scene;
 beforeEach(() => {
@@ -42,10 +43,18 @@ it('retains Lorebook Locations control behavior without saving inferred preferen
     expect(nodes.get('rpg_tracker_portrait_auto_locations').checked).toBe(true);
     expect(settings.locationImages).toBe(false);
 });
-it('includes all dependent UI inputs in the acknowledged navigation contract', () => {
+it('reads dependent UI inputs through the native owner instead of another navigation projection', () => {
     const source = readFileSync(new URL('../../../multihog/location-image-controls.js', import.meta.url), 'utf8');
     for (const [, field] of source.matchAll(/settings\.([A-Za-z]\w*)/g)) expect(LOCATION_IMAGE_CONTROL_FIELDS).toContain(field);
-    for (const field of LOCATION_IMAGE_CONTROL_FIELDS) expect(CHAT_LOAD_FIELDS).toContain(field);
-    expect(CHAT_LOAD_FIELDS).toContain('npcPortraits');
+    for (const field of LOCATION_IMAGE_CONTROL_FIELDS) { expect(IMAGE_PREFERENCE_FIELDS).toContain(field); expect(CHAT_LOAD_FIELDS).not.toContain(field); }
+    expect(CHAT_LOAD_FIELDS).not.toContain('npcPortraits');
     expect(source).not.toMatch(/settings\.\w+\s*=(?!=)|getSettings|saveSettings|applyRealTimeModeBundle/);
+});
+it('keeps a pending number draft and a busy checkbox intact during committed-state rendering', () => {
+    syncLocationImageControls({ portraitAutoGenerateSceneView: true, locationImages: true, portraitRealtimeEveryNOutputs: 3 });
+    nodes.get('rpg_tracker_portrait_realtime_every_n').value = '17';
+    const busy = nodes.get('rpg_tracker_portrait_auto_scene_view');
+    syncLocationImageControls({ portraitAutoGenerateSceneView: false, locationImages: true, portraitRealtimeEveryNOutputs: 3 },
+        { isPending: key => key === 'portraitRealtimeEveryNOutputs', isBusy: node => node === busy });
+    expect(nodes.get('rpg_tracker_portrait_realtime_every_n').value).toBe('17'); expect(busy.disabled).toBe(true);
 });

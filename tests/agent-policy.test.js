@@ -9,6 +9,7 @@ import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { RNG_DEFAULTS, rngConfigurationChange } from '../public/scripts/multihog/rng-configuration-contract.js';
 import { portraitPromptIntent } from '../public/scripts/multihog/portrait-prompt-contract.js';
+import { imagePreferenceChange } from '../public/scripts/multihog/image-preferences-contract.js';
 let root, directories, app, chats, state, chat;
 function open() { app = new AppStateRepository(root); chats = new ChatStateRepository(directories, { reconcileProjections: false }); state = new MultihogRepository(root); }
 function close() { state?.close(); chats?.close(); app?.close(); }
@@ -23,6 +24,25 @@ beforeEach(() => {
     open(); chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Policy', mutationId: 'create', messages: [] });
 });
 afterEach(() => { close(); fs.rmSync(root, { recursive: true, force: true }); });
+test('image preference validation rejects invalid mixed updates without changing other flags', () => {
+    const before = state.bootstrap(chat.chatId);
+    for (const values of [{ enablePortraits: 'true' }, { portraitStoryLookback: 101 }, { portraitRealtimeEveryNOutputs: 0 }, { portraitGeneratorSource: 'native' }]) {
+        expect(() => state.commitComponent(input('global-config', { portraitAutoGeneratePlayer: true, ...values })))
+            .toThrow(expect.objectContaining({ code: 'INVALID_IMAGE_PREFERENCES' }));
+        expect(state.bootstrap(chat.chatId)).toEqual(before);
+    }
+});
+test('the coupled scene-art shutdown survives lost acknowledgement and corruption recovery atomically', async () => {
+    state.commitComponent(input('global-config', imagePreferenceChange({}, { key: 'portraitAutoGenerateSceneView', value: true })));
+    await maintainRecoveryBases(chats);
+    const request = input('global-config', imagePreferenceChange({}, { key: 'locationImages', value: false }));
+    state.testHooks = { afterCommit() { throw new Error('image preferences lost acknowledgement'); } };
+    expect(() => state.commitComponent(request)).toThrow('image preferences lost acknowledgement'); state.testHooks = {};
+    close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupt disposable image preference database'); recoverUserStateDatabase(directories); open();
+    expect(state.commitComponent(request).value).toMatchObject({ locationImages: false, portraitAutoGenerateSceneView: false,
+        portraitAutoGenerateLocations: false, portraitLocationIncludePresentNpcs: false, portraitRegenerateVisitedLocations: false });
+    expect(state.getComponent('campaign', chat.chatId, 'tracker').value).toEqual({});
+});
 test('portrait prompt fields and bounded style library reject invalid mixed writes atomically', () => {
     const before = state.bootstrap(chat.chatId);
     for (const value of [0, 2001, '200']) {

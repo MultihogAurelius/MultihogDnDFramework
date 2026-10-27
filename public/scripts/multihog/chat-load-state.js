@@ -1,18 +1,8 @@
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { stateAuthorityForKey } from './schema-registry.js';
-import { LOCATION_IMAGE_CONTROL_FIELDS } from './location-image-controls.js';
 
 /** Exactly the acknowledged fields consumed by chat-navigation UI. No writable projection. */
 export const CHAT_LOAD_FIELDS = Object.freeze([
-    "portraitGeneratorSource",
-    "portraitSkipPromptDialog",
-    "hideImageGenToasts",
-    "portraitAutoGenerateParty",
-    "portraitAutoGeneratePlayer",
-    "portraitAutoGenerateEnemies",
-    "portraitAutoGenerateNpcs",
-    ...LOCATION_IMAGE_CONTROL_FIELDS,
-    "npcPortraits",
     "showTotalInventoryValue",
     "inventoryWorthMode",
     "portraitConnectionSource",

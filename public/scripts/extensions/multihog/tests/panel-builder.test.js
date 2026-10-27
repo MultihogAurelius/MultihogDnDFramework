@@ -4,6 +4,7 @@ vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMap
 vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEditor: vi.fn() }));
 vi.mock('../../../multihog/npc-entry-editor.js', () => ({ createNpcEntryEditor: vi.fn() }));
 vi.mock('../../../multihog/npc-creation-client.js', () => ({ createNpcCreator: vi.fn() }));
+vi.mock('../../../multihog/location-display-settings.js', () => ({ showLocationDisplaySettings: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
@@ -15,6 +16,12 @@ import { runtimeState } from '../src/app/runtime-state.js';
 import { buildPanelMarkup } from '../src/ui/panel/panel-markup.js';
 
 describe('panel builder', () => {
+    it('uses the captured first-party location preferences controller without delayed input binding or a settings snapshot', () => {
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const block = source.slice(source.indexOf("const locSettingsBtn = folderHdr.querySelector('.rt-loc-settings-btn')"), source.indexOf('//  NPC HELPERS'));
+        expect(block).toContain('await showLocationDisplaySettings(');
+        expect(block).not.toMatch(/getSettings|persistOwnedFieldsNow|applyLocationImageSetting|setTimeout/);
+    });
     it('NPC approval uses a captured atomic creator rather than full-book writes and split activation saves', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         const start = source.indexOf('const createNpcFromCharCard');
@@ -97,7 +104,7 @@ describe('panel builder', () => {
         for (const call of [
             "await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')",
             "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
-            "'locationImages', 'portraitAutoGenerateLocations', 'portraitAutoGenerateSceneView'",
+            'await showLocationDisplaySettings(',
             'await restoreTrackerHistory(runtimeState.historyViewIndex)',
             'await clearTrackerDocument();',
         ]) {
@@ -124,7 +131,7 @@ describe('panel builder', () => {
         expect(source).toContain('await libraryEditor.save(');
         expect(source).toContain('createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision }).remove()');
         expect(source).toContain('applyNpcPortraitSetting(updS, newNpcPortraits);');
-        expect(source).toContain('applyLocationImageSetting(updS, newLocImages);');
+        expect(source).not.toContain('applyLocationImageSetting');
         expect(source).toContain('bindRouterLogClear({ button: logClear, renderRouter });');
         expect(source).not.toContain('persistLorebookScopeState');
         expect(source).toContain("localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));");

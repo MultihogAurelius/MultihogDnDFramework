@@ -411,19 +411,11 @@ describe('SQLite-only persistence architecture', () => {
 
     it('saves portrait and State Tracker prompt editors by owning fields', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const portraitLibrary = source.slice(
-            source.indexOf('function refreshPortraitPromptPresetsList()'),
-            source.indexOf('async function showPortraitSettingsMenu('),
-        );
-        expect(portraitLibrary).not.toContain('saveSettings(');
-        expect(portraitLibrary).toContain('persistPromptSettingsFields(PORTRAIT_PROMPT_BUNDLE_FIELDS)');
-        const portraitPrompts = source.slice(
-            source.indexOf("$('#rpg_portrait_prompt_word_target').val(settings.portraitPromptWordTarget ?? 200).on('input'"),
-            source.indexOf('        // Advanced Options'),
-        );
-        expect(portraitPrompts).not.toContain('saveSettings(');
-        expect(portraitPrompts).toContain("persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'], 600)");
-        expect(portraitPrompts).toContain("persistPromptSettingsFields(['savedPortraitPromptPresets', 'activePortraitPromptPresetId'])");
+        expect(source).not.toMatch(/persistPromptSettingsFields|applyPortraitPromptPresetBundle|refreshPortraitPromptPresetsList/);
+        const portraitLibrary = readFileSync(new URL('../../../multihog/portrait-prompt-library.js', import.meta.url), 'utf8');
+        expect(portraitLibrary).toContain('commitNativePortraitPromptIntent');
+        expect(portraitLibrary).not.toMatch(/getSettings|saveSettings|\.innerHTML\s*=/);
+        expect(source).toContain('bindPortraitPromptLibrary(document)');
         expect(source).not.toContain('const fullReviewChk =');
         const trackerPrompts = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         expect(trackerPrompts).toContain("'rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'");

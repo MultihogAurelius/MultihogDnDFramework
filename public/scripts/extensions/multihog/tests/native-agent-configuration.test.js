@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { AGENT_POLICY_CONTROLS } from '../../../multihog/agent-policy-contract.js';
 import { GENERAL_CONFIGURATION_CONTROLS } from '../../../multihog/general-configuration-contract.js';
 import { RNG_CONTROLS } from '../../../multihog/rng-configuration-contract.js';
+import { PORTRAIT_PROMPT_CONTROLS } from '../../../multihog/portrait-prompt-contract.js';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
@@ -35,7 +36,7 @@ function fixture() {
     Object.assign(values['campaign-config'], { routerLookback: 4, loreInjectionPosition: 4, loreInjectionRole: 0, loreInjectionDepth: 4,
         routerDefaultPosition: 4, routerDefaultRole: 0, routerDefaultDepth: 4, routerDefaultOrder: 100 });
     const defaults = buildDefaultSettings();
-    for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
+    for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS, ...PORTRAIT_PROMPT_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
     const write = vi.fn(async (component, changes, options) => {
@@ -44,6 +45,8 @@ function fixture() {
         return read(component);
     });
     const nodes = new Map();
+    for (const [id] of PORTRAIT_PROMPT_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
+    for (const kind of ['npc', 'character', 'location']) nodes.set(`#rpg_portrait_${kind}_btn_reset_prompt`, new Control());
     for (const id of ['onsite_preset', 'lookback', 'max_tokens', 'compress_enabled', 'compress_threshold',
         'narrator_commit_tokens', 'world_report_lookback', 'system_prompt', 'compress_prompt', 'reset_prompt', 'reset_compress_prompt']) {
         nodes.set('#rpg_map_evolution_' + id, new Control());
@@ -100,6 +103,35 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('drains portrait typing before NPC policy and preserves the custom prompt', async () => {
+        const f = fixture(), input = f.nodes.get('#rpg_portrait_location_system_prompt'), toggle = f.nodes.get('#rpg_portrait_location_include_present_npcs');
+        input.value = 'My custom scene'; input.dispatchEvent(new Event('input'));
+        toggle.checked = true; toggle.dispatchEvent(new Event('change'));
+        await f.flush();
+        expect(f.values['global-config']).toMatchObject({ portraitLocationSystemPrompt: 'My custom scene', portraitLocationIncludePresentNpcs: true, activePortraitPromptPresetId: '' });
+        expect(f.write.mock.calls.map(call => Object.keys(call[1]))).toEqual([
+            ['portraitLocationSystemPrompt', 'activePortraitPromptPresetId'], ['portraitLocationIncludePresentNpcs'],
+        ]);
+    });
+    it('waits for reset acknowledgement before success and fences detached portrait inputs', async () => {
+        const f = fixture(), button = f.nodes.get('#rpg_portrait_npc_btn_reset_prompt');
+        f.write.mockRejectedValueOnce(new Error('portrait reset failed'));
+        button.dispatchEvent(new Event('click')); await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+        expect(f.notify).not.toHaveBeenCalled();
+        button.dispatchEvent(new Event('click')); await vi.waitFor(() => expect(f.notify).toHaveBeenCalledOnce());
+        expect(f.write.mock.calls[1][2]).toEqual(f.write.mock.calls[0][2]);
+        f.navigate(); const input = f.nodes.get('#rpg_portrait_npc_system_prompt'); input.value = 'Detached'; input.dispatchEvent(new Event('input'));
+        expect(f.write).toHaveBeenCalledTimes(2);
+    });
+    it('treats reset after new typing as a new intent rather than swallowing that reset as an old retry', async () => {
+        const f = fixture(), button = f.nodes.get('#rpg_portrait_npc_btn_reset_prompt'), input = f.nodes.get('#rpg_portrait_npc_system_prompt');
+        f.write.mockRejectedValueOnce(new Error('reset acknowledgement failed'));
+        button.dispatchEvent(new Event('click')); await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+        input.value = 'Typing after the failed reset'; input.dispatchEvent(new Event('input'));
+        button.dispatchEvent(new Event('click')); await vi.waitFor(() => expect(f.notify).toHaveBeenCalledOnce());
+        expect(f.values['global-config'].portraitNpcSystemPrompt).toBe(buildDefaultSettings().portraitNpcSystemPrompt);
+        expect(input.value).toBe(buildDefaultSettings().portraitNpcSystemPrompt);
+    });
     it('serializes mode and d100 transforms against acknowledged state, and drains both before navigation', async () => {
         const f = fixture(), hybrid = f.nodes.get('input[name="rpg_sysprompt_rng_mode"][value="hybrid"]'), d100 = f.nodes.get('#rpg_tracker_dice_d100_mode');
         hybrid.checked = true; hybrid.dispatchEvent(new Event('change'));

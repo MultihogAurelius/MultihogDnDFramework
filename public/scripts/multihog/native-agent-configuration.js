@@ -14,10 +14,13 @@ import { AGENT_POLICY_CONTROLS, AGENT_POSITION_ROLES, AGENT_LOOKBACK_FIELDS, inv
 import { renderRuntimeStatus } from './runtime-status.js';
 import { GENERAL_CONFIGURATION_CONTROLS, renderGeneralConfiguration } from './general-configuration-contract.js';
 import { RNG_CONTROLS, RNG_FIELDS, rngMode, rngConfigurationChange, renderOnboardingRng } from './rng-configuration-contract.js';
+import { PORTRAIT_PROMPT_CONTROLS, PORTRAIT_PROMPT_READ_FIELDS, PORTRAIT_PROMPT_FIELDS, PORTRAIT_TEXT_FIELDS,
+    validPortraitPromptValue, portraitPromptIntent } from './portrait-prompt-contract.js';
 
 const controls = [
     ...GENERAL_CONFIGURATION_CONTROLS,
     ...RNG_CONTROLS,
+    ...PORTRAIT_PROMPT_CONTROLS,
     ...AGENT_POLICY_CONTROLS,
     ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
     ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
@@ -63,6 +66,9 @@ const controls = [
     ['rpg_map_evolution_compress_prompt', 'mapEvolutionCompressSystemPrompt', 'text'],
 ];
 const resets = [
+    ['rpg_portrait_npc_btn_reset_prompt', 'portraitNpcSystemPrompt', null, 'NPC/PC Portrait', 'Reset NPC/PC Portrait Prompt to default?'],
+    ['rpg_portrait_character_btn_reset_prompt', 'portraitCharacterSystemPrompt', null, 'Character/Party/Combat Portrait', 'Reset Character/Party/Combat Portrait Prompt to default?'],
+    ['rpg_portrait_location_btn_reset_prompt', 'portraitLocationSystemPrompt', null, 'Location Scene', 'Reset Location Scene Prompt to default?'],
     ['rpg_world_progression_btn_reset_prompt', 'worldProgressionSystemPrompt', DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT,
         'World Progression', 'Reset World Progression system prompt to default?'],
     ['rpg_world_progression_btn_reset_skeleton_prompt', 'worldProgressionSkeletonSystemPrompt', DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT,
@@ -73,10 +79,11 @@ const resets = [
     ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT, 'Map Evolution compression'],
 ];
 const authority = stateAuthorityForKey;
-const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, 'enabled'])];
+const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, 'enabled'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));
 const valid = (key, value) => {
+    if (PORTRAIT_PROMPT_FIELDS.includes(key)) return validPortraitPromptValue(key, value);
     if (Object.values(AGENT_POSITION_ROLES).includes(key)) return [0, 1, 2].includes(value);
     if (AGENT_LOOKBACK_FIELDS.includes(key)) return typeof value === 'boolean';
     const definition = controls.find(([, field]) => field === key);
@@ -92,6 +99,7 @@ const valid = (key, value) => {
 };
 export function createAgentConfigurationEditor(component, options = {}) {
     return createOwnedPreferenceEditor(component, { label: 'Native configuration', fields, valid,
+        matches: (a, b, key) => key === 'savedPortraitPromptPresets' ? JSON.stringify(a) === JSON.stringify(b) : Object.is(a, b),
         validGroup: (_component, selected, values) => [...Object.entries(AGENT_POSITION_ROLES), AGENT_LOOKBACK_FIELDS]
             .every(pair => !pair.some(key => selected.includes(key)) || (pair.every(key => selected.includes(key)) && !invalidAgentPolicy(values, pair))),
     }, options);
@@ -116,6 +124,15 @@ export function commitNativeRngIntent(intent, { chatId, signal, root = globalThi
     if (!binding) throw new Error('The configuration owner is not ready.');
     const captured = structuredClone(intent);
     return binding.transform('campaign-config', RNG_FIELDS, values => rngConfigurationChange(values, captured));
+}
+
+export function commitNativePortraitPromptIntent(intent, { chatId = '', signal, root = globalThis.document } = {}) {
+    const target = getChatIdentity();
+    if (signal?.aborted || (target.chatId || '') !== chatId || (chatId && target.state !== 'loaded')) throw new Error('The portrait prompt view campaign changed.');
+    const binding = bindings.get(root);
+    if (!binding) throw new Error('The configuration owner is not ready.');
+    const captured = structuredClone(intent);
+    return binding.transform('global-config', PORTRAIT_PROMPT_READ_FIELDS, values => portraitPromptIntent(values, captured));
 }
 
 const cadenceBindings = new WeakMap();
@@ -167,7 +184,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
     const previous = bindings.get(root);
     if (previous && nodes.every((node, index) => node === previous.nodes[index])) return previous;
     previous?.dispose();
-    const editors = previous?.editors || new Map(), listeners = [], reported = new WeakSet();
+    const editors = previous?.editors || new Map(), resetRequests = previous?.resetRequests || new Map(), edits = previous?.edits || { version: 0 }, listeners = [], reported = new WeakSet();
     const fail = error => {
         if (error && typeof error === 'object') { if (reported.has(error)) return; reported.add(error); }
         report(error);
@@ -186,12 +203,13 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             const node = nodes[index]; if (!node) continue;
             const reviewText = ['systemPromptTemplate', 'userPromptSuffix'].includes(key);
             node.disabled = isScheduleControlBusy(node) || (authority(key) !== 'global-config' && target.state !== 'loaded') || (reviewText && Boolean(values.fullReviewStateMode));
+            if (kind === 'portrait-npcs') node.disabled ||= Boolean(values.portraitAutoGenerateSceneView);
             if (reviewText) node.style.opacity = values.fullReviewStateMode ? '0.4' : '1';
             if (['text', 'number'].includes(kind) && [...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
             if (kind === 'position-role') {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values[AGENT_POSITION_ROLES[key]]);
-            } else if (kind === 'checkbox') node.checked = Boolean(values[key]);
+            } else if (kind === 'checkbox' || kind === 'portrait-npcs') node.checked = Boolean(values[key]);
             else if (['rng-d100', 'rng-flag'].includes(kind)) node.checked = Boolean(values[key]);
             else if (kind === 'rng-mode') node.checked = rngMode(values) === mode;
             else if (kind === 'choice-radio') node.checked = values[key] === mode;
@@ -243,7 +261,10 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     value = Math.max(min, Math.min(max, Number.isFinite(number) ? number : fallback));
                     if (normalize) node.value = String(value);
                 }
-                try { owner(authority(key)).stage({ [key]: value }, 600); } catch (error) { fail(error); }
+                try {
+                    owner(authority(key)).stage({ [key]: value, ...(PORTRAIT_TEXT_FIELDS.includes(key) ? { activePortraitPromptPresetId: '' } : {}) }, 600);
+                    edits.version++;
+                } catch (error) { fail(error); }
             };
             listen(node, 'input', () => stage(false));
             if (kind === 'number') listen(node, 'change', () => stage(true));
@@ -259,6 +280,11 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     if (fence.aborted || identity().chatId !== target.chatId) return;
                 }
                 editor = owner(authority(key));
+                if (kind === 'portrait-npcs') {
+                    refresh();
+                    await editor.transform(PORTRAIT_PROMPT_READ_FIELDS, values => portraitPromptIntent(values, { type: 'include-npcs', enabled: checked }));
+                    return;
+                }
                 if (kind.startsWith('rng-')) {
                     const intent = kind === 'rng-mode' ? { type: 'mode', value: min }
                         : kind === 'rng-d100' ? { type: 'd100', enabled: checked } : { type: 'flag', key, enabled: checked };
@@ -285,12 +311,25 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             if (node.disabled) return;
             if (confirmation && !confirmReset(confirmation)) return;
             const release = holdScheduleControl(node, signal()); let editor;
-            try { editor = owner(authority(key)); await editor.save({ [key]: value }); if (editor.isCurrent()) notify(title); }
+            try {
+                editor = owner(authority(key));
+                let request = resetRequests.get(key);
+                if (request?.editor !== editor || request.edits !== edits.version || (request.derived && !editor.hasPending(key))) {
+                    request = { editor, derived: false, edits: edits.version }; resetRequests.set(key, request);
+                }
+                if (request.derived) await editor.flush();
+                else if (PORTRAIT_TEXT_FIELDS.includes(key)) await editor.transform(PORTRAIT_PROMPT_READ_FIELDS, values => {
+                    const changes = portraitPromptIntent(values, { type: 'reset', field: key }); request.derived = true; return changes;
+                });
+                else { editor.stage({ [key]: value }, 0); request.derived = true; await editor.flush(); }
+                resetRequests.delete(key);
+                if (editor.isCurrent()) notify(title);
+            }
             catch (error) { if (!editor || editor.isCurrent()) fail(error); }
             finally { release(); }
         });
     }
-    const record = { nodes, refresh, editors, save: (component, values) => owner(component).save(values),
+    const record = { nodes, refresh, editors, resetRequests, edits, save: (component, values) => owner(component).save(values),
         transform: (component, selected, derive) => owner(component).transform(selected, derive), rebind: () => bindNativeAgentConfiguration(root,
         { identity, signal, read, createEditor, afterSaved, report, notify, confirmReset, flush }), dispose: () => listeners.forEach(remove => remove()) };
     bindings.set(root, record); refresh(); return record;

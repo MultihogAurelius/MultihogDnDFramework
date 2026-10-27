@@ -1,7 +1,7 @@
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getDefaultPortraitLocationSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
@@ -20,6 +20,8 @@ import { renderWorldScheduleStatus, renderEvolutionScheduleStatus } from '../../
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
+import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
+import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
 import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-controls.js';
 import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
 import { bindEvolutionNextDueControl } from '../../multihog/evolution-next-due-control.js';
@@ -296,16 +298,6 @@ async function persistVisualSettingsFields(keys, delay = 0) {
     }
 }
 
-async function persistPromptSettingsFields(keys, delay = 0) {
-    try {
-        await saveSettingsFieldsDebounced(keys, delay);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] Prompt settings could not be saved:', error);
-        toastr.error('Prompt settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
 
 async function persistConnectionSettingsFields(keys, delay = 0) {
     try {
@@ -477,6 +469,7 @@ function applyMapEvolutionTickSettingsToUi() {
 
 function onNativeConfigurationSaved({ keys = [] } = {}) {
     trackerPanel?.refreshSchedules();
+    if (keys.some(key => PORTRAIT_PROMPT_FIELDS.includes(key))) refreshPortraitPromptLibrary();
     if (keys.includes('dayNightCycleEnabled')) refreshDayNightCycleFromCurrentMemo();
     if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt'].includes(key))) refreshRenderedView();
     if (keys.includes('chatLinkEnabled')) {
@@ -1095,16 +1088,9 @@ runtimeState.syncLocationImageDependentUi = () => {
     syncLocationImageDependentUi(getSettings());
 };
 
-/** Push the Location Scene Prompt textarea to match settings (if present in DOM). */
-function setPortraitLocationPromptTextarea(text) {
-    const el = document.getElementById('rpg_portrait_location_system_prompt');
-    if (el) el.value = text;
-    $('#rpg_portrait_location_system_prompt').val(text);
-}
-
 /**
  * When the present-NPC toggle changes, swap Location Scene Prompt to the matching factory default
- * if settings or the open textarea still match a shipped/legacy default.
+ * if the committed setting still matches a shipped/legacy default.
  * Custom Location Scene Prompts are never overwritten unless opts.force is set.
  * @param {object} settings
  * @param {boolean} includePresentNpcs
@@ -1112,18 +1098,14 @@ function setPortraitLocationPromptTextarea(text) {
  */
 function syncPortraitLocationPromptForNpcToggle(settings, includePresentNpcs, opts = {}) {
     const fromSettings = settings.portraitLocationSystemPrompt || '';
-    const fromTextarea = String($('#rpg_portrait_location_system_prompt').val() || '');
     const styleId = findShippedPortraitLocationPresetId(fromSettings)
-        || findShippedPortraitLocationPresetId(fromTextarea)
         || settings.activePortraitPromptPresetId
         || DEFAULT_PORTRAIT_PROMPT_PRESET_ID;
     const shouldSwap = !!opts.force
         || !fromSettings.trim()
-        || isShippedPortraitLocationSystemPrompt(fromSettings)
-        || isShippedPortraitLocationSystemPrompt(fromTextarea);
+        || isShippedPortraitLocationSystemPrompt(fromSettings);
     if (!shouldSwap) return;
     settings.portraitLocationSystemPrompt = getDefaultPortraitLocationSystemPrompt(includePresentNpcs, styleId);
-    setPortraitLocationPromptTextarea(settings.portraitLocationSystemPrompt);
 }
 
 /**
@@ -1916,147 +1898,6 @@ async function showLorebookAgentDocumentation() {
     await Popup.show.confirm('📖 Lorebook Agent Documentation', content, RT_HELP_POPUP_OPTS);
 }
 
-/**
- * Apply a portrait prompt preset bundle into settings + visible textareas.
- * @param {object} settings
- * @param {{ npcSystemPrompt?: string, characterSystemPrompt?: string, locationSystemPrompt?: string, includePresentNpcs?: boolean, wordTarget?: number }} bundle
- * @param {{ activeId?: string|null }} [meta]
- */
-function applyPortraitPromptPresetBundle(settings, bundle, meta = {}) {
-    if (bundle.npcSystemPrompt !== undefined) {
-        settings.portraitNpcSystemPrompt = bundle.npcSystemPrompt || '';
-    }
-    if (bundle.characterSystemPrompt !== undefined) {
-        settings.portraitCharacterSystemPrompt = bundle.characterSystemPrompt || '';
-    }
-    if (bundle.locationSystemPrompt !== undefined) {
-        settings.portraitLocationSystemPrompt = bundle.locationSystemPrompt || '';
-    }
-    if (bundle.includePresentNpcs !== undefined) {
-        settings.portraitLocationIncludePresentNpcs = !!bundle.includePresentNpcs;
-    }
-    if (bundle.wordTarget !== undefined) {
-        settings.portraitPromptWordTarget = bundle.wordTarget;
-    }
-    if (meta.activeId !== undefined) {
-        settings.activePortraitPromptPresetId = meta.activeId || '';
-    }
-
-    $('#rpg_portrait_npc_system_prompt').val(settings.portraitNpcSystemPrompt);
-    $('#rpg_portrait_character_system_prompt').val(settings.portraitCharacterSystemPrompt);
-    if (bundle.locationSystemPrompt !== undefined) {
-        setPortraitLocationPromptTextarea(settings.portraitLocationSystemPrompt);
-    }
-    if (bundle.includePresentNpcs !== undefined) {
-        $('#rpg_portrait_location_include_present_npcs').prop('checked', !!settings.portraitLocationIncludePresentNpcs);
-    }
-    if (bundle.wordTarget !== undefined) {
-        $('#rpg_portrait_prompt_word_target').val(settings.portraitPromptWordTarget);
-    }
-    syncLocationImageDependentUi(settings);
-}
-
-const PORTRAIT_PROMPT_BUNDLE_FIELDS = Object.freeze([
-    'portraitNpcSystemPrompt', 'portraitCharacterSystemPrompt', 'portraitLocationSystemPrompt',
-    'portraitLocationIncludePresentNpcs', 'portraitPromptWordTarget', 'activePortraitPromptPresetId',
-]);
-
-function refreshPortraitPromptPresetsList() {
-    const settings = getSettings();
-    const container = document.getElementById('rpg_portrait_prompt_presets_container');
-    const list = document.getElementById('rpg_portrait_prompt_presets_list');
-    if (!container || !list) return;
-
-    container.style.display = 'block';
-    list.innerHTML = '';
-
-    const appendSectionLabel = (label) => {
-        const header = document.createElement('div');
-        header.textContent = label;
-        header.style.cssText = 'font-size:0.78em;font-weight:bold;opacity:0.7;margin:6px 0 2px;';
-        list.appendChild(header);
-    };
-
-    const appendRow = ({ name, title, onLoad, onDelete, active }) => {
-        const row = document.createElement('div');
-        row.className = 'flex-container alignitemscenter gap-1';
-        row.style.background = active ? 'rgba(120,180,255,0.12)' : 'rgba(255,255,255,0.05)';
-        row.style.padding = '4px 8px';
-        row.style.borderRadius = '4px';
-        if (active) row.style.outline = '1px solid rgba(120,180,255,0.35)';
-
-        const nameSpan = document.createElement('span');
-        nameSpan.textContent = name;
-        nameSpan.style.flex = '1';
-        nameSpan.style.fontSize = '0.85em';
-        nameSpan.style.cursor = 'pointer';
-        nameSpan.className = 'interactable';
-        nameSpan.title = title || 'Click to load this portrait prompt setup';
-        nameSpan.addEventListener('click', onLoad);
-
-        row.appendChild(nameSpan);
-
-        if (typeof onDelete === 'function') {
-            const delBtn = document.createElement('i');
-            delBtn.className = 'fa-solid fa-trash-can interactable';
-            delBtn.style.fontSize = '0.8em';
-            delBtn.style.opacity = '0.5';
-            delBtn.title = 'Delete setup';
-            delBtn.addEventListener('click', onDelete);
-            row.appendChild(delBtn);
-        }
-
-        list.appendChild(row);
-    };
-
-    appendSectionLabel('Factory Art Styles');
-    for (const preset of FACTORY_PORTRAIT_PROMPT_PRESETS) {
-        appendRow({
-            name: preset.name,
-            title: preset.description || `Load factory style: ${preset.name}`,
-            active: settings.activePortraitPromptPresetId === preset.id,
-            onLoad: async () => {
-                const includeNpcs = !!settings.portraitLocationIncludePresentNpcs;
-                const bundle = resolveFactoryPortraitPromptBundle(preset.id, includeNpcs);
-                applyPortraitPromptPresetBundle(settings, {
-                    npcSystemPrompt: bundle.npcSystemPrompt,
-                    characterSystemPrompt: bundle.characterSystemPrompt,
-                    locationSystemPrompt: bundle.locationSystemPrompt,
-                    wordTarget: bundle.wordTarget,
-                }, { activeId: preset.id });
-                if (!await persistPromptSettingsFields(PORTRAIT_PROMPT_BUNDLE_FIELDS)) return;
-                refreshPortraitPromptPresetsList();
-                toastr['success'](`Loaded factory style: ${preset.name}`, 'Portrait Prompt Library');
-            },
-        });
-    }
-
-    const entries = Object.entries(settings.savedPortraitPromptPresets || {});
-    appendSectionLabel(entries.length ? 'Your Saved Setups' : 'Your Saved Setups (none yet)');
-    entries.forEach(([name, preset]) => {
-        appendRow({
-            name,
-            active: settings.activePortraitPromptPresetId === `user:${name}`,
-            onLoad: async () => {
-                applyPortraitPromptPresetBundle(settings, preset, { activeId: `user:${name}` });
-                if (!await persistPromptSettingsFields(PORTRAIT_PROMPT_BUNDLE_FIELDS)) return;
-                refreshPortraitPromptPresetsList();
-                toastr['success'](`Loaded portrait prompt setup: ${name}`, 'Portrait Prompt Library');
-            },
-            onDelete: async () => {
-                if (confirm(`Are you sure you want to delete the portrait prompt setup "${name}"?`)) {
-                    delete settings.savedPortraitPromptPresets[name];
-                    if (settings.activePortraitPromptPresetId === `user:${name}`) {
-                        settings.activePortraitPromptPresetId = '';
-                    }
-                    if (!await persistPromptSettingsFields(['savedPortraitPromptPresets', 'activePortraitPromptPresetId'])) return;
-                    refreshPortraitPromptPresetsList();
-                    toastr['info'](`Deleted setup: ${name}`, 'Portrait Prompt Library');
-                }
-            },
-        });
-    });
-}
 
 async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null, options = {}) {
     const refresh = onRefresh || refreshRenderedView;
@@ -3704,11 +3545,13 @@ export const multihogReady = (async function init() {
 
         $('#rpg_tracker_portrait_auto_scene_view').prop('checked', !!settings.portraitAutoGenerateSceneView).on('change', async function () {
             const enabled = !!$(this).prop('checked');
+            await flushStateSaves();
             applyLocationImageAutoMode(settings, { realTimeMode: enabled });
             await persistVisualSettingsFields([
                 'portraitAutoGenerateSceneView', 'portraitAutoGenerateLocations', 'portraitRegenerateVisitedLocations',
                 'locationImages', 'portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt',
             ]);
+            refreshNativeAgentConfiguration();
             void refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
         });
 
@@ -3848,124 +3691,7 @@ export const multihogReady = (async function init() {
         initializeDebugViewer();
         installSwipeSchedulerDebug({ getInternals: getRouterSchedulerInternals });
 
-        // ── Portrait Prompt Templates ──
-        $('#rpg_portrait_prompt_word_target').val(settings.portraitPromptWordTarget ?? 200).on('input', function () {
-            const raw = parseInt(String($(this).val() || ''), 10);
-            settings.portraitPromptWordTarget = isNaN(raw) ? 200 : Math.max(1, Math.min(2000, raw));
-            void persistPromptSettingsFields(['portraitPromptWordTarget'], 600);
-        });
-
-        $('#rpg_portrait_npc_system_prompt').val(settings.portraitNpcSystemPrompt).on('input', function () {
-            settings.portraitNpcSystemPrompt = String($(this).val() || '');
-            settings.activePortraitPromptPresetId = '';
-            void persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'], 600);
-            refreshPortraitPromptPresetsList();
-        });
-
-        $('#rpg_portrait_character_system_prompt').val(settings.portraitCharacterSystemPrompt).on('input', function () {
-            settings.portraitCharacterSystemPrompt = String($(this).val() || '');
-            settings.activePortraitPromptPresetId = '';
-            void persistPromptSettingsFields(['portraitCharacterSystemPrompt', 'activePortraitPromptPresetId'], 600);
-            refreshPortraitPromptPresetsList();
-        });
-
-        $('#rpg_portrait_location_system_prompt').val(settings.portraitLocationSystemPrompt || '').on('input', function () {
-            settings.portraitLocationSystemPrompt = String($(this).val() || '');
-            settings.activePortraitPromptPresetId = '';
-            void persistPromptSettingsFields(['portraitLocationSystemPrompt', 'activePortraitPromptPresetId'], 600);
-            refreshPortraitPromptPresetsList();
-        });
-
-        $('#rpg_portrait_location_include_present_npcs').prop('checked', !!settings.portraitLocationIncludePresentNpcs).on('change', async function () {
-            const s = getSettings();
-            if (s.portraitAutoGenerateSceneView) {
-                syncLocationImageDependentUi(s);
-                return;
-            }
-            const enabled = !!$(this).prop('checked');
-            s.portraitLocationIncludePresentNpcs = enabled;
-            // Swap only when the current text is still a shipped factory default —
-            // never overwrite a custom Location Scene Prompt.
-            syncPortraitLocationPromptForNpcToggle(s, enabled);
-            await persistPromptSettingsFields(['portraitLocationIncludePresentNpcs', 'portraitLocationSystemPrompt']);
-        });
-        // Align any leftover legacy factory prompt with the current toggle on load.
-        syncPortraitLocationPromptForNpcToggle(settings, !!settings.portraitLocationIncludePresentNpcs);
-
-        $('#rpg_portrait_npc_btn_reset_prompt').on('click', async function () {
-            if (!confirm('Reset NPC/PC Portrait Prompt to default?')) return;
-
-            delete getSettings().portraitNpcSystemPrompt;
-            const freshDefault = getDefaultPortraitNpcSystemPrompt();
-
-            const s = getSettings();
-            s.portraitNpcSystemPrompt = freshDefault;
-            s.activePortraitPromptPresetId = '';
-
-            $('#rpg_portrait_npc_system_prompt').val(freshDefault);
-            if (!await persistPromptSettingsFields(['portraitNpcSystemPrompt', 'activePortraitPromptPresetId'])) return;
-            refreshPortraitPromptPresetsList();
-            toastr['success']('NPC/PC Portrait Prompt reset to default.', 'RPG Tracker');
-        });
-
-        $('#rpg_portrait_character_btn_reset_prompt').on('click', async function () {
-            if (!confirm('Reset Character/Party/Combat Portrait Prompt to default?')) return;
-
-            delete getSettings().portraitCharacterSystemPrompt;
-            const freshDefault = getDefaultPortraitCharacterSystemPrompt();
-
-            const s = getSettings();
-            s.portraitCharacterSystemPrompt = freshDefault;
-            s.activePortraitPromptPresetId = '';
-
-            $('#rpg_portrait_character_system_prompt').val(freshDefault);
-            if (!await persistPromptSettingsFields(['portraitCharacterSystemPrompt', 'activePortraitPromptPresetId'])) return;
-            refreshPortraitPromptPresetsList();
-            toastr['success']('Character/Party/Combat Portrait Prompt reset to default.', 'RPG Tracker');
-        });
-
-        $('#rpg_portrait_location_btn_reset_prompt').on('click', async function () {
-            if (!confirm('Reset Location Scene Prompt to default?')) return;
-
-            delete getSettings().portraitLocationSystemPrompt;
-
-            const s = getSettings();
-            const freshDefault = getDefaultPortraitLocationSystemPrompt(!!s.portraitLocationIncludePresentNpcs);
-            s.portraitLocationSystemPrompt = freshDefault;
-            s.activePortraitPromptPresetId = '';
-
-            setPortraitLocationPromptTextarea(freshDefault);
-            if (!await persistPromptSettingsFields(['portraitLocationSystemPrompt', 'activePortraitPromptPresetId'])) return;
-            refreshPortraitPromptPresetsList();
-            toastr['success']('Location Scene Prompt reset to default.', 'RPG Tracker');
-        });
-
-        $('#rpg_portrait_prompt_preset_save_btn').on('click', async function () {
-            const name = prompt('Enter a name for this portrait prompt setup:', 'My Portrait Prompts');
-            if (!name || !name.trim()) return;
-            const trimmedName = name.trim();
-            if (getFactoryPortraitPromptPresetNameSet().has(trimmedName.toLowerCase())) {
-                toastr['warning'](`"${trimmedName}" is a factory art style name. Choose a different name for your saved setup.`, 'Portrait Prompt Library');
-                return;
-            }
-            if (settings.savedPortraitPromptPresets && settings.savedPortraitPromptPresets[trimmedName]) {
-                if (!confirm(`A setup named "${trimmedName}" already exists. Overwrite?`)) return;
-            }
-            if (!settings.savedPortraitPromptPresets) settings.savedPortraitPromptPresets = {};
-            settings.savedPortraitPromptPresets[trimmedName] = {
-                npcSystemPrompt: settings.portraitNpcSystemPrompt,
-                characterSystemPrompt: settings.portraitCharacterSystemPrompt,
-                locationSystemPrompt: settings.portraitLocationSystemPrompt,
-                includePresentNpcs: !!settings.portraitLocationIncludePresentNpcs,
-                wordTarget: settings.portraitPromptWordTarget,
-            };
-            settings.activePortraitPromptPresetId = `user:${trimmedName}`;
-            if (!await persistPromptSettingsFields(['savedPortraitPromptPresets', 'activePortraitPromptPresetId'])) return;
-            refreshPortraitPromptPresetsList();
-            toastr['success'](`Saved "${trimmedName}" to library.`, 'Portrait Prompt Library');
-        });
-
-        refreshPortraitPromptPresetsList();
+        bindPortraitPromptLibrary(document);
 
 
 
@@ -6083,8 +5809,6 @@ export const multihogReady = (async function init() {
             $('#rpg_portrait_profile_group').toggle(s.portraitConnectionSource === 'profile');
 
 
-            $('#rpg_portrait_location_include_present_npcs').prop('checked', !!s.portraitLocationIncludePresentNpcs);
-            $('#rpg_portrait_location_system_prompt').val(s.portraitLocationSystemPrompt || getDefaultPortraitLocationSystemPrompt(!!s.portraitLocationIncludePresentNpcs));
 
             // Persistent Maps
             $('#rpg_map_architect_connection_source').val(s.mapArchitectConnectionSource || 'default');

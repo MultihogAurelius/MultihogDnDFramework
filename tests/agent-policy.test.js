@@ -8,6 +8,7 @@ import { MultihogRepository } from '../src/multihog/repository.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { RNG_DEFAULTS, rngConfigurationChange } from '../public/scripts/multihog/rng-configuration-contract.js';
+import { portraitPromptIntent } from '../public/scripts/multihog/portrait-prompt-contract.js';
 let root, directories, app, chats, state, chat;
 function open() { app = new AppStateRepository(root); chats = new ChatStateRepository(directories, { reconcileProjections: false }); state = new MultihogRepository(root); }
 function close() { state?.close(); chats?.close(); app?.close(); }
@@ -22,6 +23,33 @@ beforeEach(() => {
     open(); chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Policy', mutationId: 'create', messages: [] });
 });
 afterEach(() => { close(); fs.rmSync(root, { recursive: true, force: true }); });
+test('portrait prompt fields and bounded style library reject invalid mixed writes atomically', () => {
+    const before = state.bootstrap(chat.chatId);
+    for (const value of [0, 2001, '200']) {
+        expect(() => state.commitComponent(input('global-config', { portraitNpcSystemPrompt: 'Should roll back', portraitPromptWordTarget: value })))
+            .toThrow(expect.objectContaining({ code: 'INVALID_PORTRAIT_PROMPTS' }));
+        expect(state.bootstrap(chat.chatId)).toEqual(before);
+    }
+    const library = Object.fromEntries(Array.from({ length: 33 }, (_, i) => ['Style ' + i, { npcSystemPrompt: '' }]));
+    expect(() => state.commitComponent(input('global-config', { savedPortraitPromptPresets: library })))
+        .toThrow(expect.objectContaining({ code: 'INVALID_PORTRAIT_PROMPTS' }));
+    expect(state.bootstrap(chat.chatId)).toEqual(before);
+});
+test('custom portrait prompts and saved style survive rollback, lost acknowledgement and corrupt-primary recovery', async () => {
+    const values = { portraitNpcSystemPrompt: 'Custom NPC', portraitCharacterSystemPrompt: 'Custom party', portraitLocationSystemPrompt: 'Custom scene', portraitPromptWordTarget: 300 };
+    state.commitComponent(input('global-config', values));
+    const changes = portraitPromptIntent(values, { type: 'save', name: 'My custom style' }), request = input('global-config', changes);
+    const before = state.bootstrap(chat.chatId);
+    state.testHooks = { beforeCommit() { throw new Error('portrait rollback'); } };
+    expect(() => state.commitComponent(request)).toThrow('portrait rollback'); expect(state.bootstrap(chat.chatId)).toEqual(before);
+    state.testHooks = {}; await maintainRecoveryBases(chats);
+    state.testHooks = { afterCommit() { throw new Error('portrait lost acknowledgement'); } };
+    expect(() => state.commitComponent(request)).toThrow('portrait lost acknowledgement'); state.testHooks = {};
+    const saved = state.commitComponent(request); expect(saved.value.savedPortraitPromptPresets['My custom style'].npcSystemPrompt).toBe('Custom NPC');
+    close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupt disposable portrait preference database'); recoverUserStateDatabase(directories); open();
+    expect(state.commitComponent(request)).toMatchObject({ revision: saved.revision, value: saved.value, idempotent: true });
+    expect(state.getComponent('campaign', chat.chatId, 'tracker').value).toEqual({});
+});
 test('coupled RNG writes are atomic, reject nonboolean leaves and recover acknowledged flags', async () => {
     const values = rngConfigurationChange({ ...RNG_DEFAULTS, diceD100Mode: true }, { type: 'mode', value: 'hybrid' });
     const request = input('campaign-config', values), before = state.bootstrap(chat.chatId);

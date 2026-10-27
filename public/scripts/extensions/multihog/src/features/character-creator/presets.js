@@ -26,6 +26,7 @@ export function upsertCharacterCreatorPreset(presets, name, data, createId) {
     const trimmedName = String(name || '').trim();
     const existing = findCharacterCreatorPresetByName(presets, trimmedName);
     const preset = {
+        ...existing,
         id: existing?.id || createId(),
         name: trimmedName,
         data,

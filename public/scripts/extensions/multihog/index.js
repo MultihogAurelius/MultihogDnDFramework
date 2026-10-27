@@ -21,6 +21,7 @@ import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../..
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
+import { isCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
 import { IMAGE_PREFERENCE_FIELDS } from '../../multihog/image-preferences-contract.js';
@@ -2422,7 +2423,7 @@ export function refreshRenderedView() {
         // Restore Character Creator panel if it was open before the DOM swap (onboarding screen only)
         if (!memo || !memo.trim()) {
             const emptyEl = el.querySelector('.rt-empty');
-            if (emptyEl && s.characterCreatorPanelOpen) {
+            if (emptyEl && isCharacterCreatorPanelOpen()) {
                 showCharacterRollPanel(emptyEl);
             }
         }

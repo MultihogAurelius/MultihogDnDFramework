@@ -1,4 +1,6 @@
-import { getSettings, DEFAULT_PC_SECTIONS } from './state-manager.js';
+import { DEFAULT_PC_SECTIONS } from './src/state/schema-sections.js';
+import { readCreatorPreferences, readCharacterCreationConfiguration, readCharacterCreationMemo, setCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
+import { saveCharacterCreatorValues, createCharacterPresetEditor } from '../../multihog/character-creator-editor.js';
 import { generateCharacterBiography } from '../../multihog/biography-generation-client.js';
 import { captureCharacterSetupSession, runCharacterSetupInstruction } from '../../multihog/character-setup-client.js';
 import { importPlayerAvatar } from '../../multihog/player-avatar-import.js';
@@ -7,7 +9,7 @@ import { escapeHtml } from './memo-processor.js';
 import { getRequestHeaders, saveSettings as saveNativeSettings } from '../../../script.js';
 import { refreshAgentManifestNow, refreshRenderedView } from './src/app/runtime-bridge.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
-import { saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
+import { readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { openPcSectionEditor } from './ui-editors.js';
 import {
     buildNameOnlyPersonaIdentity,
@@ -15,7 +17,7 @@ import {
 } from './src/state/player-identity.js';
 import { CHARACTER_CREATOR_NAME_ADDITIONS } from './src/state/character-names.js';
 import { buildInstantActionPromptSection, extractInstantActionLevel, normalizeInstantActionInstructions } from './src/state/instant-action-instructions.js';
-import { findCharacterCreatorPresetByName, upsertCharacterCreatorPreset } from './src/features/character-creator/presets.js';
+import { findCharacterCreatorPresetByName } from './src/features/character-creator/presets.js';
 import { getCharacterCreationConnectionSettings } from './character-creation-connection.js';
 
 const _CR_CLASS_LISTS = {
@@ -103,7 +105,7 @@ export function getArchetypesForGenre(genre) {
  * @returns {{ prompt: string, extraHints: string, cardSnippet: string }}
  */
 export function buildCharacterGenerationPrompt(opts) {
-    const s = getSettings();
+    const s = readCharacterCreationConfiguration();
     const nameVal = (opts.nameVal || '').trim();
     const genderVal = (opts.genderVal || '').trim();
     const ageVal = (opts.ageVal || '').trim();
@@ -260,7 +262,8 @@ ${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${settingHint}`;
  * @returns {Promise<{ charName: string }>}
  */
 export async function generateQuickStartCharacter(opts) {
-    const s = getSettings();
+    const session = captureCharacterSetupSession();
+    const s = readCharacterCreationConfiguration();
     const genre = opts.genre || s.onboardingGenre || 'fantasy';
     const level = opts.level !== undefined
         ? opts.level
@@ -269,7 +272,7 @@ export async function generateQuickStartCharacter(opts) {
     const className = opts.className;
     if (!className) throw new Error('Quick Start requires a class archetype.');
 
-    const memoBefore = s.currentMemo || '';
+    const memoBefore = readCharacterCreationMemo(session.chatId);
     const { prompt } = buildCharacterGenerationPrompt({
         nameVal: opts.nameVal,
         genre,
@@ -280,12 +283,13 @@ export async function generateQuickStartCharacter(opts) {
     });
 
     await runCharacterSetupInstruction(prompt, {
+        session,
         systemPromptMode: 'modules_only',
         connectionSettings: getCharacterCreationConnectionSettings(),
     });
 
-    const s2 = getSettings();
-    const memoAfter = s2.currentMemo || '';
+    session.assertCurrent();
+    const memoAfter = readCharacterCreationMemo(session.chatId);
     if (!memoAfter || memoAfter === memoBefore || !/\[CHARACTER\]/i.test(memoAfter)) {
         throw new Error('Character generation failed — State Model returned no character sheet. Check your API connection.');
     }
@@ -405,21 +409,14 @@ export function applyCharacterCreatorDraft(panel, draft, populateClasses) {
     }
 }
 
-/** @param {HTMLElement} panel */
-export function saveCharacterCreatorDraft(panel) {
-    getSettings().characterCreatorDraft = collectCharacterCreatorDraft(panel);
-    void saveGlobalFields(['characterCreatorDraft']).catch(error => {
-        console.error('[Character Creator] Could not save draft:', error);
-    });
-}
-
 /**
  * @param {HTMLElement} panel
  * @param {(genre: string) => void} populateClasses
  */
-export function resetCharacterCreatorFields(panel, populateClasses) {
-    const s = getSettings();
-    getSettings().characterCreatorDraft = null;
+export async function resetCharacterCreatorFields(panel, populateClasses) {
+    const s = readCreatorPreferences();
+    await saveCharacterCreatorValues(panel, { characterCreatorDraft: null });
+    if (!panel.isConnected) return;
     const setVal = (sel, val) => { const el = panel.querySelector(sel); if (el) el.value = val; };
     setVal('#rt-cr-name', '');
     setVal('#rt-cr-gender', '');
@@ -450,9 +447,6 @@ export function resetCharacterCreatorFields(panel, populateClasses) {
     const wordsCustom = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-persona-words-custom'));
     if (wordsSelect) wordsSelect.value = '150';
     if (wordsCustom) { wordsCustom.value = ''; wordsCustom.style.display = 'none'; }
-    void saveGlobalFields(['characterCreatorDraft']).catch(error => {
-        console.error('[Character Creator] Could not clear draft:', error);
-    });
 }
 
 /** Resolve the live onboarding container after a render refresh. */
@@ -470,7 +464,10 @@ export function handleCharacterCreatorGenerate(el) {
     if (!onboardingEl) return;
     const panel = /** @type {HTMLElement|null} */ (onboardingEl.querySelector('#rt-char-roll-panel'));
     if (!panel) return;
-    void handleCharRollGenerate(onboardingEl, panel);
+    void handleCharRollGenerate(onboardingEl, panel).catch(error => {
+        console.error('[Multihog] Character creation failed:', error);
+        if (panel.isConnected) toastr.error(error.message, 'Character Creator');
+    });
 }
 
 /**
@@ -485,7 +482,7 @@ export function showCharacterRollPanel(el) {
     const quickStartEl = /** @type {HTMLElement|null} */ (el.querySelector('#rt-quickstart'));
     const allBtnGroups = /** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll('.rt-onboarding-buttons'));
 
-    getSettings().characterCreatorPanelOpen = true;
+    setCharacterCreatorPanelOpen(true);
 
     if (heroEl) heroEl.style.display = 'none';
     if (quickStartEl) quickStartEl.style.display = 'none';
@@ -499,7 +496,7 @@ export function showCharacterRollPanel(el) {
         editBtn.addEventListener('click', () => openPcSectionEditor());
     }
 
-    const s = getSettings();
+    const s = readCreatorPreferences(['characterCreatorDraft', 'onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide']);
     const genreSelect = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#rt-cr-genre'));
     const levelSelect = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#rt-cr-level'));
     const classSelect = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#rt-cr-class'));
@@ -586,12 +583,12 @@ export function showCharacterRollPanel(el) {
     if (backBtn && !backBtn._crBound) {
         backBtn._crBound = true;
         backBtn.addEventListener('click', () => {
-            getSettings().characterCreatorPanelOpen = false;
+            setCharacterCreatorPanelOpen(false);
             panel.style.display = 'none';
             if (heroEl) heroEl.style.display = '';
             if (quickStartEl) quickStartEl.style.display = '';
             if (secondaryEl) secondaryEl.style.display = '';
-            const genre = getSettings().onboardingGenre || 'fantasy';
+            const genre = readCreatorPreferences(['onboardingGenre']).onboardingGenre || 'fantasy';
             allBtnGroups.forEach(g => {
                 g.style.display = g.classList.contains(`rt-${genre}-buttons`) ? 'flex' : 'none';
             });
@@ -601,7 +598,7 @@ export function showCharacterRollPanel(el) {
     const resetBtn = panel.querySelector('#rt-cr-reset-btn');
     if (resetBtn && !resetBtn._crBound) {
         resetBtn._crBound = true;
-        resetBtn.addEventListener('click', () => resetCharacterCreatorFields(panel, populateClasses));
+        resetBtn.addEventListener('click', () => { void resetCharacterCreatorFields(panel, populateClasses).catch(error => toastr.error(error.message, 'Character fields were not reset')); });
     }
 
     // Generate clicks are bound via delegation in bindRenderedCardEvents (index.js).
@@ -616,7 +613,7 @@ export function showCharacterRollPanel(el) {
         if (!presetSelect) return;
         const saved = presetSelect.value; // preserve selection if possible
         presetSelect.innerHTML = '<option value="">— Select preset —</option>';
-        const presets = (getSettings().characterCreatorPresets || []);
+        const presets = readCreatorPreferences(['characterCreatorPresets']).characterCreatorPresets || [];
         presets.forEach((preset) => {
             const opt = document.createElement('option');
             opt.value = preset.id;
@@ -636,73 +633,60 @@ export function showCharacterRollPanel(el) {
         loadPresetBtn.addEventListener('click', () => {
             const id = presetSelect?.value;
             if (!id) return;
-            const preset = (getSettings().characterCreatorPresets || []).find(p => p.id === id);
+            const preset = (readCreatorPreferences(['characterCreatorPresets']).characterCreatorPresets || []).find(p => p.id === id);
             if (!preset) return;
             applyCharacterCreatorDraft(panel, preset.data, populateClasses);
             toastr['success'](`Preset "${preset.name}" loaded.`, 'Character Creator');
         });
     }
 
+    let pendingDelete = null, pendingSave = null;
     if (delPresetBtn && !delPresetBtn._crBound) {
         delPresetBtn._crBound = true;
-        delPresetBtn.addEventListener('click', () => {
-            const id = presetSelect?.value;
-            if (!id) return;
-            const st = getSettings();
-            const preset = (st.characterCreatorPresets || []).find(p => p.id === id);
-            if (!preset) return;
-            st.characterCreatorPresets = st.characterCreatorPresets.filter(p => p.id !== id);
-            void saveGlobalFields(['characterCreatorPresets']).catch(error => {
-                console.error('[Character Creator] Could not delete preset:', error);
-            });
-            renderPresetPills();
-            toastr['info'](`Preset "${preset.name}" deleted.`, 'Character Creator');
+        delPresetBtn.addEventListener('click', async () => {
+            if (delPresetBtn.disabled) return;
+            delPresetBtn.disabled = true;
+            try {
+                if (!pendingDelete) {
+                    const id = presetSelect?.value; if (!id) return;
+                    const editor = await createCharacterPresetEditor();
+                    const preset = editor.presets.find(row => row.id === id); if (!preset) return;
+                    pendingDelete = { editor, operation: { type: 'delete', id }, name: preset.name };
+                }
+                const result = await pendingDelete.editor.submit(pendingDelete.operation);
+                const name = pendingDelete.name; pendingDelete = null;
+                if (result.detached || !panel.isConnected) return;
+                renderPresetPills(); toastr.info('Preset "' + name + '" deleted.', 'Character Creator');
+            } catch (error) { if (panel.isConnected) toastr.error(error.message, 'Character preset was not deleted'); }
+            finally { if (delPresetBtn.isConnected) delPresetBtn.disabled = false; }
         });
     }
-
     if (savePresetBtn && !savePresetBtn._crBound) {
         savePresetBtn._crBound = true;
         savePresetBtn.addEventListener('click', async () => {
-            const { Popup } = SillyTavern.getContext();
-            let presetName = null;
-            if (Popup?.show?.input) {
-                presetName = await Popup.show.input('Character Creator', 'Name this preset:', 'My Preset');
-            } else {
-                presetName = prompt('Name this preset:');
-            }
-            if (!presetName || !presetName.trim()) return;
-            const trimmedName = presetName.trim();
-            const draft = collectCharacterCreatorDraft(panel);
-            const st = getSettings();
-            if (!st.characterCreatorPresets) st.characterCreatorPresets = [];
-            const existingPreset = findCharacterCreatorPresetByName(st.characterCreatorPresets, trimmedName);
-            if (existingPreset) {
-                let overwrite = false;
-                if (Popup?.show?.confirm) {
-                    overwrite = !!(await Popup.show.confirm(
-                        'Overwrite Character Creator Preset?',
-                        `A preset named "<b>${escapeHtml(trimmedName)}</b>" already exists. Replace it with the current fields?`,
-                        { okButton: 'Overwrite', cancelButton: 'Cancel' },
-                    ));
-                } else {
-                    overwrite = confirm(`A preset named "${trimmedName}" already exists. Overwrite it?`);
+            if (savePresetBtn.disabled) return;
+            savePresetBtn.disabled = true;
+            try {
+                if (!pendingSave) {
+                    const editor = await createCharacterPresetEditor();
+                    const { Popup } = SillyTavern.getContext();
+                    const name = Popup?.show?.input ? await Popup.show.input('Character Creator', 'Name this preset:', 'My Preset') : prompt('Name this preset:');
+                    if (!name?.trim() || !panel.isConnected) return;
+                    const trimmedName = name.trim(), draft = collectCharacterCreatorDraft(panel);
+                    if (findCharacterCreatorPresetByName(editor.presets, trimmedName)) {
+                        const overwrite = Popup?.show?.confirm ? await Popup.show.confirm('Overwrite Character Creator Preset?',
+                            'Replace preset "' + escapeHtml(trimmedName) + '" with the current fields?', { okButton: 'Overwrite', cancelButton: 'Cancel' })
+                            : confirm('Overwrite preset "' + trimmedName + '"?');
+                        if (!overwrite || !panel.isConnected) return;
+                    }
+                    pendingSave = { editor, operation: { type: 'save', name: trimmedName, data: draft } };
                 }
-                if (!overwrite) return;
-            }
-            const result = upsertCharacterCreatorPreset(
-                st.characterCreatorPresets,
-                trimmedName,
-                draft,
-                () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-            );
-            st.characterCreatorPresets = result.presets;
-            await saveGlobalFields(['characterCreatorPresets']);
-            renderPresetPills();
-            if (presetSelect) presetSelect.value = result.preset.id;
-            toastr['success'](
-                `Preset "${trimmedName}" ${result.overwritten ? 'overwritten' : 'saved'}!`,
-                'Character Creator',
-            );
+                const result = await pendingSave.editor.submit(pendingSave.operation); pendingSave = null;
+                if (result.detached || !panel.isConnected) return;
+                renderPresetPills(); if (presetSelect) presetSelect.value = result.preset.id;
+                toastr.success('Preset "' + result.preset.name + '" ' + (result.overwritten ? 'overwritten.' : 'saved.'), 'Character Creator');
+            } catch (error) { if (panel.isConnected) toastr.error(error.message, 'Character preset was not saved'); }
+            finally { if (savePresetBtn.isConnected) savePresetBtn.disabled = false; }
         });
     }
 }
@@ -710,9 +694,8 @@ export function showCharacterRollPanel(el) {
 
 async function handleCharRollGenerate(el, panel) {
     const setupSession = captureCharacterSetupSession();
-    saveCharacterCreatorDraft(panel);
 
-    const s = getSettings();
+    const s = readCharacterCreationConfiguration();
     const nameVal        = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-name'))?.value.trim()        || '';
     const genderVal      = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-gender'))?.value.trim()      || '';
     const ageVal         = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-age'))?.value.trim()         || '';
@@ -730,10 +713,6 @@ async function handleCharRollGenerate(el, panel) {
     const gearTier       = gearTierEl?.value || s.onboardingGearTier || 'auto';
     const combatGuideCb  = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-combat-guide-cb'));
     const useCombatScalingGuide = combatGuideCb ? !!combatGuideCb.checked : (s.onboardingUseCombatScalingGuide !== false);
-    s.onboardingLevel = levelRawVal === 'none' ? 'none' : level;
-    s.onboardingGearTier = gearTier;
-    if (combatGuideCb) s.onboardingUseCombatScalingGuide = useCombatScalingGuide;
-    await saveGlobalFields(['onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide']);
     const classSelect    = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#rt-cr-class'));
     const classRaw       = classSelect?.value || '__story__';
     const classOtherVal  = /** @type {HTMLInputElement} */ (panel.querySelector('#rt-cr-class-other'))?.value.trim()   || '';
@@ -750,6 +729,10 @@ async function handleCharRollGenerate(el, panel) {
     const wordsCustomEl  = /** @type {HTMLInputElement} */ (panel.querySelector('#rt-cr-persona-words-custom'));
     const wordsRaw       = wordsSelectEl?.value === 'other' ? wordsCustomEl?.value : wordsSelectEl?.value;
     const wordCount      = parseInt(wordsRaw || '150', 10) || 150;
+
+    await saveCharacterCreatorValues(panel, { characterCreatorDraft: collectCharacterCreatorDraft(panel),
+        onboardingLevel: levelRawVal === 'none' ? 'none' : level, onboardingGearTier: gearTier, onboardingUseCombatScalingGuide: useCombatScalingGuide });
+    setupSession.assertCurrent();
 
     const { prompt, extraHints, cardSnippet } = buildCharacterGenerationPrompt({
         nameVal, genderVal, ageVal, orientationVal, speciesVal, ethnicityVal,
@@ -772,8 +755,8 @@ async function handleCharRollGenerate(el, panel) {
         });
 
         if (wantPlayerCard || wantStPersona) {
-            const s2 = getSettings();
-            const extractedName = extractCharNameFromMemo(s2.currentMemo);
+            setup.assertCurrent();
+            const extractedName = extractCharNameFromMemo(readCharacterCreationMemo(setup.chatId));
             const charName = extractedName || nameVal || 'My Character';
             if (wantStPersona) {
                 await activateSillyTavernPersona(charName);
@@ -786,7 +769,7 @@ async function handleCharRollGenerate(el, panel) {
             if (bio) showPersonaConfirmOverlay(bio, charName, wordCount, extraHints);
         }
     } finally {
-        const resetEl = resolveOnboardingEl(el) || el;
+        const resetEl = el;
         const resetPanel = resetEl.querySelector('#rt-char-roll-panel') || panel;
         resetEl.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = false; });
         const resetBtn = /** @type {HTMLButtonElement|null} */ (resetPanel?.querySelector('#rt-cr-generate-btn'));
@@ -1198,7 +1181,8 @@ export function showPcImportPanel(el) {
  * @param {HTMLElement} el — onboarding container (for re-enabling buttons on failure)
  */
 async function importPcFromCard(charCard, mode, el) {
-    const s = getSettings();
+    const setupSession = captureCharacterSetupSession();
+    const s = readCharacterCreationConfiguration();
     const ctx = SillyTavern.getContext();
     const name = charCard.name || 'Unnamed';
 
@@ -1215,7 +1199,8 @@ async function importPcFromCard(charCard, mode, el) {
     // Gather world context
     const contextLines = [];
     contextLines.push(`CHARACTER CARD:\nName: ${name}\nDescription: ${(charCard.description || '')}\nPersonality: ${(charCard.personality || '')}`);
-    if (s.currentMemo) contextLines.push(`CURRENT GAME STATE:\n${s.currentMemo}`);
+    const memo = readCharacterCreationMemo(setupSession.chatId);
+    if (memo) contextLines.push(`CURRENT GAME STATE:\n${memo}`);
     if (ctx.chat && Array.isArray(ctx.chat)) {
         const msgs = ctx.chat.filter(m => !m.is_system && m.mes?.trim()).slice(-8);
         if (msgs.length > 0) contextLines.push(`RECENT CHAT:\n${msgs.map(m => `${m.name || (m.is_user ? 'User' : 'Character')}: ${m.mes}`).join('\n\n').substring(0, 3000)}`);
@@ -1230,7 +1215,6 @@ async function importPcFromCard(charCard, mode, el) {
     const combatSkillHint = buildCombatAndSkillScalingHint();
     const gearTierEl = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-gear-tier') || el.querySelector('#rt-cr-gear-tier'));
     const gearTier = gearTierEl?.value || s.onboardingGearTier || 'auto';
-    s.onboardingGearTier = gearTier;
     const importGenre = s.onboardingGenre || 'fantasy';
     const importHasInventory = !!s.modules?.inventory;
     const importLevelForGear = s.onboardingLevel === 'none'
@@ -1272,6 +1256,7 @@ ${worldCtx}`;
 
     try {
     const setup = await runCharacterSetupInstruction(memoPrompt, {
+        session: setupSession,
         systemPromptMode: 'modules_only',
         connectionSettings: getCharacterCreationConnectionSettings(),
     });

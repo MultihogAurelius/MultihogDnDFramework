@@ -55,6 +55,7 @@ import { invalidImagePreferences } from '../../public/scripts/multihog/image-pre
 import { invalidSectionPreferences } from '../../public/scripts/multihog/section-preferences.js';
 import { invalidCalendarConfiguration } from '../../public/scripts/multihog/calendar-configuration-contract.js';
 import { invalidModuleEditorConfiguration } from '../../public/scripts/multihog/module-editor-contract.js';
+import { invalidCharacterCreatorConfiguration } from '../../public/scripts/multihog/character-creator-contract.js';
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
@@ -1160,6 +1161,8 @@ export class MultihogRepository {
         if (calendarError) throw new MultihogStateError(calendarError, 'INVALID_CALENDAR_CONFIGURATION', 400);
         const moduleEditorError = invalidModuleEditorConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (moduleEditorError) throw new MultihogStateError(moduleEditorError, 'INVALID_MODULE_EDITOR_CONFIGURATION', 400);
+        const creatorError = invalidCharacterCreatorConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (creatorError) throw new MultihogStateError(creatorError, 'INVALID_CHARACTER_CREATOR_CONFIGURATION', 400);
         if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {

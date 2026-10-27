@@ -12,8 +12,10 @@ import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
 import { holdScheduleControl, isScheduleControlBusy } from './schedule-status.js';
 import { AGENT_POLICY_CONTROLS, AGENT_POSITION_ROLES, AGENT_LOOKBACK_FIELDS, invalidAgentPolicy } from './agent-policy-contract.js';
 import { renderRuntimeStatus } from './runtime-status.js';
+import { GENERAL_CONFIGURATION_CONTROLS, renderGeneralConfiguration } from './general-configuration-contract.js';
 
 const controls = [
+    ...GENERAL_CONFIGURATION_CONTROLS,
     ...AGENT_POLICY_CONTROLS,
     ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
     ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
@@ -79,13 +81,15 @@ const valid = (key, value) => {
     if (!definition) return false;
     const [, , kind, min, max] = definition;
     if (kind === 'text') return typeof value === 'string' && value.length <= 256 * 1024;
+    if (kind === 'choice') return min.includes(value);
+    if (['choice-button', 'choice-radio'].includes(kind)) return controls.filter(([, field]) => field === key).some(([, , , choice]) => choice === value);
     if (['checkbox', 'toggle'].includes(kind)) return typeof value === 'boolean';
     if (kind === 'select') return ['standard', 'dynamic'].includes(value);
     if (kind === 'position-role') return (key === 'routerDefaultPosition' ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 4]).includes(value);
     return Number.isSafeInteger(value) && value >= min && value <= max;
 };
 export function createAgentConfigurationEditor(component, options = {}) {
-    return createOwnedPreferenceEditor(component, { label: 'Agent configuration', fields, valid,
+    return createOwnedPreferenceEditor(component, { label: 'Native configuration', fields, valid,
         validGroup: (_component, selected, values) => [...Object.entries(AGENT_POSITION_ROLES), AGENT_LOOKBACK_FIELDS]
             .every(pair => !pair.some(key => selected.includes(key)) || (pair.every(key => selected.includes(key)) && !invalidAgentPolicy(values, pair))),
     }, options);
@@ -93,6 +97,15 @@ export function createAgentConfigurationEditor(component, options = {}) {
 
 const bindings = new WeakMap();
 export function refreshNativeAgentConfiguration(root = globalThis.document) { const owner = bindings.get(root); owner?.rebind().refresh(); }
+
+/** Other first-party views join the same component owner, not a competing writer. */
+export function commitNativeConfigurationValues(component, values, { chatId, signal, root = globalThis.document } = {}) {
+    const target = getChatIdentity();
+    if (signal?.aborted || !chatId || target.state !== 'loaded' || target.chatId !== chatId) throw new Error('The configuration view campaign changed.');
+    const binding = bindings.get(root);
+    if (!binding) throw new Error('The configuration owner is not ready.');
+    return binding.save(component, values);
+}
 
 const cadenceBindings = new WeakMap();
 /** The detached agent panel reads and edits cadence directly, without a native-input mirror. */
@@ -134,12 +147,12 @@ export function bindMapUpdaterCadence(input, {
 export function bindNativeAgentConfiguration(root = globalThis.document, {
     identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
     createEditor = createAgentConfigurationEditor, afterSaved = () => {},
-    report = error => globalThis.toastr?.error(error.message, 'Agent configuration was not saved'),
+    report = error => globalThis.toastr?.error(error.message, 'Configuration was not saved'),
     notify = title => globalThis.toastr?.success(`${title} prompt reset.`),
     confirmReset = message => globalThis.confirm(message),
     flush = flushStateSaves,
 } = {}) {
-    const nodes = [...controls, ...resets].map(([id]) => root?.querySelector?.(`#${id}`));
+    const nodes = [...controls, ...resets].map(([id]) => root?.querySelector?.(id.startsWith('#') || id.startsWith('input[') ? id : `#${id}`));
     const previous = bindings.get(root);
     if (previous && nodes.every((node, index) => node === previous.nodes[index])) return previous;
     previous?.dispose();
@@ -163,11 +176,13 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             const reviewText = ['systemPromptTemplate', 'userPromptSuffix'].includes(key);
             node.disabled = isScheduleControlBusy(node) || (authority(key) !== 'global-config' && target.state !== 'loaded') || (reviewText && Boolean(values.fullReviewStateMode));
             if (reviewText) node.style.opacity = values.fullReviewStateMode ? '0.4' : '1';
-            if ([...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
+            if (['text', 'number'].includes(kind) && [...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
             if (kind === 'position-role') {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values[AGENT_POSITION_ROLES[key]]);
             } else if (kind === 'checkbox') node.checked = Boolean(values[key]);
+            else if (kind === 'choice-radio') node.checked = values[key] === mode;
+            else if (kind === 'choice-button') node.classList.toggle('active', values[key] === mode);
             else if (kind === 'lookback-mode') node.checked = lookbackMode === mode;
             else if (kind === 'toggle') {
                 node.textContent = values[key] ? '▶' : '⏸'; node.title = key === 'paused'
@@ -186,6 +201,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             const row = root?.querySelector?.(`#${id}`); if (row) row.style.display = values[key] === 4 ? '' : 'none';
         }
         renderRuntimeStatus(root, { state: values });
+        renderGeneralConfiguration(root, values);
         const banner = root?.querySelector?.('#rt-agent-pause-banner'); if (banner) banner.textContent = values.routerPaused ? 'AGENT PAUSED' : '';
         const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
         if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';
@@ -198,7 +214,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
     };
     const owner = component => {
         if (!editors.get(component)?.isCurrent()) editors.set(component, createEditor(component, {
-            onError: fail, onSaved: () => { refreshNativeAgentConfiguration(root); afterSaved(); },
+            onError: fail, onSaved: detail => { refreshNativeAgentConfiguration(root); afterSaved(detail); },
         }));
         return editors.get(component);
     };
@@ -217,10 +233,10 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             };
             listen(node, 'input', () => stage(false));
             if (kind === 'number') listen(node, 'change', () => stage(true));
-        } else listen(node, kind === 'toggle' ? 'click' : 'change', async event => {
+        } else listen(node, ['toggle', 'choice-button'].includes(kind) ? 'click' : 'change', async event => {
             if (node.disabled) return;
-            if (kind === 'lookback-mode' && !node.checked) return;
-            if (kind === 'toggle') event.stopPropagation();
+            if (['lookback-mode', 'choice-radio'].includes(kind) && !node.checked) return;
+            if (['toggle', 'choice-button'].includes(kind)) event.stopPropagation();
             const target = identity(), fence = signal(), release = holdScheduleControl(node, fence); let editor;
             const checked = node.checked;
             try {
@@ -233,7 +249,9 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                 const changes = kind === 'position-role' ? { [key]: Number(selected?.value),
                     [AGENT_POSITION_ROLES[key]]: selected?.value === '4' ? Number(selected.dataset.role) : 0 }
                     : kind === 'lookback-mode' ? { routerLookbackSinceLastRun: min === 'since_last_run', routerLookbackSinceLastUser: min === 'since_last_user' }
-                        : { [key]: kind === 'toggle' ? !read('global-config', { fields: [key] }).value[key] : kind === 'checkbox' ? checked : node.value };
+                        : { [key]: ['choice-button', 'choice-radio'].includes(kind) ? min
+                            : kind === 'toggle' ? !read('global-config', { fields: [key] }).value[key] : kind === 'checkbox' ? checked : node.value };
+                refresh();
                 await editor.save(changes);
             }
             catch (error) { if (!editor || editor.isCurrent()) fail(error); }
@@ -251,7 +269,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             finally { release(); }
         });
     }
-    const record = { nodes, refresh, editors, rebind: () => bindNativeAgentConfiguration(root,
+    const record = { nodes, refresh, editors, save: (component, values) => owner(component).save(values), rebind: () => bindNativeAgentConfiguration(root,
         { identity, signal, read, createEditor, afterSaved, report, notify, confirmReset, flush }), dispose: () => listeners.forEach(remove => remove()) };
     bindings.set(root, record); refresh(); return record;
 }

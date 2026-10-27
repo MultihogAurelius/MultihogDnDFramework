@@ -39,7 +39,7 @@ describe('first-party committed lifecycle boundary', () => {
 
     it('navigation and status snapshots do not save an entire campaign or guess that a job committed it', () => {
         const entry = read('../index.js');
-        const open = entry.slice(entry.indexOf('export async function openCommittedChat('), entry.indexOf('function updateChatLinkUI('));
+        const open = entry.slice(entry.indexOf('export async function openCommittedChat('), entry.indexOf('function resetTrackerUi('));
         expect(open.includes('saveSettings(')).toBe(false);
         expect(open.includes('getContext(')).toBe(false);
         expect(open.includes('getActiveDatabaseCampaignId() !== resolvedId')).toBe(true);

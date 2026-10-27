@@ -5,6 +5,7 @@ import { DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT } from '../world-skeleton-prompt.j
 import { buildDefaultSettings } from '../src/state/defaults.js';
 import { createHash } from 'node:crypto';
 import { AGENT_POLICY_CONTROLS } from '../../../multihog/agent-policy-contract.js';
+import { GENERAL_CONFIGURATION_CONTROLS } from '../../../multihog/general-configuration-contract.js';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
@@ -32,6 +33,8 @@ function fixture() {
         routerMaxKeywordOverflow: 6, routerNativeKeywordActivation: false, routerIncludeHidden: false, routerSwipeRollback: true });
     Object.assign(values['campaign-config'], { routerLookback: 4, loreInjectionPosition: 4, loreInjectionRole: 0, loreInjectionDepth: 4,
         routerDefaultPosition: 4, routerDefaultRole: 0, routerDefaultDepth: 4, routerDefaultOrder: 100 });
+    const defaults = buildDefaultSettings();
+    for (const [, key] of GENERAL_CONFIGURATION_CONTROLS) values[stateAuthorityForKey(key)][key] = defaults[key];
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
     const write = vi.fn(async (component, changes, options) => {
@@ -64,6 +67,12 @@ function fixture() {
             Object.defineProperty(node, 'selectedOptions', { get() { return node.options.filter(option => option.selected); } });
         }
     }
+    for (const [id, , kind, mode] of GENERAL_CONFIGURATION_CONTROLS) {
+        const node = new Control(), classes = new Set(); node.style = {};
+        node.classList = { toggle(key, active) { if (active) classes.add(key); else classes.delete(key); }, contains: key => classes.has(key) };
+        node.value = ['choice-radio', 'choice-button'].includes(kind) ? mode : '';
+        nodes.set(id.startsWith('#') || id.startsWith('input[') ? id : '#' + id, node);
+    }
     for (const id of ['rpg_tracker_lookback_numeric_row', 'rpg_tracker_router_lookback_numeric_row', 'rt-agent-router-lookback-container',
         'rpg_tracker_lore_injection_depth_container', 'rpg_tracker_router_default_depth_container', 'rt-agent-pause-banner']) {
         const node = new Control(); node.style = {}; nodes.set('#' + id, node);
@@ -78,10 +87,11 @@ function fixture() {
         campaign: (changes, options) => write(options.component, changes, options),
         register: drain => { drains.add(drain); return () => drains.delete(drain); }, mutationId: () => 'configuration-edit' }));
     const confirmReset = vi.fn(() => true);
-    const options = { identity: () => target, signal: () => fence.signal, read, createEditor, report, notify, confirmReset,
+    const afterSaved = vi.fn();
+    const options = { identity: () => target, signal: () => fence.signal, read, createEditor, report, notify, confirmReset, afterSaved,
         flush: vi.fn(async () => { for (const drain of [...drains]) await drain(); }) };
     const binding = bindNativeAgentConfiguration(root, options);
-    return { root, options, binding, nodes, values, read, write, report, notify, createEditor, confirmReset,
+    return { root, options, binding, nodes, values, read, write, report, notify, createEditor, confirmReset, afterSaved,
         input(name, value) { const node = nodes.get('#rpg_map_evolution_' + name); node.value = value; node.dispatchEvent(new Event('input')); },
         click(name) { nodes.get('#rpg_map_evolution_' + name).dispatchEvent(new Event('click')); },
         async flush() { for (const drain of [...drains]) await drain(); },
@@ -89,6 +99,41 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('coalesces general fonts and agent prompt fields through the same inspected global owner', async () => {
+        const f = fixture();
+        for (const [id, value] of [['rpg_tracker_font_size', '21'], ['rpg_agent_font_size', '19'], ['rpg_tracker_router_prompt', 'Typed Agent']]) {
+            const node = f.nodes.get('#' + id); node.value = value; node.dispatchEvent(new Event('input'));
+        }
+        await f.flush();
+        expect(f.write).toHaveBeenCalledExactlyOnceWith('global-config', { fontSize: 21, agentFontSize: 19, routerSystemPromptTemplate: 'Typed Agent' }, expect.any(Object));
+        expect(f.read).toHaveBeenCalledWith('global-config', { fields: [] });
+        expect(f.afterSaved).toHaveBeenCalledWith({ component: 'global-config', keys: ['fontSize', 'agentFontSize', 'routerSystemPromptTemplate'] });
+    });
+    it('keeps general checkbox and layout rendering committed until acknowledgement', async () => {
+        const f = fixture(), apply = f.write.getMockImplementation(); let finish;
+        f.write.mockImplementationOnce((...args) => new Promise(resolve => { finish = () => resolve(apply(...args)); }));
+        const debug = f.nodes.get('#rpg_tracker_debug'); debug.checked = true; debug.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledOnce());
+        expect(debug.checked).toBe(false); expect(debug.disabled).toBe(true); expect(f.afterSaved).not.toHaveBeenCalled();
+        finish(); await vi.waitFor(() => expect(debug.checked).toBe(true));
+        const tabs = f.nodes.get('#rpg_tracker_layout_mode_seg button[data-value="tabs"]');
+        tabs.dispatchEvent(new Event('click')); await vi.waitFor(() => expect(f.write).toHaveBeenCalledTimes(2));
+        expect(tabs.classList.contains('active')).toBe(true); expect(f.write.mock.calls[1][1]).toEqual({ panelLayoutMode: 'tabs' });
+    });
+    it('saves native pacing alongside a pending Core prompt in the campaign authority only', async () => {
+        const f = fixture(), core = f.nodes.get('#rpg_tracker_core_prompt'); core.value = 'New Core'; core.dispatchEvent(new Event('input'));
+        const pacing = f.nodes.get('input[name="rpg_narrative_pacing"][value="high_agency"]'); pacing.checked = true; pacing.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledOnce());
+        expect(f.write.mock.calls[0][0]).toBe('campaign-config');
+        expect(f.write.mock.calls[0][1]).toEqual({ systemPromptTemplate: 'New Core', narrativePacing: 'high_agency' });
+        expect(pacing.checked).toBe(true);
+    });
+    it('rejects unknown enum values and wrong authorities without claiming success', async () => {
+        const f = fixture(), worth = f.nodes.get('#rpg_tracker_inventory_worth_mode'); worth.value = 'invented'; worth.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+        expect(f.write).not.toHaveBeenCalled(); expect(f.afterSaved).not.toHaveBeenCalled();
+        expect(() => createAgentConfigurationEditor('global-config', { ...f.options }).stage({ narrativePacing: 'normal' })).toThrow('owning');
+    });
     it('waits for Tracker pause acknowledgement and writes only the global paused field', async () => {
         const f = fixture(), apply = f.write.getMockImplementation(); let finish;
         f.write.mockImplementationOnce((...args) => new Promise(resolve => { finish = () => resolve(apply(...args)); }));

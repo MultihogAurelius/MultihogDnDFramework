@@ -77,7 +77,7 @@ import { RENDERING_TAGS_LIBRARY, sectionPages, configureRuntimeActions } from '.
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
 import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
 import { syncLocationImageControls } from '../../multihog/location-image-controls.js';
-import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerThemeToDom, readPanelAppearance, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
+import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerThemeToDom, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
     commitGlobalValues,
@@ -485,6 +485,16 @@ function applyMapEvolutionTickSettingsToUi() {
     refreshNativeAgentConfiguration();
     void refreshMapEvolutionSelectedList();
     updateMapEvolutionScheduleDisplay();
+}
+
+function onNativeConfigurationSaved({ keys = [] } = {}) {
+    trackerPanel?.refreshSchedules();
+    if (keys.includes('dayNightCycleEnabled')) refreshDayNightCycleFromCurrentMemo();
+    if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt'].includes(key))) refreshRenderedView();
+    if (keys.includes('chatLinkEnabled')) {
+        const enabled = readStateComponent('global-config', { fields: ['chatLinkEnabled'] }).value.chatLinkEnabled;
+        toastr[enabled ? 'success' : 'info'](enabled ? 'Chat Link behavior enabled.' : 'Chat Link behavior paused. Campaign data remains attached to this chat.', 'RPG Tracker');
+    }
 }
 
 runtimeState.refreshTrackerViewRef = () => {
@@ -1288,13 +1298,7 @@ function syncOnboardingUI() {
         rngNone.checked = !s.rngEnabled;
     }
 
-    const narrativePacing = ['normal', 'shorter_outputs', 'high_agency', 'downtime'].includes(s.narrativePacing) ? s.narrativePacing : 'normal';
-    onboarding.querySelectorAll('input[name="rt_onboarding_narrative_pacing"]').forEach(input => {
-        input.checked = input.value === narrativePacing;
-    });
-    document.querySelectorAll('input[name="rpg_narrative_pacing"]').forEach(input => {
-        input.checked = input.value === narrativePacing;
-    });
+    refreshNativeAgentConfiguration();
 
     // Quests Enabled Sync
     const questsEnabled = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_quests_enabled'));
@@ -1459,7 +1463,7 @@ export async function openCommittedChat(identity) {
     if (identity?.state !== 'loaded' && identity?.state !== 'unloaded') return;
     const resolvedId = String(identity.chatId || '');
     const oldChatId = runtimeState.currentChatId;
-    if (oldChatId === resolvedId) { updateChatLinkUI(); return; }
+    if (oldChatId === resolvedId) { refreshNativeAgentConfiguration(); return; }
     await ensureDatabaseCampaignLoaded(resolvedId);
     if (getActiveDatabaseCampaignId() !== resolvedId) return;
     const s = getSettings();
@@ -1471,7 +1475,7 @@ export async function openCommittedChat(identity) {
     if (!resolvedId) runtimeState.updateUiMemo(s.currentMemo || '');
     syncAllNarratorTogglesForUnlockState();
     scheduleAgentManifestRefresh(true);
-    updateChatLinkUI();
+    refreshNativeAgentConfiguration();
     void syncActivePersonaDescriptionFromAvatar();
     void syncDynamicRngPrompt(s.currentMemo, s);
 }
@@ -1482,27 +1486,6 @@ export async function openCommittedChat(identity) {
 
 
 
-/**
- * Syncs the settings checkbox to reflect the current chatLinkEnabled state.
- */
-function updateChatLinkUI() {
-    const s = getSettings();
-    const cb = document.getElementById('rpg_tracker_chat_link_enabled');
-    if (cb instanceof HTMLInputElement) cb.checked = !!s.chatLinkEnabled;
-}
-
-/** Chat Link now controls behavior only; SQLite campaign ownership is unconditional. */
-async function applyChatLinkToggle(turningOn) {
-    const s = getSettings();
-    s.chatLinkEnabled = turningOn;
-    await commitUiFields(['chatLinkEnabled']);
-    updateChatLinkUI();
-    toastr[turningOn ? 'success' : 'info'](
-        turningOn ? 'Chat Link behavior enabled.' : 'Chat Link behavior paused. Campaign data remains attached to this chat.',
-        'RPG Tracker',
-    );
-    return true;
-}
 
 /**
  * The State Model pass: Extract state changes from the narrative.
@@ -3032,7 +3015,6 @@ function createPanel() {
         syncMemoView,
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
-        updateChatLinkUI,
     });
     return trackerPanel;
 }
@@ -3553,7 +3535,7 @@ export const multihogReady = (async function init() {
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
-        bindNativeAgentConfiguration(document, { afterSaved: () => trackerPanel?.refreshSchedules() });
+        bindNativeAgentConfiguration(document, { afterSaved: onNativeConfigurationSaved });
         bindNativePromptResets(document);
         bindNativeScheduleControls(document, { afterSaved: () => {
             trackerPanel?.refreshSchedules();
@@ -3675,29 +3657,6 @@ export const multihogReady = (async function init() {
 
         bindSettingsHelpIcons();
 
-        $('#rpg_tracker_debug').prop('checked', settings.debugMode).on('change', function () {
-            settings.debugMode = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['debugMode']);
-        });
-
-        $('#rpg_tracker_daynight_cycle').prop('checked', !!readPanelAppearance().value.dayNightCycleEnabled).on('change', async function () {
-            const view = readPanelAppearance();
-            this.disabled = true;
-            try {
-                await commitGlobalValues({ dayNightCycleEnabled: !!this.checked }, { expectedRevision: view.revision });
-                refreshDayNightCycleFromCurrentMemo();
-                refreshRenderedView();
-            } catch (error) {
-                this.checked = !!readPanelAppearance().value.dayNightCycleEnabled;
-                toastr.error(error.message, 'Day/night setting was not saved');
-            } finally { this.disabled = false; }
-        });
-
-        $('#rpg_tracker_xp_bar_bottom').prop('checked', !!settings.xpBarAtBottom).on('change', function () {
-            settings.xpBarAtBottom = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['xpBarAtBottom']);
-            refreshRenderedView();
-        });
 
         // Panel background images (State Tracker + detached Lorebook Agent)
         const syncTrackerPanelBgUi = bindPanelBackgroundControls({
@@ -3713,10 +3672,6 @@ export const multihogReady = (async function init() {
             syncAgentPanelBgUi();
         };
 
-        $('#rpg_tracker_auto_reset_prompts').prop('checked', !!settings.autoResetPromptsOnUpdate).on('change', function () {
-            settings.autoResetPromptsOnUpdate = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['autoResetPromptsOnUpdate']);
-        });
 
         $('#rpg_tracker_enable_portraits').prop('checked', settings.enablePortraits !== false).on('change', async function () {
             settings.enablePortraits = !!$(this).prop('checked');
@@ -3843,17 +3798,6 @@ export const multihogReady = (async function init() {
             else toastr['error']('Could not store the Pollinations key.', 'RPG Tracker');
         });
 
-        $('#rpg_tracker_inventory_worth_mode').val(settings.inventoryWorthMode || 'hover').on('change', function () {
-            settings.inventoryWorthMode = String($(this).val());
-            void persistVisualSettingsFields(['inventoryWorthMode']);
-            refreshRenderedView();
-        });
-
-        $('#rpg_tracker_show_total_value').prop('checked', settings.showTotalInventoryValue !== false).on('change', function () {
-            settings.showTotalInventoryValue = !!$(this).prop('checked');
-            void persistVisualSettingsFields(['showTotalInventoryValue']);
-            refreshRenderedView();
-        });
 
         const combatProfileGroup = $('#rpg_combat_profile_group');
 
@@ -3948,16 +3892,6 @@ export const multihogReady = (async function init() {
             registerDiceFunctionTool();
         });
 
-        $('#rpg_tracker_chat_link_enabled').prop('checked', !!settings.chatLinkEnabled).on('change', async function () {
-            const turningOn = !!$(this).prop('checked');
-            const applied = await applyChatLinkToggle(turningOn);
-            if (!applied) {
-                // Conflict cancelled — revert checkbox to previous state
-                $(this).prop('checked', !turningOn);
-            }
-        });
-
-        updateChatLinkUI();
 
         $('#rpg_tracker_tutorial_help').on('click', function () {
             openAdventureCompanion();
@@ -4205,19 +4139,6 @@ export const multihogReady = (async function init() {
             await refreshLorebookList();
         });
 
-        // Panel Layout Mode (Stacked vs Tab Mode)
-        const layoutModeSeg = document.getElementById('rpg_tracker_layout_mode_seg');
-        if (layoutModeSeg) {
-            syncSegToggle(layoutModeSeg, settings.panelLayoutMode || 'stack');
-            layoutModeSeg.querySelectorAll('button').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    settings.panelLayoutMode = btn.dataset.value;
-                    void persistVisualSettingsFields(['panelLayoutMode']);
-                    syncSegToggle(layoutModeSeg, settings.panelLayoutMode);
-                    refreshRenderedView();
-                });
-            });
-        }
 
         // Theme Select + Wizard
         const themeSettings = readThemeSettings().value;
@@ -4283,33 +4204,6 @@ export const multihogReady = (async function init() {
 
         refreshSavedThemesList();
 
-        const fontSizeInput = $('#rpg_tracker_font_size');
-        const fontSizeVal = $('#rpg_tracker_font_size_val');
-        fontSizeInput.val(settings.fontSize || 13);
-        if (fontSizeVal.length) fontSizeVal.text((settings.fontSize || 13) + 'px');
-
-        fontSizeInput.on('input', function () {
-            const val = parseInt(String($(this).val()));
-            if (isNaN(val) || val < 8 || val > 32) return;
-            if (fontSizeVal.length) fontSizeVal.text(val + 'px');
-            settings.fontSize = val;
-            void persistVisualSettingsFields(['fontSize'], 600);
-            updateTrackerFontSize(val);
-        });
-
-        const agentFontSizeInput = $('#rpg_agent_font_size');
-        const agentFontSizeVal = $('#rpg_agent_font_size_val');
-        agentFontSizeInput.val(settings.agentFontSize || 13);
-        if (agentFontSizeVal.length) agentFontSizeVal.text((settings.agentFontSize || 13) + 'px');
-
-        agentFontSizeInput.on('input', function () {
-            const val = parseInt(String($(this).val()));
-            if (isNaN(val) || val < 8 || val > 32) return;
-            if (agentFontSizeVal.length) agentFontSizeVal.text(val + 'px');
-            settings.agentFontSize = val;
-            void persistVisualSettingsFields(['agentFontSize'], 600);
-            updateAgentFontSize(val);
-        });
 
         // Initial order list refresh
         refreshOrderList();
@@ -5734,23 +5628,6 @@ export const multihogReady = (async function init() {
             }
         });
 
-        // ── Narrative pacing ──────────────────────────────────────────────────
-        const validNarrativePacing = new Set(['normal', 'shorter_outputs', 'high_agency', 'downtime']);
-        const syncNarrativePacingUi = () => {
-            const mode = validNarrativePacing.has(getSettings().narrativePacing)
-                ? getSettings().narrativePacing
-                : 'normal';
-            $(`input[name="rpg_narrative_pacing"][value="${mode}"]`).prop('checked', true);
-        };
-        syncNarrativePacingUi();
-        $('input[name="rpg_narrative_pacing"]').on('change', function () {
-            const mode = String($(this).val());
-            if (!validNarrativePacing.has(mode)) return;
-            getSettings().narrativePacing = mode;
-            queueUiFields(['narrativePacing']);
-            scheduleAutoApply();
-            refreshRenderedView();
-        });
         // Disable any toggle whose section is currently unlocked for Game Systems customization.
         syncAllNarratorTogglesForUnlockState();
 
@@ -6259,23 +6136,6 @@ export const multihogReady = (async function init() {
         // ── End World Progression settings ─────────────────────────────────────
 
 
-        // Custom Sysprompt Mode toggle
-        const customSyspromptCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_custom_sysprompt'));
-        const narratorConfigBlock = document.getElementById('rpg_narrator_config_block');
-        const syncNarratorBlockVisibility = () => {
-            if (narratorConfigBlock) narratorConfigBlock.style.display = customSyspromptCb?.checked ? 'none' : '';
-        };
-        if (customSyspromptCb) {
-            customSyspromptCb.checked = !!getSettings().customSysprompt;
-            syncNarratorBlockVisibility();
-            customSyspromptCb.addEventListener('change', async function () {
-                const fresh = getSettings();
-                fresh.customSysprompt = !!this.checked;
-                if (!await persistPromptSettingsFields(['customSysprompt'])) return;
-                syncNarratorBlockVisibility();
-                await autoApplySysprompt();
-            });
-        }
 
         $('#rpg_tracker_btn_update').on('click', async function () {
             const { chat } = SillyTavern.getContext();
@@ -6360,19 +6220,10 @@ export const multihogReady = (async function init() {
             }
             $(`input[name="rpg_sysprompt_rng_mode"][value="${currentRngMode}"]`).prop('checked', true);
             syncRngToolsUi(s);
-            const narrativePacing = ['normal', 'shorter_outputs', 'high_agency', 'downtime'].includes(s.narrativePacing)
-                ? s.narrativePacing
-                : 'normal';
-            $(`input[name="rpg_narrative_pacing"][value="${narrativePacing}"]`).prop('checked', true);
 
             // General toggles
-            $('#rpg_tracker_chat_link_enabled').prop('checked', !!s.chatLinkEnabled);
-            $('#rpg_tracker_debug').prop('checked', !!s.debugMode);
-            $('#rpg_tracker_daynight_cycle').prop('checked', !!s.dayNightCycleEnabled);
-            $('#rpg_tracker_xp_bar_bottom').prop('checked', !!s.xpBarAtBottom);
             if (typeof runtimeState.syncPanelBgSettingsUi === 'function') runtimeState.syncPanelBgSettingsUi();
             else applyPanelBackgroundToDom();
-            $('#rpg_tracker_auto_reset_prompts').prop('checked', !!s.autoResetPromptsOnUpdate);
             $('#rpg_tracker_legacy_dice').prop('checked', !!s.legacyDiceNaming);
             $('#rpg_tracker_dice_d100_mode').prop('checked', !!s.diceD100Mode);
             $('#rpg_tracker_enable_portraits').prop('checked', s.enablePortraits !== false);
@@ -6420,10 +6271,6 @@ export const multihogReady = (async function init() {
             applyMapEvolutionTickSettingsToUi();
             syncMapThemeUi(s);
 
-            // Inventory/Core Prompt
-            $('#rpg_tracker_inventory_worth_mode').val(s.inventoryWorthMode || 'hover');
-            $('#rpg_tracker_show_total_value').prop('checked', s.showTotalInventoryValue !== false);
-
             // Router Agent
             renderRuntimeStatus();
             $('#rpg_tracker_router_retire_basic').toggle(!!s.routerBasicMode);
@@ -6469,24 +6316,6 @@ export const multihogReady = (async function init() {
     addWandButton();
     installApiSetupGate();
 
-    function updateTrackerFontSize(size) {
-        const panel = document.getElementById('rpg-tracker-panel');
-        if (!panel) return;
-        const s = size || getSettings().fontSize || 13;
-        panel.style.setProperty('--rt-base-size', s + 'px');
-
-        // Also update CFE preview if open
-        const cfe = document.getElementById('rt_cfe_preview');
-        if (cfe) cfe.style.setProperty('--rt-base-size', s + 'px');
-    }
-
-    function updateAgentFontSize(size) {
-        const s = size || getSettings().agentFontSize || 13;
-        // Agent may be embedded in the main panel or detached to body
-        for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#rpg-tracker-agent'))) {
-            el.style.setProperty('--rt-base-size', s + 'px');
-        }
-    }
 
     function addWandButton() {
         const wandContainer = document.getElementById('extensionsMenu');

@@ -1,6 +1,7 @@
 import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
 import { bindCharacterCreationConnectionSettings, getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
 import { handleRecolor } from '../../../theme-manager.js';
+import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-control.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { selectRngToolsFromMode } from '../../state/rng-mode.js';
@@ -610,17 +611,7 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
         });
     });
 
-    const onboardingPacingInputs = el.querySelectorAll('input[name="rt_onboarding_narrative_pacing"]');
-    onboardingPacingInputs.forEach(input => {
-        const pacing = ['normal', 'shorter_outputs', 'high_agency', 'downtime'].includes(s.narrativePacing) ? s.narrativePacing : 'normal';
-        input.checked = input.value === pacing;
-        input.addEventListener('change', () => {
-            if (!input.checked || !['normal', 'shorter_outputs', 'high_agency', 'downtime'].includes(input.value)) return;
-            syncSettingsAndUI(settings => {
-                settings.narrativePacing = input.value;
-            }, ['narrativePacing']);
-        });
-    });
+    bindNarrativePacing(el);
 
     // Quests Enabled Sync
     const onboardingQuestsCb = el.querySelector('#rt_onboarding_quests_enabled');

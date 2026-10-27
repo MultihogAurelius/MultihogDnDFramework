@@ -15,7 +15,7 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
         && (component === 'global-config' || identity().state === 'loaded');
     const assertCurrent = () => { if (!isCurrent()) throw Object.assign(new Error(`The ${label} panel campaign changed.`), { code: 'CHAT_CHANGED' }); };
     function inspect() {
-        view = read(component, { ...(component === 'global-config' ? {} : { chatId: target.chatId }), fields: fields[component] });
+        view = read(component, { ...(component === 'global-config' ? {} : { chatId: target.chatId }), fields: [] });
         if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId) || !Number.isSafeInteger(view.revision)) {
             throw new Error(`The ${label} panel authority is not loaded.`);
         }
@@ -26,6 +26,7 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
         cancelTimer();
         if (running) return running.then(() => { if (pending || Object.keys(staged).length) return flush(); });
         running = (async () => {
+            const changed = new Set();
             while (pending || Object.keys(staged).length) {
                 assertCurrent();
                 if (!pending) {
@@ -40,10 +41,11 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
                     || Object.entries(pending.values).some(([key, value]) => !matches(result.value?.[key], value, key))) {
                     throw new Error(`Invalid ${label} preference acknowledgement. Reload the panel.`);
                 }
+                for (const key of Object.keys(pending.values)) changed.add(key);
                 view = result; pending = null;
             }
             cancelTimer(); unregister?.(); unregister = null; fence.removeEventListener('abort', onAbort);
-            onSaved();
+            onSaved({ component, keys: [...changed] });
         })().catch(error => { if (isCurrent()) onError(error); throw error; }).finally(() => { running = null; });
         return running;
     }

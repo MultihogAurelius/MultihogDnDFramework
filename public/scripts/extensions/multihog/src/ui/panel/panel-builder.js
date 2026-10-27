@@ -625,7 +625,6 @@ export function createPanel(dependencies) {
         syncMemoView,
         triggerBackgroundPortraitGeneration,
         updateAgentStatusIndicator,
-        updateChatLinkUI,
     } = dependencies;
 
     const settings = getSettings();
@@ -5467,7 +5466,6 @@ export function createPanel(dependencies) {
 
 
 
-    updateChatLinkUI();
     renderRuntimeStatus();
 
     // Handle manual edits to live memo

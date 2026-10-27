@@ -255,7 +255,8 @@ describe('SQLite-only persistence architecture', () => {
         expect(mapControls).not.toContain('saveChatState(');
         expect(source).not.toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
         expect(source).toContain('bindNativeAgentConfiguration(document');
-        expect(source).toContain('afterSaved: () => trackerPanel?.refreshSchedules()');
+        expect(source).toContain('afterSaved: onNativeConfigurationSaved');
+        expect(source).toContain('trackerPanel?.refreshSchedules()');
         const configuration = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         expect(configuration).toContain("'rpg_map_architect_system_prompt', 'mapArchitectSystemPrompt', 'text'");
         expect(configuration).toContain("'rpg_map_updater_enabled', 'mapUpdaterEnabled', 'checkbox'");
@@ -391,8 +392,8 @@ describe('SQLite-only persistence architecture', () => {
     it('saves General & Visuals controls by fields and externalizes panel media', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const visuals = source.slice(
-            source.indexOf("$('#rpg_tracker_debug').prop('checked'"),
-            source.indexOf("$('#rpg_tracker_pollinations_key').val('')", source.indexOf("$('#rpg_tracker_debug').prop('checked'")),
+            source.indexOf('// Panel background images (State Tracker'),
+            source.indexOf("$('#rpg_tracker_pollinations_key').val('')", source.indexOf('// Panel background images (State Tracker')),
         );
         expect(visuals).not.toContain('saveSettings(');
         expect(visuals).toContain('bindPanelBackgroundControls({');
@@ -403,8 +404,8 @@ describe('SQLite-only persistence architecture', () => {
         expect(store).toContain('externalizePanelBackgroundImages(captured)');
         expect(store).not.toContain('externalizePanelBackgroundImages(runtimeSettings)');
         const inventoryAndCombat = source.slice(
-            source.indexOf("$('#rpg_tracker_inventory_worth_mode').val("),
-            source.indexOf('// RNG Help Popup Trigger (Settings)', source.indexOf("$('#rpg_tracker_inventory_worth_mode').val(")),
+            source.indexOf("const combatProfileGroup ="),
+            source.indexOf('// RNG Help Popup Trigger (Settings)', source.indexOf("const combatProfileGroup =")),
         );
         expect(inventoryAndCombat).not.toContain('saveSettings(');
         expect(inventoryAndCombat).toContain("persistVisualSettingsFields(['combatConnectionProfileId'])");
@@ -481,16 +482,21 @@ describe('SQLite-only persistence architecture', () => {
     it('persists layout, theme library, and font controls by visual field', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const appearance = source.slice(
-            source.indexOf('        // Panel Layout Mode (Stacked vs Tab Mode)'),
+            source.indexOf('        // Theme Select + Wizard'),
             source.indexOf('        // Initial order list refresh'),
         );
         expect(appearance).not.toContain('saveSettings(');
-        expect(appearance).toContain("persistVisualSettingsFields(['panelLayoutMode'])");
+        const general = readFileSync(new URL('../../../multihog/general-configuration-contract.js', import.meta.url), 'utf8');
+        expect(general).toContain("'panelLayoutMode', 'choice-button'");
         expect(appearance).toContain('await selectTrackerTheme(newTheme)');
         expect(appearance).toContain('await saveThemeToLibrary(trimmedName, view, overwrite)');
         expect(appearance).not.toContain('settings.savedThemes');
         expect(appearance).not.toContain('settings.trackerTheme');
-        expect(appearance).toContain("persistVisualSettingsFields(['fontSize'], 600)");
-        expect(appearance).toContain("persistVisualSettingsFields(['agentFontSize'], 600)");
+        expect(general).toContain("'fontSize', 'number', 8, 32, 13");
+        expect(general).toContain("'agentFontSize', 'number', 8, 32, 13");
+        expect(source).not.toContain("persistVisualSettingsFields(['fontSize']");
+        expect(source).not.toContain("persistVisualSettingsFields(['panelLayoutMode']");
+        expect(source).not.toContain('getSettings().narrativePacing');
+        expect(source).not.toContain('fresh.customSysprompt =');
     });
 });

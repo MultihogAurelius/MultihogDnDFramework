@@ -11,13 +11,12 @@ import {
 } from '../src/state/map-themes.js';
 
 describe('map themes', () => {
-    it('debounces picker movement but applies the final change immediately', () => {
+    it('routes picker movement through the owning preview/save queue', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(source).toContain('const MAP_THEME_PREVIEW_DELAY_MS = 90;');
-        expect(source).toContain('const MAP_THEME_SAVE_DELAY_MS = 240;');
-        expect(source).toContain("queueMapThemeColor(key, raw, event.type === 'change');");
-        expect(source).toContain('flushPendingMapThemeColors(false);');
-        expect(source).toContain('Keep the high-frequency native picker event nearly work-free.');
+        expect(source).toContain('bindMapThemeControls({ readFile: fileToDataUrl, scale: scalePanelBackgroundImage })');
+        expect(source).not.toContain('flushPendingMapThemeColors');
+        const queue = readFileSync(new URL('../../../multihog/map-theme-queue.js', import.meta.url), 'utf8');
+        expect(queue).toContain('MAP_THEME_PREVIEW_DELAY_MS = 90'); expect(queue).toContain('MAP_THEME_SAVE_DELAY_MS = 600');
     });
 
     it('ships a complete valid palette for every factory theme', () => {
@@ -60,6 +59,9 @@ describe('map themes', () => {
         expect(normalizeMapTheme({ backgroundImage: 'data:text/html,bad' }).backgroundImage).toBe('');
         expect(normalizeMapTheme({ backgroundImage: 'data:image/png;base64,AAAA' }).backgroundImage)
             .toBe('data:image/png;base64,AAAA');
+        const reference = `/api/multihog/images/media/${'a'.repeat(64)}`;
+        expect(normalizeMapTheme({ backgroundImage: reference }).backgroundImage).toBe(reference);
+        expect(normalizeMapTheme({ backgroundImage: '/api/multihog/images/media/not-a-checksum' }).backgroundImage).toBe('');
     });
 
     it('normalizes saved presets and rejects prototype keys', () => {

@@ -133,15 +133,9 @@ import { buildCombatDisplayMemo } from './src/state/combat-persistence.js';
 import { normalizeActivePersonaIdentity } from './src/state/player-identity.js';
 import { readLorebookEntryMap } from './src/state/lorebook-api.js';
 import { getEntryReference } from './src/state/lorebook-identifiers.js';
-import {
-    DEFAULT_MAP_THEME,
-    FACTORY_MAP_THEME_PRESETS,
-    MAP_THEME_FIELDS,
-    applyMapThemeToRoot,
-    normalizeMapTheme,
-    normalizeSavedMapThemePresets,
-    resolveMapThemePreset,
-} from './src/state/map-themes.js';
+import { applyMapThemeToRoot } from './src/state/map-themes.js';
+import { bindMapThemeControls, refreshMapThemeControls } from '../../multihog/map-theme-controls.js';
+import { readMapThemePreferences } from '../../multihog/map-theme-editor.js';
 import { loadManagedPromptTemplates } from '../../multihog/prompt-template-service.js';
 
 export async function autoApplySysprompt(force = false) {
@@ -686,333 +680,6 @@ async function commitUiFields(keys, options = {}) {
 function queueUiFields(keys) {
     void commitUiFields(keys).catch(() => {});
 }
-
-let _mapThemePreviewTimer = null;
-let _mapThemeSaveTimer = null;
-let _pendingMapThemeColors = {};
-const MAP_THEME_PREVIEW_DELAY_MS = 90;
-const MAP_THEME_SAVE_DELAY_MS = 240;
-
-function applyMapThemePreviewNow(theme) {
-    if (_mapThemePreviewTimer) clearTimeout(_mapThemePreviewTimer);
-    _mapThemePreviewTimer = null;
-    _pendingMapThemeColors = {};
-    applyMapThemeToRoot(theme);
-}
-
-function flushPendingMapThemeColors(immediateSave = false) {
-    if (_mapThemePreviewTimer) clearTimeout(_mapThemePreviewTimer);
-    _mapThemePreviewTimer = null;
-    const edits = _pendingMapThemeColors;
-    _pendingMapThemeColors = {};
-    if (!Object.keys(edits).length) return;
-
-    const settings = getSettings();
-    settings.mapTheme = normalizeMapTheme({ ...settings.mapTheme, ...edits });
-    settings.activeMapThemePresetId = '';
-    applyMapThemeToRoot(settings.mapTheme);
-    for (const key of Object.keys(edits)) {
-        document.querySelectorAll(`#rpg_map_theme_colors [data-map-theme-key="${key}"]`).forEach((input) => {
-            input.value = settings.mapTheme[key];
-        });
-    }
-    const select = document.getElementById('rpg_map_theme_preset');
-    if (select) select.value = '';
-    const deleteButton = document.getElementById('rpg_map_theme_delete');
-    if (deleteButton) deleteButton.disabled = true;
-    scheduleMapThemeSave(immediateSave);
-}
-
-function queueMapThemeColor(key, value, immediate = false) {
-    _pendingMapThemeColors[key] = value;
-    if (_mapThemePreviewTimer) clearTimeout(_mapThemePreviewTimer);
-    _mapThemePreviewTimer = null;
-    if (immediate) {
-        flushPendingMapThemeColors(true);
-        return;
-    }
-    _mapThemePreviewTimer = setTimeout(() => {
-        flushPendingMapThemeColors(false);
-    }, MAP_THEME_PREVIEW_DELAY_MS);
-}
-
-function scheduleMapThemeSave(immediate = false) {
-    if (_mapThemeSaveTimer) clearTimeout(_mapThemeSaveTimer);
-    _mapThemeSaveTimer = null;
-    if (immediate) {
-        queueUiFields(['mapTheme', 'activeMapThemePresetId']);
-        return;
-    }
-    _mapThemeSaveTimer = setTimeout(() => {
-        _mapThemeSaveTimer = null;
-        queueUiFields(['mapTheme', 'activeMapThemePresetId']);
-    }, MAP_THEME_SAVE_DELAY_MS);
-}
-
-function renderMapThemeColorControls() {
-    const container = document.getElementById('rpg_map_theme_colors');
-    if (!container || container.childElementCount) return;
-    let currentGroup = '';
-    for (const field of MAP_THEME_FIELDS) {
-        if (field.group !== currentGroup) {
-            currentGroup = field.group;
-            const heading = document.createElement('div');
-            heading.className = 'rt-map-theme-group-title';
-            heading.textContent = currentGroup;
-            container.appendChild(heading);
-        }
-        const label = document.createElement('label');
-        label.className = 'rt-map-theme-color';
-        label.title = `Choose the ${field.label.toLowerCase()} color`;
-
-        const picker = document.createElement('input');
-        picker.type = 'color';
-        picker.dataset.mapThemeKey = field.key;
-        picker.setAttribute('aria-label', `${field.label} color picker`);
-
-        const name = document.createElement('span');
-        name.textContent = field.label;
-
-        const hex = document.createElement('input');
-        hex.type = 'text';
-        hex.className = 'text_pole';
-        hex.maxLength = 7;
-        hex.spellcheck = false;
-        hex.dataset.mapThemeKey = field.key;
-        hex.dataset.mapThemeHex = 'true';
-        hex.setAttribute('aria-label', `${field.label} hex color`);
-
-        label.append(picker, name, hex);
-        container.appendChild(label);
-    }
-}
-
-function syncMapThemePresetSelect(settings) {
-    const select = document.getElementById('rpg_map_theme_preset');
-    if (!select) return;
-    const previous = String(settings.activeMapThemePresetId || '');
-    select.replaceChildren();
-
-    const custom = document.createElement('option');
-    custom.value = '';
-    custom.textContent = 'Custom (unsaved)';
-    select.appendChild(custom);
-
-    const factoryGroup = document.createElement('optgroup');
-    factoryGroup.label = 'Factory themes';
-    for (const preset of FACTORY_MAP_THEME_PRESETS) {
-        const option = document.createElement('option');
-        option.value = preset.id;
-        option.textContent = preset.name;
-        factoryGroup.appendChild(option);
-    }
-    select.appendChild(factoryGroup);
-
-    const savedEntries = Object.entries(settings.savedMapThemePresets || {});
-    if (savedEntries.length) {
-        const savedGroup = document.createElement('optgroup');
-        savedGroup.label = 'Your presets';
-        for (const [name] of savedEntries.sort(([a], [b]) => a.localeCompare(b))) {
-            const option = document.createElement('option');
-            option.value = `user:${name}`;
-            option.textContent = name;
-            savedGroup.appendChild(option);
-        }
-        select.appendChild(savedGroup);
-    }
-    select.value = [...select.options].some(option => option.value === previous) ? previous : '';
-    const deleteButton = document.getElementById('rpg_map_theme_delete');
-    if (deleteButton) deleteButton.disabled = !select.value.startsWith('user:');
-}
-
-function syncMapThemeImageUi(settings) {
-    const theme = normalizeMapTheme(settings.mapTheme);
-    const preview = document.getElementById('rpg_map_theme_bg_preview');
-    const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_map_theme_bg_url'));
-    const overlayInput = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_map_theme_bg_overlay'));
-    const overlayValue = document.getElementById('rpg_map_theme_bg_overlay_val');
-    const strength = theme.backgroundImageStrength;
-    if (preview) {
-        const alpha = Math.round(strength * 2.55).toString(16).padStart(2, '0');
-        preview.style.backgroundColor = theme.background;
-        preview.style.backgroundImage = theme.backgroundImage
-            ? `linear-gradient(${theme.background}${alpha}, ${theme.background}${alpha}), url(${JSON.stringify(theme.backgroundImage)})`
-            : 'none';
-    }
-    if (urlInput) urlInput.value = /^https?:\/\//i.test(theme.backgroundImage) ? theme.backgroundImage : '';
-    if (overlayInput) overlayInput.value = String(strength);
-    if (overlayValue) overlayValue.textContent = `${strength}%`;
-}
-
-function markMapThemeCustom(settings) {
-    settings.activeMapThemePresetId = '';
-    const select = document.getElementById('rpg_map_theme_preset');
-    if (select) select.value = '';
-    const deleteButton = document.getElementById('rpg_map_theme_delete');
-    if (deleteButton) deleteButton.disabled = true;
-}
-
-function syncMapThemeUi(settings = getSettings()) {
-    settings.mapTheme = normalizeMapTheme(settings.mapTheme);
-    settings.savedMapThemePresets = normalizeSavedMapThemePresets(settings.savedMapThemePresets);
-    applyMapThemePreviewNow(settings.mapTheme);
-    renderMapThemeColorControls();
-    for (const { key } of MAP_THEME_FIELDS) {
-        document.querySelectorAll(`#rpg_map_theme_colors [data-map-theme-key="${key}"]`).forEach((input) => {
-            input.value = settings.mapTheme[key];
-        });
-    }
-    syncMapThemeImageUi(settings);
-    syncMapThemePresetSelect(settings);
-}
-
-function applySelectedMapTheme(settings, theme, activeId = '') {
-    settings.mapTheme = normalizeMapTheme(theme);
-    settings.activeMapThemePresetId = activeId;
-    syncMapThemeUi(settings);
-    scheduleMapThemeSave(true);
-}
-
-function bindMapThemeControls() {
-    const $colors = $('#rpg_map_theme_colors');
-    $colors.off('.rpgMapTheme');
-    $colors.on('input.rpgMapTheme change.rpgMapTheme', 'input[data-map-theme-key]', function (event) {
-        const key = String(this.dataset.mapThemeKey || '');
-        const raw = String(this.value || '').trim();
-        const valid = /^#[0-9a-f]{6}$/i.test(raw);
-        if (!valid) {
-            if (event.type === 'change') {
-                const settings = getSettings();
-                this.value = settings.mapTheme[key] || DEFAULT_MAP_THEME[key];
-            }
-            return;
-        }
-        // Keep the high-frequency native picker event nearly work-free. The
-        // complete settings/UI/map update runs only after movement settles.
-        queueMapThemeColor(key, raw, event.type === 'change');
-    });
-
-    $('#rpg_map_theme_preset').off('.rpgMapTheme').on('change.rpgMapTheme', function () {
-        $('#rpg_map_theme_delete').prop('disabled', !String(this.value || '').startsWith('user:'));
-    });
-    $('#rpg_map_theme_load').off('.rpgMapTheme').on('click.rpgMapTheme', function () {
-        const settings = getSettings();
-        const id = String($('#rpg_map_theme_preset').val() || '');
-        const theme = resolveMapThemePreset(id, settings.savedMapThemePresets);
-        if (!theme) {
-            toastr['warning']('Choose a saved or factory theme first.', 'Map Themes');
-            return;
-        }
-        applySelectedMapTheme(settings, theme, id);
-        const name = id.startsWith('user:') ? id.slice(5) : FACTORY_MAP_THEME_PRESETS.find(preset => preset.id === id)?.name;
-        toastr['success'](`Loaded ${name || 'map theme'}.`, 'Map Themes');
-    });
-    $('#rpg_map_theme_save').off('.rpgMapTheme').on('click.rpgMapTheme', async function () {
-        const settings = getSettings();
-        const { Popup, POPUP_RESULT } = SillyTavern.getContext();
-        const requested = Popup?.show?.input
-            ? await Popup.show.input('Save Map Theme', 'Name this map theme preset:', 'My Map Theme')
-            : prompt('Name this map theme preset:', 'My Map Theme');
-        const name = String(requested || '').trim().slice(0, 80);
-        if (!name) return;
-        if (['__proto__', 'constructor', 'prototype'].includes(name)) {
-            toastr['warning']('Please choose another preset name.', 'Map Themes');
-            return;
-        }
-        const existingName = Object.keys(settings.savedMapThemePresets || {})
-            .find(savedName => savedName.toLowerCase() === name.toLowerCase());
-        if (existingName) {
-            const replace = Popup?.show?.confirm
-                ? await Popup.show.confirm('Replace Map Theme?', `Replace the saved map theme "${escapeHtml(existingName)}"?`)
-                : confirm(`Replace the saved map theme "${existingName}"?`);
-            if (Popup?.show?.confirm ? replace !== (POPUP_RESULT?.AFFIRMATIVE ?? 1) : !replace) return;
-        }
-        if (existingName && existingName !== name) delete settings.savedMapThemePresets[existingName];
-        settings.savedMapThemePresets[name] = normalizeMapTheme(settings.mapTheme);
-        settings.activeMapThemePresetId = `user:${name}`;
-        syncMapThemeUi(settings);
-        scheduleMapThemeSave(true);
-        toastr['success'](`Saved ${name}.`, 'Map Themes');
-    });
-    $('#rpg_map_theme_delete').off('.rpgMapTheme').on('click.rpgMapTheme', async function () {
-        const settings = getSettings();
-        const id = String($('#rpg_map_theme_preset').val() || '');
-        if (!id.startsWith('user:')) return;
-        const name = id.slice(5);
-        const { Popup, POPUP_RESULT } = SillyTavern.getContext();
-        const approved = Popup?.show?.confirm
-            ? await Popup.show.confirm('Delete Map Theme?', `Delete the saved map theme "${escapeHtml(name)}"?`)
-            : confirm(`Delete the saved map theme "${name}"?`);
-        if (Popup?.show?.confirm ? approved !== (POPUP_RESULT?.AFFIRMATIVE ?? 1) : !approved) return;
-        delete settings.savedMapThemePresets[name];
-        if (settings.activeMapThemePresetId === id) settings.activeMapThemePresetId = '';
-        syncMapThemeUi(settings);
-        scheduleMapThemeSave(true);
-        toastr['info'](`Deleted ${name}.`, 'Map Themes');
-    });
-    $('#rpg_map_theme_reset').off('.rpgMapTheme').on('click.rpgMapTheme', function () {
-        const settings = getSettings();
-        applySelectedMapTheme(settings, DEFAULT_MAP_THEME, 'factory:ember');
-        toastr['success']('Map theme reset to Ember.', 'Map Themes');
-    });
-
-    const persistBackgroundImage = async (source) => {
-        const settings = getSettings();
-        let stored = String(source || '').trim();
-        if (stored.startsWith('data:image/')) {
-            try {
-                stored = await scalePanelBackgroundImage(stored);
-            } catch (err) {
-                console.error(err);
-                toastr['warning']('Could not process that image.', 'Map Themes');
-                return false;
-            }
-        } else if (stored && !/^https?:\/\//i.test(stored)) {
-            toastr['warning']('Use an http(s) image URL or upload a file.', 'Map Themes');
-            return false;
-        }
-        settings.mapTheme = normalizeMapTheme({ ...settings.mapTheme, backgroundImage: stored });
-        markMapThemeCustom(settings);
-        applyMapThemeToRoot(settings.mapTheme);
-        syncMapThemeImageUi(settings);
-        scheduleMapThemeSave(true);
-        return true;
-    };
-
-    $('#rpg_map_theme_bg_upload').off('.rpgMapTheme').on('click.rpgMapTheme', function () {
-        document.getElementById('rpg_map_theme_bg_file')?.click();
-    });
-    $('#rpg_map_theme_bg_file').off('.rpgMapTheme').on('change.rpgMapTheme', async function () {
-        const file = this.files?.[0];
-        this.value = '';
-        if (!file) return;
-        try {
-            if (await persistBackgroundImage(String(await fileToDataUrl(file)))) {
-                toastr['success']('Map background image set.', 'Map Themes');
-            }
-        } catch (err) {
-            console.error(err);
-            toastr['warning']('Could not read that file.', 'Map Themes');
-        }
-    });
-    $('#rpg_map_theme_bg_url').off('.rpgMapTheme').on('change.rpgMapTheme', async function () {
-        await persistBackgroundImage(this.value);
-    });
-    $('#rpg_map_theme_bg_clear').off('.rpgMapTheme').on('click.rpgMapTheme', async function () {
-        await persistBackgroundImage('');
-    });
-    $('#rpg_map_theme_bg_overlay').off('.rpgMapTheme').on('input.rpgMapTheme change.rpgMapTheme', function (event) {
-        const settings = getSettings();
-        const strength = Math.max(0, Math.min(100, parseInt(this.value, 10) || 0));
-        settings.mapTheme = normalizeMapTheme({ ...settings.mapTheme, backgroundImageStrength: strength });
-        markMapThemeCustom(settings);
-        applyMapThemeToRoot(settings.mapTheme);
-        syncMapThemeImageUi(settings);
-        if (event.type === 'change') scheduleMapThemeSave(true);
-    });
-}
-
-
 
 /**
  * Sync portrait-related extension checkboxes, then refresh the open Lorebook Agent view.
@@ -2929,10 +2596,7 @@ export const multihogReady = (async function init() {
         setPillDeselectHandler: (handler) => { _pillDeselectHandler = handler; },
     });
 
-    {
-        const earlySettings = getSettings();
-        applyMapThemeToRoot(earlySettings.mapTheme);
-    }
+    applyMapThemeToRoot(readMapThemePreferences().mapTheme);
     createPanel();
 
     try {
@@ -3001,9 +2665,7 @@ export const multihogReady = (async function init() {
             openSettingsOverlay();
         });
 
-        const settings = getSettings();
-        syncMapThemeUi(settings);
-        bindMapThemeControls();
+        bindMapThemeControls({ readFile: fileToDataUrl, scale: scalePanelBackgroundImage });
         bindCharacterCreationConnectionSettings(getSettingsOverlayRoot() || document.querySelector('.rpg-tracker-settings'));
         bindAdventureCompanionSettingsDrawer();
         for (const definition of AGENT_CONNECTION_SETUPS.filter(def => def.key !== 'character_creation')) {
@@ -5075,7 +4737,7 @@ export const multihogReady = (async function init() {
             applyMapRuntimeConnectionSettingsToUi(s);
             applyMapEvolutionConnectionSettingsToUi(s);
             applyMapEvolutionTickSettingsToUi();
-            syncMapThemeUi(s);
+            refreshMapThemeControls();
 
             // Router Agent
             renderRuntimeStatus();

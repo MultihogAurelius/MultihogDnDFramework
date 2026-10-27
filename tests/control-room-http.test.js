@@ -62,6 +62,14 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         expect((await post({ ...cyoaInput, mutationId: 'cyoa-invalid', operation: { type: 'settings', values: { presets: {} } } }, 'cyoa/commit')).status).toBe(400);
         expect(repo.getComponent('global', 'current', 'global-config').value.cyoaVisualConfig.buttonColor).toBe('#112233');
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.cyoaConfig.useXmlTag).toBe(false);
+        const themeInput = { ...cyoaInput, expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            mutationId: 'map-theme-http', operation: { type: 'patch', values: { accent: '#123456' } } };
+        const theme = await post(themeInput, 'map-theme/commit'); expect(theme.status).toBe(200);
+        expect(await post(themeInput, 'map-theme/commit')).toEqual(theme);
+        expect((await post({ ...themeInput, mutationId: 'theme-stale' }, 'map-theme/commit')).status).toBe(409);
+        expect((await post({ ...themeInput, mutationId: 'theme-invalid', operation: { type: 'patch', values: { accent: 'red' } } }, 'map-theme/commit')).status).toBe(400);
+        expect(repo.getComponent('global', 'current', 'global-config').value.mapTheme.accent).toBe('#123456');
         const globalBefore = repo.getComponent('global', 'current', 'global-config');
         const receiptCount = repo.database.prepare('SELECT COUNT(*) n FROM multihog_mutation_receipts').get().n;
         for (const field of ['customFields', 'customSyspromptLibrary', 'gameSystems', 'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'gameCartridges']) {

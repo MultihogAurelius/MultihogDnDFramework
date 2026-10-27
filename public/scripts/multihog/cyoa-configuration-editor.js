@@ -22,7 +22,7 @@ export async function createCyoaConfigurationEditor({ flush = flushStateSaves, i
     const target = identity(), fence = signal();
     const current = () => !fence.aborted && target.state === 'loaded' && !!target.chatId && identity().state === 'loaded' && identity().chatId === target.chatId;
     await flush(); if (!current()) throw new Error('Load a campaign before editing CYOA.');
-    let context = capture({ globalFields: [] }), config = read(), pending, running = false;
+    let context = { ...capture({ globalFields: [] }), viewSignal: fence }, config = read(), pending, running = false;
     if (context.chat?.chatId !== target.chatId) throw new Error('The CYOA campaign changed.');
     return { isCurrent: current, read: () => structuredClone(config), async commit(operation) {
         validateCyoaIntent(operation);
@@ -35,7 +35,7 @@ export async function createCyoaConfigurationEditor({ flush = flushStateSaves, i
             const result = await write(pending.operation, { context: pending.context, mutationId: pending.mutationId });
             if (!current() || result.detached) return { ...result, detached: true };
             if (!validCyoaAcknowledgement(result, pending.operation, pending.context)) throw new Error('Invalid CYOA acknowledgement. Reload before editing.');
-            const next = capture({ globalFields: [] });
+            const next = { ...capture({ globalFields: [] }), viewSignal: fence };
             if (next.chat?.chatId !== target.chatId || next.chat.revision !== result.chatRevision
                 || next.globalView.revision !== result.revisions['global-config'] || next.campaignView.revision !== result.revisions['campaign-config']) {
                 throw new Error('CYOA changed after acknowledgement. Reopen the editor.');

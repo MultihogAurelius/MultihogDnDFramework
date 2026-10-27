@@ -57,6 +57,27 @@ describe('atomic acknowledged Game System approval client', () => {
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it('the registered theme picker drain commits without recursively draining itself', async () => {
+        const original = service.post.getMockImplementation(), operation = { type: 'patch', values: { accent: '#123456' } };
+        service.post.mockImplementation((url, body) => {
+            if (url !== '/api/multihog/map-theme/commit') return original(url, body);
+            posted.push(structuredClone(body));
+            global = { revision: 5, value: { mapTheme: { accent: '#123456' }, activeMapThemePresetId: '' } };
+            return Promise.resolve(json({ ok: true, type: 'patch', presetId: '', chatId: 'original', revisions: { 'global-config': 5, 'campaign-config': 2 } }));
+        });
+        const unregister = store.registerStateSaveDrain(async () => {
+            await store.commitMapThemeValue(operation, { context: context(), mutationId: 'picker-drain' }); unregister();
+        });
+        await store.flushStateSaves();
+        expect(posted).toEqual([{ operation, chatId: 'original', expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'picker-drain' }]);
+        expect(store.readStateComponent('global-config', { fields: ['mapTheme'] }).value.mapTheme.accent).toBe('#123456');
+    });
+    it('a theme request queued before a same-chat reload respects the captured view signal', async () => {
+        const fence = new AbortController();
+        const saving = store.commitMapThemeValue({ type: 'patch', values: { accent: '#123456' } }, { context: { ...context(), viewSignal: fence.signal }, mutationId: 'old-view' });
+        fence.abort(); await expect(saving).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(service.post.mock.calls.some(([url]) => url === '/api/multihog/map-theme/commit')).toBe(false);
+    });
     it('CYOA retries an uncertain composite receipt and adopts both canonical authorities once', async () => {
         const original = service.post.getMockImplementation(), operation = { type: 'settings', values: { buttonColor: '#112233', useXmlTag: false } };
         let lost = true, committed = 0;

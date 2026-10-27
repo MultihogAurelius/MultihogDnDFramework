@@ -28,7 +28,7 @@ import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { ImageJobRepository } from './image-jobs.js';
-import { externalizeVisualImports, externalizeLibraryImports } from './managed-media.js';
+import { externalizeVisualImports, externalizeLibraryImports, externalizeMapThemeImports } from './managed-media.js';
 import { prepareNpcLibraryOperations } from './npc-library.js';
 import { readVisualSubject } from './visual-subjects.js';
 import { applyVisualReference, projectVisualReferences, validateVisualReferences } from './visual-references.js';
@@ -58,6 +58,7 @@ import { invalidModuleEditorConfiguration } from '../../public/scripts/multihog/
 import { invalidCharacterCreatorConfiguration } from '../../public/scripts/multihog/character-creator-contract.js';
 import { invalidFullViewPreference } from '../../public/scripts/multihog/general-configuration-contract.js';
 import { prepareCyoaIntent, validateCyoaIntent, invalidCyoaConfiguration } from '../../public/scripts/multihog/cyoa-configuration-contract.js';
+import { prepareMapThemeIntent, validateMapThemeIntent, invalidMapThemeConfiguration } from '../../public/scripts/multihog/map-theme-contract.js';
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
@@ -766,6 +767,33 @@ export class MultihogRepository {
         return this.#mutateGameSystem(input);
     }
 
+    commitMapTheme(input) {
+        const allowed = ['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'mutationId', 'operation'];
+        if (!input || Object.keys(input).some(key => !allowed.includes(key))) throw new MultihogStateError('An explicit map theme intent is required.', 'INVALID_MAP_THEME', 400);
+        const { chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, mutationId, operation } = input;
+        validateMapThemeIntent(operation);
+        if (!mutationId || typeof chatId !== 'string' || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
+            || (chatId && [expectedChatRevision, expectedCampaignRevision].some(value => !Number.isSafeInteger(value) || value < 0))) {
+            throw new MultihogStateError('Reviewed revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'map-theme', ...input }, apply: () => {
+            const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
+            if (chatId) {
+                const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
+                if (!chat) throw new MultihogStateError('The reviewed chat no longer exists.', 'CHAT_NOT_FOUND', 404);
+                if (Number(chat.revision) !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, Number(chat.revision));
+                const campaign = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+                if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
+            }
+            const prepared = prepareMapThemeIntent(global.value, operation);
+            const revision = prepared.operations.length ? this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID,
+                component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision: global.revision, mutationId, operations: prepared.operations }, Date.now()).revision : global.revision;
+            return { ok: true, chatId, type: operation.type, presetId: prepared.presetId, ...(prepared.name ? { name: prepared.name } : {}),
+                revisions: { 'global-config': revision, ...(chatId ? { 'campaign-config': expectedCampaignRevision } : {}) } };
+        } });
+    }
+
     commitCyoaConfiguration(input) {
         const allowed = ['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'mutationId', 'operation'];
         if (!input || Object.keys(input).some(key => !allowed.includes(key))) throw new MultihogStateError('An explicit CYOA intent is required.', 'INVALID_CYOA_CONFIGURATION', 400);
@@ -1206,6 +1234,9 @@ export class MultihogRepository {
         if (fullViewError) throw new MultihogStateError(fullViewError, 'INVALID_SECTION_VIEW_PREFERENCE', 400);
         const cyoaError = invalidCyoaConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (cyoaError) throw new MultihogStateError(cyoaError, 'INVALID_CYOA_CONFIGURATION', 400);
+        if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && operations.some(operation => ['mapTheme', 'savedMapThemePresets'].includes(pathParts(operation.path)[0]))) externalizeMapThemeImports(this.database, value);
+        const themeError = invalidMapThemeConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (themeError) throw new MultihogStateError(themeError, 'INVALID_MAP_THEME', 400);
         if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {

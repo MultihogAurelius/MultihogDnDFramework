@@ -108,7 +108,8 @@ const REMOTE_IMAGE = /^https?:\/\//i;
 
 function normalizeMapThemeImage(value) {
     const source = String(value || '').trim();
-    return source.startsWith('data:image/') || REMOTE_IMAGE.test(source) ? source : '';
+    return source.startsWith('data:image/') || REMOTE_IMAGE.test(source)
+        || /^\/api\/multihog\/images\/media\/[a-f0-9]{64}$/.test(source) ? source : '';
 }
 
 function normalizeMapThemeImageStrength(value) {

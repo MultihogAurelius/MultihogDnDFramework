@@ -35,6 +35,20 @@ export function storeManagedMedia(database, image, { limit = MANAGED_MEDIA_LIMIT
     return { reference: `/api/multihog/images/media/${checksum}`, checksum, bytes: image.content.length };
 }
 
+/** Theme bytes and the referring preferences commit in the same recovery transaction. */
+export function externalizeMapThemeImports(database, value) {
+    for (const theme of [value.mapTheme, ...Object.values(value.savedMapThemePresets || {})]) {
+        if (!theme || typeof theme !== 'object' || Array.isArray(theme)) continue;
+        if (typeof theme.backgroundImage === 'string' && theme.backgroundImage.startsWith('data:image/')) {
+            theme.backgroundImage = storeManagedMedia(database, decodeImageImport(theme.backgroundImage)).reference;
+        }
+        const match = typeof theme.backgroundImage === 'string' && theme.backgroundImage.match(/^\/api\/multihog\/images\/media\/([a-f0-9]{64})$/);
+        if (match && !database.prepare('SELECT 1 FROM multihog_image_media WHERE checksum = ?').get(match[1])) {
+            throw new MultihogStateError('The referenced map background is missing.', 'IMAGE_MEDIA_NOT_FOUND', 404);
+        }
+    }
+}
+
 /** Resolve only explicit visual maps, preserving all unrelated extension fields. */
 export function externalizeVisualImports(database, value) {
     for (const field of ['visualReferences']) {

@@ -2,6 +2,7 @@ import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
 import { validCyoaAcknowledgement } from '../../../../multihog/cyoa-configuration-contract.js';
+import { validMapThemeAcknowledgement } from '../../../../multihog/map-theme-contract.js';
 import { stripRetiredConnections, assertGenericConfigurationFields } from '../../../../multihog/configuration-policy.js';
 import { hydrateRuntimeView } from './state-hydration.js';
 import { getFactoryCartridgePayload } from './factory-and-diff.js';
@@ -221,25 +222,6 @@ async function storeManagedImage(dataUrl) {
     if (!response.ok) throw new Error(result.error || 'Could not store the map background image.');
     managedMedia.set(dataUrl, result.reference);
     return result.reference;
-}
-
-async function externalizeMapThemeImages(settings) {
-    const targets = [];
-    if (settings.mapTheme && typeof settings.mapTheme === 'object') targets.push(settings.mapTheme);
-    for (const theme of Object.values(settings.savedMapThemePresets || {})) {
-        if (theme && typeof theme === 'object') targets.push(theme);
-    }
-    for (const theme of targets) {
-        const original = theme.backgroundImage;
-        if (!String(original || '').startsWith('data:image/')) continue;
-        const reference = await storeManagedImage(original);
-        theme.backgroundImage = reference;
-        const live = runtimeSettings;
-        if (live?.mapTheme?.backgroundImage === original) live.mapTheme.backgroundImage = reference;
-        for (const saved of Object.values(live?.savedMapThemePresets || {})) {
-            if (saved?.backgroundImage === original) saved.backgroundImage = reference;
-        }
-    }
 }
 
 const PANEL_BACKGROUND_FIELDS = Object.freeze([
@@ -886,6 +868,9 @@ export async function commitControlRoomValues(operations, { context, mutationId 
 export async function commitCyoaConfigurationValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/cyoa/commit', { operation: clone(operation) }, context, mutationId);
 }
+export async function commitMapThemeValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/map-theme/commit', { operation: clone(operation) }, context, mutationId);
+}
 export async function commitTrackerModuleValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/tracker/modules/commit', { operation: clone(operation),
         expectedSchedulerRevision: context?.schedulerView?.revision }, context, mutationId);
@@ -915,7 +900,8 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
         }
     };
     const retrying = failedWrite?.mutationId === mutationId && !revisionConflict;
-    if (!retrying) await flushStateSaves();
+    // Theme picker batches register their own drain; do not recursively await that same owner.
+    if (!retrying && route !== '/api/multihog/map-theme/commit') await flushStateSaves();
     assertCurrent();
     const prior = retrying ? Promise.allSettled([globalQueue, ...campaignQueues.values()]) : Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.then(() => {
@@ -928,6 +914,10 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
     if (writesTracker && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
     const result = await queued;
+    if (route === '/api/multihog/map-theme/commit' && !validMapThemeAcknowledgement(result, intent.operation, context)) {
+        revisionConflict = Object.assign(new Error('Map theme acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
     if (route === '/api/multihog/cyoa/commit' && !validCyoaAcknowledgement(result, intent.operation, context)) {
         revisionConflict = Object.assign(new Error('CYOA acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
         throw revisionConflict;
@@ -1018,9 +1008,6 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
 
 async function persistGlobalValues(captured, defaults, expectedRevision, mutationId) {
     const requested = Object.keys(captured);
-    if (requested.some(key => key === 'mapTheme' || key === 'savedMapThemePresets')) {
-        await externalizeMapThemeImages(captured);
-    }
     if (requested.some(key => PANEL_BACKGROUND_FIELDS.includes(key))) {
         await externalizePanelBackgroundImages(captured);
     }

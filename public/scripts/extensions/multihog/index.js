@@ -1047,11 +1047,6 @@ export function syncTimeFormatSettingsUi(s) {
     renderWorldScheduleStatus();
 }
 
-export function rebuildNpcInstructionIfNeeded() {
-    const s = getSettings();
-    rebuildAllModuleInstructions(s);
-}
-
 
 /**
  * Single source-of-truth setter for the Day N vs DD/MM/YYYY calendar format.
@@ -3115,7 +3110,6 @@ export const multihogReady = (async function init() {
         refreshQuestPrompt,
         syncMemoView,
         bindRenderedCardEvents,
-        rebuildNpcInstructionIfNeeded,
         applyPortraitData,
         bindQuickStartEvents,
         openConnectionsModelsSettings,

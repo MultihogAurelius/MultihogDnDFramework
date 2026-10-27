@@ -230,8 +230,9 @@ describe('SQLite-only persistence architecture', () => {
         expect(clear).toContain('inspectCustomModuleClear()');
         expect(clear).toContain('await review.submit()');
         for (const retired of ['getSettings(', 'queueUiFields(', 'parseMemoBlocks(', 'updateUIMemo(']) expect(clear).not.toContain(retired);
-        expect(editors).toContain("persistEditorFields([presetsKey, _activeKey], 'Section preset')");
-        expect(editors).toContain("persistEditorFields([settingsKey, 'routerModules']");
+        expect(editors).toContain('await editor.save(Object.fromEntries(fields.map(key => [key, s[key]])))');
+        expect(editors).not.toContain("persistEditorFields([presetsKey, _activeKey]");
+        expect(editors).not.toContain("persistEditorFields([settingsKey, 'routerModules']");
     });
 
     it('commits dungeon reveal and map-updater direct fields without a full settings save', () => {

@@ -384,7 +384,6 @@
         "refreshQuestPrompt",
         "syncMemoView",
         "bindRenderedCardEvents",
-        "rebuildNpcInstructionIfNeeded",
         "applyPortraitData",
         "bindQuickStartEvents",
         "openConnectionsModelsSettings",
@@ -1680,18 +1679,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:ui-editors-js:module:rebuildNpcInstructionIfNeeded:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "rebuildNpcInstructionIfNeeded",
-      "role": "import",
-      "feature": "Module and prompt editors: Rebuild NPC instruction if needed",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "rebuildNpcInstructionIfNeeded",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:ui-editors-js:module:refreshRenderedView:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -1941,18 +1928,6 @@
       "feature": "Module and prompt editors: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:render:rebuildNpcInstructionIfNeeded:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "render",
-      "symbol": "rebuildNpcInstructionIfNeeded",
-      "role": "reader",
-      "feature": "Module and prompt editors: Rebuild NPC instruction if needed",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "rebuildNpcInstructionIfNeeded()",
       "occurrenceIndex": 0
     },
     {

@@ -49,4 +49,3 @@ export const setUseDdMmYyFormat = (...args) => invoke('setUseDdMmYyFormat', args
 export const refreshQuestPrompt = (...args) => invoke('refreshQuestPrompt', args);
 export const syncMemoView = (...args) => invoke('syncMemoView', args);
 export const bindRenderedCardEvents = (...args) => invoke('bindRenderedCardEvents', args);
-export const rebuildNpcInstructionIfNeeded = (...args) => invoke('rebuildNpcInstructionIfNeeded', args);

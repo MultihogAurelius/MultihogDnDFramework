@@ -18,7 +18,7 @@ export function buildNpcInstruction(majorWords = 225, minorWords = 135, ignoreLi
         coreSections = DEFAULT_NPC_SECTIONS;
     }
     const sectionsList = coreSections.map(s => s.name).join(', ');
-    const sectionsTemplate = coreSections.map(s => `${s.name}: ${s.description}`).join('\n');
+    const sectionsTemplate = coreSections.map(s => `${s.name}: ${s.description || ''}`).join('\n');
 
     let instruction = `Significant named characters the party interacts with (do NOT record every random enemy or nameless bartender, only characters who are significant). A creature's class/tier label (e.g. "Skeleton," "Bandit," "Guard Captain") is not itself a name, and having [COMBAT] stats or being the party's current opponent is not, by itself, evidence of significance — that comes from being treated as a recurring individual with motive, backstory, or a stake the story cares about.
 Do NOT create an NPC entry for the player character (controlled by the user) under any circumstances.

@@ -14,7 +14,7 @@ import { getChatIdentity } from '../../../../../chat-state-client.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
 import { showNpcCardSettings } from '../../../../../multihog/npc-card-settings.js';
-import { resolveNpcCategoryInstruction } from '../../../../../multihog/npc-card-preferences.js';
+import { resolveLoreCategoryInstruction } from '../../../../../multihog/npc-card-preferences.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -4496,7 +4496,7 @@ export function createPanel(dependencies) {
                 }));
 
                 const inst = document.createElement('textarea');
-                inst.value = id === 'npc' ? resolveNpcCategoryInstruction(s, config.instruction) : config.instruction || '';
+                inst.value = resolveLoreCategoryInstruction(id, s, config.instruction);
                 inst.rows = 2;
                 inst.title = 'Instruction text — guidance about what to write in each slot';
                 inst.style.cssText = 'width:100%; background:rgba(0,0,0,0.3); color:var(--rt-text); border:1px solid rgba(255,255,255,0.1); border-radius:3px; font-size:0.692em; padding:2px 4px; box-sizing:border-box; margin-top:2px; resize:vertical !important; min-height:38px; font-family:inherit;';

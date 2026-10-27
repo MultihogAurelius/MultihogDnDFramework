@@ -52,6 +52,7 @@ import { invalidAgentPolicy } from '../../public/scripts/multihog/agent-policy-c
 import { invalidRngConfiguration } from '../../public/scripts/multihog/rng-configuration-contract.js';
 import { invalidPortraitPromptConfiguration } from '../../public/scripts/multihog/portrait-prompt-contract.js';
 import { invalidImagePreferences } from '../../public/scripts/multihog/image-preferences-contract.js';
+import { invalidSectionPreferences } from '../../public/scripts/multihog/section-preferences.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
@@ -1109,6 +1110,8 @@ export class MultihogRepository {
         const imageError = invalidImagePreferences(value, operations.map(operation => pathParts(operation.path)[0]));
         if (imageError) throw new MultihogStateError(imageError, 'INVALID_IMAGE_PREFERENCES', 400);
         const npcError = invalidNpcCardPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
+        const sectionError = invalidSectionPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (sectionError) throw new MultihogStateError(sectionError, 'INVALID_IDENTITY_SECTIONS', 400);
         if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {

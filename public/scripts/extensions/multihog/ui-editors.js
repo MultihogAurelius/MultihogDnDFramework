@@ -4,11 +4,13 @@ import { registerPromptConfigurationView } from '../../multihog/prompt-configura
 import { generateModuleRevision } from '../../multihog/module-generation-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
+import { createSectionPreferenceEditor } from '../../multihog/section-preference-editor.js';
+import { validSectionPreference } from '../../multihog/section-preferences.js';
 import { inspectCustomModuleImport } from '../../multihog/custom-module-import.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent, commitCampaignValues, manageGameSystemValues } from './src/state/sqlite-state-store.js';
+import { saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent, commitCampaignValues, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
 import { 
     refreshRenderedView, 
     setUse24hTime, 
@@ -16,7 +18,6 @@ import {
     syncMemoView,
     bindRenderedCardEvents,
     sectionPages as _sectionPages,
-    rebuildNpcInstructionIfNeeded,
     autoApplySysprompt
 } from './src/app/runtime-bridge.js';
 import { renderMemoAsCards } from './renderer.js';
@@ -1472,15 +1473,17 @@ function buildBenchedPartySubRow(s) {
 }
 
 export function openNpcSectionEditor() {
-    openSectionEditor('npc');
+    void openSectionEditor('npc').catch(error => reportEditorSaveError('NPC sections', error));
 }
 
 export function openPcSectionEditor() {
-    openSectionEditor('pc');
+    void openSectionEditor('pc').catch(error => reportEditorSaveError('PC sections', error));
 }
 
-function openSectionEditor(targetType) {
-    const s = getSettings();
+async function openSectionEditor(targetType) {
+    await flushStateSaves();
+    const editor = createSectionPreferenceEditor();
+    const s = editor.value;
     const isNPC = targetType === 'npc';
     const settingsKey = isNPC ? 'npcCoreSections' : 'pcCoreSections';
     const presetsKey = isNPC ? 'npcSectionPresets' : 'pcSectionPresets';
@@ -1494,8 +1497,7 @@ function openSectionEditor(targetType) {
     if (!s[settingsKey] || !Array.isArray(s[settingsKey]) || s[settingsKey].length === 0) s[settingsKey] = JSON.parse(JSON.stringify(defaultSections));
     let workingSections = JSON.parse(JSON.stringify(s[settingsKey]));
 
-    // Tracks which preset is currently "active" so render() never resets the dropdown.
-    // Persisted between opens by stashing on the settings object under a side-channel key.
+    // Selection is local until a preset save or section apply is acknowledged.
     const _activeKey = `_activePreset_${presetsKey}`;
     let activePresetName = s[_activeKey] || '';
 
@@ -1533,12 +1535,12 @@ function openSectionEditor(targetType) {
             <div class="sec-section-row" data-idx="${idx}" style="display:flex; flex-direction:column; gap:4px; padding:10px; background:rgba(0,0,0,0.2); border:1px solid rgba(255,255,255,0.05); border-radius:6px; margin-bottom:8px;">
                 <div style="display:flex; gap:8px; align-items:center;">
                     <div style="cursor:move; opacity:0.5; padding:4px;" class="drag-handle" title="Drag to reorder"><i class="fa-solid fa-grip-vertical"></i></div>
-                    <input type="text" class="text_pole sec-icon" value="${escapeHtml(sec.icon)}" style="width:36px; text-align:right;" title="Icon (emoji)">
-                    <input type="color" class="sec-color" value="${sec.color}" style="width:28px; height:28px; padding:0; border:none; border-radius:4px; cursor:pointer;" title="Color">
+                    <input type="text" class="text_pole sec-icon" value="${escapeHtml(sec.icon || '')}" style="width:36px; text-align:right;" title="Icon (emoji)">
+                    <input type="color" class="sec-color" value="${escapeHtml(sec.color || '#aaaaaa')}" style="width:28px; height:28px; padding:0; border:none; border-radius:4px; cursor:pointer;" title="Color">
                     <input type="text" class="text_pole sec-name" value="${escapeHtml(sec.name)}" style="flex:1; font-weight:bold;" placeholder="Section Name">
                     <div class="menu_button interactable sec-delete" style="padding:4px 8px; color:#ff5555;" title="Remove"><i class="fa-solid fa-trash"></i></div>
                 </div>
-                <input type="text" class="text_pole sec-desc" value="${escapeHtml(sec.description)}" style="width:100%; font-size:11px; margin-top:2px;" placeholder="Prompt instruction for this section...">
+                <input type="text" class="text_pole sec-desc" value="${escapeHtml(sec.description || '')}" style="width:100%; font-size:11px; margin-top:2px;" placeholder="Prompt instruction for this section...">
             </div>
         `).join('');
     };
@@ -1548,6 +1550,17 @@ function openSectionEditor(targetType) {
         if (!activePresetName || !s[presetsKey][activePresetName]) return false;
         return JSON.stringify(workingSections) !== JSON.stringify(s[presetsKey][activePresetName]);
     };
+
+    async function persistSections(fields) {
+        const controls = [...inner.querySelectorAll('input, select, button')];
+        const disabled = controls.map(node => node.disabled);
+        controls.forEach(node => { node.disabled = true; });
+        try {
+            await editor.save(Object.fromEntries(fields.map(key => [key, s[key]])));
+            return !closed;
+        } catch (error) { reportEditorSaveError('Identity sections', error); return false; }
+        finally { controls.forEach((node, index) => { node.disabled = disabled[index]; }); }
+    }
 
     const render = () => {
         // Ensure activePresetName still exists (preset may have been deleted)
@@ -1586,7 +1599,7 @@ function openSectionEditor(targetType) {
                 </div>
                 <div class="popup-footer flex-container gap-1" style="display: flex; justify-content: flex-end; padding:10px 14px; border-top:1px solid rgba(255,255,255,0.08); flex-shrink:0;">
                     <button id="rt_sec_se_cancel" class="menu_button interactable" style="font-size:12px;">Cancel</button>
-                    <button id="rt_sec_se_save" class="menu_button interactable" style="font-size:12px; background:rgba(180,100,255,0.15); border-color:rgba(180,100,255,0.4);">Save &amp; Rebuild</button>
+                    <button id="rt_sec_se_save" class="menu_button interactable" style="font-size:12px; background:rgba(180,100,255,0.15); border-color:rgba(180,100,255,0.4);">Save Sections</button>
                 </div>
             </div>
         `;
@@ -1618,7 +1631,7 @@ function openSectionEditor(targetType) {
             s[presetsKey][activePresetName] = JSON.parse(JSON.stringify(workingSections));
             s[presetsKey] = { ...s[presetsKey] };
             s[_activeKey] = activePresetName;
-            const saved = await persistEditorFields([presetsKey, _activeKey], 'Section preset');
+            const saved = await persistSections([presetsKey, _activeKey]);
             if (!saved) return;
             render();
             toastr['success'](`Preset saved: ${activePresetName}`);
@@ -1629,12 +1642,15 @@ function openSectionEditor(targetType) {
             const presetName = prompt('Enter a name for this preset:', activePresetName || '');
             if (!presetName || !presetName.trim()) return;
             const nameTrimmed = presetName.trim();
+            if (!validSectionPreference(presetsKey, { [nameTrimmed]: workingSections })) {
+                toastr.warning('Use a valid preset name and valid identity sections.'); return;
+            }
             s[presetsKey][nameTrimmed] = JSON.parse(JSON.stringify(workingSections));
-            // Force top-level reassignment so SillyTavern's shallow proxy detects the change
+            // Keep this modal's catalog draft detached from acknowledged state.
             s[presetsKey] = { ...s[presetsKey] };
             activePresetName = nameTrimmed;
             s[_activeKey] = nameTrimmed;
-            const saved = await persistEditorFields([presetsKey, _activeKey], 'Section preset');
+            const saved = await persistSections([presetsKey, _activeKey]);
             if (!saved) return;
             render();
             toastr['success'](`Saved preset: ${nameTrimmed}`);
@@ -1645,10 +1661,10 @@ function openSectionEditor(targetType) {
             if (!presetName || !s[presetsKey][presetName]) return;
             if (confirm(`Delete preset "${presetName}"?`)) {
                 delete s[presetsKey][presetName];
-                // Force top-level reassignment so SillyTavern's shallow proxy detects the change
+                // Keep this modal's catalog draft detached from acknowledged state.
                 s[presetsKey] = { ...s[presetsKey] };
                 if (activePresetName === presetName) { activePresetName = ''; s[_activeKey] = ''; }
-                const saved = await persistEditorFields([presetsKey, _activeKey], 'Section preset');
+                const saved = await persistSections([presetsKey, _activeKey]);
                 if (!saved) return;
                 render();
                 toastr['info'](`Deleted preset: ${presetName}`);
@@ -1656,7 +1672,7 @@ function openSectionEditor(targetType) {
         };
         
         document.getElementById('rt_sec_se_reset').onclick = () => {
-            if (confirm("Reset editor sections to default? (This will overwrite current edits in the list below; click Save & Rebuild to apply changes to the game, or Save As... to save as a preset.)")) {
+            if (confirm("Reset editor sections to default? Click Save Sections to apply, or Save As... to save a preset.")) {
                 workingSections = JSON.parse(JSON.stringify(defaultSections));
                 activePresetName = '';
                 s[_activeKey] = '';
@@ -1667,18 +1683,15 @@ function openSectionEditor(targetType) {
 
         document.getElementById('rt_sec_se_add').onclick = () => {
             workingSections.push({
-                id: 'custom_' + Date.now(),
+                id: 'custom_' + crypto.randomUUID(),
                 name: 'New Section',
                 description: 'Description of what goes here.',
                 icon: '📌',
                 color: '#aaaaaa'
             });
             render();
-            // Scroll to bottom
-            setTimeout(() => {
-                const list = document.querySelector('.popup-body');
-                if (list) list.scrollTop = list.scrollHeight;
-            }, 50);
+            const list = inner.querySelector('#rt_sec_se_list');
+            if (list) list.scrollTop = list.scrollHeight;
         };
 
         // Sync inputs back to working array on change
@@ -1709,8 +1722,7 @@ function openSectionEditor(targetType) {
                 }
             }
             s[settingsKey] = JSON.parse(JSON.stringify(workingSections));
-            rebuildNpcInstructionIfNeeded();
-            const saved = await persistEditorFields([settingsKey, 'routerModules'], isNPC ? 'NPC sections' : 'PC sections');
+            const saved = await persistSections([settingsKey, _activeKey]);
             if (!saved) return;
             refreshRenderedView();
             toastr['success'](`${isNPC ? 'NPC Identity' : 'PC Persona'} sections updated!`, isNPC ? 'NPC Settings' : 'PC Settings');
@@ -1782,7 +1794,10 @@ function openSectionEditor(targetType) {
         });
     };
 
-    const close = () => { overlay.close(); };
+    let closed = false;
+    const close = () => { closed = true; overlay.close(); };
+    overlay.oncancel = () => { closed = true; };
+    overlay.onclose = () => { closed = true; };
     
     render();
     overlay.showModal();

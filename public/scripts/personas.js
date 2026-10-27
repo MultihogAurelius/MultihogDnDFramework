@@ -59,6 +59,7 @@ import { t } from './i18n.js';
 import { openWorldInfoEditor, world_names } from './world-info.js';
 import { renderTemplateAsync } from './templates.js';
 import { saveMetadataDebounced } from './extensions.js';
+import { commitPersonaChatLock } from './chat-persona-service.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { SlashCommandNamedArgument, ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashCommandArgument.js';
@@ -993,6 +994,14 @@ export function isPersonaLocked(type = 'chat') {
  */
 export async function setPersonaLockState(state, type = 'chat') {
     return state ? await lockPersona(type) : await unlockPersona(type);
+}
+
+/** First-party onboarding locks an explicit persona only after its captured chat acknowledges. */
+export async function lockPersonaToChat(avatarId, session) {
+    return commitPersonaChatLock({ avatarId, session, headers: getRequestHeaders() }, {
+        isPersona: id => id === user_avatar && Object.hasOwn(power_user.personas, id),
+        publish: id => { chat_metadata.persona = id; updatePersonaUIStates(); },
+    });
 }
 
 /**

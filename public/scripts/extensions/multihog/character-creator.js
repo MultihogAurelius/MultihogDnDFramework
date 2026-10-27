@@ -888,12 +888,9 @@ export async function activateSillyTavernPersona(name, options = {}) {
     const avatarId = await injectAsSillyTavernPersona(identity.name, options);
     options.session.assertCurrent();
 
-    try {
-        const ctx = SillyTavern.getContext();
-        if (typeof ctx.executeSlashCommandsWithOptions === 'function') {
-            await ctx.executeSlashCommandsWithOptions('/persona-lock').catch(() => {});
-        }
-    } catch (_) {}
+    const { lockPersonaToChat } = await import('../../personas.js');
+    options.session.assertCurrent();
+    await lockPersonaToChat(avatarId, options.session);
 
     return avatarId;
 }

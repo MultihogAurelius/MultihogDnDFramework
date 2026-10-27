@@ -175,6 +175,43 @@ export async function branchSqliteChat({ name, throughMessageId, branchMessagePa
     return result;
 }
 
+/** A captured leaf patch retries one envelope; it never advances its base to a newer chat revision. */
+export function createSqliteChatMetadataPatch({ patch, headers, identity = getChatIdentity(), signal = getChatViewSignal(), mutationId = crypto.randomUUID() }) {
+    if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || !Number.isSafeInteger(identity.revision) || identity.revision < 1) {
+        throw Object.assign(new Error('A loaded chat is required to change its metadata.'), { code: 'LOAD_TOKEN_REQUIRED' });
+    }
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length
+        || Object.keys(patch).some(key => ['__proto__', 'constructor', 'prototype', 'storage'].includes(key))) throw new TypeError('Explicit chat metadata fields are required.');
+    const body = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken, mutationId,
+        operations: [{ type: 'metadata.patch', patch: JSON.parse(JSON.stringify(patch)) }] };
+    const currentView = () => !signal.aborted && current.chatId === body.chatId && current.state === 'loaded';
+    let running, completed;
+    return { commit() {
+        if (completed) return Promise.resolve(completed);
+        if (running) return running;
+        running = enqueue(body.chatId, async () => {
+            if (!currentView()) throw Object.assign(new Error('The chat changed before its metadata patch.'), { code: 'CHAT_CHANGED' });
+            if (current.revision !== body.expectedRevision) throw Object.assign(new Error('Reload the changed chat before applying this metadata patch.'), { code: 'REVISION_CONFLICT', status: 409 });
+            await outboxWrite({ mutationId, url: '/api/chats/commit', body, chatId: body.chatId, createdAt: Date.now() });
+            try {
+                const result = await post('/api/chats/commit', body, headers);
+                if (result.chatId !== body.chatId || result.revision !== body.expectedRevision + 1 || typeof result.loadToken !== 'string' || !result.loadToken) {
+                    throw new Error('Invalid chat metadata acknowledgement. Reload before editing.');
+                }
+                await outboxDelete(mutationId);
+                const detached = !currentView() || current.revision !== body.expectedRevision;
+                if (!detached) setLoadedChatIdentity({ ...identity, ...result });
+                completed = { ...result, detached };
+                return completed;
+            } catch (error) {
+                if (error.status === 409 && currentView()) current = { ...current, state: 'conflict', conflict: error };
+                throw error;
+            }
+        }).finally(() => { running = null; });
+        return running;
+    } };
+}
+
 /** Metadata writes cannot delete or replace messages, including on a new empty chat. */
 export async function saveSqliteChatMetadata({ metadata, headers, identity = getChatIdentity() }) {
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {

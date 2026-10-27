@@ -54,6 +54,26 @@ describe('SQLite chat authority', () => {
         });
     }
 
+    test('metadata leaf patches preserve messages and unrelated fields, with idempotent acknowledgement', () => {
+        const created = create(), before = repository.getChat(created.chatId);
+        const request = { chatId: created.chatId, expectedRevision: 1, loadToken: created.loadToken, mutationId: 'persona-lock',
+            operations: [{ type: 'metadata.patch', patch: { persona: 'avatar.png' } }] };
+        const result = repository.commitChat(request);
+        expect(repository.getChat(created.chatId)).toMatchObject({ metadata: { custom: true, persona: 'avatar.png' }, messages: before.messages });
+        expect(repository.commitChat(request)).toMatchObject({ chatId: created.chatId, revision: result.revision });
+        expect(repository.getChat(created.chatId).revision).toBe(2);
+    });
+
+    test('invalid metadata patches roll back otherwise valid operations and preserve the loaded revision', () => {
+        const created = create(), before = repository.getChat(created.chatId);
+        for (const patch of [[], 'invalid', null, { storage: {} }, JSON.parse('{"__proto__":{}}')]) {
+            expect(() => repository.commitChat({ chatId: created.chatId, expectedRevision: 1, loadToken: created.loadToken,
+                mutationId: `invalid-${JSON.stringify(patch)}`, operations: [{ type: 'metadata.patch', patch: { persona: 'avatar.png' } }, { type: 'metadata.patch', patch }] }))
+                .toThrow(expect.objectContaining({ code: 'INVALID_METADATA' }));
+            expect(repository.getChat(created.chatId)).toEqual(before);
+        }
+    });
+
     test('keeps immutable IDs across rename and preserves arbitrary message fields', () => {
         const created = create();
         const before = repository.getChat(created.chatId);

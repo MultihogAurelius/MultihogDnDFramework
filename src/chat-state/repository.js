@@ -953,6 +953,10 @@ export class ChatStateRepository {
                         break;
                     }
                     case 'metadata.patch': {
+                        if (!operation.patch || typeof operation.patch !== 'object' || Array.isArray(operation.patch)
+                            || Object.keys(operation.patch).some(key => ['__proto__', 'constructor', 'prototype', 'storage'].includes(key))) {
+                            throw new ChatStateError('Chat metadata patch must contain valid fields.', 'INVALID_METADATA', 400);
+                        }
                         const current = parse(this.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(id).metadata_json, {});
                         const next = { ...current, ...(operation.patch || {}) };
                         this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(next), id);

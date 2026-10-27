@@ -215,9 +215,9 @@ describe('SQLite-only persistence architecture', () => {
         expect(store).toContain('await drainOwnedFieldsNow();');
         expect(panel.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
         expect(editors.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
-        expect(editors).toContain("persistEditorFieldsDebounced(['categoryRenderOptions'], 'Category appearance')");
-        expect(editors).toContain('await commitCampaignValues({');
-        expect(editors).toContain('expectedRevision: editView.revision');
+        expect(editors).toContain('createCategoryAppearanceEditor(tag,');
+        expect(editors).toContain('await moduleEditor.save(textEl.value, ps)');
+        expect(editors).not.toContain('persistEditorFieldsDebounced');
         expect(editors).toContain('createCustomModuleEditor(id)');
         expect(editors).not.toContain('CUSTOM_MODULE_FIELDS');
         expect(editors).toContain('inspectCustomModuleImport(jsonString)');

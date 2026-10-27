@@ -54,6 +54,7 @@ import { invalidPortraitPromptConfiguration } from '../../public/scripts/multiho
 import { invalidImagePreferences } from '../../public/scripts/multihog/image-preferences-contract.js';
 import { invalidSectionPreferences } from '../../public/scripts/multihog/section-preferences.js';
 import { invalidCalendarConfiguration } from '../../public/scripts/multihog/calendar-configuration-contract.js';
+import { invalidModuleEditorConfiguration } from '../../public/scripts/multihog/module-editor-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
@@ -1115,6 +1116,8 @@ export class MultihogRepository {
         if (sectionError) throw new MultihogStateError(sectionError, 'INVALID_IDENTITY_SECTIONS', 400);
         const calendarError = invalidCalendarConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (calendarError) throw new MultihogStateError(calendarError, 'INVALID_CALENDAR_CONFIGURATION', 400);
+        const moduleEditorError = invalidModuleEditorConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (moduleEditorError) throw new MultihogStateError(moduleEditorError, 'INVALID_MODULE_EDITOR_CONFIGURATION', 400);
         if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {

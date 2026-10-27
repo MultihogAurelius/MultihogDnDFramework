@@ -7,11 +7,14 @@ import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js
 import { createSectionPreferenceEditor } from '../../multihog/section-preference-editor.js';
 import { validSectionPreference } from '../../multihog/section-preferences.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
+import { createCategoryAppearanceEditor } from '../../multihog/category-appearance-editor.js';
+import { createStockModulePromptEditor } from '../../multihog/stock-module-prompt-editor.js';
+import { readRendererConfiguration } from '../../multihog/renderer-state.js';
 import { inspectCustomModuleImport } from '../../multihog/custom-module-import.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent, commitCampaignValues, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
+import { saveSettingsFields, readStateComponent, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
 import { 
     refreshRenderedView, 
     syncMemoView,
@@ -38,44 +41,22 @@ async function persistEditorFields(fields, label) {
     }
 }
 
-function persistEditorFieldsDebounced(fields, label) {
-    void saveSettingsFieldsDebounced(fields).catch(error => reportEditorSaveError(label, error));
-}
-
-export function handleCategorySettings(tag, targetEl) {
+let disposeCategoryPopup = null;
+export async function handleCategorySettings(tag, targetEl) {
+    try { await flushStateSaves(); } catch (error) { reportEditorSaveError('Category appearance', error); return; }
     const existing = document.getElementById('rt-cat-settings-popup');
     if (existing) {
         const oldTag = existing.getAttribute('data-tag');
+        disposeCategoryPopup?.();
         existing.remove();
         if (oldTag === tag) return;
     }
-    const s = getSettings();
-    if (!s.categoryRenderOptions) s.categoryRenderOptions = {};
-    if (!s.categoryRenderOptions[tag]) {
-        const noBullets = (tag === 'TIME' || tag === 'XP' || tag === 'QUESTS' || tag === 'SPELLS' || tag === 'CHARACTER' || tag === 'PARTY' || tag === 'COMBAT' || tag === 'ABILITIES');
-        s.categoryRenderOptions[tag] = {
-            fontSize: (tag === 'TIME' || tag === 'INVENTORY') ? 12 : 13,
-            italic: false,
-            bold: false,
-            bullets: !noBullets,
-            bulletStyle: tag === 'INVENTORY' ? '▪' : '•',
-            bulletColor: 'inherit',
-            fontFamily: 'inherit',
-            textColor: 'inherit'
-        };
-    } else if (s.categoryRenderOptions[tag].bullets === undefined) {
-        if (tag === 'TIME' || tag === 'XP' || tag === 'QUESTS' || tag === 'SPELLS' || tag === 'CHARACTER' || tag === 'PARTY' || tag === 'COMBAT' || tag === 'ABILITIES') {
-            s.categoryRenderOptions[tag].bullets = false;
-        } else {
-            s.categoryRenderOptions[tag].bullets = true;
-        }
-    }
-    const cfg = s.categoryRenderOptions[tag];
-    const initialCfg = JSON.stringify(cfg);
-
+    let editor;
+    try { editor = createCategoryAppearanceEditor(tag, { onSaved: refreshRenderedView, onError: error => reportEditorSaveError('Category appearance', error) }); }
+    catch (error) { reportEditorSaveError('Category appearance', error); return; }
+    const cfg = editor.draft;
     const applyLive = () => {
-        persistEditorFieldsDebounced(['categoryRenderOptions'], 'Category appearance');
-        refreshRenderedView();
+        try { editor.stage(); } catch (error) { reportEditorSaveError('Category appearance', error); }
     };
 
     const popup = document.createElement('div');
@@ -218,8 +199,8 @@ export function handleCategorySettings(tag, targetEl) {
             renderContent();
         });
 
-        popup.querySelector('#rt-cat-ok').addEventListener('click', () => {
-            popup.remove();
+        popup.querySelector('#rt-cat-ok').addEventListener('click', async () => {
+            try { await editor.flush(); dispose(); } catch (error) { reportEditorSaveError('Category appearance', error); }
         });
 
         popup.querySelector('#rt-cat-reset').addEventListener('click', () => {
@@ -248,13 +229,17 @@ export function handleCategorySettings(tag, targetEl) {
     popup.style.left = left + 'px';
     popup.style.top = top + 'px';
 
-    const onOutside = (e) => {
+    const dispose = () => {
+        popup.remove(); document.removeEventListener('mouseup', onOutside);
+        if (disposeCategoryPopup === dispose) disposeCategoryPopup = null;
+    };
+    disposeCategoryPopup = dispose;
+    const onOutside = async (e) => {
         if (!popup.contains(e.target) && !targetEl.contains(e.target)) {
-            popup.remove();
-            document.removeEventListener('mouseup', onOutside);
+            try { await editor.flush(); dispose(); } catch (error) { reportEditorSaveError('Category appearance', error); }
         }
     };
-    setTimeout(() => document.addEventListener('mouseup', onOutside), 50);
+    document.addEventListener('mouseup', onOutside);
 }
 
 
@@ -363,12 +348,11 @@ function buildRowTypeSelect(selectedVal) {
 }
 
 
-export function openCustomFieldEditor(index) {
+export function openCustomFieldEditor(id) {
     const isSmallScreen = window.innerWidth <= 700;
-    const s = getSettings();
+    const pageSizes = readRendererConfiguration(['modulePageSizes']).modulePageSizes || {};
     let editor;
     try {
-        const id = s.customFields[index]?.id;
         if (!id) throw new Error('The selected module has no immutable identity.');
         editor = createCustomModuleEditor(id);
     }
@@ -460,7 +444,7 @@ export function openCustomFieldEditor(index) {
     labelEl.value = field.label || field.tag;
     promptEl.value = field.prompt || '';
     templateEl.value = field.template || '';
-    pageSizeEl.value = String(s.modulePageSizes?.[field.tag.toUpperCase()] ?? PAGE_SIZE);
+    pageSizeEl.value = String(pageSizes[field.tag.toUpperCase()] ?? PAGE_SIZE);
 
     overlay.style.display = 'flex';
 
@@ -681,8 +665,9 @@ function getInitialStockModulePreviewContent(settings, blockTag, promptText) {
 let closeActivePromptEditor = null;
 
 export function openPromptEditor(blockTag, title, currentText, defaultText, promptModKey) {
-    let editView;
-    try { editView = readStateComponent('campaign-config', { fields: ['stockPrompts', 'modulePageSizes'] }); }
+    const modKey = promptModKey || blockTag.toLowerCase();
+    let moduleEditor;
+    try { moduleEditor = createStockModulePromptEditor(modKey, blockTag.toUpperCase()); }
     catch (error) { reportEditorSaveError('Module prompt', error); return; }
     const isSmallScreen = window.innerWidth <= 700;
     // Each editor owns its DOM lifetime; a late AI result cannot enter a reopened editor.
@@ -751,13 +736,12 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, prom
     const closeBtn = document.getElementById('rt_pe_close');
     const cancelBtn = document.getElementById('rt_pe_cancel');
 
-    const modKey = promptModKey || blockTag.toLowerCase();
-    const s = getSettings();
-    templateEl.value = getInitialStockModulePreviewContent(s, blockTag, currentText);
+    const previewState = readStateComponent('tracker', { fields: ['currentMemo'] }).value;
+    templateEl.value = getInitialStockModulePreviewContent(previewState, blockTag, moduleEditor.prompt);
     titleEl.textContent = title;
-    textEl.value = currentText;
+    textEl.value = moduleEditor.prompt;
     overlay.style.display = 'flex';
-    pageSizeEl.value = String(editView.value.modulePageSizes?.[blockTag.toUpperCase()] ?? (blockTag.toUpperCase() === 'SPELLS' ? 5 : PAGE_SIZE));
+    pageSizeEl.value = String(moduleEditor.pageSize);
     pageSizeEl.oninput = () => {
         const val = parseInt(String(pageSizeEl.value), 10);
         if (!isNaN(val) && val >= 1) {
@@ -817,10 +801,8 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, prom
         try {
             const ps = parseInt(String(pageSizeEl.value), 10);
             if (!Number.isInteger(ps) || ps < 1 || ps > 99) throw new Error('Pagination must be between 1 and 99 entries.');
-            await commitCampaignValues({
-                stockPrompts: { ...editView.value.stockPrompts, [modKey]: textEl.value },
-                modulePageSizes: { ...editView.value.modulePageSizes, [blockTag.toUpperCase()]: ps },
-            }, { chatId: editView.scopeId, expectedRevision: editView.revision });
+            const result = await moduleEditor.save(textEl.value, ps);
+            if (result.detached || !overlay.isConnected) return;
             refreshRenderedView();
             toastr['success'](`[${blockTag}] prompt updated.`, 'Multihog');
             close();
@@ -834,7 +816,7 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, prom
     const resetHandler = () => {
         if (confirm("Reset this prompt to the factory default?")) {
             textEl.value = defaultText;
-            templateEl.value = getInitialStockModulePreviewContent(s, blockTag, defaultText);
+            templateEl.value = getInitialStockModulePreviewContent(previewState, blockTag, defaultText);
             schedulePreview();
         }
     };
@@ -1215,7 +1197,7 @@ export function refreshOrderList() {
                     mod
                 );
             } else {
-                openCustomFieldEditor(customIndex);
+                openCustomFieldEditor(field.id);
             }
         };
 

@@ -1634,15 +1634,15 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:ui-editors-js:applylive:refreshRenderedView:reader:0",
+      "id": "bridge-call:ui-editors-js:handlecategorysettings:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "applyLive",
+      "enclosingName": "handleCategorySettings",
       "symbol": "refreshRenderedView",
       "role": "reader",
       "feature": "Module and prompt editors: Refresh tracker card view",
       "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
+      "sourceMatch": "refreshRenderedView, onError: error => reportEditorSaveError('Category appearance', error) });",
       "occurrenceIndex": 0
     },
     {

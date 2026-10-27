@@ -392,7 +392,6 @@
         "openAdventureCompanion",
         "blockToItems",
         "buildCombatAndSkillScalingHint",
-        "buildNpcInstruction",
         "buildOnboardingActiveBlocks",
         "buildOnboardingTimeHint",
         "buildOnboardingXpHint",
@@ -527,7 +526,6 @@
         "bindQuickStartEvents",
         "blockToItems",
         "buildCombatAndSkillScalingHint",
-        "buildNpcInstruction",
         "buildOnboardingActiveBlocks",
         "buildOnboardingTimeHint",
         "buildOnboardingXpHint",
@@ -1320,42 +1318,6 @@
       "owningController": "settings-ui",
       "sourceMatch": "showNarrativePacingExplanation()",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:buildNpcInstruction:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "buildNpcInstruction",
-      "role": "reader",
-      "feature": "Rendered-card events: Build NPC instruction text",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:refreshAgentManifest:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Rendered-card events: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "refreshAgentManifest === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:refreshAgentManifest:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Rendered-card events: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "refreshAgentManifest()",
-      "occurrenceIndex": 1
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:autoApplySysprompt:reader:0",
@@ -2812,30 +2774,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:init:renderAgentModules:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:renderAgentModules:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "runtime-state:index-js:init:syncPanelBgSettingsUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -2882,54 +2820,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openCyoaSettings = showCyoaSettingsPopup;",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:renderAgentModules:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "runtime-state:index-js:handlerelbarschange:renderAgentModules:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "handleRelBarsChange",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:handlerelbarschange:refreshAgentManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "handleRelBarsChange",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:handlerelbarschange:refreshAgentManifest:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "handleRelBarsChange",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 1
     },
     {
       "id": "runtime-state:index-js:init:updateSkeletonStatus:writer:0",
@@ -3565,18 +3455,6 @@
       "feature": "Rendered-card events: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:renderAgentModules:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Rendered-card events: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
       "occurrenceIndex": 0
     },
     {

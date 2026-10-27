@@ -8,6 +8,16 @@ function compose(overrides = {}, manual = false) {
 }
 
 describe('committed Lorebook Agent prompt composer', () => {
+    test('factory NPC instructions follow each committed campaign without overwriting custom instruction text', () => {
+        const a = compose({ npcMajorWords: 300, npcMinorWords: 100, npcRelationshipBars: true, npcRelationshipMax: 250 });
+        const b = compose({ npcMajorWords: 200, npcMinorWords: 80, npcRelationshipBars: false, npcRelationshipMax: 50 });
+        expect(a.system).toContain('total exactly 300 words'); expect(b.system).toContain('total exactly 200 words');
+        expect(a.system).not.toContain('total exactly 225 words');
+        const defaults = buildDefaultSettings(); defaults.routerModules.npc.instruction = 'Literal custom NPC instructions {{user}}.';
+        const custom = compose({ ...defaults, npcMajorWords: 450 });
+        expect(custom.system).toContain('Literal custom NPC instructions {{user}}.');
+        expect(custom.system).not.toContain('total exactly 450 words');
+    });
     test('includes shared policy, enabled field instructions and authoritative compact-ID contract', () => {
         const result = compose({ routerMaxActivations: 7, npcRelationshipBars: true,
             routerCustomTags: [{ tag: 'TEST', enabled: true, instruction: 'Preserve custom facts.' },

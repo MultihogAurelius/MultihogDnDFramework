@@ -5,6 +5,7 @@ import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-co
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
+import { bindNpcRelationshipBars, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
 import { saveCampaignFields, saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
 import { LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { createLocationMappingControl } from '../../../../../multihog/location-mapping-control.js';
@@ -14,7 +15,7 @@ import { bindQuestArchiveDismissals } from '../../../../../multihog/quest-archiv
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildNpcInstruction, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
+const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -706,25 +707,8 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
     syncOptionalMod('#rt_onboarding_mod_dungeon_reality_and_hidden_mapping', 'dungeon_reality_and_hidden_mapping');
     syncOptionalMod('#rt_onboarding_mod_cyoa_mode', 'CYOA_mode');
 
-    // Onboarding Relationship System Sync
-    const onboardingRelBarsCb = el.querySelector('#rt_onboarding_mod_npc_rel_bars');
-    if (onboardingRelBarsCb) {
-        onboardingRelBarsCb.checked = !!s.npcRelationshipBars;
-        onboardingRelBarsCb.addEventListener('change', () => {
-            syncSettingsAndUI(settings => {
-                settings.npcRelationshipBars = !!onboardingRelBarsCb.checked;
-                if (settings.routerModules?.npc) {
-                    settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
-                }
-            }, ['npcRelationshipBars', 'routerModules']);
-            setTimeout(() => {
-                runtimeState.renderAgentModules();
-                if (typeof refreshAgentManifest === 'function') {
-                    void refreshAgentManifest().catch(() => { });
-                }
-            }, 1);
-        });
-    }
+    bindNpcRelationshipBars(el.querySelector('#rt_onboarding_mod_npc_rel_bars'));
+    refreshNativeAgentConfiguration();
 
     // Apply System Prompt button (onboarding) — same logic as settings panel "Update Main Sysprompt"
     const onboardingBtnApply = el.querySelector('#rt_onboarding_btn_update_sysprompt');

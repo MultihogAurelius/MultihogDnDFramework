@@ -1,7 +1,7 @@
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, buildNpcInstruction, normalizeStockPromptOverrides, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
@@ -23,6 +23,8 @@ import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '.
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
 import { IMAGE_PREFERENCE_FIELDS } from '../../multihog/image-preferences-contract.js';
+import { NPC_CARD_FIELDS } from '../../multihog/npc-card-preferences.js';
+import { refreshPromptConfigurationViews } from '../../multihog/prompt-configuration-views.js';
 import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-controls.js';
 import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
 import { bindEvolutionNextDueControl } from '../../multihog/evolution-next-due-control.js';
@@ -469,6 +471,7 @@ function applyMapEvolutionTickSettingsToUi() {
 
 function onNativeConfigurationSaved({ keys = [] } = {}) {
     trackerPanel?.refreshSchedules();
+    if (keys.some(key => NPC_CARD_FIELDS.includes(key))) { refreshPromptConfigurationViews(document); refreshRenderedView(); }
     if (keys.some(key => IMAGE_PREFERENCE_FIELDS.includes(key))) {
         refreshRenderedView();
         void refreshLorebookAgentViewsNow({ forceLayoutRefresh: true }).catch(error => console.error('[Multihog] Image view refresh failed:', error));
@@ -1004,14 +1007,6 @@ function bindMapThemeControls() {
     });
 }
 
-/** When NPC portraits are disabled, turn off NPC auto-generation and sync dependent UI. */
-function applyNpcPortraitSetting(settings, enabled) {
-    settings.npcPortraits = !!enabled;
-    if (!settings.npcPortraits) {
-        settings.portraitAutoGenerateNpcs = false;
-    }
-    refreshNativeAgentConfiguration();
-}
 
 
 /**
@@ -1057,22 +1052,6 @@ export function rebuildNpcInstructionIfNeeded() {
     rebuildAllModuleInstructions(s);
 }
 
-/** Update this chat's relationship scale (not the global new-chat default). */
-function setNpcRelationshipMaxForCurrentChat(val) {
-    const s = getSettings();
-    s.npcRelationshipMax = getNpcRelationshipMax({ npcRelationshipMax: val });
-    rebuildNpcInstructionIfNeeded();
-    scheduleAutoApply();
-}
-
-/** Update the global default applied when opening chats with no saved value. */
-function setNpcRelationshipMaxDefault(val) {
-    const s = getSettings();
-    s.npcRelationshipMaxDefault = getNpcRelationshipMax({ npcRelationshipMax: val });
-    queueUiFields(['npcRelationshipMaxDefault']);
-    const defaultEl = document.getElementById('rpg_tracker_npc_rel_max_default');
-    if (defaultEl) defaultEl.value = String(s.npcRelationshipMaxDefault);
-}
 
 /**
  * Single source-of-truth setter for the Day N vs DD/MM/YYYY calendar format.
@@ -2653,7 +2632,6 @@ function createPanel() {
         DEFAULT_NPC_SECTIONS,
         DEFAULT_PC_SECTIONS,
         applyLocationImageData,
-        applyNpcPortraitSetting,
         applyPanelBackgroundToDom,
         applyPortraitData,
         applyRelTierBadgeElement,
@@ -2661,7 +2639,6 @@ function createPanel() {
         autoGeneratePartyPortraits,
         buildImmersionSceneState,
         buildLocationPath,
-        buildNpcInstruction,
         canResizePanels,
         checkAndTriggerAutoGenerations,
         clampFloatingPanelToViewport,
@@ -2680,7 +2657,6 @@ function createPanel() {
         getLorebookManifest,
         getNarrativeBlocks,
         getNpcRelationshipMax,
-        getNpcRelationshipMaxDefault,
         getRequestHeaders,
         getSettings,
         importNpcPackages,
@@ -2723,7 +2699,6 @@ function createPanel() {
         scaleImageTo512Square,
         scaleImageToLandscape,
         sendDirectPrompt,
-        setNpcRelationshipMaxForCurrentChat,
         setupDeltaResize,
         setupResizeObserver,
         showLocationImageSettingsMenu,
@@ -3148,7 +3123,6 @@ export const multihogReady = (async function init() {
         openAdventureCompanion,
         blockToItems,
         buildCombatAndSkillScalingHint,
-        buildNpcInstruction,
         buildOnboardingActiveBlocks,
         buildOnboardingTimeHint,
         buildOnboardingXpHint,
@@ -5217,89 +5191,7 @@ export const multihogReady = (async function init() {
 
         refreshNativeAgentConfiguration();
 
-        $('#rpg_tracker_npc_major_words').val(settings.npcMajorWords ?? 225).on('change', function () {
-            // Use 'change' instead of 'input' to only save once the user is done editing.
-            // Fall back to the current saved value (not a hardcoded default) if the field is empty.
-            const raw = parseInt(String($(this).val() || ''), 10);
-            const val = isNaN(raw) ? (settings.npcMajorWords ?? 225) : raw;
-            settings.npcMajorWords = Math.max(1, Math.min(5000, val));
-            $(this).val(settings.npcMajorWords); // update display with clamped value
-            if (settings.routerModules?.npc) {
-                settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
-            }
-            queueUiFields(['npcMajorWords', 'routerModules']);
-            runtimeState.renderAgentModules();
-        });
-        $('#rpg_tracker_npc_minor_words').val(settings.npcMinorWords ?? 135).on('change', function () {
-            const raw = parseInt(String($(this).val() || ''), 10);
-            const val = isNaN(raw) ? (settings.npcMinorWords ?? 135) : raw;
-            settings.npcMinorWords = Math.max(1, Math.min(5000, val));
-            $(this).val(settings.npcMinorWords); // update display with clamped value
-            if (settings.routerModules?.npc) {
-                settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
-            }
-            queueUiFields(['npcMinorWords', 'routerModules']);
-            runtimeState.renderAgentModules();
-        });
-        const handleRelBarsChange = (val) => {
-            settings.npcRelationshipBars = val;
-            $('#rpg_tracker_npc_rel_bars').prop('checked', val);
-            $('#rpg_sysprompt_mod_npc_rel_bars').prop('checked', val);
-
-            const onbRel = document.getElementById('rt_onboarding_mod_npc_rel_bars');
-            if (onbRel) onbRel.checked = val;
-
-            rebuildAllModuleInstructions(settings);
-            queueUiFields(['npcRelationshipBars', 'routerModules']);
-            scheduleAutoApply();
-            setTimeout(() => {
-                runtimeState.renderAgentModules();
-                if (typeof runtimeState.refreshAgentManifest === 'function') {
-                    void runtimeState.refreshAgentManifest().catch(() => { });
-                }
-                refreshRenderedView();
-            }, 1);
-        };
-
-        $('#rpg_tracker_npc_rel_bars').prop('checked', !!settings.npcRelationshipBars).on('change', function () {
-            handleRelBarsChange($(this).prop('checked'));
-        });
-
-        $('#rpg_sysprompt_mod_npc_rel_bars').prop('checked', !!settings.npcRelationshipBars).on('change', function () {
-            handleRelBarsChange($(this).prop('checked'));
-        });
-        $('#rpg_tracker_npc_rel_toast').prop('checked', settings.npcRelationshipToast !== false).on('change', function () {
-            settings.npcRelationshipToast = $(this).prop('checked');
-            queueUiFields(['npcRelationshipToast']);
-        });
-        $('#rpg_tracker_npc_rel_max_default').val(getNpcRelationshipMaxDefault(settings)).on('change', function () {
-            const raw = parseInt(String($(this).val() || ''), 10);
-            const val = isNaN(raw) ? getNpcRelationshipMaxDefault(settings) : raw;
-            setNpcRelationshipMaxDefault(val);
-        });
-        // Note: experimentalNpcImport removed — NPC Creator button is always visible.
-        $('#rpg_tracker_ignore_npc_limits').prop('checked', !!settings.ignoreNpcImportLimits).on('change', function () {
-            settings.ignoreNpcImportLimits = $(this).prop('checked');
-            if (settings.routerModules?.npc) {
-                settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
-            }
-            queueUiFields(['ignoreNpcImportLimits', 'routerModules']);
-            runtimeState.renderAgentModules();
-        });
-
-        // "Add as is" Import Mode — main settings panel radios
-        // Set initial checked state from saved setting
-        const _currentAddAsIsMode = settings.npcAddAsIsMode ?? 'ai_review';
-        $(`input[name="rpg_npc_add_as_is_mode_main"][value="${_currentAddAsIsMode}"]`).prop('checked', true);
-        // On change: save to settings and mirror to the quick-popup radios (if open)
-        $('input[name="rpg_npc_add_as_is_mode_main"]').on('change', function () {
-            if (!$(this).prop('checked')) return;
-            const newMode = $(this).val();
-            settings.npcAddAsIsMode = newMode;
-            queueUiFields(['npcAddAsIsMode']);
-            // Sync quick-popup radios (name="rt-npc-add-as-is-mode") if they exist in the DOM
-            $(`input[name="rt-npc-add-as-is-mode"][value="${newMode}"]`).prop('checked', true);
-        });
+        refreshNativeAgentConfiguration();
 
 
         function syncRouterPromptUi() { refreshNativeAgentConfiguration(); }
@@ -5577,12 +5469,8 @@ export const multihogReady = (async function init() {
             $('#rpg_tracker_router_completion_preset').val(s.routerCompletionPresetId || '');
 
             // NPC Relationship & Time Settings
-            $('#rpg_tracker_npc_portraits').prop('checked', s.npcPortraits !== false);
-            $('#rpg_tracker_npc_rel_bars').prop('checked', !!s.npcRelationshipBars);
             $('#rpg_tracker_animate_all_custom_bars').prop('checked', !!s.animateAllCustomBarChanges);
-            $('#rpg_sysprompt_mod_npc_rel_bars').prop('checked', !!s.npcRelationshipBars);
             $('#rpg_tracker_npc_card_import').prop('checked', !!s.experimentalNpcImport);
-            $('#rpg_tracker_ignore_npc_limits').prop('checked', !!s.ignoreNpcImportLimits);
 
             // World Progression
             void skeletonSources?.refresh();

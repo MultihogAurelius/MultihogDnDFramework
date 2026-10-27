@@ -866,6 +866,10 @@ export async function commitCustomModuleValues(operations, { context, mutationId
     return writeGameSystemIntent('/api/multihog/custom-modules/commit', { operations: clone(operations) }, context, mutationId);
 }
 
+export async function commitNpcCardPreferenceValues(values, { context, mutationId = crypto.randomUUID() } = {}) {
+    return writeGameSystemIntent('/api/multihog/npc-card/preferences/commit', { values: clone(values), expectedTrackerRevision: context?.trackerView?.revision }, context, mutationId);
+}
+
 export async function clearCustomModuleValues(moduleIds, { context, mutationId = crypto.randomUUID() } = {}) {
     return writeGameSystemIntent('/api/multihog/custom-modules/clear', { moduleIds: clone(moduleIds),
         expectedTrackerRevision: context?.trackerView?.revision }, context, mutationId);
@@ -890,16 +894,20 @@ export async function commitCartridgeValues(operation, { context, mutationId = c
 async function writeGameSystemIntent(route, intent, context, mutationId) {
     const chatId = context?.chat?.chatId || '', epoch = campaignLoadEpoch;
     const clearsModules = route === '/api/multihog/custom-modules/clear';
+    const npcPreferences = route === '/api/multihog/npc-card/preferences/commit';
+    const writesTracker = clearsModules || npcPreferences;
     const assertCurrent = () => {
         if (!context || context.viewSignal?.aborted || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
             || globalRevision !== context.globalView.revision
             || (chatId && Number(campaignRevisions.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) || 0) !== context.campaignView.revision)
-            || (clearsModules && (!context.trackerView || Number(campaignRevisions.get(MULTIHOG_COMPONENTS.TRACKER) || 0) !== context.trackerView.revision))) {
+            || (writesTracker && (!context.trackerView || Number(campaignRevisions.get(MULTIHOG_COMPONENTS.TRACKER) || 0) !== context.trackerView.revision))) {
             throw Object.assign(new Error('The reviewed catalog context changed. Reopen it before approving.'), { code: 'REVISION_CONFLICT' });
         }
     };
-    await flushStateSaves(); assertCurrent();
-    const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
+    const retrying = failedWrite?.mutationId === mutationId && !revisionConflict;
+    if (!retrying) await flushStateSaves();
+    assertCurrent();
+    const prior = retrying ? Promise.allSettled([globalQueue, ...campaignQueues.values()]) : Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.then(() => {
         assertCurrent();
         return postStateWrite(route, { ...intent, chatId,
@@ -908,8 +916,15 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     });
     globalQueue = queued;
     if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
-    if (clearsModules && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
+    if (writesTracker && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
     const result = await queued;
+    if (npcPreferences && (result.ok !== true || result.chatId !== chatId || result.chatRevision !== context.chat.revision
+        || Object.entries(intent.values).some(([key, value]) => result.preferences?.[key] !== value)
+        || Object.entries({ 'global-config': context.globalView.revision, 'campaign-config': context.campaignView.revision, tracker: context.trackerView.revision })
+            .some(([component, before]) => !Number.isSafeInteger(result.revisions?.[component]) || result.revisions[component] < before || result.revisions[component] > before + 1))) {
+        revisionConflict = Object.assign(new Error('NPC/card preference acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+        throw revisionConflict;
+    }
     if (route === '/api/multihog/cartridges/commit' && (result.ok !== true || result.chatId !== chatId
         || (['create', 'import'].includes(intent.operation.type) && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.cartridgeId))
         || (intent.operation.cartridgeId && result.cartridgeId !== intent.operation.cartridgeId)

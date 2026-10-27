@@ -3,6 +3,7 @@ import { adjustPromptTimestamps, extractPartyBlock } from '../../public/scripts/
 import { resolveAutoPassRestriction, resolveCombatProfileGuidance, resolveExistingNpcNudge, resolveRelSection }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-runtime-fragments.js';
 import { eligibleLorebookCoreFields } from './lorebook-core-updates.js';
+import { resolveNpcCategoryInstruction } from '../../public/scripts/multihog/npc-card-preferences.js';
 
 /** Compose from the queued configuration and inspected campaign, never the visible browser chat. */
 export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook }) {
@@ -13,7 +14,8 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
     const categoryInstructions = [
         ...Object.values(settings.routerModules || {}), ...(settings.routerCustomTags || []),
     ].filter(module => module?.enabled !== false && categories.includes(String(module?.tag || '').toUpperCase()))
-        .map(module => `- ${String(module.tag).toUpperCase()}: ${module.instruction || ''}`).join('\n');
+        .map(module => `- ${String(module.tag).toUpperCase()}: ${String(module.tag).toUpperCase() === 'NPC'
+            ? resolveNpcCategoryInstruction(settings, module.instruction) : module.instruction || ''}`).join('\n');
     const values = {
         campaignRoot: settings.routerCampaignPrefix || 'Campaign',
         campaignNpcBook: npcBook,

@@ -18,12 +18,14 @@ import { PORTRAIT_PROMPT_CONTROLS, PORTRAIT_PROMPT_READ_FIELDS, PORTRAIT_PROMPT_
     validPortraitPromptValue, portraitPromptIntent } from './portrait-prompt-contract.js';
 import { IMAGE_PREFERENCE_CONTROLS, IMAGE_PREFERENCE_FIELDS, imagePreferenceChange, validImagePreferenceValue } from './image-preferences-contract.js';
 import { syncLocationImageControls } from './location-image-controls.js';
+import { NPC_CARD_CONTROLS, NPC_CARD_FIELDS, validNpcCardValue } from './npc-card-preferences.js';
 
 const controls = [
     ...GENERAL_CONFIGURATION_CONTROLS,
     ...RNG_CONTROLS,
     ...PORTRAIT_PROMPT_CONTROLS,
     ...IMAGE_PREFERENCE_CONTROLS,
+    ...NPC_CARD_CONTROLS,
     ...AGENT_POLICY_CONTROLS,
     ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
     ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
@@ -88,6 +90,7 @@ const fields = Object.fromEntries([...new Set(keys.map(authority))].map(componen
 const valid = (key, value) => {
     if (PORTRAIT_PROMPT_FIELDS.includes(key)) return validPortraitPromptValue(key, value);
     if (IMAGE_PREFERENCE_FIELDS.includes(key)) return validImagePreferenceValue(key, value);
+    if (NPC_CARD_FIELDS.includes(key)) return validNpcCardValue(key, value);
     if (Object.values(AGENT_POSITION_ROLES).includes(key)) return [0, 1, 2].includes(value);
     if (AGENT_LOOKBACK_FIELDS.includes(key)) return typeof value === 'boolean';
     const definition = controls.find(([, field]) => field === key);
@@ -146,6 +149,24 @@ export function commitNativeImagePreferenceIntent(intent, { chatId = '', signal,
     if (!binding) throw new Error('The configuration owner is not ready.');
     const captured = structuredClone(intent);
     return binding.transform('global-config', IMAGE_PREFERENCE_FIELDS, values => imagePreferenceChange(values, captured));
+}
+
+const relationshipBindings = new WeakMap();
+export function bindNpcRelationshipBars(input) {
+    if (!input || relationshipBindings.has(input)) return;
+    const target = getChatIdentity(); input.disabled = target.state !== 'loaded';
+    if (!input.disabled) input.checked = Boolean(readStateComponent('campaign-config', { chatId: target.chatId, fields: ['npcRelationshipBars'] }).value.npcRelationshipBars);
+    const change = async () => {
+        if (input.disabled) return;
+        const target = getChatIdentity(), fence = getChatViewSignal(), value = input.checked;
+        const release = holdScheduleControl(input, fence);
+        try {
+            input.checked = Boolean(readStateComponent('campaign-config', { chatId: target.chatId, fields: ['npcRelationshipBars'] }).value.npcRelationshipBars);
+            await commitNativeConfigurationValues('campaign-config', { npcRelationshipBars: value }, { chatId: target.chatId, signal: fence });
+        } catch (error) { if (!fence.aborted) globalThis.toastr?.error(error.message, 'Relationship settings were not saved'); }
+        finally { release(); refreshNativeAgentConfiguration(); }
+    };
+    input.addEventListener('change', change); relationshipBindings.set(input, change);
 }
 
 const cadenceBindings = new WeakMap();
@@ -247,6 +268,8 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         renderRuntimeStatus(root, { state: values });
         renderGeneralConfiguration(root, values);
         renderOnboardingRng(root, values);
+        const relationship = root?.querySelector?.('#rt_onboarding_mod_npc_rel_bars');
+        if (relationship) { relationship.checked = Boolean(values.npcRelationshipBars); relationship.disabled = target.state !== 'loaded' || isScheduleControlBusy(relationship); }
         syncLocationImageControls(values, { root, isBusy: isScheduleControlBusy,
             isPending: key => [...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key)) });
         const autoNpc = root?.querySelector?.('#rpg_tracker_portrait_auto_npcs');

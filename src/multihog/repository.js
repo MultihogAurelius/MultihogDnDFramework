@@ -52,6 +52,7 @@ import { invalidAgentPolicy } from '../../public/scripts/multihog/agent-policy-c
 import { invalidRngConfiguration } from '../../public/scripts/multihog/rng-configuration-contract.js';
 import { invalidPortraitPromptConfiguration } from '../../public/scripts/multihog/portrait-prompt-contract.js';
 import { invalidImagePreferences } from '../../public/scripts/multihog/image-preferences-contract.js';
+import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -851,6 +852,47 @@ export class MultihogRepository {
         } });
     }
 
+    inspectNpcCardPreferences({ chatId } = {}) {
+        if (typeof chatId !== 'string' || !/^[0-9a-f-]{36}$/i.test(chatId)) throw new MultihogStateError('An immutable chat ID is required.', 'INVALID_CHAT_ID', 400);
+        const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
+        if (!chat) throw new MultihogStateError('The campaign no longer exists.', 'CHAT_NOT_FOUND', 404);
+        const views = Object.fromEntries(['global-config', 'campaign-config', 'tracker'].map(component => [component,
+            this.getComponent(component === 'global-config' ? GLOBAL_SCOPE : CAMPAIGN_SCOPE, component === 'global-config' ? GLOBAL_SCOPE_ID : chatId, component)]));
+        const preferences = Object.fromEntries(NPC_CARD_FIELDS.map(key => [key, views[stateAuthorityForKey(key)].value[key] ?? NPC_CARD_DEFAULTS[key]]));
+        return { chatId, chatRevision: Number(chat.revision), preferences,
+            revisions: Object.fromEntries(Object.entries(views).map(([key, value]) => [key, value.revision])) };
+    }
+
+    commitNpcCardPreferences(input) {
+        const { chatId, expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, mutationId, values } = input;
+        try { validateNpcCardChanges(values); } catch (error) { throw new MultihogStateError(error.message, 'INVALID_NPC_CARD_PREFERENCES', 400); }
+        if (Object.keys(input).some(key => !['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'expectedTrackerRevision', 'mutationId', 'values'].includes(key))
+            || typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128
+            || [expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision].some(revision => !Number.isSafeInteger(revision) || revision < 0)) {
+            throw new MultihogStateError('Reviewed component revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'npc-card-preferences', ...input }, apply: () => {
+            const before = this.inspectNpcCardPreferences({ chatId });
+            if (before.chatRevision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, before.chatRevision);
+            for (const [component, expected] of Object.entries({ 'global-config': expectedGlobalRevision, 'campaign-config': expectedCampaignRevision, tracker: expectedTrackerRevision })) {
+                if (before.revisions[component] !== expected) throw new MultihogRevisionConflictError(expected, before.revisions[component]);
+            }
+            this.#assertCampaignIdle(chatId);
+            const writes = { ...values, ...(values.npcPortraits === false ? { portraitAutoGenerateNpcs: false } : {}) };
+            const now = Date.now();
+            for (const component of ['global-config', 'campaign-config', 'tracker']) {
+                const scope = component === 'global-config' ? GLOBAL_SCOPE : CAMPAIGN_SCOPE, scopeId = component === 'global-config' ? GLOBAL_SCOPE_ID : chatId;
+                const stored = this.getComponent(scope, scopeId, component);
+                const baseline = key => key === 'portraitAutoGenerateNpcs' ? false : NPC_CARD_DEFAULTS[key];
+                const operations = Object.entries(writes).filter(([key, value]) => stateAuthorityForKey(key) === component
+                    && (component === 'tracker' ? stored.value[key] !== value : (stored.value[key] ?? baseline(key)) !== value))
+                    .map(([path, value]) => component !== 'tracker' && value === baseline(path) ? { type: 'delete', path } : { type: 'set', path, value });
+                if (operations.length) this.#applyComponentWrite({ scope, scopeId, component, expectedRevision: stored.revision, mutationId, operations }, now);
+            }
+            return { ok: true, ...this.inspectNpcCardPreferences({ chatId }) };
+        } });
+    }
+
     commitCartridge(input) {
         validateCartridgeOperation(input);
         const { chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, mutationId, operation } = input;
@@ -1066,6 +1108,8 @@ export class MultihogRepository {
         if (portraitError) throw new MultihogStateError(portraitError, 'INVALID_PORTRAIT_PROMPTS', 400);
         const imageError = invalidImagePreferences(value, operations.map(operation => pathParts(operation.path)[0]));
         if (imageError) throw new MultihogStateError(imageError, 'INVALID_IMAGE_PREFERENCES', 400);
+        const npcError = invalidNpcCardPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (npcError) throw new MultihogStateError(npcError, 'INVALID_NPC_CARD_PREFERENCES', 400);
         if (component === MULTIHOG_COMPONENTS.VISUAL) {
             if (['customPortraits', 'customLocationImages'].some(field => Object.keys(value[field] || {}).length)) {
                 throw new MultihogStateError('Existing visual references require verified conversion.', 'VISUAL_REFERENCE_CONVERSION_REQUIRED', 503);

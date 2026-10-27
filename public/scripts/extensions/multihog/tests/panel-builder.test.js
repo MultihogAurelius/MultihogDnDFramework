@@ -5,6 +5,7 @@ vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEdit
 vi.mock('../../../multihog/npc-entry-editor.js', () => ({ createNpcEntryEditor: vi.fn() }));
 vi.mock('../../../multihog/npc-creation-client.js', () => ({ createNpcCreator: vi.fn() }));
 vi.mock('../../../multihog/location-display-settings.js', () => ({ showLocationDisplaySettings: vi.fn() }));
+vi.mock('../../../multihog/npc-card-settings.js', () => ({ showNpcCardSettings: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
@@ -103,7 +104,7 @@ describe('panel builder', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         for (const call of [
             "await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')",
-            "'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast'",
+            'await showNpcCardSettings(',
             'await showLocationDisplaySettings(',
             'await restoreTrackerHistory(runtimeState.historyViewIndex)',
             'await clearTrackerDocument();',
@@ -130,7 +131,7 @@ describe('panel builder', () => {
         expect(source).toContain('libraryEditor = createNpcLibraryEditor(record.id)');
         expect(source).toContain('await libraryEditor.save(');
         expect(source).toContain('createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision }).remove()');
-        expect(source).toContain('applyNpcPortraitSetting(updS, newNpcPortraits);');
+        expect(source).not.toMatch(/applyNpcPortraitSetting|setNpcRelationshipMaxForCurrentChat/);
         expect(source).not.toContain('applyLocationImageSetting');
         expect(source).toContain('bindRouterLogClear({ button: logClear, renderRouter });');
         expect(source).not.toContain('persistLorebookScopeState');

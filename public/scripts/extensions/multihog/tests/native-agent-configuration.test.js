@@ -9,6 +9,7 @@ import { GENERAL_CONFIGURATION_CONTROLS } from '../../../multihog/general-config
 import { RNG_CONTROLS } from '../../../multihog/rng-configuration-contract.js';
 import { PORTRAIT_PROMPT_CONTROLS } from '../../../multihog/portrait-prompt-contract.js';
 import { IMAGE_PREFERENCE_CONTROLS } from '../../../multihog/image-preferences-contract.js';
+import { NPC_CARD_CONTROLS } from '../../../multihog/npc-card-preferences.js';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
@@ -37,7 +38,7 @@ function fixture() {
     Object.assign(values['campaign-config'], { routerLookback: 4, loreInjectionPosition: 4, loreInjectionRole: 0, loreInjectionDepth: 4,
         routerDefaultPosition: 4, routerDefaultRole: 0, routerDefaultDepth: 4, routerDefaultOrder: 100 });
     const defaults = buildDefaultSettings();
-    for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS, ...PORTRAIT_PROMPT_CONTROLS, ...IMAGE_PREFERENCE_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
+    for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS, ...PORTRAIT_PROMPT_CONTROLS, ...IMAGE_PREFERENCE_CONTROLS, ...NPC_CARD_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
     values['global-config'].locationImages = true;
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
@@ -49,6 +50,7 @@ function fixture() {
     const nodes = new Map();
     for (const [id] of PORTRAIT_PROMPT_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
     for (const [id] of IMAGE_PREFERENCE_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
+    for (const [id] of NPC_CARD_CONTROLS) { const node = new Control(); node.style = {}; nodes.set(id.startsWith('input[') ? id : '#' + id, node); }
     for (const kind of ['npc', 'character', 'location']) nodes.set(`#rpg_portrait_${kind}_btn_reset_prompt`, new Control());
     for (const id of ['onsite_preset', 'lookback', 'max_tokens', 'compress_enabled', 'compress_threshold',
         'narrator_commit_tokens', 'world_report_lookback', 'system_prompt', 'compress_prompt', 'reset_prompt', 'reset_compress_prompt']) {
@@ -106,6 +108,17 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('coalesces NPC word targets globally and writes relationship visibility only to its campaign owner', async () => {
+        const f = fixture();
+        for (const [id, value] of [['rpg_tracker_npc_major_words', '333'], ['rpg_tracker_npc_minor_words', '111']]) {
+            const node = f.nodes.get('#' + id); node.value = value; node.dispatchEvent(new Event('input'));
+        }
+        const bars = f.nodes.get('#rpg_tracker_npc_rel_bars'); bars.checked = true; bars.dispatchEvent(new Event('change')); await f.flush();
+        expect(f.write.mock.calls).toHaveLength(2);
+        expect(f.write.mock.calls.find(([component]) => component === 'global-config')[1]).toEqual({ npcMajorWords: 333, npcMinorWords: 111 });
+        expect(f.write.mock.calls.find(([component]) => component === 'campaign-config')[1]).toEqual({ npcRelationshipBars: true });
+        expect(f.nodes.get('#rpg_sysprompt_mod_npc_rel_bars').checked).toBe(true);
+    });
     it('waits for canonical image flags and saves the Real-Time bundle as one global write', async () => {
         const f = fixture(), node = f.nodes.get('#rpg_tracker_portrait_auto_scene_view');
         let finish; f.write.mockImplementationOnce((component, changes) => new Promise(resolve => { finish = () => {

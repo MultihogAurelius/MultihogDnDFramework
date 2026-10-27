@@ -52,6 +52,15 @@ router.post('/prompts/reset', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/npc-card/preferences/inspect', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectNpcCardPreferences(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+router.post('/npc-card/preferences/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitNpcCardPreferences(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/world/history/inspect', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectWorldHistory(request.body || {},
         getLorebookRepository(request.user.directories.root, request.user.directories.worlds))); }

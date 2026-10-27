@@ -10,9 +10,11 @@ import { createNpcLibraryEditor } from '../../../../../multihog/npc-library-edit
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
-import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
+import { getChatIdentity } from '../../../../../chat-state-client.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
+import { showNpcCardSettings } from '../../../../../multihog/npc-card-settings.js';
+import { resolveNpcCategoryInstruction } from '../../../../../multihog/npc-card-preferences.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -545,7 +547,6 @@ export function createPanel(dependencies) {
         DEFAULT_NPC_SECTIONS,
         DEFAULT_PC_SECTIONS,
         applyLocationImageData,
-        applyNpcPortraitSetting,
         applyPanelBackgroundToDom,
         applyPortraitData,
         applyRelTierBadgeElement,
@@ -553,7 +554,6 @@ export function createPanel(dependencies) {
         autoGeneratePartyPortraits,
         buildImmersionSceneState,
         buildLocationPath,
-        buildNpcInstruction,
         canResizePanels,
         checkAndTriggerAutoGenerations,
         clampFloatingPanelToViewport,
@@ -571,7 +571,6 @@ export function createPanel(dependencies) {
         getLorebookManifest,
         getNarrativeBlocks,
         getNpcRelationshipMax,
-        getNpcRelationshipMaxDefault,
         getRequestHeaders,
         getSettings,
         importNpcPackages,
@@ -613,7 +612,6 @@ export function createPanel(dependencies) {
         scaleImageTo512Square,
         scaleImageToLandscape,
         sendDirectPrompt,
-        setNpcRelationshipMaxForCurrentChat,
         setupDeltaResize,
         setupResizeObserver,
         showLocationImageSettingsMenu,
@@ -1991,237 +1989,13 @@ export function createPanel(dependencies) {
                                     });
                                 }
                                 const settingsBtn = folderHdr.querySelector('.rt-npc-settings-btn');
-                                if (settingsBtn) {
-                                    settingsBtn.addEventListener('click', async (e) => {
-                                        e.stopPropagation();
-                                        const settingsChatId = getChatIdentity().chatId, settingsSignal = getChatViewSignal();
-                                        const ctx = SillyTavern.getContext();
-                                        if (!ctx.callGenericPopup) return;
-                                        const curS = getSettings();
-
-                                        const popupHtml = `<div style="padding:16px;width:320px;text-align:left;font-family:var(--rt-font, system-ui, sans-serif);">
-                                    <div style="font-size:16px;font-weight:bold;color:#d4a940;margin-bottom:16px;">⚙️ NPC and PC Card Settings</div>
-
-                                    <div style="margin-bottom:6px;display:flex;align-items:center;gap:10px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);flex:1;">Show NPC Portraits</label>
-                                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                                            <input type="checkbox" id="rt-npc-portraits" ${curS.npcPortraits !== false ? 'checked' : ''}
-                                                style="width:16px;height:16px;accent-color:#d4a940;cursor:pointer;">
-                                            <span style="font-size:11px;color:rgba(255,255,255,0.5);">${curS.npcPortraits !== false ? 'Enabled' : 'Disabled'}</span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-bottom:14px;">When disabled, NPCs use the compact list view (like Events/Locations) and NPC portrait auto-generation is turned off.</div>
-
-                                    <div style="margin-bottom:14px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);display:block;margin-bottom:4px;">Major NPC Total Word Target</label>
-                                        <input type="number" id="rt-npc-major-words" value="${curS.npcMajorWords ?? 225}" min="1" max="5000" step="5"
-                                            style="width:100%;background:rgba(0,0,0,0.4);color:white;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:6px 10px;font-size:13px;box-sizing:border-box;">
-                                        <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-top:2px;">Recurring, plot-important NPCs. Default: 225 words total across all sections</div>
-                                    </div>
-
-                                    <div style="margin-bottom:14px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);display:block;margin-bottom:4px;">Minor NPC Total Word Target</label>
-                                        <input type="number" id="rt-npc-minor-words" value="${curS.npcMinorWords ?? 135}" min="1" max="5000" step="5"
-                                            style="width:100%;background:rgba(0,0,0,0.4);color:white;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:6px 10px;font-size:13px;box-sizing:border-box;">
-                                        <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-top:2px;">Shopkeepers, guards, one-off encounters. Default: 135 words total across all sections</div>
-                                    </div>
-
-                                    <div style="margin-bottom:6px;display:flex;align-items:center;gap:10px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);flex:1;">Relationship System (BETA)</label>
-                                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                                            <input type="checkbox" id="rt-npc-rel-bars" ${curS.npcRelationshipBars ? 'checked' : ''}
-                                                style="width:16px;height:16px;accent-color:#d4a940;cursor:pointer;">
-                                            <span style="font-size:11px;color:rgba(255,255,255,0.5);">${curS.npcRelationshipBars ? 'Enabled' : 'Disabled'}</span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-bottom:14px;">Shows Friendship/Affection tracking bars on NPC cards and popups. Also adds relationship fields to the AI instruction.</div>
-
-                                    <div style="margin-bottom:6px;display:flex;align-items:center;gap:10px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);flex:1;">Show Relationship Float Feedback</label>
-                                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                                            <input type="checkbox" id="rt-npc-rel-toast" ${curS.npcRelationshipToast !== false ? 'checked' : ''}
-                                                style="width:16px;height:16px;accent-color:#d4a940;cursor:pointer;">
-                                            <span style="font-size:11px;color:rgba(255,255,255,0.5);">${curS.npcRelationshipToast !== false ? 'Enabled' : 'Disabled'}</span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-bottom:14px;">Shows a floating Friendship/Affection graphic that rises and fades when those values change.</div>
-
-                                    <div style="margin-bottom:14px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);display:block;margin-bottom:4px;">"Add as is" Import Mode</label>
-                                        <div style="display:flex;flex-direction:column;gap:5px;">
-                                            <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;" title="Wraps the card's raw content in [CORE][/CORE] tags exactly as written. No AI involvement.">
-                                                <input type="radio" name="rt-npc-add-as-is-mode" value="literal" ${(curS.npcAddAsIsMode ?? 'ai_review') === 'literal' ? 'checked' : ''}
-                                                    style="margin-top:3px;accent-color:#d4a940;cursor:pointer;">
-                                                <span style="font-size:11px;color:rgba(255,255,255,0.75);"><b>Literal</b> — wraps the card verbatim in [CORE][/CORE]. No AI.</span>
-                                            </label>
-                                            <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;" title="Sends the card to AI for a minimal logical review. Only corrects world/era conflicts. Original writing is preserved as completely as possible.">
-                                                <input type="radio" name="rt-npc-add-as-is-mode" value="ai_review" ${(curS.npcAddAsIsMode ?? 'ai_review') === 'ai_review' ? 'checked' : ''}
-                                                    style="margin-top:3px;accent-color:#d4a940;cursor:pointer;">
-                                                <span style="font-size:11px;color:rgba(255,255,255,0.75);"><b>AI Review</b> — minimal fix pass for era/world conflicts only. Original writing preserved.</span>
-                                            </label>
-                                        </div>
-                                        <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-top:4px;">Controls what happens when you click "+ Add as is" on a character card.</div>
-                                    </div>
-
-                                    <div style="margin-bottom:14px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);display:block;margin-bottom:4px;">Relationship Max — this chat (± range)</label>
-                                        <input type="number" id="rt-npc-rel-max" value="${getNpcRelationshipMax(curS)}" min="10" max="10000" step="10"
-                                            style="width:100%;background:rgba(0,0,0,0.4);color:white;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:6px 10px;font-size:13px;box-sizing:border-box;">
-                                        <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-top:2px;">Per-story scale for this chat only. Friendship/Affection range −N to +N. New chats start from the default in Extension Settings (currently ${getNpcRelationshipMaxDefault(curS)}).</div>
-                                    </div>
-
-                                    <div style="margin-bottom:6px;display:flex;align-items:center;gap:10px;">
-                                        <label style="font-size:12px;color:rgba(255,255,255,0.7);flex:1;">Ignore Character Limits When Importing Character Cards</label>
-                                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                                            <input type="checkbox" id="rt-ignore-npc-limits" ${curS.ignoreNpcImportLimits ? 'checked' : ''}
-                                                style="width:16px;height:16px;accent-color:#d4a940;cursor:pointer;">
-                                            <span style="font-size:11px;color:rgba(255,255,255,0.5);">${curS.ignoreNpcImportLimits ? 'Enabled' : 'Disabled'}</span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-bottom:10px;">Omits the &lt;CORE LENGTH TARGETS&gt; section from the NPC prompt.</div>
-                                    
-                                    <button id="rt-btn-edit-npc-sections-inline" style="width:100%;background:rgba(180, 100, 255, 0.15);border:1px solid rgba(180, 100, 255, 0.4);color:white;border-radius:6px;padding:8px 10px;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:6px;transition:background 0.2s;">
-                                        <i class="fa-solid fa-puzzle-piece"></i> Edit NPC Sections
-                                    </button>
-                                    <button id="rt-btn-edit-pc-sections-inline" style="width:100%;background:rgba(180, 100, 255, 0.15);border:1px solid rgba(180, 100, 255, 0.4);color:white;border-radius:6px;padding:8px 10px;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;transition:background 0.2s;" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths).">
-                                        <i class="fa-solid fa-user"></i> Edit PC Sections
-                                    </button>
-                                </div>`;
-
-                                        let newRel = curS.npcRelationshipBars ?? false;
-                                        let newIgnoreLimits = curS.ignoreNpcImportLimits ?? false;
-                                        let newRelToast = curS.npcRelationshipToast !== false;
-                                        let newNpcPortraits = curS.npcPortraits !== false;
-                                        let newAddAsIsMode = curS.npcAddAsIsMode ?? 'ai_review';
-                                        // Track word count values via closure — updated by input events,
-                                        // read at save time. Initialized to current saved values so
-                                        // leaving them unchanged correctly preserves the user's setting.
-                                        let newMajor = curS.npcMajorWords ?? 225;
-                                        let newMinor = curS.npcMinorWords ?? 135;
-                                        let newRelMax = getNpcRelationshipMax(curS);
-
-                                        setTimeout(() => {
-                                            const majorEl = document.getElementById('rt-npc-major-words');
-                                            const minorEl = document.getElementById('rt-npc-minor-words');
-                                            const relMaxEl = document.getElementById('rt-npc-rel-max');
-                                            const relEl = document.getElementById('rt-npc-rel-bars');
-                                            const ignoreEl = document.getElementById('rt-ignore-npc-limits');
-
-                                            if (majorEl) {
-                                                majorEl.addEventListener('input', () => {
-                                                    const parsed = parseInt(majorEl.value, 10);
-                                                    // Only update if it's a real number — don't clobber on
-                                                    // partial input (e.g. empty field while user is typing)
-                                                    if (!isNaN(parsed) && parsed > 0) newMajor = parsed;
-                                                });
-                                            }
-                                            if (minorEl) {
-                                                minorEl.addEventListener('input', () => {
-                                                    const parsed = parseInt(minorEl.value, 10);
-                                                    if (!isNaN(parsed) && parsed > 0) newMinor = parsed;
-                                                });
-                                            }
-                                            if (relMaxEl) {
-                                                relMaxEl.addEventListener('input', () => {
-                                                    const parsed = parseInt(relMaxEl.value, 10);
-                                                    if (!isNaN(parsed) && parsed >= 10) newRelMax = parsed;
-                                                });
-                                            }
-                                            if (relEl) {
-                                                relEl.addEventListener('change', () => {
-                                                    newRel = relEl.checked;
-                                                    if (relEl.nextElementSibling) relEl.nextElementSibling.textContent = newRel ? 'Enabled' : 'Disabled';
-                                                });
-                                            }
-                                            if (ignoreEl) {
-                                                ignoreEl.addEventListener('change', () => {
-                                                    newIgnoreLimits = ignoreEl.checked;
-                                                    if (ignoreEl.nextElementSibling) ignoreEl.nextElementSibling.textContent = newIgnoreLimits ? 'Enabled' : 'Disabled';
-                                                });
-                                            }
-                                            const relToastEl = document.getElementById('rt-npc-rel-toast');
-                                            if (relToastEl) {
-                                                relToastEl.addEventListener('change', () => {
-                                                    newRelToast = relToastEl.checked;
-                                                    if (relToastEl.nextElementSibling) relToastEl.nextElementSibling.textContent = newRelToast ? 'Enabled' : 'Disabled';
-                                                });
-                                            }
-                                            const portraitsEl = document.getElementById('rt-npc-portraits');
-                                            if (portraitsEl) {
-                                                portraitsEl.addEventListener('change', () => {
-                                                    newNpcPortraits = portraitsEl.checked;
-                                                    if (portraitsEl.nextElementSibling) portraitsEl.nextElementSibling.textContent = newNpcPortraits ? 'Enabled' : 'Disabled';
-                                                });
-                                            }
-                                            // Wire up the add-as-is mode radio buttons
-                                            document.querySelectorAll('input[name="rt-npc-add-as-is-mode"]').forEach(radio => {
-                                                radio.addEventListener('change', () => {
-                                                    if (radio.checked) newAddAsIsMode = radio.value;
-                                                });
-                                            });
-                                            const editNpcBtn = document.getElementById('rt-btn-edit-npc-sections-inline');
-                                            if (editNpcBtn) {
-                                                editNpcBtn.addEventListener('click', () => {
-                                                    openNpcSectionEditor();
-                                                });
-                                            }
-                                            const editPcBtn = document.getElementById('rt-btn-edit-pc-sections-inline');
-                                            if (editPcBtn) {
-                                                editPcBtn.addEventListener('click', () => {
-                                                    openPcSectionEditor();
-                                                });
-                                            }
-                                        }, 0);
-
-                                        const result = await ctx.callGenericPopup(popupHtml, ctx.POPUP_TYPE?.CONFIRM ?? 3, '', {
-                                            okButton: 'Save', cancelButton: 'Cancel', wide: false,
-                                        });
-
-                                        if (result) {
-                                            if (settingsSignal.aborted || getChatIdentity().chatId !== settingsChatId) return;
-                                            const finalMajor = Math.max(1, Math.min(5000, newMajor));
-                                            const finalMinor = Math.max(1, Math.min(5000, newMinor));
-                                            const finalRelMax = getNpcRelationshipMax({ npcRelationshipMax: newRelMax });
-
-                                            const updS = getSettings();
-                                            updS.ignoreNpcImportLimits = newIgnoreLimits;
-                                            updS.npcMajorWords = finalMajor;
-                                            updS.npcMinorWords = finalMinor;
-                                            updS.npcAddAsIsMode = newAddAsIsMode;
-                                            setNpcRelationshipMaxForCurrentChat(finalRelMax);
-                                            updS.npcRelationshipBars = newRel;
-                                            updS.npcRelationshipToast = newRelToast;
-                                            applyNpcPortraitSetting(updS, newNpcPortraits);
-                                            $('#rpg_tracker_npc_portraits').prop('checked', newNpcPortraits);
-                                            $('#rpg_tracker_npc_rel_toast').prop('checked', newRelToast);
-
-                                            // Update the main settings panel inputs if present
-                                            $('#rpg_tracker_npc_major_words').val(finalMajor);
-                                            $('#rpg_tracker_npc_minor_words').val(finalMinor);
-                                            $('#rpg_tracker_npc_rel_bars').prop('checked', newRel);
-                                            $('#rpg_sysprompt_mod_npc_rel_bars').prop('checked', newRel);
-                                            const onbRel = document.getElementById('rt_onboarding_mod_npc_rel_bars');
-                                            if (onbRel) onbRel.checked = newRel;
-                                            $('#rpg_tracker_ignore_npc_limits').prop('checked', newIgnoreLimits);
-                                            // Sync Add as Is mode to main settings panel radios
-                                            $(`input[name="rpg_npc_add_as_is_mode_main"][value="${newAddAsIsMode}"]`).prop('checked', true);
-
-                                            // Rebuild the NPC instruction from settings
-                                            if (updS.routerModules?.npc) {
-                                                updS.routerModules.npc.instruction = buildNpcInstruction(finalMajor, finalMinor, false, updS); // ignoreLimits only applies at import-time, not stored globally
-                                            }
-
-                                            const saved = await persistOwnedFieldsNow([
-                                                'ignoreNpcImportLimits', 'npcMajorWords', 'npcMinorWords', 'npcAddAsIsMode',
-                                                'npcRelationshipMax', 'npcRelationshipBars', 'npcRelationshipToast',
-                                                'npcPortraits', 'portraitAutoGenerateNpcs', 'routerModules',
-                                            ], 'NPC and PC card settings');
-                                            if (saved) toastr['success']('NPC and PC card settings saved.', 'NPC and PC Card Settings');
-                                            renderAgentModules();
-                                            await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
-                                        }
-                                    });
-                                }
+                                if (settingsBtn) settingsBtn.addEventListener('click', async e => {
+                                    e.stopPropagation(); if (settingsBtn.disabled) return; settingsBtn.disabled = true;
+                                    try { await showNpcCardSettings({ editNpcSections: openNpcSectionEditor, editPcSections: openPcSectionEditor,
+                                        onSaved: async () => { refreshNativeAgentConfiguration(); renderAgentModules(); await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true }); } }); }
+                                    catch (error) { toastr.error(error.message, 'NPC/card settings were not saved'); }
+                                    finally { settingsBtn.disabled = false; }
+                                });
                             }
 
                             // Location settings gear button handler
@@ -4703,7 +4477,7 @@ export function createPanel(dependencies) {
                         const st = getSettings();
                         if (DEFAULT_MODULES[id]) {
                             if (id === 'npc') {
-                                st.routerModules[id].instruction = buildNpcInstruction(st.npcMajorWords, st.npcMinorWords, false, st);
+                                st.routerModules[id].instruction = DEFAULT_MODULES[id].instruction;
                             } else {
                                 st.routerModules[id].instruction = DEFAULT_MODULES[id].instruction;
                             }
@@ -4722,7 +4496,7 @@ export function createPanel(dependencies) {
                 }));
 
                 const inst = document.createElement('textarea');
-                inst.value = config.instruction || '';
+                inst.value = id === 'npc' ? resolveNpcCategoryInstruction(s, config.instruction) : config.instruction || '';
                 inst.rows = 2;
                 inst.title = 'Instruction text — guidance about what to write in each slot';
                 inst.style.cssText = 'width:100%; background:rgba(0,0,0,0.3); color:var(--rt-text); border:1px solid rgba(255,255,255,0.1); border-radius:3px; font-size:0.692em; padding:2px 4px; box-sizing:border-box; margin-top:2px; resize:vertical !important; min-height:38px; font-family:inherit;';

@@ -7,16 +7,20 @@ import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
 import { bindNpcRelationshipBars, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
-import { saveCampaignFields, saveGlobalFields, saveSettingsFields } from '../../state/sqlite-state-store.js';
+import { saveCampaignFields, saveGlobalFields, saveSettingsFields, flushStateSaves } from '../../state/sqlite-state-store.js';
 import { LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { createLocationMappingControl } from '../../../../../multihog/location-mapping-control.js';
 import { capturePortraitReferenceEditor } from '../../../portraits.js';
 import { createDetachedPanel } from './detached-panel.js';
 import { bindQuestArchiveDismissals } from '../../../../../multihog/quest-archive-control.js';
+import { captureCharacterSetupSession } from '../../../../../multihog/character-setup-client.js';
+import { runOnboardingCharacter } from '../../../../../multihog/onboarding-persona.js';
+import { readCharacterCreationConfiguration } from '../../../../../multihog/character-creator-state.js';
+import { saveCharacterCreatorValues } from '../../../../../multihog/character-creator-editor.js';
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
+const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingUI } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -278,22 +282,8 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
 
     el.querySelectorAll('.rt-random-char-btn').forEach(btn => {
         btn.addEventListener('click', async () => {
-            const archetype = btn.dataset.archetype;
-            const levelSelectEl = el.querySelector('#rt-starting-level');
-            const levelRawVal = String(levelSelectEl?.value ?? getSettings().onboardingLevel ?? 1);
-            const noLevel = levelRawVal === 'none';
-            const level = noLevel ? null : (parseInt(levelRawVal, 10) || 1);
-            getSettings().onboardingLevel = noLevel ? 'none' : level;
-            const gearTierEl = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-gear-tier'));
-            const gearTier = gearTierEl?.value || getSettings().onboardingGearTier || 'auto';
-            getSettings().onboardingGearTier = gearTier;
             try {
-                await saveGlobalFields(['onboardingLevel', 'onboardingGearTier']);
-            } catch (error) {
-                toastr['error'](`Could not save starting preferences: ${error.message}`, 'RPG Tracker');
-                return;
-            }
-
+            const archetype = btn.dataset.archetype;
             // char_roll and pc_import just open UI panels — no need to persist or trigger I/O
             if (archetype === 'char_roll') {
                 showCharacterRollPanel(el);
@@ -303,6 +293,23 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
                 showPcImportPanel(el);
                 return;
             }
+            const setupSession = captureCharacterSetupSession();
+            await flushStateSaves(); setupSession.assertCurrent();
+            const creation = readCharacterCreationConfiguration();
+            const levelSelectEl = el.querySelector('#rt-starting-level');
+            const levelRawVal = String(levelSelectEl?.value ?? creation.onboardingLevel ?? 1);
+            const noLevel = levelRawVal === 'none';
+            const level = noLevel ? null : (parseInt(levelRawVal, 10) || 1);
+            const gearTierEl = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-gear-tier'));
+            const gearTier = gearTierEl?.value || creation.onboardingGearTier || 'auto';
+            try {
+                await saveCharacterCreatorValues(el, { onboardingLevel: noLevel ? 'none' : level, onboardingGearTier: gearTier });
+                setupSession.assertCurrent();
+            } catch (error) {
+                toastr['error'](`Could not save starting preferences: ${error.message}`, 'RPG Tracker');
+                return;
+            }
+
             // Persona derives its identity from the active ST Persona and never
             // requires the separate rolled-name field.
             const requiresRolledName = archetype !== 'persona';
@@ -314,15 +321,15 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
             // Time/date format and initial date are already the single source of truth
             // (kept in sync by setUseDdMmYyFormat/setUseDate24hTime/setInitialDateValue) —
             // just read them directly instead of re-deriving from a specific widget.
-            const isCalendar = !!getSettings().useDdMmYyFormat;
+            const isCalendar = !!creation.useDdMmYyFormat;
             const startDateVal = isCalendar
-                ? (getSettings().initialDate && getSettings().initialDate !== 'Day 1' ? getSettings().initialDate : '01/01/2026')
+                ? (creation.initialDate && creation.initialDate !== 'Day 1' ? creation.initialDate : '01/01/2026')
                 : 'Day 1';
             const customInstructions = el.querySelector('#rt-onboarding-custom-instructions')?.value.trim() || '';
             const selectedName = selectedOnboardingName;
             const selectedNameInstruction = ` The character's name MUST be "${selectedName}" exactly.`;
             // Gate optional blocks on enabled modules
-            const _mods = getSettings().modules || {};
+            const _mods = creation.modules || {};
             const _hasXp        = !!_mods['xp'];
             const _hasTime      = !!_mods['time'];
             const _hasInventory = !!_mods['inventory'];
@@ -336,16 +343,16 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
                     : `STARTING LEVEL: ${level} (mandatory — the character MUST be exactly Level ${level}; scale/adjust HP, stats, saves, capabilities, and gear (everything a character of that level might have) to Level ${level} accordingly, but do NOT output an [XP] block as it is disabled).`;
 
             const xpHint = (_hasXp && !noLevel) ? buildOnboardingXpHint(level) : '';
-            const TIME_FORMAT_HINT = _hasTime ? buildOnboardingTimeHint(startDateVal, getSettings().initialTime || '08:00 AM') : '';
-            const magicGearHint = buildStartingGearHint(noLevel ? 1 : level, getSettings().onboardingGenre || 'fantasy', _hasInventory, gearTier);
-            const combatSkillHint = getSettings().onboardingUseCombatScalingGuide !== false ? buildCombatAndSkillScalingHint() : '';
+            const TIME_FORMAT_HINT = _hasTime ? buildOnboardingTimeHint(startDateVal, creation.initialTime || '08:00 AM') : '';
+            const magicGearHint = buildStartingGearHint(noLevel ? 1 : level, creation.onboardingGenre || 'fantasy', _hasInventory, gearTier);
+            const combatSkillHint = creation.onboardingUseCombatScalingGuide !== false ? buildCombatAndSkillScalingHint() : '';
             // Fixed quick-roll archetype templates (magic/melee/rogue/etc.) below hardcode
             // "Level N" in their own copy — substitute a neutral filler level for them when
             // "no levels" was chosen so they don't render "Level null". Custom and Persona
             // (the freeform, user-directed paths) fully honor noLevel further below instead.
             const templateLevel = noLevel ? 1 : level;
 
-            const _activeBlocks = buildOnboardingActiveBlocks(getSettings());
+            const _activeBlocks = buildOnboardingActiveBlocks(creation);
             const _blockListStr  = _activeBlocks.join(', ');
             const _closingTags   = _activeBlocks.map(b => `[/${b}]`).join(', ');
 
@@ -425,13 +432,10 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
                     customPrompt += `\n\nCRITICAL REALISM RULE: This is a realistic/non-fantasy setting. Do NOT output a [SPELLS] block. Use realistic modern/historical currencies instead of GP/SP/CP. Firearms on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense; attack bonuses unchanged (not mid-scene conversion).`;
                 }
                 try {
-                    syncOnboardingPersonaPrefsFromDom(el);
-                    await sendDirectPrompt(customPrompt + combatSkillHint, {
-                        systemPromptMode: 'modules_only',
-                        connectionSettings: getCharacterCreationConnectionSettings(),
-                    });
                     const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`;
-                    await maybeCreateOnboardingPersona(personaHints);
+                    await runOnboardingCharacter(el, customPrompt + combatSkillHint, personaHints, {
+                        session: setupSession, connectionSettings: getCharacterCreationConnectionSettings(),
+                    });
                 } finally {
                     el.querySelectorAll('.rt-random-char-btn').forEach(b => b.disabled = false);
                     btn.textContent = '⚙️ Custom';
@@ -442,6 +446,7 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
             // ── Persona archetype: derive character from the active SillyTavern persona ──
             if (archetype === 'persona') {
                 const persona = await resolveActivePersonaDescription();
+                setupSession.assertCurrent();
                 if (!persona) {
                     toastr['warning'](
                         'No persona is set. Set a persona in SillyTavern (User Settings → Personas) and try again.',
@@ -461,13 +466,10 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
                 if (customInstructions) {
                     personaPrompt += `\n\nAdditional setting/instruction constraints: ${customInstructions}. Adapt the name, attributes, description, gear, and spells (if any) to match this setting/instruction perfectly.`;
                 }
-                syncOnboardingPersonaPrefsFromDom(el);
-                await sendDirectPrompt(personaPrompt + combatSkillHint, {
-                    systemPromptMode: 'modules_only',
-                    connectionSettings: getCharacterCreationConnectionSettings(),
-                });
                 const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nSource: the previously active SillyTavern persona.${customInstructions ? `\nAdditional: ${customInstructions}` : ''}\n`;
-                await maybeCreateOnboardingPersona(personaHints, {
+                await runOnboardingCharacter(el, personaPrompt + combatSkillHint, personaHints, {
+                    session: setupSession,
+                    connectionSettings: getCharacterCreationConnectionSettings(),
                     preserveActivePersona: true,
                     preferredName: personaName,
                 });
@@ -481,17 +483,20 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
                 promptText += `\n\nAdditional setting/instruction constraints: ${customInstructions}. Adapt the name, attributes, description, gear, and spells (if any) to match this setting/instruction perfectly.`;
             }
             try {
-                syncOnboardingPersonaPrefsFromDom(el);
-                await sendDirectPrompt(promptText + combatSkillHint, {
-                    systemPromptMode: 'modules_only',
-                    connectionSettings: getCharacterCreationConnectionSettings(),
-                });
                 const personaHints = customInstructions
                     ? `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`
                     : '';
-                await maybeCreateOnboardingPersona(personaHints);
+                await runOnboardingCharacter(el, promptText + combatSkillHint, personaHints, {
+                    session: setupSession, connectionSettings: getCharacterCreationConnectionSettings(),
+                });
             } finally {
                 el.querySelectorAll('.rt-random-char-btn').forEach(b => b.disabled = false);
+            }
+            } catch (error) {
+                console.error('[Multihog] Onboarding failed:', error);
+                if (el.isConnected) toastr.error(error.message, 'Character setup failed');
+            } finally {
+                el.querySelectorAll('.rt-random-char-btn').forEach(button => { button.disabled = false; });
             }
         });
     });

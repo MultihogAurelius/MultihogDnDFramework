@@ -55,7 +55,7 @@ import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationTe
 import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
-import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo, activateSillyTavernPersona } from './character-creator.js';
+import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate, generatePersonaBio, showPersonaConfirmOverlay, extractCharNameFromMemo } from './character-creator.js';
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 import { bindCharacterCreationConnectionSettings } from './character-creation-connection.js';
 import { bindQuickStartEvents } from './quickstart.js';
@@ -2276,62 +2276,6 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
     }
 }
 
-/** Sync Player Card + name-only ST persona prefs before onboarding generation. */
-function syncOnboardingPersonaPrefsFromDom(el) {
-    if (!el) return;
-    const playerCardCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-player-card-cb'));
-    const stPersonaCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-st-persona-cb'));
-    const wordsSelect = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-persona-words'));
-    const wordsCustom = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-persona-words-custom'));
-    const s = getSettings();
-    if (playerCardCb) s.onboardingCreatePersona = !!playerCardCb.checked;
-    if (stPersonaCb) s.onboardingCreateSillyTavernPersona = !!stPersonaCb.checked;
-    if (wordsSelect) s.onboardingPersonaWords = wordsSelect.value || '150';
-    if (wordsCustom) s.onboardingPersonaWordsCustom = wordsCustom.value || '';
-    queueUiFields(['onboardingCreatePersona', 'onboardingCreateSillyTavernPersona', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom']);
-}
-
-/**
- * After a quick onboarding generate, optionally create a Lorebook Player Card
- * and/or a name-only SillyTavern persona.
- * Persona-derived onboarding preserves the active source Persona description.
- * Uses settings (not DOM) because sendDirectPrompt → refreshRenderedView removes the onboarding UI.
- * @param {string} [extraHints]
- * @param {{ preserveActivePersona?: boolean, preferredName?: string }} [options]
- */
-async function maybeCreateOnboardingPersona(extraHints = '', options = {}) {
-    const s = getSettings();
-    const createPlayerCard = !!s.onboardingCreatePersona;
-    const createStPersona = s.onboardingCreateSillyTavernPersona !== false;
-    if (!createPlayerCard && !createStPersona) return;
-    const preferredName = String(options.preferredName || '').trim();
-    const charName = preferredName || extractCharNameFromMemo(s.currentMemo) || 'My Character';
-    if (createStPersona) {
-        try {
-            await activateSillyTavernPersona(charName, {
-                preserveExistingDescription: !!options.preserveActivePersona,
-            });
-        } catch (error) {
-            console.error('[RPG Tracker] Could not create name-only ST persona:', error);
-            toastr['warning'](`Character created, but the ST persona for "${charName}" could not be created.`, 'RPG Tracker');
-        }
-    }
-    if (!createPlayerCard) return;
-    const wordsRaw = s.onboardingPersonaWords === 'other'
-        ? s.onboardingPersonaWordsCustom
-        : s.onboardingPersonaWords;
-    const wordCount = parseInt(String(wordsRaw || '150'), 10) || 150;
-    toastr['info'](`Generating Lorebook Agent Player Card for "${charName}"…`, 'RPG Tracker');
-    const bio = await generatePersonaBio(charName, wordCount, extraHints);
-    if (bio) {
-        showPersonaConfirmOverlay(bio, charName, wordCount, extraHints);
-    } else {
-        toastr['warning']('Character created, but Player Card generation failed.', 'RPG Tracker');
-    }
-}
-
-
-
 /**
  * Quests for UI display: active quests from memo; archived from settings.quests when enabled.
  * @param {string} memoText
@@ -3003,7 +2947,6 @@ export const multihogReady = (async function init() {
         loadCollapsed,
         loadDetached,
         loadPartyCompact,
-        maybeCreateOnboardingPersona,
         parseMemoBlocks,
         refreshAgentManifest: (...args) => runtimeState.refreshAgentManifest(...args),
         refreshNpcManifest: (...args) => runtimeState.refreshNpcManifest(...args),
@@ -3024,7 +2967,6 @@ export const multihogReady = (async function init() {
         showQuestsHardcoreExplanation,
         showRngExplanation,
         showSettingsHelpPopup,
-        syncOnboardingPersonaPrefsFromDom,
         syncOnboardingUI,
         getPillDeselectHandler: () => _pillDeselectHandler,
         setPillDeselectHandler: (handler) => { _pillDeselectHandler = handler; },

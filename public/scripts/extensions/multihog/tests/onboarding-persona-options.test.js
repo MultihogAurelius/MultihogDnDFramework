@@ -39,15 +39,15 @@ describe('onboarding Player Card and ST persona options', () => {
 
     it('preserves the active Persona when deriving a character from it', () => {
         const cardEventsSource = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
-        const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const controllerSource = readFileSync(new URL('../../../multihog/onboarding-persona.js', import.meta.url), 'utf8');
 
         expect(cardEventsSource).toContain("const requiresRolledName = archetype !== 'persona';");
         expect(cardEventsSource).toContain('preferredName: personaName');
-        expect(indexSource).toContain(
-            'preserveExistingDescription: !!options.preserveActivePersona',
+        expect(controllerSource).toContain(
+            'preserveExistingDescription: preserveActivePersona',
         );
-        expect(indexSource).toContain(
-            "const charName = preferredName || extractCharNameFromMemo(s.currentMemo) || 'My Character';",
+        expect(controllerSource).toContain(
+            "nameFromMemo(memo(session.chatId)) || 'My Character'",
         );
     });
 

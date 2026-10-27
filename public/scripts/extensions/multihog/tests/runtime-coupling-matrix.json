@@ -380,7 +380,6 @@
         "loadCollapsed",
         "loadDetached",
         "loadPartyCompact",
-        "maybeCreateOnboardingPersona",
         "parseMemoBlocks",
         "refreshAgentManifest",
         "refreshNpcManifest",
@@ -401,7 +400,6 @@
         "showQuestsHardcoreExplanation",
         "showRngExplanation",
         "showSettingsHelpPopup",
-        "syncOnboardingPersonaPrefsFromDom",
         "syncOnboardingUI",
         "getPillDeselectHandler",
         "setPillDeselectHandler"
@@ -512,7 +510,6 @@
         "loadCollapsed",
         "loadDetached",
         "loadPartyCompact",
-        "maybeCreateOnboardingPersona",
         "openAdventureCompanion",
         "openConnectionsModelsSettings",
         "parseMemoBlocks",
@@ -527,7 +524,6 @@
         "savePartyCompact",
         "scaleImageTo512Square",
         "scheduleAutoApply",
-        "sendDirectPrompt",
         "showCharacterRollPanel",
         "showLorebookAgentDocumentation",
         "showNarrativePacingExplanation",
@@ -537,7 +533,6 @@
         "showQuestsHardcoreExplanation",
         "showRngExplanation",
         "showSettingsHelpPopup",
-        "syncOnboardingPersonaPrefsFromDom",
         "syncOnboardingUI"
       ]
     },
@@ -794,54 +789,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:geartierel:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "gearTierEl",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:geartierel:getSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "gearTierEl",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 1
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:target:showCharacterRollPanel:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -866,66 +813,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:3",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 3
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:4",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 4
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:5",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 5
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:getSettings:reader:6",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 6
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:xphint:buildOnboardingXpHint:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -946,19 +833,7 @@
       "role": "reader",
       "feature": "Rendered-card events: Onboarding time hint",
       "owningController": "onboarding",
-      "sourceMatch": "buildOnboardingTimeHint(startDateVal, getSettings().initialTime || '08:00 AM')",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:xphint:getSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "xpHint",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
+      "sourceMatch": "buildOnboardingTimeHint(startDateVal, creation.initialTime || '08:00 AM')",
       "occurrenceIndex": 0
     },
     {
@@ -970,20 +845,8 @@
       "role": "reader",
       "feature": "Rendered-card events: Onboarding starting-gear hint",
       "owningController": "onboarding",
-      "sourceMatch": "buildStartingGearHint(noLevel ? 1 : level, getSettings().onboardingGenre || 'fantasy', _hasInventory, gearTier)",
+      "sourceMatch": "buildStartingGearHint(noLevel ? 1 : level, creation.onboardingGenre || 'fantasy', _hasInventory, gearTier)",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:xphint:getSettings:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "xpHint",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 1
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:xphint:buildCombatAndSkillScalingHint:reader:0",
@@ -998,18 +861,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:xphint:getSettings:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "xpHint",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 2
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:xphint:buildOnboardingActiveBlocks:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1018,55 +869,7 @@
       "role": "reader",
       "feature": "Rendered-card events: Onboarding active-block hint",
       "owningController": "onboarding",
-      "sourceMatch": "buildOnboardingActiveBlocks(getSettings())",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:xphint:getSettings:reader:3",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "xpHint",
-      "symbol": "getSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Read live settings object",
-      "owningController": "settings-persistence",
-      "sourceMatch": "getSettings()",
-      "occurrenceIndex": 3
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:syncOnboardingPersonaPrefsFromDom:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "syncOnboardingPersonaPrefsFromDom",
-      "role": "reader",
-      "feature": "Rendered-card events: Sync onboarding persona prefs",
-      "owningController": "onboarding",
-      "sourceMatch": "syncOnboardingPersonaPrefsFromDom(el)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:sendDirectPrompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "sendDirectPrompt",
-      "role": "reader",
-      "feature": "Rendered-card events: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(customPrompt + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:maybeCreateOnboardingPersona:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "maybeCreateOnboardingPersona",
-      "role": "reader",
-      "feature": "Rendered-card events: Maybe create the onboarding persona",
-      "owningController": "character-creator",
-      "sourceMatch": "maybeCreateOnboardingPersona(personaHints)",
+      "sourceMatch": "buildOnboardingActiveBlocks(creation)",
       "occurrenceIndex": 0
     },
     {
@@ -1080,78 +883,6 @@
       "owningController": "character-creator",
       "sourceMatch": "resolveActivePersonaDescription()",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:syncOnboardingPersonaPrefsFromDom:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "syncOnboardingPersonaPrefsFromDom",
-      "role": "reader",
-      "feature": "Rendered-card events: Sync onboarding persona prefs",
-      "owningController": "onboarding",
-      "sourceMatch": "syncOnboardingPersonaPrefsFromDom(el)",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:sendDirectPrompt:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "sendDirectPrompt",
-      "role": "reader",
-      "feature": "Rendered-card events: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(personaPrompt + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:maybeCreateOnboardingPersona:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "maybeCreateOnboardingPersona",
-      "role": "reader",
-      "feature": "Rendered-card events: Maybe create the onboarding persona",
-      "owningController": "character-creator",
-      "sourceMatch": "maybeCreateOnboardingPersona(personaHints, { preserveActivePersona: true, preferredName: personaName, })",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:syncOnboardingPersonaPrefsFromDom:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "syncOnboardingPersonaPrefsFromDom",
-      "role": "reader",
-      "feature": "Rendered-card events: Sync onboarding persona prefs",
-      "owningController": "onboarding",
-      "sourceMatch": "syncOnboardingPersonaPrefsFromDom(el)",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:sendDirectPrompt:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "sendDirectPrompt",
-      "role": "reader",
-      "feature": "Rendered-card events: Send a State Tracker direct prompt",
-      "owningController": "state-tracker",
-      "sourceMatch": "sendDirectPrompt(promptText + combatSkillHint, { systemPromptMode: 'modules_only', connectionSettings: getCharacterCreationConnectionSettings(), })",
-      "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:maybeCreateOnboardingPersona:reader:2",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "maybeCreateOnboardingPersona",
-      "role": "reader",
-      "feature": "Rendered-card events: Maybe create the onboarding persona",
-      "owningController": "character-creator",
-      "sourceMatch": "maybeCreateOnboardingPersona(personaHints)",
-      "occurrenceIndex": 2
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:showRngExplanation:reader:0",

@@ -1,5 +1,6 @@
 export const CREATOR_FORM_FIELDS = Object.freeze(['characterCreatorDraft', 'onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide',
-    'onboardingGenre', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage', 'onboardingInstantActionRandomLevel']);
+    'onboardingGenre', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage', 'onboardingInstantActionRandomLevel',
+    'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona']);
 export function validCreatorDraft(value) {
     return value === null || !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length <= 64
         && new TextEncoder().encode(JSON.stringify(value)).length <= 128 * 1024
@@ -23,7 +24,8 @@ export function validCreatorFormValue(key, value) {
     if (key === 'onboardingGenre') return ['', 'fantasy', 'realistic', 'scifi', 'horror'].includes(value);
     if (key === 'onboardingPersonaWords') return ['100', '150', '200', '300', '400', '500', '750', '1000', 'other'].includes(value);
     if (key === 'onboardingPersonaWordsCustom') return typeof value === 'string' && (value === '' || /^\d{1,4}$/.test(value) && Number(value) <= 5000);
-    return ['onboardingUseCombatScalingGuide', 'onboardingSendStarterMessage', 'onboardingInstantActionRandomLevel'].includes(key) && typeof value === 'boolean';
+    return ['onboardingUseCombatScalingGuide', 'onboardingSendStarterMessage', 'onboardingInstantActionRandomLevel',
+        'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona'].includes(key) && typeof value === 'boolean';
 }
 export function invalidCharacterCreatorConfiguration(value, changed) {
     if (changed.includes('characterCreatorPresets') && value.characterCreatorPresets !== undefined && !validCreatorPresets(value.characterCreatorPresets)) return 'Invalid or oversized character presets.';

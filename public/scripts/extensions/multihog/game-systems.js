@@ -1,6 +1,7 @@
 import { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, sanitizeSnakeTag, sanitizeUpperTag, buildWizardSystemPrompt, normalizeDrivers, parseWizardResponse } from '../../multihog/game-system-contract.js';
 import { generateGameSystemPreview } from '../../multihog/game-system-generation-client.js';
 import { getChatViewSignal } from '../../chat-state-client.js';
+import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 export { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, parseWizardResponse };
 // ─────────────────────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ import {
     refreshRenderedView,
     autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
-import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
+import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled } from './src/state/section-enabled.js';
 import { normalizeGmContent, unwrapManagedSectionContent } from './src/state/sysprompt-content.js';
 import { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent } from '../../multihog/prompt-sections.js';
 export { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent };
@@ -237,61 +238,16 @@ async function getPlayerMacroReplacementNames() {
 
 
 /** Checkbox ids from the Narrator Configuration panel, keyed by base sysprompt tag. */
-const NARRATOR_TOGGLE_IDS = {
-    loot: 'rpg_sysprompt_mod_loot',
-    random_events: 'rpg_sysprompt_mod_random_events',
-    resting: 'rpg_sysprompt_mod_resting',
-    party_bench: 'rpg_sysprompt_mod_party_bench',
-    quests: 'rpg_sysprompt_mod_quests',
-    CYOA_mode: 'rpg_sysprompt_mod_cyoa_mode',
-    relationship_tracking: 'rpg_sysprompt_mod_npc_rel_bars',
-    dungeon_reality_and_hidden_mapping: 'rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping',
-};
-
-const LOCATION_MAPPING_TOGGLE_TITLE = 'Alpha: builds persistent district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them. Expect sharp edges.';
-
-export function isSectionUnlocked(settings, tag) {
-    return !!findActiveUnlockedBaseOverride(settings.customSyspromptLibrary, tag);
-}
-
-/** Enables/disables a built-in base section and keeps the Narrator Configuration UI in sync. */
-export function setBaseSectionEnabled(tag, enabled, settings) {
-    if (tag === 'relationship_tracking') {
-        settings.npcRelationshipBars = enabled;
-    } else {
-        if (!settings.syspromptModules) settings.syspromptModules = {};
-        settings.syspromptModules[tag] = enabled;
-    }
-    syncNarratorToggleUi(tag, settings);
-}
-
-/** Pushes current enabled + unlocked/disabled state into a Narrator Configuration checkbox, if one exists for this tag. */
-function syncNarratorToggleUi(tag, settings) {
-    const id = NARRATOR_TOGGLE_IDS[tag];
-    if (!id) return;
-    const el = /** @type {HTMLInputElement} */ (document.getElementById(id));
-    if (!el) return;
-    const unlocked = isSectionUnlocked(settings, tag);
-    el.checked = isEffectiveSectionEnabled(tag, settings);
-    const label = el.closest('label');
-    // Persistent Maps stays a live kill switch even when the sysprompt section is unlocked.
-    if (tag === LOCATION_MAPPING_SECTION_TAG) {
-        el.disabled = false;
-        if (label) label.title = LOCATION_MAPPING_TOGGLE_TITLE;
-        return;
-    }
-    el.disabled = unlocked;
-    if (label) label.title = unlocked ? 'Managed in Game Systems (unlocked) — edit it there instead.' : '';
-}
-
-/**
- * Syncs every Narrator Configuration checkbox against current settings — disabling
- * ones whose section is unlocked, and reflecting current enabled state for the rest.
- * Call once on settings init, and after any Control Room enable/unlock/re-lock change.
- */
+/** Repaint committed section metadata; native NPC controls retain their own writer. */
 export function syncAllNarratorTogglesForUnlockState() {
-    const settings = getSettings();
-    Object.keys(NARRATOR_TOGGLE_IDS).forEach(tag => syncNarratorToggleUi(tag, settings));
+    bindNativeNarratorOptions();
+    const node = document.getElementById('rpg_sysprompt_mod_npc_rel_bars');
+    if (!node) return;
+    const view = readNarratorOptions(), locked = view.locked?.relationship_tracking === true;
+    node.checked = view.values.relationship_tracking === true;
+    node.disabled = !view.available || locked;
+    const label = node.closest('label');
+    if (label) label.title = locked ? 'Managed in Game Systems (unlocked) — edit it there instead.' : '';
 }
 
 

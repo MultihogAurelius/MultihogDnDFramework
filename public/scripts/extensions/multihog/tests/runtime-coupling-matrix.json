@@ -345,7 +345,7 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, refreshQuestPrompt, syncMemoView, bindRenderedCardEvents, applyPortrai…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncMemoView, bindRenderedCardEvents, applyPortraitData, bindQuickStar…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
@@ -354,7 +354,6 @@
         "sendDirectPrompt",
         "isRouterRunning",
         "refreshAgentManifestNow",
-        "refreshQuestPrompt",
         "syncMemoView",
         "bindRenderedCardEvents",
         "applyPortraitData",

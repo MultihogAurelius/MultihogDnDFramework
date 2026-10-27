@@ -137,7 +137,7 @@ describe('effective system-prompt section state', () => {
         expect(onboarding).not.toContain('rt_onboarding_map_architect_opener');
         expect(onboarding).toContain('server-owned CreateAreaMap tool');
         expect(indexSource).not.toContain('setLocationMappingEnabled(');
-        expect(indexSource).toContain('await mappingControl.set(checked)');
+        expect(indexSource).toContain('bindNativeNarratorOptions(document');
         const onboardingEvents = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
         expect(onboardingEvents).not.toContain('setLocationMappingEnabled(');
         expect(onboardingEvents).toContain('bindNarratorOptions(el');
@@ -149,7 +149,9 @@ describe('effective system-prompt section state', () => {
         const sectionsSource = readFileSync(new URL('../../../multihog/prompt-sections.js', import.meta.url), 'utf8');
         expect(sectionsSource).not.toContain('MAP_ARCHITECT_TEXT_OPENER_RULES');
         expect(sectionsSource).not.toContain('isMapArchitectTextOpener(settings)');
-        expect(gameSystemsSource).toContain('el.disabled = false');
+        expect(gameSystemsSource).toContain('bindNativeNarratorOptions()');
+        const optionsSource = readFileSync(new URL('../../../multihog/narrator-options.js', import.meta.url), 'utf8');
+        expect(optionsSource).toContain("key !== mappingTag && state.locked?.[key] === true");
         const controlRoom = readFileSync(new URL('../../../multihog/control-room-contract.js', import.meta.url), 'utf8');
         expect(controlRoom).toContain('setLocationMappingEnabled(operation.enabled, settings)');
     });

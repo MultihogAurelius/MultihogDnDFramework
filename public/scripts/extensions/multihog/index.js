@@ -65,7 +65,7 @@ import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
-import { createLocationMappingControl } from '../../multihog/location-mapping-control.js';
+import { bindNativeNarratorOptions } from '../../multihog/narrator-options.js';
 import {
     AGENT_CONNECTION_SETUPS,
     applyConnectionSetupToAll,
@@ -1108,26 +1108,6 @@ export const _sectionPages = sectionPages;
 
 // ── Chat-Linked State (deferred from state-manager.js — touches DOM + runtimeState.historyViewIndex) ──
 
-export function refreshQuestPrompt(s) {
-    let prompt = DEFAULT_STOCK_PROMPTS.quests;
-    if (!s.syspromptModules?.questsDeadlines) {
-        prompt = prompt.replace(/  DEADLINE:.*\n/g, '');
-        prompt = prompt.replace(/- DEADLINE.*\n/g, '');
-        prompt = prompt.replace(/- DEADLINE \/ FRUSTRATION_COEFF:.*\n/g, '');
-        prompt = prompt.replace(/- Only use DEADLINE if the quest has a time limit\.\n/g, '');
-    }
-    if (!s.syspromptModules?.questsFrustration) {
-        prompt = prompt.replace(/  FRUSTRATION_COEFF:.*\n/g, '');
-        prompt = prompt.replace(/- On quest creation, set FRUSTRATION_COEFF.*\n/g, '');
-        prompt = prompt.replace(/- For NPC-given quests only[^\n]*\n/g, '');
-        prompt = prompt.replace(/- Omit FRUSTRATION_COEFF for emergent\/self-imposed quests[^\n]*\n/g, '');
-        // Older combined emergent line → keep TYPE marker only
-        prompt = prompt.replace(/- For emergent\/self-imposed quests: set TYPE: emergent, use GIVER: Self @ —, and omit FRUSTRATION_COEFF entirely \(no NPC expects completion\)\.\n/g, '- For emergent/self-imposed quests: set TYPE: emergent and use GIVER: Self @ —.\n');
-    }
-    if (!s.stockPrompts) s.stockPrompts = {};
-    s.stockPrompts.quests = prompt;
-}
-
 /**
  * Restore a previously saved chat state into the live settings.
  * Returns true if a saved state was found, false if no state existed (clean slate).
@@ -1153,7 +1133,7 @@ export async function openCommittedChat(identity) {
     if (identity?.state !== 'loaded' && identity?.state !== 'unloaded') return;
     const resolvedId = String(identity.chatId || '');
     const oldChatId = runtimeState.currentChatId;
-    if (oldChatId === resolvedId) { refreshNativeAgentConfiguration(); return; }
+    if (oldChatId === resolvedId) { refreshNativeAgentConfiguration(); bindNativeNarratorOptions(); return; }
     await ensureDatabaseCampaignLoaded(resolvedId);
     if (getActiveDatabaseCampaignId() !== resolvedId) return;
     const s = getSettings();
@@ -1164,6 +1144,7 @@ export async function openCommittedChat(identity) {
     loadChatState(resolvedId);
     if (!resolvedId) runtimeState.updateUiMemo(s.currentMemo || '');
     syncAllNarratorTogglesForUnlockState();
+    bindNativeNarratorOptions();
     scheduleAgentManifestRefresh(true);
     refreshNativeAgentConfiguration();
     void syncActivePersonaDescriptionFromAvatar();
@@ -2900,7 +2881,6 @@ export const multihogReady = (async function init() {
         sendDirectPrompt,
         isRouterRunning,
         refreshAgentManifestNow,
-        refreshQuestPrompt,
         syncMemoView,
         bindRenderedCardEvents,
         applyPortraitData,
@@ -4719,66 +4699,13 @@ export const multihogReady = (async function init() {
             });
         }
 
-        // ── Sysprompt Section Toggles ──
-        const _syspromptModDefs = [
-            { key: 'loot', id: 'rpg_sysprompt_mod_loot' },
-            { key: 'random_events', id: 'rpg_sysprompt_mod_random_events' },
-            { key: 'resting', id: 'rpg_sysprompt_mod_resting' },
-            { key: 'party_bench', id: 'rpg_sysprompt_mod_party_bench' },
-            { key: 'dungeon_reality_and_hidden_mapping', id: 'rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping' },
-            { key: 'CYOA_mode', id: 'rpg_sysprompt_mod_cyoa_mode' },
-            { key: 'quests', id: 'rpg_sysprompt_mod_quests' },
-        ];
-        _syspromptModDefs.forEach(({ key, id }) => {
-            const s = getSettings();
-            const val = key === 'CYOA_mode'
-                ? (s.syspromptModules?.CYOA_mode === true)
-                : (s.syspromptModules?.[key] ?? true);
-            const mappingControl = key === LOCATION_MAPPING_SECTION_TAG ? createLocationMappingControl() : null;
-            $(`#${id}`).prop('checked', val).on('change', async function () {
-                const checked = !!$(this).prop('checked');
-                if (key === LOCATION_MAPPING_SECTION_TAG) {
-                    $(this).prop('disabled', true);
-                    try {
-                        const result = await mappingControl.set(checked);
-                        if (result.detached) return;
-                    } catch (error) {
-                        if (error.detached) return;
-                        $(this).prop('checked', !!readStateComponent('campaign-config', { fields: ['syspromptModules'] }).value.syspromptModules?.[key]);
-                        toastr.error('Location mapping could not be confirmed: ' + error.message, 'Multihog');
-                        return;
-                    } finally { $(this).prop('disabled', false); }
-                    try { syncSettingsUi(); syncLocationMappingRuntime(); }
-                    catch (error) { console.error('[Multihog] Mapping was saved, but its view did not refresh:', error); }
-                    return;
-                }
-                const fresh = getSettings();
-                if (!fresh.syspromptModules) fresh.syspromptModules = {};
-                fresh.syspromptModules[key] = checked;
-
-                if (key === 'quests') {
-                    $('#rpg_quests_options').toggle(checked);
-                    refreshOrderList();
-                }
-                if (key === 'party_bench') {
-                    if (!fresh.modules) fresh.modules = {};
-                    fresh.modules['benched party'] = checked;
-                    if (checked) fresh.modules.party = true;
-                    refreshOrderList();
-                }
-
-                queueUiFields(['syspromptModules', 'modules']);
-                scheduleAutoApply();
-                refreshRenderedView();
-            });
-
-            if (key === 'quests') {
-                $('#rpg_quests_options').toggle(val);
-            }
-        });
-
-        // Disable any toggle whose section is currently unlocked for Game Systems customization.
-        syncAllNarratorTogglesForUnlockState();
+        // Native settings and onboarding use the same revisioned narrator owner.
+        bindNativeNarratorOptions(document, { onSaved: async (key, _result, isCurrent) => {
+            if (key === LOCATION_MAPPING_SECTION_TAG) syncLocationMappingRuntime();
+            if (!isCurrent()) return;
+            refreshOrderList();
+            refreshRenderedView();
+        } });
 
         // ── CYOA Settings Cog Buttons ──
         runtimeState.openCyoaSettings = showCyoaSettingsPopup;
@@ -4835,63 +4762,6 @@ export const multihogReady = (async function init() {
             scheduleAutoApply();
         }
         document.getElementById('rpg_relationship_settings_btn')?.addEventListener('click', () => void showRelationshipSettingsPopup());
-
-        // Deadlines Toggle
-        const deadlinesCb = /** @type {HTMLInputElement} */ (document.getElementById('rpg_quests_deadlines'));
-        const frustrationWrap = document.getElementById('rpg_quests_frustration_wrap');
-        const syncFrustrationVisibility = () => {
-            if (frustrationWrap) frustrationWrap.style.display = deadlinesCb?.checked ? '' : 'none';
-        };
-        if (deadlinesCb) {
-            deadlinesCb.checked = !!getSettings().syspromptModules?.questsDeadlines;
-            syncFrustrationVisibility();
-            deadlinesCb.addEventListener('change', function () {
-                const fresh = getSettings();
-                if (!fresh.syspromptModules) fresh.syspromptModules = {};
-                fresh.syspromptModules.questsDeadlines = !!this.checked;
-                // If deadlines disabled, also uncheck frustration
-                if (!this.checked) {
-                    fresh.syspromptModules.questsFrustration = false;
-                    const fCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_quests_frustration'));
-                    if (fCb) fCb.checked = false;
-                }
-                syncFrustrationVisibility();
-                refreshQuestPrompt(fresh);
-                refreshOrderList();
-                queueUiFields(['syspromptModules', 'stockPrompts']);
-                scheduleAutoApply();
-                refreshRenderedView();
-            });
-        }
-
-        // Frustration Toggle
-        const frustrationCb = /** @type {HTMLInputElement} */ (document.getElementById('rpg_quests_frustration'));
-        if (frustrationCb) {
-            frustrationCb.checked = !!getSettings().syspromptModules?.questsFrustration;
-            frustrationCb.addEventListener('change', function () {
-                const fresh = getSettings();
-                if (!fresh.syspromptModules) fresh.syspromptModules = {};
-                fresh.syspromptModules.questsFrustration = !!this.checked;
-                refreshQuestPrompt(fresh);
-                refreshOrderList();
-                queueUiFields(['syspromptModules', 'stockPrompts']);
-                scheduleAutoApply();
-                refreshRenderedView();
-            });
-        }
-
-
-        const showArchiveCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_quests_show_archive'));
-        if (showArchiveCb) {
-            showArchiveCb.checked = getSettings().syspromptModules?.questsShowArchive !== false;
-            showArchiveCb.addEventListener('change', function () {
-                const fresh = getSettings();
-                if (!fresh.syspromptModules) fresh.syspromptModules = {};
-                fresh.syspromptModules.questsShowArchive = !!this.checked;
-                queueUiFields(['syspromptModules']);
-                refreshRenderedView();
-            });
-        }
 
         // Quests Help Trigger
         $('#rt_quests_hardcore_help').on('click', (e) => {
@@ -5211,6 +5081,7 @@ export const multihogReady = (async function init() {
 
         function syncSettingsUi() {
             const s = getSettings();
+            bindNativeNarratorOptions();
 
 
             // General toggles

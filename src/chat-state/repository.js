@@ -36,6 +36,7 @@ import { listArchitectCharacterCards, inspectBiographyCharacter } from '../multi
 import { readScopedNpcEntry } from '../multihog/npc-edit-generation.js';
 import { inspectNpcDestination } from '../multihog/npc-creation.js';
 import { registerVisualSubject } from '../multihog/visual-subjects.js';
+import { NPC_CARD_DEFAULTS, validNpcCardValue } from '../../public/scripts/multihog/npc-card-preferences.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -687,9 +688,9 @@ export class ChatStateRepository {
             ordinal,
             payload: { ...payload, message_id: undefined },
         }));
-        // Hash only client input. Server-allocated message IDs must not cause a
+        // Hash only client input. Server-allocated chat/message IDs must not cause a
         // byte-for-byte retry of the same create mutation to look different.
-        const payload = { action: 'chat.create', chatId, kind, ownerKey, name, metadata,
+        const payload = { action: 'chat.create', chatId: UUID_PATTERN.test(requestedChatId) ? requestedChatId : null, kind, ownerKey, name, metadata,
             messages: requestMessages, parentChatId, branchMessageId };
         const response = this.#mutation({ mutationId, chatId, payload, apply: () => {
             const owner = this.#getOrCreateOwner(kind, ownerKey);
@@ -706,14 +707,39 @@ export class ChatStateRepository {
                 }
                 throw error;
             }
+            const componentRevisions = this.#initializeCampaignPreferences(chatId, mutationId, now);
             for (const item of prepared) this.#insertMessage(chatId, item.messageId, item.ordinal, item.payload, now);
             this.database.prepare(`INSERT INTO chat_owner_state(owner_id, current_chat_id, revision, updated_at)
                 VALUES (?, ?, 1, ?) ON CONFLICT(owner_id) DO UPDATE SET current_chat_id = excluded.current_chat_id,
                 revision = chat_owner_state.revision + 1, updated_at = excluded.updated_at`).run(owner.id, chatId, now);
-            return { chatId, revision: 1, name: String(name || '').trim(), createdMessageIds: prepared.map(x => x.messageId) };
+            return { chatId, revision: 1, name: String(name || '').trim(), createdMessageIds: prepared.map(x => x.messageId),
+                ...(Object.keys(componentRevisions).length ? { componentRevisions } : {}) };
         } });
-        this.#projectSafely(chatId);
+        this.#projectSafely(response.chatId);
         return { ...response, ...this.#loadResponseIdentity(response.chatId, response.revision) };
+    }
+
+    /** Capture non-factory defaults once, inside chat.create's recovery transaction. Branches clone their source instead. */
+    #initializeCampaignPreferences(chatId, mutationId, now) {
+        const row = this.database.prepare(`SELECT payload, checksum FROM multihog_components
+            WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`).get();
+        if (!row) return {};
+        const config = parse(row.payload);
+        if (checksum(row.payload) !== row.checksum || !config || typeof config !== 'object' || Array.isArray(config)) {
+            throw new ChatStateError('Global configuration failed its checksum. Chat creation was not committed.', 'STATE_CHECKSUM_MISMATCH', 503);
+        }
+        const scale = config.npcRelationshipMaxDefault ?? NPC_CARD_DEFAULTS.npcRelationshipMax;
+        if (!validNpcCardValue('npcRelationshipMaxDefault', scale)) {
+            throw new ChatStateError('The configured new-chat relationship scale is invalid.', 'INVALID_RELATIONSHIP_DEFAULT', 503);
+        }
+        if (scale === NPC_CARD_DEFAULTS.npcRelationshipMax) return {};
+        const payload = json({ npcRelationshipMax: scale });
+        this.database.prepare(`INSERT INTO multihog_components(scope_type, scope_id, component_name,
+            revision, payload, checksum, mutation_id, updated_at) VALUES ('campaign', ?, 'tracker', 1, ?, ?, ?, ?)`)
+            .run(chatId, payload, checksum(payload), mutationId, now);
+        recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, chatRevision: 1,
+            componentRevisions: { tracker: 1 }, mutationId, payload: { components: ['tracker'], reason: 'chat-created' }, now });
+        return { tracker: 1 };
     }
 
     #loadResponseIdentity(chatId, revision) {

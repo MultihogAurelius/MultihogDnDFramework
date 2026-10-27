@@ -152,24 +152,3 @@ The Description MUST start directly with \`[CORE]\`. Do NOT prepend timestamps b
 After \`[/CORE]\`, append timestamped chronicle updates/developments ([${useDdMmYy ? 'DD/MM/YYYY' : 'Day X'}, HH:MM] ...).
 </CORE_FORMAT>`;
 }
-
-
-// ── Default module definitions (single source of truth for reset logic) ─────────
-
-/**
- * Rebuilds the core default module instructions (NPC & LOC) so their formatting instructions
- * dynamically align with the active date/time selection.
- * @param {object} settings
- */
-export function rebuildAllModuleInstructions(settings) {
-    if (!settings.routerModules) return;
-    if (settings.routerModules.npc) {
-        settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
-    }
-    if (settings.routerModules.loc) {
-        settings.routerModules.loc.instruction = buildLocInstruction(settings);
-    }
-    if (settings.routerModules.fac) {
-        settings.routerModules.fac.instruction = buildFacInstruction(settings);
-    }
-}

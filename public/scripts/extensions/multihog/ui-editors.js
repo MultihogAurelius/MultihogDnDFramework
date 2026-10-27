@@ -6,6 +6,7 @@ import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../m
 import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
 import { createSectionPreferenceEditor } from '../../multihog/section-preference-editor.js';
 import { validSectionPreference } from '../../multihog/section-preferences.js';
+import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
 import { inspectCustomModuleImport } from '../../multihog/custom-module-import.js';
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
@@ -13,8 +14,6 @@ import { makeDraggable, makeResizableBR } from './ui-geometry.js';
 import { saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent, commitCampaignValues, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
 import { 
     refreshRenderedView, 
-    setUse24hTime, 
-    setUseDdMmYyFormat, 
     syncMemoView,
     bindRenderedCardEvents,
     sectionPages as _sectionPages,
@@ -1282,9 +1281,7 @@ export function refreshOrderList() {
             const cb24h = document.createElement('input');
             cb24h.id = 'rpg_time_24h_toggle';
             cb24h.type = 'checkbox';
-            cb24h.checked = !!s.use24hTime;
             cb24h.style.cssText = 'margin:0; cursor:pointer;';
-            cb24h.onchange = () => setUse24hTime(cb24h.checked);
 
             const lbl24h = document.createElement('span');
             lbl24h.textContent = '24h';
@@ -1300,9 +1297,7 @@ export function refreshOrderList() {
             const cbDate = document.createElement('input');
             cbDate.id = 'rpg_time_ddmmyy_toggle';
             cbDate.type = 'checkbox';
-            cbDate.checked = !!s.useDdMmYyFormat;
             cbDate.style.cssText = 'margin:0; cursor:pointer;';
-            cbDate.onchange = () => setUseDdMmYyFormat(cbDate.checked);
 
             const lblDate = document.createElement('span');
             lblDate.textContent = 'DD/MM/YYYY';
@@ -1310,6 +1305,7 @@ export function refreshOrderList() {
             pillDate.appendChild(cbDate);
             pillDate.appendChild(lblDate);
             item.appendChild(pillDate);
+            bindCalendarConfiguration(item);
         }
 
         btnGroup.appendChild(editBtn);

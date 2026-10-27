@@ -5,7 +5,8 @@ import { importPlayerAvatar } from '../../multihog/player-avatar-import.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { getRequestHeaders, saveSettings as saveNativeSettings } from '../../../script.js';
-import { refreshAgentManifestNow, refreshRenderedView, syncTimeFormatSettingsUi } from './src/app/runtime-bridge.js';
+import { refreshAgentManifestNow, refreshRenderedView } from './src/app/runtime-bridge.js';
+import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
 import { saveGlobalFields, readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { openPcSectionEditor } from './ui-editors.js';
 import {
@@ -490,7 +491,7 @@ export function showCharacterRollPanel(el) {
     if (quickStartEl) quickStartEl.style.display = 'none';
     if (secondaryEl) secondaryEl.style.display = 'none';
     panel.style.display = 'flex';
-    syncTimeFormatSettingsUi(getSettings());
+    bindCalendarConfiguration(el);
 
     const editBtn = panel.querySelector('.rt-edit-pc-sections-btn');
     if (editBtn && !editBtn._bound) {

@@ -2,6 +2,7 @@ import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
 import { bindCharacterCreationConnectionSettings, getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
 import { handleRecolor } from '../../../theme-manager.js';
 import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-control.js';
+import { bindCalendarConfiguration } from '../../../../../multihog/calendar-configuration.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
@@ -15,7 +16,7 @@ import { bindQuestArchiveDismissals } from '../../../../../multihog/quest-archiv
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, setInitialDateValue, setInitialTimeValue, setUse24hTime, setUseDdMmYyFormat, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
+const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, extractCharNameFromMemo, fileToDataUrl, generatePersonaBio, getPageSize, getSettings, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, maybeCreateOnboardingPersona, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, scheduleAutoApply, sendDirectPrompt, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPersonaConfirmOverlay, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup, syncOnboardingPersonaPrefsFromDom, syncOnboardingUI } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -229,41 +230,7 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
         });
     }
 
-    // Time & Date segmented toggles — Character Creator + onboarding drawer
-    const bindDateFormatSeg = (segId) => {
-        const segEl = el.querySelector(`#${segId}`);
-        if (!segEl) return;
-        segEl.querySelectorAll('button').forEach(btn => {
-            btn.addEventListener('click', () => setUseDdMmYyFormat(btn.dataset.value === 'date'));
-        });
-    };
-    const bindClockFormatSeg = (segId) => {
-        const segEl = el.querySelector(`#${segId}`);
-        if (!segEl) return;
-        segEl.querySelectorAll('button').forEach(btn => {
-            btn.addEventListener('click', () => setUse24hTime(btn.dataset.value === '24'));
-        });
-    };
-    bindDateFormatSeg('rt-cr-date-seg');
-    bindDateFormatSeg('rt-onboarding-date-seg');
-    bindClockFormatSeg('rt-cr-clock-seg');
-    bindClockFormatSeg('rt-onboarding-clock-seg');
-
-    const syncStartDateInput = (input) => {
-        input.addEventListener('input', () => setInitialDateValue(input.value.trim(), input));
-    };
-    const crStartDateInput = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-cr-start-date'));
-    if (crStartDateInput) syncStartDateInput(crStartDateInput);
-    const drawerStartDateInput = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-start-date'));
-    if (drawerStartDateInput) syncStartDateInput(drawerStartDateInput);
-
-    const syncStartTimeInput = (input) => {
-        input.addEventListener('input', () => setInitialTimeValue(input.value.trim(), input));
-    };
-    const crStartTimeInput = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-cr-start-time'));
-    if (crStartTimeInput) syncStartTimeInput(crStartTimeInput);
-    const drawerStartTimeInput = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-start-time'));
-    if (drawerStartTimeInput) syncStartTimeInput(drawerStartTimeInput);
+    bindCalendarConfiguration(el);
 
 
     // Character Creator / onboarding ? help icons — tap opens popup (hover title still works on desktop)

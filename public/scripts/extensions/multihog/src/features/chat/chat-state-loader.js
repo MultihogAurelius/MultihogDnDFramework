@@ -4,11 +4,11 @@ import { readAcknowledgedChatLoadState } from '../../../../../multihog/chat-load
 import { renderEvolutionScheduleStatus, renderWorldScheduleStatus } from '../../../../../multihog/schedule-status.js';
 import { refreshNativeScheduleControls } from '../../../../../multihog/native-schedule-controls.js';
 import { refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
+import { refreshCalendarConfiguration } from '../../../../../multihog/calendar-configuration.js';
 import { refreshSkeletonSourceControls } from '../../../../../multihog/skeleton-source-controls.js';
 
 /** Applies the active SQLite campaign document to dependent UI. */
 export function createChatStateLoader({
-    syncTimeFormatSettingsUi,
     readChatLoadState = readAcknowledgedChatLoadState,
     isAgentPanelVisible,
     refreshOrderList,
@@ -25,7 +25,7 @@ export function createChatStateLoader({
     // SQLite has already loaded the requested campaign into the live campaign
     // view. Re-run the dependent UI/application steps without creating a second
     // browser-side campaign copy.
-    syncTimeFormatSettingsUi(s);
+    refreshCalendarConfiguration();
 
     refreshNativeScheduleControls();
     refreshNativeAgentConfiguration();

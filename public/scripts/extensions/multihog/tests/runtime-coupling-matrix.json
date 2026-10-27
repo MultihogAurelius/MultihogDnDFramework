@@ -181,18 +181,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:character-creator-js:module:syncTimeFormatSettingsUi:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "(module)",
-      "symbol": "syncTimeFormatSettingsUi",
-      "role": "import",
-      "feature": "Character Creator: Sync time-format settings UI",
-      "owningController": "settings-ui",
-      "sourceMatch": "syncTimeFormatSettingsUi",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:character-creator-js:addplayercardtolorebookagent:refreshAgentManifestNow:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
@@ -202,18 +190,6 @@
       "feature": "Character Creator: Refresh lorebook agent manifest now",
       "owningController": "lorebook-agent",
       "sourceMatch": "refreshAgentManifestNow()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:allbtngroups:syncTimeFormatSettingsUi:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "allBtnGroups",
-      "symbol": "syncTimeFormatSettingsUi",
-      "role": "reader",
-      "feature": "Character Creator: Sync time-format settings UI",
-      "owningController": "settings-ui",
-      "sourceMatch": "syncTimeFormatSettingsUi(getSettings())",
       "occurrenceIndex": 0
     },
     {
@@ -369,7 +345,7 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncTimeFormatSettingsUi, setUse24hTime, setUseDdMmYyFormat, refreshQu…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, fetchBaseSyspromptRaw, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, refreshQuestPrompt, syncMemoView, bindRenderedCardEvents, applyPortrai…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
@@ -378,9 +354,6 @@
         "sendDirectPrompt",
         "isRouterRunning",
         "refreshAgentManifestNow",
-        "syncTimeFormatSettingsUi",
-        "setUse24hTime",
-        "setUseDdMmYyFormat",
         "refreshQuestPrompt",
         "syncMemoView",
         "bindRenderedCardEvents",
@@ -419,8 +392,6 @@
         "savePartyCompact",
         "scaleImageTo512Square",
         "scheduleAutoApply",
-        "setInitialDateValue",
-        "setInitialTimeValue",
         "showCharacterRollPanel",
         "showLorebookAgentDocumentation",
         "showNarrativePacingExplanation",
@@ -557,10 +528,6 @@
         "scaleImageTo512Square",
         "scheduleAutoApply",
         "sendDirectPrompt",
-        "setInitialDateValue",
-        "setInitialTimeValue",
-        "setUse24hTime",
-        "setUseDdMmYyFormat",
         "showCharacterRollPanel",
         "showLorebookAgentDocumentation",
         "showNarrativePacingExplanation",
@@ -801,54 +768,6 @@
       "owningController": "settings-persistence",
       "sourceMatch": "getSettings()",
       "occurrenceIndex": 3
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:binddateformatseg:setUseDdMmYyFormat:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindDateFormatSeg",
-      "symbol": "setUseDdMmYyFormat",
-      "role": "reader",
-      "feature": "Rendered-card events: Set DD/MM/YY date preference",
-      "owningController": "settings-ui",
-      "sourceMatch": "setUseDdMmYyFormat(btn.dataset.value === 'date')",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindclockformatseg:setUse24hTime:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindClockFormatSeg",
-      "symbol": "setUse24hTime",
-      "role": "reader",
-      "feature": "Rendered-card events: Set 24-hour time preference",
-      "owningController": "settings-ui",
-      "sourceMatch": "setUse24hTime(btn.dataset.value === '24')",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:syncstartdateinput:setInitialDateValue:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "syncStartDateInput",
-      "symbol": "setInitialDateValue",
-      "role": "reader",
-      "feature": "Rendered-card events: Set onboarding initial date",
-      "owningController": "onboarding",
-      "sourceMatch": "setInitialDateValue(input.value.trim(), input)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:syncstarttimeinput:setInitialTimeValue:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "syncStartTimeInput",
-      "symbol": "setInitialTimeValue",
-      "role": "reader",
-      "feature": "Rendered-card events: Set onboarding initial time",
-      "owningController": "onboarding",
-      "sourceMatch": "setInitialTimeValue(input.value.trim(), input)",
-      "occurrenceIndex": 0
     },
     {
       "id": "bridge-call:src-ui-panel-card-events-js:opencrhelp:showSettingsHelpPopup:reader:0",
@@ -1703,30 +1622,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:ui-editors-js:module:setUse24hTime:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "setUse24hTime",
-      "role": "import",
-      "feature": "Module and prompt editors: Set 24-hour time preference",
-      "owningController": "settings-ui",
-      "sourceMatch": "setUse24hTime",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:ui-editors-js:module:setUseDdMmYyFormat:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "setUseDdMmYyFormat",
-      "role": "import",
-      "feature": "Module and prompt editors: Set DD/MM/YY date preference",
-      "owningController": "settings-ui",
-      "sourceMatch": "setUseDdMmYyFormat",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:ui-editors-js:module:syncMemoView:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -1881,30 +1776,6 @@
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
       "occurrenceIndex": 2
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:setUse24hTime:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "setUse24hTime",
-      "role": "reader",
-      "feature": "Module and prompt editors: Set 24-hour time preference",
-      "owningController": "settings-ui",
-      "sourceMatch": "setUse24hTime(cb24h.checked)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:refreshorderlist:setUseDdMmYyFormat:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "refreshOrderList",
-      "symbol": "setUseDdMmYyFormat",
-      "role": "reader",
-      "feature": "Module and prompt editors: Set DD/MM/YY date preference",
-      "owningController": "settings-ui",
-      "sourceMatch": "setUseDdMmYyFormat(cbDate.checked)",
-      "occurrenceIndex": 0
     },
     {
       "id": "bridge-call:ui-editors-js:move:refreshRenderedView:reader:0",
@@ -2146,30 +2017,6 @@
       "feature": "Application entry: Refresh lorebook agent panel views",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:setuseddmmyyformat:renderAgentModules:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "setUseDdMmYyFormat",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:setuse24htime:renderAgentModules:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "setUse24hTime",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
       "occurrenceIndex": 0
     },
     {

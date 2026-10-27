@@ -43,9 +43,6 @@ export const fetchBaseSyspromptRaw = (...args) => invoke('fetchBaseSyspromptRaw'
 export const sendDirectPrompt = (...args) => invoke('sendDirectPrompt', args);
 export const isRouterRunning = (...args) => invoke('isRouterRunning', args);
 export const refreshAgentManifestNow = (...args) => invoke('refreshAgentManifestNow', args);
-export const syncTimeFormatSettingsUi = (...args) => invoke('syncTimeFormatSettingsUi', args);
-export const setUse24hTime = (...args) => invoke('setUse24hTime', args);
-export const setUseDdMmYyFormat = (...args) => invoke('setUseDdMmYyFormat', args);
 export const refreshQuestPrompt = (...args) => invoke('refreshQuestPrompt', args);
 export const syncMemoView = (...args) => invoke('syncMemoView', args);
 export const bindRenderedCardEvents = (...args) => invoke('bindRenderedCardEvents', args);

@@ -1,7 +1,7 @@
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
-import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, formatTimeOfDay } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
+import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
@@ -20,6 +20,7 @@ import { renderWorldScheduleStatus, renderEvolutionScheduleStatus } from '../../
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
+import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
 import { IMAGE_PREFERENCE_FIELDS } from '../../multihog/image-preferences-contract.js';
@@ -1032,102 +1033,6 @@ export async function refreshLorebookAgentViewsNow(opts = {}) {
 runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;
 
 /**
- * Sync every time/date format control across the whole extension (Modules &
- * Order pills, Extension Settings checkbox, Character Creator) with the
- * live settings values. This is the single place that pushes state out to the
- * UI, so no surface can ever show a stale or contradicting value.
- * @param {object} s
- */
-export function syncTimeFormatSettingsUi(s) {
-    const timeDdMmyyCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_time_ddmmyy_toggle'));
-    if (timeDdMmyyCb) timeDdMmyyCb.checked = !!s.useDdMmYyFormat;
-    const time24hCb = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_time_24h_toggle'));
-    if (time24hCb) time24hCb.checked = !!s.use24hTime;
-    syncOnboardingUI();
-    renderWorldScheduleStatus();
-}
-
-
-/**
- * Single source-of-truth setter for the Day N vs DD/MM/YYYY calendar format.
- * Every control that toggles this setting (Modules & Order, Extension
- * Settings, Character Creator) MUST call this instead of writing
- * `useDdMmYyFormat` directly, so the value and its dependent UI can never
- * drift apart between the different places it's exposed.
- * @param {boolean} isDate
- */
-export function setUseDdMmYyFormat(isDate) {
-    const s = getSettings();
-    s.useDdMmYyFormat = !!isDate;
-    if (isDate) {
-        if (s.initialDate === "Day 1" || !s.initialDate) s.initialDate = "01/01/2026";
-    } else if (!s.initialDate || s.initialDate === "01/01/2026" || s.initialDate === "01/01/26") {
-        s.initialDate = "Day 1";
-    }
-    rebuildAllModuleInstructions(s);
-    adjustAllStoredTemplatesForTimeFormat(s);
-    $('#rpg_tracker_router_prompt').val(s.routerSystemPromptTemplate);
-    $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
-    refreshOrderList();
-    runtimeState.renderAgentModules();
-    queueUiFields(['useDdMmYyFormat', 'initialDate', 'routerModules', 'routerSystemPromptTemplate', 'routerModularPromptTemplate', 'stockPrompts']);
-    syncTimeFormatSettingsUi(s);
-    scheduleAutoApply();
-}
-
-/**
- * Single source-of-truth setter for the 12h vs 24h clock format.
- * See {@link setUseDdMmYyFormat} for why every toggle must funnel through here.
- * @param {boolean} is24h
- */
-export function setUse24hTime(is24h) {
-    const s = getSettings();
-    s.use24hTime = !!is24h;
-    // Reformat the stored initial-time anchor to match the new clock style so the
-    // Character Creator / onboarding inputs and the [TIME] hint stay consistent.
-    const parsedMins = parseInWorldTime(s.initialTime || '08:00 AM');
-    if (parsedMins != null) s.initialTime = formatTimeOfDay(parsedMins, s.use24hTime);
-    rebuildAllModuleInstructions(s);
-    adjustAllStoredTemplatesForTimeFormat(s);
-    $('#rpg_tracker_router_prompt').val(s.routerSystemPromptTemplate);
-    $('#rpg_tracker_router_agent_context').val(s.routerAgentSharedContextTemplate);
-    refreshOrderList();
-    runtimeState.renderAgentModules();
-    queueUiFields(['use24hTime', 'initialTime', 'routerModules', 'routerSystemPromptTemplate', 'routerModularPromptTemplate', 'stockPrompts']);
-    syncTimeFormatSettingsUi(s);
-    scheduleAutoApply();
-}
-
-/**
- * Single source-of-truth setter for the initial date/day anchor text.
- * Keeps Character Creator and onboarding drawer start-date inputs in sync
- * without stealing focus from whichever input the user is typing into.
- * @param {string} val
- * @param {HTMLInputElement|null} [sourceInput] - the input the user is typing into; left untouched.
- */
-function setInitialDateValue(val, sourceInput = null) {
-    getSettings().initialDate = val;
-    queueUiFields(['initialDate']);
-    document.querySelectorAll('#rt-cr-start-date, #rt-onboarding-start-date').forEach(input => {
-        if (input !== sourceInput) /** @type {HTMLInputElement} */ (input).value = val;
-    });
-}
-
-/**
- * Single source-of-truth setter for the initial time-of-day anchor text.
- * See {@link setInitialDateValue} for why every input MUST funnel through here.
- * @param {string} val
- * @param {HTMLInputElement|null} [sourceInput] - the input the user is typing into; left untouched.
- */
-function setInitialTimeValue(val, sourceInput = null) {
-    getSettings().initialTime = val;
-    queueUiFields(['initialTime']);
-    document.querySelectorAll('#rt-cr-start-time, #rt-onboarding-start-time').forEach(input => {
-        if (input !== sourceInput) /** @type {HTMLInputElement} */ (input).value = val;
-    });
-}
-
-/**
  * Synchronizes the onboarding UI elements with the current settings state.
  * This is called whenever a setting is saved to ensure both the main sidebar
  * and the tracker's onboarding screen stay perfectly in sync.
@@ -1181,26 +1086,7 @@ function syncOnboardingUI() {
         }
     }
 
-    // Time & Date sync — Character Creator + "Other ways to begin" drawer
-    syncSegToggle(onboarding.querySelector('#rt-cr-date-seg'), s.useDdMmYyFormat ? 'date' : 'day');
-    syncSegToggle(onboarding.querySelector('#rt-cr-clock-seg'), s.use24hTime ? '24' : '12');
-    syncSegToggle(onboarding.querySelector('#rt-onboarding-date-seg'), s.useDdMmYyFormat ? 'date' : 'day');
-    syncSegToggle(onboarding.querySelector('#rt-onboarding-clock-seg'), s.use24hTime ? '24' : '12');
-    const creatorStartDate = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt-cr-start-date'));
-    const drawerStartDate = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt-onboarding-start-date'));
-    const startDateVal = s.initialDate && s.initialDate !== 'Day 1' ? s.initialDate : '01/01/2026';
-    if (creatorStartDate) {
-        creatorStartDate.value = startDateVal;
-        creatorStartDate.style.display = s.useDdMmYyFormat ? 'inline-block' : 'none';
-    }
-    if (drawerStartDate) {
-        drawerStartDate.value = startDateVal;
-        drawerStartDate.style.display = s.useDdMmYyFormat ? 'inline-block' : 'none';
-    }
-    const startTimeVal = s.initialTime || '08:00 AM';
-    onboarding.querySelectorAll('#rt-cr-start-time, #rt-onboarding-start-time').forEach(input => {
-        if (input instanceof HTMLInputElement && input.value !== startTimeVal) input.value = startTimeVal;
-    });
+    bindCalendarConfiguration(onboarding);
     const gearTier = s.onboardingGearTier || 'auto';
     onboarding.querySelectorAll('#rt-onboarding-gear-tier, #rt-cr-gear-tier').forEach(sel => {
         if (sel instanceof HTMLSelectElement && sel.value !== gearTier) sel.value = gearTier;
@@ -1233,19 +1119,6 @@ function syncOnboardingUI() {
     }
 }
 
-/**
- * Marks the button matching `activeValue` as active within a `.rt-seg-toggle`
- * group and clears the rest. Used to keep every Day/Date and 12h/24h control
- * across the onboarding screen visually in sync with the underlying setting.
- * @param {Element|null} segEl
- * @param {string} activeValue
- */
-function syncSegToggle(segEl, activeValue) {
-    if (!segEl) return;
-    segEl.querySelectorAll('button').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.value === activeValue);
-    });
-}
 // ── Renderer / navigation state ──
 export const _sectionPages = sectionPages;
 
@@ -1283,7 +1156,6 @@ export function refreshQuestPrompt(s) {
  */
 let trackerPanel = null;
 const loadChatState = createChatStateLoader({
-    syncTimeFormatSettingsUi,
     isAgentPanelVisible,
     normalizeStockPromptOverrides,
     refreshOrderList,
@@ -3104,9 +2976,6 @@ export const multihogReady = (async function init() {
         sendDirectPrompt,
         isRouterRunning,
         refreshAgentManifestNow,
-        syncTimeFormatSettingsUi,
-        setUse24hTime,
-        setUseDdMmYyFormat,
         refreshQuestPrompt,
         syncMemoView,
         bindRenderedCardEvents,
@@ -3145,8 +3014,6 @@ export const multihogReady = (async function init() {
         savePartyCompact,
         scaleImageTo512Square,
         scheduleAutoApply,
-        setInitialDateValue,
-        setInitialTimeValue,
         showCharacterRollPanel,
         showLorebookAgentDocumentation,
         showNarrativePacingExplanation,
@@ -3185,6 +3052,7 @@ export const multihogReady = (async function init() {
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
         bindNativeAgentConfiguration(document, { afterSaved: onNativeConfigurationSaved });
+        bindCalendarConfiguration(document);
         bindNativePromptResets(document);
         bindNativeScheduleControls(document, { afterSaved: () => {
             trackerPanel?.refreshSchedules();

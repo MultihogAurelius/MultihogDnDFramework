@@ -2,7 +2,6 @@ import { MULTIHOG_RELEASE } from '../../public/scripts/multihog/release.js';
 import { computeBundledPromptsFingerprint, computeBundledPromptCategoryFingerprints, PROMPT_DEFAULTS_CATEGORIES } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { DEFAULT_MODULES } from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
-import { buildNpcInstruction } from '../../public/scripts/extensions/multihog/src/state/module-instructions.js';
 import { lorebookPromptTemplateKeys } from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
 import { refreshCyoaConfigToShipped } from '../../public/scripts/extensions/multihog/constants.js';
 import { stateAuthorityForKey } from '../../public/scripts/multihog/schema-registry.js';
@@ -17,7 +16,7 @@ const categories = {
     lorebook: [...lorebookPromptTemplateKeys(), 'routerModules'],
     world: ['mapArchitectSystemPrompt', 'mapUpdaterSystemPrompt', 'mapEvolutionSystemPrompt', 'mapEvolutionCompressSystemPrompt',
         'worldProgressionSystemPrompt', 'worldProgressionSkeletonSystemPrompt'],
-    sections: ['npcCoreSections', 'pcCoreSections', 'routerModules'],
+    sections: ['npcCoreSections', 'pcCoreSections'],
 };
 export const PROMPT_RESET_PRESETS = Object.freeze({
     core: ['systemPromptTemplate', 'userPromptSuffix'],
@@ -74,16 +73,12 @@ export function preparePromptRelease(repository, input, { resetPreset = null } =
         || Object.entries(inspection.expectedRevisions).some(([key, value]) => input.expectedRevisions[key] !== value)) fail('The reviewed release or configuration changed. Reopen the prompt update.', 'REVISION_CONFLICT', 409);
     const global = repository.getStoredComponent('global', 'current', 'global-config');
     const campaign = input.chatId ? repository.getStoredComponent('campaign', input.chatId, 'campaign-config') : { value: {}, revision: 0 };
-    const scheduler = input.chatId ? repository.getStoredComponent('campaign', input.chatId, 'scheduler') : { value: {} };
-    const tracker = input.chatId ? repository.getStoredComponent('campaign', input.chatId, 'tracker') : { value: {} };
     const factory = buildDefaultSettings(), settings = {};
     const fields = new Set(resetPreset ? PROMPT_RESET_PRESETS[resetPreset] : input.categories.flatMap(category => categories[category]));
-    // Resolve only owning prompt leaves and NPC formatting dependencies, never
+    // Resolve only owning prompt leaves, never
     // clone cartridges, libraries, portraits, memo bodies or unrelated settings.
-    const inputs = new Set([...fields, 'npcMajorWords', 'npcMinorWords', 'npcCoreSections', 'npcRelationshipBars',
-        'npcRelationshipMaxDefault', 'npcRelationshipMax', 'use24hTime', 'useDdMmYyFormat']);
-    for (const key of inputs) {
-        const documents = [tracker.value, scheduler.value, campaign.value, global.value];
+    for (const key of fields) {
+        const documents = [campaign.value, global.value];
         const source = documents.find(value => Object.hasOwn(value, key));
         settings[key] = structuredClone(source ? source[key] : factory[key]);
     }
@@ -99,10 +94,10 @@ export function preparePromptRelease(repository, input, { resetPreset = null } =
     }
     if (input.categories.includes('lorebook')) {
         for (const [id, def] of Object.entries(DEFAULT_MODULES)) if (settings.routerModules?.[id]) {
-            settings.routerModules[id].instruction = id === 'npc' ? buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings) : def.instruction;
+            settings.routerModules[id].instruction = def.instruction;
             settings.routerModules[id].format = def.format;
         }
-    } else if (input.categories.includes('sections') && settings.routerModules?.npc) settings.routerModules.npc.instruction = buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
+    }
     if (!resetPreset) {
         Object.assign(settings, { lastResetVersion: inspection.release.version, lastSeenPromptDefaultsFingerprint: inspection.release.fingerprint,
             promptDefaultsRelease: inspection.release });

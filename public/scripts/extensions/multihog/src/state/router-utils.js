@@ -651,22 +651,3 @@ export function adjustPromptTimestamps(prompt, settings) {
         ? result.replace(/HH:MM(?:\s+AM\/PM)+/g, 'HH:MM')
         : result.replace(/HH:MM(?:\s+AM\/PM)*/g, 'HH:MM AM/PM');
 }
-
-/**
- * Iterates through all stored system prompt, modular agent prompt, and stock prompt templates,
- * rewriting their embedded date/time examples to match the newly selected format.
- * @param {object} settings
- */
-export function adjustAllStoredTemplatesForTimeFormat(settings) {
-    if (settings.routerSystemPromptTemplate) {
-        settings.routerSystemPromptTemplate = adjustPromptTimestamps(settings.routerSystemPromptTemplate, settings);
-    }
-    if (settings.routerModularPromptTemplate) {
-        settings.routerModularPromptTemplate = adjustPromptTimestamps(settings.routerModularPromptTemplate, settings);
-    }
-    if (settings.stockPrompts) {
-        for (const [key, val] of Object.entries(settings.stockPrompts)) {
-            settings.stockPrompts[key] = adjustPromptTimestamps(val, settings);
-        }
-    }
-}

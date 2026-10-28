@@ -2,6 +2,14 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-28: relationship owner save, restore and reload
+
+Implementationd1f056a5b is local/unpushed. Restarted only the verified healthy idle Node server PID37712, then deployed as PID37824/session38764 on0.0.0.0:8000. All five initialization stages passed, webpack compiled in6686ms, and exact executable/command/listener ownership was checked. Preflight had6 finalized runs,65 succeeded jobs,1 succeeded utility and no image jobs; quick_check/FK checks passed before and after testing.
+
+The retained IAB browser2/tab1 initially failed through an obsolete browser-control session. Refreshing that tool session and binding the same tab restored access; no new browser or access-control workaround was used. Reload reached the populated chat with no startup errors. Settings search opened the new Relationship Update Method dialog; Cancel performed no write. After deployment, selected Narrator Regex and Apply, then reopened and observed that selection acknowledged. Restored State Tracker Tags, used Reset to built-in, and applied. Read-only SQLite inspection verified the complete normalized global payload checksum returned exactly to the pre-test value f4869d2a0f35ac03fbe9208be2a7d563f9a831ba9557dbc4618c2dec09246ecb, with both relationship overrides absent and global revision290→292. Reloaded, reopened the dialog and verified State Tracker selected with the built-in ±150 instruction, then cancelled and closed settings. The page ended on rendered LIVE Tracker.
+
+The only captured error was a lifecycle fetch interrupted at17:58:11 during the authorized server restart; it did not recur in the subsequent loaded views. No model request, story/memo/lore-body mutation, migration or push occurred. Full Core131suites1982tests and Browser283files1904tests passed. Unloaded-chat writes, lost acknowledgement retries, conflicts, invalid values, overlap, cancellation and late-error suppression are automated evidence, not separate live passes. Remaining panel/rendering facade retirement, provider accounting and the broader live/provider/fault/growth matrix remain open.
+
 ## 2026-10-28: live browser access, startup, scoped lore and history review
 
 Supported IAB browser2 exposed no stale tabs on the fresh inventory. Opening the authorized localhost URL through the supported browser API succeeded as tab1; no alternate browser, native-app fallback or policy bypass was used. Backend PID37712/session13356 started at3f46a6724; the browser served the final source committed as7f3320276. No backend behavior changed in this browser-only slice.

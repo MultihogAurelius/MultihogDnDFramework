@@ -24,7 +24,7 @@ it('portrait typing, save, NPC policy and reset share the real global queue with
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision, value: values }, campaign: {
             'campaign-config': { revision: 0, value: {} }, tracker: { revision: 0, value: {} }, map: { revision: 0, value: {} },
-        }, history: {}, summary: {} }));
+        }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url !== '/api/multihog/global/commit') throw new Error(`Unexpected request ${url}`);
         expect(body.expectedRevision).toBe(revision); requests.push(structuredClone(body));

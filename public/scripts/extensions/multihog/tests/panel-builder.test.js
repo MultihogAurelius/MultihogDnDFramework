@@ -105,7 +105,7 @@ describe('panel builder', () => {
         for (const call of [
             'await showNpcCardSettings(',
             'await showLocationDisplaySettings(',
-            'await restoreTrackerHistory(runtimeState.historyViewIndex)',
+            'await restoreTrackerHistory(getTrackerHistoryIndex())',
             'await clearTrackerDocument();',
         ]) {
             expect(source).toContain(call);
@@ -148,9 +148,10 @@ describe('panel builder', () => {
         expect(typeof createPanel).toBe('function');
         expect(runtimeState).toMatchObject({
             currentChatId: null,
-            historyViewIndex: -1,
             renderedViewActive: false,
         });
+        expect(runtimeState).not.toHaveProperty('historyViewIndex');
+        expect(runtimeState).not.toHaveProperty('dungeonMapHistoryOverlay');
     });
 
     it('restores the tracker pane when the agent is attached during CHAT', () => {
@@ -250,10 +251,11 @@ describe('panel builder', () => {
         expect(indexSource).toContain('Still probe the mapped site so Visuals/Map is ready on first open.');
         const immersion = readFileSync(new URL('../immersion.js', import.meta.url), 'utf8');
         expect(immersion).toContain('playerFacing: !isDungeonMapRevealAll()');
-        expect(indexSource).toContain('applyDungeonMapForHistoryView');
+        expect(indexSource).toContain('getTrackerHistoryIndex(history)');
+        expect(indexSource).not.toContain('runtimeState.dungeonMapHistoryOverlay');
         expect(indexSource).toContain('await refreshTrackerHistory();');
-        const start = indexSource.indexOf('function applyDungeonMapForHistoryView()');
-        const end = indexSource.indexOf('export function syncMemoView()', start);
+        const start = indexSource.indexOf('export function syncMemoView()');
+        const end = indexSource.indexOf('function updateUIMemo(', start);
         expect(start).toBeGreaterThan(-1);
         expect(end).toBeGreaterThan(start);
         const view = indexSource.slice(start, end);

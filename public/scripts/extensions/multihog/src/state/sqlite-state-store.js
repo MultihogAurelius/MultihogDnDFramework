@@ -1,6 +1,7 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
+import { createTrackerHistorySnapshot } from '../../../../multihog/tracker-history-view.js';
 import { validCyoaAcknowledgement } from '../../../../multihog/cyoa-configuration-contract.js';
 import { validMapThemeAcknowledgement } from '../../../../multihog/map-theme-contract.js';
 import { stripRetiredConnections, assertGenericConfigurationFields } from '../../../../multihog/configuration-policy.js';
@@ -59,6 +60,7 @@ let failedWrite = null;
 let revisionConflict = null;
 let bootstrapEventCursor = 0;
 let trackerHistoryView = null;
+let trackerHistoryRecords = null;
 let campaignLoadEpoch = 0;
 let statusListener = () => {};
 const managedMedia = new Map();
@@ -196,6 +198,7 @@ async function loadLoreScope(runtime) {
 }
 
 export function applyCampaignState(runtime, campaign, globalVisuals = null) {
+    for (const key of [...NORMALIZED_HISTORY_STATE_KEYS, 'historyIndex']) delete runtime[key];
     const defaults = buildDefaultSettings();
     const visuals = {};
     const visualSource = globalVisuals == null
@@ -418,7 +421,9 @@ export async function initializeSqliteStateStore(options) {
     const runtime = applyTopLevelOverrides(buildDefaultSettings(), data.global.value || {});
     delete runtime.chatStates;
     delete runtime.chatStateProjectionOwner;
-    applyCampaignState(runtime, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) },
+    const history = createTrackerHistorySnapshot(data.history, { chatId: requestedChatId,
+        revision: Number(data.campaign?.tracker?.revision || 0), epoch: campaignLoadEpoch });
+    applyCampaignState(runtime, mergeCampaignComponents(data.campaign),
         data.global.value?.cyoaVisualConfig);
     hydrateRuntimeView(runtime, { browserUi: true });
     if (!runtime.lorebookScopeId) runtime.lorebookScopeId = requestedChatId;
@@ -429,6 +434,7 @@ export async function initializeSqliteStateStore(options) {
     failedWrite = null;
     bootstrapEventCursor = Number(data.eventCursor || 0);
     activeCampaignId = requestedChatId;
+    trackerHistoryRecords = history;
     globalRevision = Number(data.global.revision);
     globalValue = clone(data.global.value || {});
     campaignValues = Object.fromEntries(Object.entries(data.campaign || {})
@@ -1091,7 +1097,9 @@ export async function clearTrackerDocument() {
     if (activeCampaignId !== chatId) return;
     campaignValues[MULTIHOG_COMPONENTS.TRACKER] = clone(result.value);
     campaignRevisions.set(MULTIHOG_COMPONENTS.TRACKER, result.revision);
-    Object.assign(runtimeSettings, result.value, { memoHistory: [], dungeonMapHistory: [] });
+    Object.assign(runtimeSettings, result.value);
+    trackerHistoryRecords = createTrackerHistorySnapshot(undefined, { chatId, revision: result.revision, epoch: campaignLoadEpoch });
+    trackerHistoryView = null;
     notifyManagedMainChanged();
 }
 
@@ -1319,7 +1327,9 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign load failed.');
     const next = {};
-    applyCampaignState(next, { ...mergeCampaignComponents(data.campaign), ...(data.history || {}) },
+    const history = createTrackerHistorySnapshot(data.history, { chatId: id,
+        revision: Number(data.campaign?.tracker?.revision || 0), epoch });
+    applyCampaignState(next, mergeCampaignComponents(data.campaign),
         globalValue.cyoaVisualConfig);
     if (!next.lorebookScopeId) next.lorebookScopeId = id;
     await loadLoreScope(next);
@@ -1328,6 +1338,8 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     hydrateRuntimeView(runtimeSettings);
     applyLoreScope(runtimeSettings, { value: next, revision: next.__lorebookScopeRevision });
     activeCampaignId = id;
+    trackerHistoryRecords = history;
+    trackerHistoryView = null;
     campaignValues = Object.fromEntries(Object.entries(data.campaign || {})
         .map(([component, document]) => [component, clone(document?.value || {})]));
     campaignRevisions.clear();
@@ -1339,6 +1351,12 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
 }
 
 /** History is a read-only view of bounded SQLite rows, never a browser undo authority. */
+export function readTrackerHistoryView({ chatId = activeCampaignId } = {}) {
+    if (!componentReadsReady || !chatId || chatId !== activeCampaignId || trackerHistoryRecords?.chatId !== chatId
+        || trackerHistoryRecords.epoch !== campaignLoadEpoch) throw new Error('The requested Tracker history is not loaded.');
+    return Object.freeze({ ...trackerHistoryRecords, stale: trackerHistoryRecords.revision !== Number(campaignRevisions.get('tracker') || 0) });
+}
+
 export async function refreshTrackerHistory(chatId = activeCampaignId) {
     const id = String(chatId || '');
     const epoch = campaignLoadEpoch;
@@ -1346,12 +1364,14 @@ export async function refreshTrackerHistory(chatId = activeCampaignId) {
     const response = await appStateClient.post('/api/multihog/tracker/history/list', { chatId: id });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Tracker history could not be loaded.');
-    if (id !== activeCampaignId || epoch !== campaignLoadEpoch
-        || Number(result.revision) !== Number(campaignRevisions.get('tracker') || 0)) {
+    if (id !== activeCampaignId || epoch !== campaignLoadEpoch || result.chatId !== id
+        || !Number.isSafeInteger(result.revision) || result.revision !== Number(campaignRevisions.get('tracker') || 0)
+        || typeof result.token !== 'string' || !result.token || result.token.length > 512) {
         throw new Error('The campaign changed while loading history. Reload before restoring.');
     }
+    const history = createTrackerHistorySnapshot(result.history, { chatId: id, epoch, revision: result.revision });
     trackerHistoryView = { chatId: id, epoch, revision: result.revision, token: result.token };
-    Object.assign(runtimeSettings, clone(result.history), { historyIndex: -1 });
+    trackerHistoryRecords = history;
     return result;
 }
 
@@ -1425,6 +1445,10 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     const globalChanged = includeGlobal && (force ? incomingGlobalRevision !== globalRevision : incomingGlobalRevision > globalRevision);
     const changed = Object.entries(data.campaign || {}).filter(([component, document]) => force
         || Number(document?.revision || 0) > Number(campaignRevisions.get(component) || 0));
+    const historyRevision = Number(data.campaign?.tracker?.revision || 0);
+    const history = trackerHistoryRecords?.revision !== historyRevision
+        || changed.some(([component]) => [MULTIHOG_COMPONENTS.TRACKER, MULTIHOG_COMPONENTS.MAP].includes(component))
+        ? createTrackerHistorySnapshot(data.history, { chatId: id, epoch, revision: historyRevision }) : null;
     // Lore/player labels can change without a visual write. Refresh only generated
     // identity/name views at the same acknowledged revision, never the stored payload.
     const visualDocument = data.campaign?.[MULTIHOG_COMPONENTS.VISUAL];
@@ -1484,11 +1508,7 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
         campaignRevisions.set(component, revision);
         components.push(component);
     }
-    if (components.includes(MULTIHOG_COMPONENTS.TRACKER) || components.includes(MULTIHOG_COMPONENTS.MAP)) {
-        for (const key of NORMALIZED_HISTORY_STATE_KEYS) {
-            if (Array.isArray(data.history?.[key])) runtimeSettings[key] = clone(data.history[key]);
-        }
-    }
+    if (history) { trackerHistoryRecords = history; trackerHistoryView = null; }
     const loreScopeChanged = Number(loreScope.revision || 0) !== Number(runtimeSettings.__lorebookScopeRevision || 0);
     if (loreScopeChanged) applyLoreScope(runtimeSettings, loreScope);
     if (components.length || globalChanged) notifyManagedMainChanged();

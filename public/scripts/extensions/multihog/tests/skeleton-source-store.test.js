@@ -19,7 +19,7 @@ it('keeps acknowledged source state unchanged after a lost reply, then retries t
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} }, campaign: {
             map: { revision, value: { worldProgressionSkeletonLorebookFilter: [...selected], dungeonMapRevealAll: true } },
             'campaign-config': { revision: 0, value: {} },
-        }, history: {}, summary: {} }));
+        }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url === '/api/multihog/skeleton/sources/inspect') return new Response(JSON.stringify(inspect()));
         if (url !== '/api/multihog/skeleton/sources/commit') throw new Error(`Unexpected request ${url}`);

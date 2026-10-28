@@ -396,7 +396,6 @@ export class MultihogRepository {
             LEFT JOIN history_blobs map ON map.checksum = h.map_checksum
             WHERE h.campaign_key = ? ORDER BY h.position`).all(chatId);
         return {
-            historyIndex: -1,
             memoHistory: rows.map(row => memoHistoryText(this.#readHistoryBlob(row.memo_payload, row.memo_bytes, row.memo_checksum))),
             dungeonMapHistory: rows.map(row => row.map_checksum
                 ? this.#readHistoryBlob(row.map_payload, row.map_bytes, row.map_checksum) : null),
@@ -457,7 +456,8 @@ export class MultihogRepository {
                     [...rows.slice(0, index).reverse(), live, ...historyRows(this.database, chatId, !redo)], !redo);
                 pruneHistoryWithinTransaction(this.database, this.memoHistoryRetentionBytes);
                 const value = { ...current.value, currentMemo: memo, memoActorBindings: restored.memoActorBindings,
-                    combatDefeatedUi: restored.combatDefeatedUi, quests: restored.quests, lastDelta: '', historyIndex: -1 };
+                    combatDefeatedUi: restored.combatDefeatedUi, quests: restored.quests, lastDelta: '' };
+                delete value.historyIndex;
                 if (!Object.keys(restored.memoActorBindings).length) delete value.memoActorBindings;
                 if (!restored.combatDefeatedUi.length) delete value.combatDefeatedUi;
                 const revision = current.revision + 1;
@@ -687,7 +687,8 @@ export class MultihogRepository {
             const current = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
             if (current.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, current.revision);
             this.#assertCampaignIdle(chatId);
-            const value = { ...current.value, currentMemo: '', lastDelta: '', quests: [], historyIndex: -1 };
+            const value = { ...current.value, currentMemo: '', lastDelta: '', quests: [] };
+            delete value.historyIndex;
             const payload = serialize(value);
             const revision = current.revision + 1;
             const now = Date.now();

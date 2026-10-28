@@ -2,6 +2,7 @@ import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { normalizeMapTheme, normalizeSavedMapThemePresets } from './map-themes.js';
 
 const RETIRED_KEYS = Object.freeze([
+    'memoHistory', 'dungeonMapHistory', 'historyIndex',
     'lorebookFilter',
     'chatStates',
     'chatStateProjectionOwner',

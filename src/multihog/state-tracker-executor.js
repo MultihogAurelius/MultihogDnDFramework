@@ -189,8 +189,7 @@ export async function executeStateTrackerJob({
     }
     if (merged !== priorMemo) {
         operations.push({ type: 'set', path: 'currentMemo', value: merged },
-            { type: 'set', path: 'lastDelta', value: computeDelta(priorMemo, merged) },
-            { type: 'set', path: 'historyIndex', value: -1 });
+            { type: 'set', path: 'lastDelta', value: computeDelta(priorMemo, merged) });
     }
     if (JSON.stringify(reconciled.quests) !== JSON.stringify(tracker.value.quests || [])) {
         operations.push({ type: 'set', path: 'quests', value: reconciled.quests });

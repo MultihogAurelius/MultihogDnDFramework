@@ -14,7 +14,7 @@ it('retries an acknowledged manual reset through the real store without acknowle
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 1, value: { lastSeenPromptDefaultsFingerprint: 'old-release' } }, campaign: {
             'campaign-config': { revision, value: campaignValue }, scheduler: { revision: 0, value: {} }, tracker: { revision: 0, value: {} },
-        }, history: {}, summary: {} }));
+        }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url === '/api/multihog/campaign/commit') {
             trace.push('typed'); expect(body.expectedRevision).toBe(revision);

@@ -119,7 +119,7 @@ describe('explicit global and campaign documents', () => {
 
         expect(runtime.enabled).toBe(false);
         expect(runtime.currentMemo).toBe('');
-        expect(runtime.memoHistory).toEqual([]);
+        expect(runtime).not.toHaveProperty('memoHistory');
         expect(runtime).not.toHaveProperty('pcCharacterBlockSeeded');
     });
 });

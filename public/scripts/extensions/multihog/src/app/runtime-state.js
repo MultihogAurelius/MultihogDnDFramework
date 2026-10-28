@@ -7,8 +7,6 @@ export const runtimeState = {
     serverAgentRunning: false,
     applyServerRunSnapshot: null,
     currentChatId: null,
-    historyViewIndex: -1,
-    dungeonMapHistoryOverlay: null,
     renderedViewActive: false,
     finalizeCyoaNarratorRender: () => {},
     refreshAgentManifest: async () => {},

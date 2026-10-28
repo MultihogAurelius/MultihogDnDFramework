@@ -28,7 +28,7 @@ it('native and onboarding pacing share the real campaign owner with Core typing,
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 1, value: values['global-config'] }, campaign: {
             'campaign-config': { revision: 2, value: values['campaign-config'] }, tracker: { revision: 0, value: {} }, map: { revision: 0, value: {} },
-        }, history: {}, summary: {} }));
+        }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         const component = url === '/api/multihog/campaign/commit' ? body.component : url === '/api/multihog/global/commit' ? 'global-config' : null;
         if (!component) throw new Error(`Unexpected request ${url}`);

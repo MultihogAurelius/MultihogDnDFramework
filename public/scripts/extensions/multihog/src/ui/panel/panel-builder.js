@@ -11,6 +11,7 @@ import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 import { getChatIdentity } from '../../../../../chat-state-client.js';
+import { getTrackerHistoryIndex, resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
 import { showNpcCardSettings } from '../../../../../multihog/npc-card-settings.js';
@@ -44,7 +45,7 @@ import { bindMapUpdaterCadence, refreshNativeAgentConfiguration } from '../../..
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
-import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent } from '../../state/sqlite-state-store.js';
+import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent } from '../../state/sqlite-state-store.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
@@ -5198,7 +5199,7 @@ export function createPanel(dependencies) {
     // Handle manual edits to live memo
     const textarea = panel.querySelector('#rpg-tracker-memo');
     const rawMemo = bindRawMemoEditor(textarea, {
-        editable: () => runtimeState.historyViewIndex === -1,
+        editable: () => getTrackerHistoryIndex() === -1,
         preview: text => {
             panel.querySelector('#rpg-tracker-count').textContent = `~${Math.round(text.length / 2.62)} tokens`;
             refreshDayNightCycleFromMemo(text);
@@ -5627,8 +5628,7 @@ export function createPanel(dependencies) {
     panel.querySelector('#rpg-tracker-history-redo').addEventListener('click', async () => {
         try {
             if (!await redoTrackerHistory()) { toastr.info('Nothing to redo.', 'Tracker'); return; }
-            runtimeState.historyViewIndex = -1;
-            runtimeState.dungeonMapHistoryOverlay = null;
+            resetTrackerHistorySelection();
             syncMemoView();
             toastr.success('Tracker restore redone.', 'Tracker');
         } catch (error) { toastr.error(error.message || 'Redo failed.', 'Multihog'); }
@@ -5652,17 +5652,17 @@ export function createPanel(dependencies) {
 
     // Restore via label click (Commit)
     panel.querySelector('#rpg-tracker-nav-label').addEventListener('click', async () => {
-        const s = getSettings();
-        if (runtimeState.historyViewIndex === -1) return;
-        if (s.memoHistory[runtimeState.historyViewIndex] === undefined) return;
+        if (getTrackerHistoryIndex() === -1) return;
         try {
-            if (!await restoreTrackerHistory(runtimeState.historyViewIndex)) return;
+            const history = readTrackerHistoryView();
+            if (history.stale) throw new Error('Reload Tracker history before restoring.');
+            if (history.memos[getTrackerHistoryIndex()] === undefined) return;
+            if (!await restoreTrackerHistory(getTrackerHistoryIndex())) return;
         } catch (error) {
             toastr.error(error.message || 'History was not restored.', 'Multihog');
             return;
         }
-        runtimeState.historyViewIndex = -1;
-        runtimeState.dungeonMapHistoryOverlay = null;
+        resetTrackerHistorySelection();
         syncMemoView();
         toastr['success']('Historical state restored as LIVE.', 'RPG Tracker');
     });
@@ -5675,7 +5675,7 @@ export function createPanel(dependencies) {
                 toastr.error(error.message || 'Tracker was not cleared.', 'Multihog');
                 return;
             }
-            runtimeState.historyViewIndex = -1;
+            resetTrackerHistorySelection();
             syncMemoView();
             const dp = document.getElementById('rpg-tracker-delta-content');
             if (dp) dp.innerHTML = '<span class="delta-empty">Log cleared.</span>';

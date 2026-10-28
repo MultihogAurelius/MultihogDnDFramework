@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
 import { ensureDatabaseCampaignLoaded, getRuntimeSettings, initializeSqliteStateStore,
     refreshTrackerHistory, restoreTrackerHistory, flushStateSaves, commitEvolutionSandboxCommand,
-    getCampaignComponentRevision, loadEvolutionHistory, changeEvolutionHistory, readStateComponent } from '../src/state/sqlite-state-store.js';
+    getCampaignComponentRevision, loadEvolutionHistory, changeEvolutionHistory, readStateComponent, readTrackerHistoryView,
+    commitCampaignValues, refreshDatabaseCampaign } from '../src/state/sqlite-state-store.js';
 import { createRawMemoEditor } from '../../../multihog/raw-memo-editor.js';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status,
@@ -29,7 +30,7 @@ describe('database-owned Tracker history', () => {
                 history: { memoHistory: ['Prior'], dungeonMapHistory: [{ maps: [] }], historyIndex: -1 } });
             if (url === '/api/multihog/tracker/history/undo') {
                 if (failRestore) return json({ error: 'Maps changed', code: 'HISTORY_CONFLICT' }, 409);
-                return json({ chatId: body.chatId, revision: ++revision, value: { currentMemo: 'Prior', historyIndex: -1 } });
+                return json({ chatId: body.chatId, revision: ++revision, value: { currentMemo: 'Prior' } });
             }
             throw new Error(`Unexpected request: ${url}`);
         });
@@ -70,7 +71,7 @@ describe('database-owned Tracker history', () => {
                 return json({ ok: true, chatId: body.chatId, componentRevisions: { tracker: revision } });
             }
             if (url.endsWith('/bootstrap') && revision === 4) return json({ global: { revision: 0, value: {} },
-                campaign: { tracker: { revision, value: { currentMemo: 'Committed time' } } }, history: {}, summary: {} });
+                campaign: { tracker: { revision, value: { currentMemo: 'Committed time' } } }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} });
             return original(url, body);
         });
         expect(await commitEvolutionSandboxCommand({ type: 'advance-time', minutes: 60 })).toMatchObject({ ok: true });
@@ -124,7 +125,8 @@ describe('database-owned Tracker history', () => {
     it('loads only a read-only history view and restores with the inspected token and revision', async () => {
         await refreshTrackerHistory();
         expect(getRuntimeSettings().currentMemo).toBe('Live');
-        expect(getRuntimeSettings().memoHistory).toEqual(['Prior']);
+        expect(readTrackerHistoryView().memos).toEqual(['Prior']);
+        expect(getRuntimeSettings()).not.toHaveProperty('memoHistory');
         expect(requests.filter(request => request.url.includes('/commit'))).toHaveLength(0);
         expect(await restoreTrackerHistory(0)).toBe(true);
         expect(getRuntimeSettings().currentMemo).toBe('Prior');
@@ -133,12 +135,47 @@ describe('database-owned Tracker history', () => {
         });
     });
 
+    it('does not publish facade mutations into its immutable memo/map history', async () => {
+        await refreshTrackerHistory(); const prior = readTrackerHistoryView();
+        getRuntimeSettings().memoHistory = ['Spoofed']; getRuntimeSettings().dungeonMapHistory = [{ maps: ['Spoofed'] }];
+        expect(readTrackerHistoryView().memos).toBe(prior.memos); expect(prior.memos).toEqual(['Prior']);
+        expect(() => prior.maps[0].maps.push('Mutate')).toThrow();
+        await ensureDatabaseCampaignLoaded('chat-b');
+        expect(() => readTrackerHistoryView({ chatId: 'chat-a' })).toThrow('not loaded');
+        expect(readTrackerHistoryView().memos).toEqual([]); expect(prior.chatId).toBe('chat-a');
+    });
+
+    it('rejects foreign, missing-token and malformed history acknowledgements without replacing the prior inspected view', async () => {
+        await refreshTrackerHistory(); const prior = readTrackerHistoryView(), original = appStateClient.post.getMockImplementation();
+        for (const result of [
+            { chatId: 'foreign', revision: 3, token: 'token', history: { memoHistory: [], dungeonMapHistory: [] } },
+            { chatId: 'chat-a', revision: 3, history: { memoHistory: [], dungeonMapHistory: [] } },
+            { chatId: 'chat-a', revision: 3, token: 'token', history: { memoHistory: ['Unpaired'], dungeonMapHistory: [] } },
+        ]) {
+            appStateClient.post.mockImplementation((url, body) => url.endsWith('/tracker/history/list') ? Promise.resolve(json(result)) : original(url, body));
+            await expect(refreshTrackerHistory()).rejects.toThrow(); expect(readTrackerHistoryView()).toEqual(prior);
+        }
+        appStateClient.post.mockImplementation(original);
+        expect(await restoreTrackerHistory(0)).toBe(true);
+    });
+
+    it('marks cached history stale after a local acknowledged memo write and refreshes it at the new revision', async () => {
+        await refreshTrackerHistory(); const prior = readTrackerHistoryView(), original = appStateClient.post.getMockImplementation();
+        appStateClient.post.mockImplementation((url, body) => url.endsWith('/campaign/commit')
+            ? Promise.resolve(json({ revision: ++revision, value: { currentMemo: 'Changed' } })) : original(url, body));
+        await commitCampaignValues({ currentMemo: 'Changed' }, { component: 'tracker', chatId: 'chat-a', expectedRevision: 3, mutationId: 'change' });
+        expect(readTrackerHistoryView().stale).toBe(true); expect(prior.revision).toBe(3);
+        await expect(restoreTrackerHistory(0)).rejects.toThrow('live Tracker changed');
+        await refreshDatabaseCampaign('chat-a'); expect(readTrackerHistoryView()).toMatchObject({ revision: 4, stale: false });
+        await refreshTrackerHistory(); expect(readTrackerHistoryView()).toMatchObject({ revision: 4, stale: false });
+    });
+
     it('does not change the live memo or map view when restoration conflicts', async () => {
         await refreshTrackerHistory();
         failRestore = true;
         await expect(restoreTrackerHistory(0)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(getRuntimeSettings().currentMemo).toBe('Live');
-        expect(getRuntimeSettings().memoHistory).toEqual(['Prior']);
+        expect(readTrackerHistoryView().memos).toEqual(['Prior']);
     });
 
     it('rejects an old inspected view after A to B to A navigation', async () => {

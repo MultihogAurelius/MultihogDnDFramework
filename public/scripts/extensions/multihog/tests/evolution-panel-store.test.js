@@ -14,7 +14,7 @@ it('retries a sparse timeline reset through the actual owning store and receipt 
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} }, campaign: {
             scheduler: { revision: 4, value: { mapEvolutionLastFiredBySite: { 'LOC:1': 120 }, mapEvolutionTickCount: 3 } },
-        }, history: {}, summary: {} }));
+        }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url !== '/api/multihog/campaign/commit') throw new Error(`Unexpected ${url}`);
         requests.push(body);

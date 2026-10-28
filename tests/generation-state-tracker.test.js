@@ -332,9 +332,10 @@ describe('server-owned State Tracker execution', () => {
         await worker.waitForIdle();
         expect(capture.last.messages[1].content).not.toContain('Deliver before dawn');
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value).toMatchObject({
-            quests: [{ ...quests[0], status: 'failed' }], historyIndex: -1, lastDelta: expect.stringContaining('delta-removed'),
+            quests: [{ ...quests[0], status: 'failed' }], lastDelta: expect.stringContaining('delta-removed'),
         });
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).not.toContain('[QUESTS]');
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value).not.toHaveProperty('historyIndex');
         expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
     });
 

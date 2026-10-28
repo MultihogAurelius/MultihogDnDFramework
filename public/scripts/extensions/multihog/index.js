@@ -16,6 +16,9 @@ import { syncLocationMappingRuntime, registerDiceSlashCommand, getNarrativeBlock
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
+import { readTrackerDisplayState } from '../../multihog/tracker-display-state.js';
+import { moveTrackerHistoryCursor } from '../../multihog/tracker-history-view.js';
+import { getTrackerHistoryIndex, selectTrackerHistoryIndex, resetTrackerHistorySelection } from '../../multihog/tracker-history-selection.js';
 import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, holdScheduleControl } from '../../multihog/schedule-status.js';
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
@@ -104,9 +107,6 @@ import { renderCustomFieldPreview } from './renderer.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
 import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js';
 import { inspectCustomModuleClear } from '../../multihog/custom-module-clear.js';
-import {
-    getDungeonMapHistoryEntry,
-} from './src/state/dungeon-map-history.js';
 import { createPanel as buildPanel } from './src/ui/panel/panel-builder.js';
 import { createChatStateLoader } from './src/features/chat/chat-state-loader.js';
 import { stripDungeonMapSection } from './dungeon-reality.js';
@@ -439,8 +439,7 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
 }
 
 runtimeState.refreshTrackerViewRef = () => {
-    const s = getSettings();
-    updateUIMemo(s.currentMemo);
+    updateUIMemo(readTrackerDisplayState().tracker.currentMemo);
     refreshRenderedView();
     updateMapEvolutionScheduleDisplay();
 };
@@ -607,7 +606,7 @@ export const _sectionPages = sectionPages;
 /** @type {Array<{prePassSnapshot: object, postPassState: object}>} */
 
 
-// ── Chat-Linked State (deferred from state-manager.js — touches DOM + runtimeState.historyViewIndex) ──
+// ── Chat-Linked State (deferred from state-manager.js — applies acknowledged campaign state to UI) ──
 
 /**
  * Restore a previously saved chat state into the live settings.
@@ -637,13 +636,12 @@ export async function openCommittedChat(identity) {
     if (oldChatId === resolvedId) { refreshNativeAgentConfiguration(); bindNativeNarratorOptions(); return; }
     await ensureDatabaseCampaignLoaded(resolvedId);
     if (getActiveDatabaseCampaignId() !== resolvedId) return;
-    const s = getSettings();
     runtimeState.currentChatId = resolvedId;
     runtimeState.hasActiveDungeonMap = false;
     runtimeState.applyServerRunSnapshot.reset();
     resetRouterTick(false);
     loadChatState(resolvedId);
-    if (!resolvedId) runtimeState.updateUiMemo(s.currentMemo || '');
+    if (!resolvedId) updateUIMemo('');
     syncAllNarratorTogglesForUnlockState();
     bindNativeNarratorOptions();
     scheduleAgentManifestRefresh(true);
@@ -708,13 +706,9 @@ function resetTrackerUi(opts = {}) {
 
 /** Re-render the panels that read campaign state a server-owned job just committed. */
 function applyServerCampaignRefresh({ components = [], loreScopeChanged = false } = {}) {
-    const s = getSettings();
-    if (components.includes('tracker')) {
-        runtimeState.historyViewIndex = -1;
-        runtimeState.dungeonMapHistoryOverlay = null;
-        const deltaPanel = document.getElementById('rpg-tracker-delta-content');
-        if (deltaPanel) deltaPanel.innerHTML = s.lastDelta || '<span class="delta-empty">No changes yet.</span>';
-        runtimeState.updateUiMemo(s.currentMemo);
+    if (components.includes('tracker') || components.includes('map')) {
+        resetTrackerHistorySelection();
+        syncMemoView();
     }
     if (loreScopeChanged || components.some(component => component !== 'tracker')) {
         void trackerPanel?.renderRouter();
@@ -1742,8 +1736,8 @@ async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent
  * @param {string} memoText
  * @returns {any[]}
  */
-function getDisplayQuests(memoText) {
-    const s = getSettings();
+function getDisplayQuests(memoText, view = readTrackerDisplayState({ layout: true })) {
+    const s = { ...view.tracker, ...view.config };
     const showArchive = s.syspromptModules?.questsShowArchive !== false;
     const memoQuests = parseQuestsFromMemo(memoText);
     const activeFromMemo = memoQuests.filter(q => !isArchivedQuestStatus(q.status));
@@ -1771,7 +1765,7 @@ function getDisplayQuests(memoText) {
     if (memoQuests.length > 0 || /\[QUESTS\]/i.test(memoText || '')) {
         return deduped;
     }
-    if (runtimeState.historyViewIndex === -1 && s.quests && s.quests.length > 0) {
+    if (getTrackerHistoryIndex() === -1 && s.quests && s.quests.length > 0) {
         return s.quests;
     }
     return activeFromMemo;
@@ -1779,14 +1773,16 @@ function getDisplayQuests(memoText) {
 
 export function refreshRenderedView() {
     if (!runtimeState.renderedViewActive) return;
-    const s = getSettings();
-    const memo = runtimeState.historyViewIndex === -1
+    const view = readTrackerDisplayState({ layout: true });
+    const s = { ...view.tracker, ...view.config };
+    const historyIndex = getTrackerHistoryIndex(view.history);
+    const memo = historyIndex === -1
         ? s.currentMemo
-        : (s.memoHistory[runtimeState.historyViewIndex] ?? '');
-    const displayMemo = substituteDisplayMacros(runtimeState.historyViewIndex === -1
+        : view.history.memos[historyIndex];
+    const displayMemo = substituteDisplayMacros(historyIndex === -1
         ? buildCombatDisplayMemo(memo, s.combatDefeatedUi)
         : memo);
-    const xpAnimationContext = `${getActiveChatId() || 'global'}::${runtimeState.historyViewIndex === -1 ? 'live' : `history-${runtimeState.historyViewIndex}`}`;
+    const xpAnimationContext = `${getActiveChatId() || 'global'}::${historyIndex === -1 ? 'live' : `history-${historyIndex}`}`;
 
     const collapsed = loadCollapsed();
     const detached = loadDetached();
@@ -1805,13 +1801,13 @@ export function refreshRenderedView() {
         let html;
 
         if (s.panelLayoutMode === 'tabs') {
-            const questsCtx = questsEnabled ? { quests: getDisplayQuests(displayMemo), currentTime } : null;
+            const questsCtx = questsEnabled ? { quests: getDisplayQuests(displayMemo, view), currentTime } : null;
             html = renderTabModeView(displayMemo, _sectionPages, questsCtx);
         } else {
             html = renderMemoAsCards(displayMemo, null, _sectionPages);
             // Append quest log section if module is enabled and we are not on the onboarding screen
             if (questsEnabled) {
-                html += renderQuestLog(getDisplayQuests(displayMemo), currentTime, collapsed, detached);
+                html += renderQuestLog(getDisplayQuests(displayMemo, view), currentTime, collapsed, detached);
             }
         }
 
@@ -1868,7 +1864,7 @@ export function refreshRenderedView() {
                 const capturedXp = captureXpGainAnimationState(body, xpAnimationContext);
                 const capturedBars = captureBarChangeAnimationState(body, xpAnimationContext);
                 if (tag === 'QUESTS') {
-                    body.innerHTML = renderQuestLog(getDisplayQuests(displayMemo), currentTime, collapsed, detached, 'QUESTS');
+                    body.innerHTML = renderQuestLog(getDisplayQuests(displayMemo, view), currentTime, collapsed, detached, 'QUESTS');
                 } else {
                     body.innerHTML = renderMemoAsCards(displayMemo, tag, _sectionPages);
                 }
@@ -1882,7 +1878,7 @@ export function refreshRenderedView() {
         }
     });
 
-    if (runtimeState.historyViewIndex === -1) {
+    if (historyIndex === -1) {
         scheduleDeferred(() => checkAndTriggerAutoGenerations(refreshAll));
     }
 
@@ -1988,36 +1984,16 @@ function createPanel() {
 }
 
 async function navigateSnapshot(direction) {
-    if (runtimeState.historyViewIndex === -1) {
-        try { await refreshTrackerHistory(); }
-        catch (error) { toastr.error(error.message || 'History unavailable.', 'Multihog'); return; }
-    }
-    const s = getSettings();
-    const L = s.historyIndex === undefined ? -1 : s.historyIndex;
-    const maxIndex = s.memoHistory.length - 1;
-    const maxPos = L === -1 ? maxIndex + 1 : maxIndex;
-
-    let pos = L === -1
-        ? (runtimeState.historyViewIndex === -1 ? 0 : runtimeState.historyViewIndex + 1)
-        : (runtimeState.historyViewIndex === -1 ? L : runtimeState.historyViewIndex);
-
-    pos += direction;
-
-    if (pos < 0) pos = 0;
-    if (pos > maxPos) pos = maxPos;
-
-    runtimeState.historyViewIndex = L === -1
-        ? (pos === 0 ? -1 : pos - 1)
-        : (pos === L ? -1 : pos);
-
-    syncMemoView();
-    applyDungeonMapForHistoryView();
-}
-
-function applyDungeonMapForHistoryView() {
-    const s = getSettings();
-    runtimeState.dungeonMapHistoryOverlay = runtimeState.historyViewIndex === -1
-        ? null : getDungeonMapHistoryEntry(s, runtimeState.historyViewIndex);
+    const identity = getChatIdentity(), signal = getChatViewSignal();
+    if (identity.state !== 'loaded') return;
+    try {
+        const before = readTrackerDisplayState();
+        if (getTrackerHistoryIndex() === -1 || before.history.stale) await refreshTrackerHistory();
+        if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return;
+        const view = readTrackerDisplayState();
+        selectTrackerHistoryIndex(view.history, moveTrackerHistoryCursor(view.history, getTrackerHistoryIndex(view.history), direction));
+        syncMemoView();
+    } catch (error) { if (!signal.aborted) toastr.error(error.message || 'History unavailable.', 'Multihog'); }
 }
 
 /**
@@ -2029,7 +2005,6 @@ function applyDungeonMapForHistoryView() {
 
 
 export function syncMemoView() {
-    const s = getSettings();
     const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rpg-tracker-memo'));
     const navLabel = document.getElementById('rpg-tracker-nav-label');
     const btnBack = /** @type {HTMLButtonElement|null} */ (document.getElementById('rpg-tracker-nav-back'));
@@ -2037,43 +2012,34 @@ export function syncMemoView() {
     const counter = document.getElementById('rpg-tracker-count');
     if (!textarea || !navLabel) return;
 
-    const histLen = s.memoHistory.length;
-    const L = s.historyIndex === undefined ? -1 : s.historyIndex;
-    const livePos = L === -1 ? 0 : L;
-    const currentPos = L === -1
-        ? (runtimeState.historyViewIndex === -1 ? 0 : runtimeState.historyViewIndex + 1)
-        : (runtimeState.historyViewIndex === -1 ? L : runtimeState.historyViewIndex);
+    const view = readTrackerDisplayState(), history = view.history;
+    const index = getTrackerHistoryIndex(history);
+    const currentPos = index + 1;
 
-    const maxPos = L === -1 ? histLen : histLen - 1;
-
-    if (runtimeState.historyViewIndex === -1) {
+    if (getTrackerHistoryIndex() === -1) {
         // LIVE stone
-        renderCommittedMemo(textarea, s.currentMemo);
-        textarea.readOnly = false;
+        renderCommittedMemo(textarea, view.tracker.currentMemo);
+        textarea.readOnly = !view.chatId;
         navLabel.classList.remove('clickable');
         navLabel.title = 'Current Live State';
-        runtimeState.dungeonMapHistoryOverlay = null;
+
     } else {
         // Snapshot stone
-        const snapshot = s.memoHistory[runtimeState.historyViewIndex];
-        textarea.value = snapshot ?? '';
+        textarea.value = history.memos[index];
         textarea.readOnly = true;
         navLabel.classList.add('clickable');
         navLabel.title = 'Click to RESTORE this state as LIVE';
-        runtimeState.dungeonMapHistoryOverlay = getDungeonMapHistoryEntry(s, runtimeState.historyViewIndex);
+
     }
 
-    const distance = currentPos - livePos;
-    if (distance === 0) {
+    if (currentPos === 0) {
         navLabel.textContent = '[ LIVE ]';
-    } else if (distance > 0) {
-        navLabel.textContent = `[ -${distance} 🔄 ]`;
     } else {
-        navLabel.textContent = `[ +${Math.abs(distance)} 🔄 ]`;
+        navLabel.textContent = `[ -${currentPos} 🔄 ]`;
     }
 
-    btnBack.disabled = currentPos >= maxPos;
-    btnFwd.disabled = currentPos <= 0;
+    if (btnBack) btnBack.disabled = !view.chatId || (!history.stale && currentPos >= history.memos.length);
+    if (btnFwd) btnFwd.disabled = currentPos <= 0;
 
     if (counter) {
         counter.textContent = `~${Math.round(textarea.value.length / 2.62)} tokens`;
@@ -2083,13 +2049,13 @@ export function syncMemoView() {
     const deltaPanel = document.getElementById('rpg-tracker-delta-content');
     if (deltaPanel) {
         let deltaHtml = '';
-        const activeIdx = (runtimeState.historyViewIndex === -1) ? L : runtimeState.historyViewIndex;
+        const activeIdx = index;
 
         if (activeIdx === -1) {
-            deltaHtml = s.lastDelta || '<span class="delta-empty">No changes yet.</span>';
+            deltaHtml = view.tracker.lastDelta || '<span class="delta-empty">No changes yet.</span>';
         } else {
-            const current = s.memoHistory[activeIdx];
-            const previous = s.memoHistory[activeIdx + 1] || '';
+            const current = history.memos[activeIdx];
+            const previous = history.memos[activeIdx + 1] || '';
             deltaHtml = computeDelta(previous, current);
         }
         deltaPanel.innerHTML = deltaHtml;
@@ -2106,7 +2072,7 @@ export function syncMemoView() {
 }
 
 function updateUIMemo(text) {
-    if (runtimeState.historyViewIndex !== -1) return; // don't clobber snapshot view
+    if (getTrackerHistoryIndex() !== -1) return; // don't clobber snapshot view
     const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rpg-tracker-memo'));
     if (textarea) renderCommittedMemo(textarea, text);
     const counter = document.getElementById('rpg-tracker-count');
@@ -4379,7 +4345,7 @@ export const multihogReady = (async function init() {
                     toastr.error(error.message || 'Tracker was not cleared.', 'Multihog');
                     return;
                 }
-                runtimeState.historyViewIndex = -1;
+                resetTrackerHistorySelection();
                 updateUIMemo("");
                 refreshRenderedView();
                 const dp = document.getElementById('rpg-tracker-delta-content');

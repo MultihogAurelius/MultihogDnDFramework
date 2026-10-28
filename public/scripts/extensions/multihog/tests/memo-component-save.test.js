@@ -55,7 +55,7 @@ describe('tracker-only memo persistence', () => {
                         scheduler: { revision: 7, value: { routerLastRunAt: 10, routerLastRunChatLength: 2 } },
                         'campaign-config': { revision: 2, value: { stockPrompts: { stats: 'Existing' } } },
                     },
-                    history: {}, summary: { campaignCount: 1 },
+                    history: { memoHistory: [], dungeonMapHistory: [] }, summary: { campaignCount: 1 },
                 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
             }
             if (url === '/api/multihog/campaign/commit') {

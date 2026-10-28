@@ -16,7 +16,7 @@ it('retries a quest dismissal through the actual store without optimistic remova
         const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} },
-            campaign: { tracker: { revision: 7, value: { quests, currentMemo: 'untouched memo' } } }, history: {}, summary: {} }));
+            campaign: { tracker: { revision: 7, value: { quests, currentMemo: 'untouched memo' } } }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url !== '/api/multihog/campaign/commit') throw new Error(`Unexpected request ${url}`);
         requests.push(body);

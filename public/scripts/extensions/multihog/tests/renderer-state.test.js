@@ -27,7 +27,7 @@ describe('acknowledged renderer components', () => {
                 scheduler: { revision: 4, value: { initialTime: '11:00 AM', use24hTime: true } },
                 tracker: { revision: 7, value: { currentMemo: 'Private memo', memoActorBindings: { actor: 'Sera' } } },
                 visual: { revision: 2, value: { visualReferencesByActorId: { actor: { src: '/acknowledged.png' } } } },
-            }, history: {}, summary: {} }));
+            }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         });
         await initializeSqliteStateStore({ chatId: 'chat-a' });
     });

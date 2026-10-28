@@ -85,9 +85,6 @@ export function buildDefaultSettings() {
         /** Resolved combatants retained for display only; never injected into model context. */
         combatDefeatedUi: [],
 
-        memoHistory: [],
-        dungeonMapHistory: [],
-
         lastDelta: "",
 
         enabled: true,
@@ -543,7 +540,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         stateTrackerDirectPrompt: '',
 
-        historyIndex: -1,
 
         fullAuditMaxTokens: 32000,
 

@@ -14,7 +14,7 @@ it('retries atomic prompt acknowledgement through real global/campaign queues an
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: globalRevision, value: globalValue }, campaign: {
             'campaign-config': { revision: campaignRevision, value: campaignValue }, scheduler: { revision: 0, value: {} },
-        }, history: {}, summary: {} }));
+        }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url === '/api/multihog/prompts/release/inspect') return new Response(JSON.stringify({ chatId: 'chat-a', chatRevision: 4,
             expectedRevisions: { 'global-config': 1, 'campaign-config': 2, scheduler: 0, tracker: 0 }, release: { version: 'new', fingerprint: 'new' },

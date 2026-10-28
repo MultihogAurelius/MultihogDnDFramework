@@ -15,7 +15,7 @@ it('drains real controller edits before navigation/run, retries the exact uncert
         const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} },
-            campaign: { 'campaign-config': { revision, value } }, history: {}, summary: {} }));
+            campaign: { 'campaign-config': { revision, value } }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url !== '/api/multihog/campaign/commit') throw new Error(`Unexpected request ${url}`);
         requests.push(body);

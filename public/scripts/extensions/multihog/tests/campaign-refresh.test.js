@@ -3,6 +3,7 @@ import { appStateClient } from '../../../app-state-client.js';
 import {
     flushStateSaves,
     getRuntimeSettings,
+    readTrackerHistoryView,
     initializeSqliteStateStore,
     ensureDatabaseCampaignLoaded,
     installDatabaseChatChangeGuard,
@@ -62,7 +63,7 @@ describe('server-committed campaign refresh', () => {
                 tracker: { revision: 3, value: { currentMemo: 'Before', lastDelta: 'old delta' } },
                 scheduler: { revision: 7, value: { routerLastRunAt: 10 } },
             },
-            history: { memoHistory: ['Older'], dungeonMapHistory: [] },
+            history: { memoHistory: ['Older'], dungeonMapHistory: [null] },
             loreScope: { revision: 1, value: { activeRouterKeys: ['NPC:1'] } },
         };
         vi.spyOn(appStateClient, 'beginWrite').mockImplementation(() => {});
@@ -122,6 +123,7 @@ describe('server-committed campaign refresh', () => {
         await initializeSqliteStateStore({ chatId: 'chat-1' });
         server.campaign.tracker = { revision: 4, value: { currentMemo: 'After', lastDelta: 'new delta' } };
         server.history.memoHistory = ['After', 'Before', 'Older'];
+        server.history.dungeonMapHistory = [null, null, null];
 
         const result = await refreshDatabaseCampaign('chat-1');
 
@@ -129,12 +131,26 @@ describe('server-committed campaign refresh', () => {
         const settings = getRuntimeSettings();
         expect(settings.currentMemo).toBe('After');
         expect(settings.lastDelta).toBe('new delta');
-        expect(settings.memoHistory).toEqual(['After', 'Before', 'Older']);
+        expect(readTrackerHistoryView().memos).toEqual(['After', 'Before', 'Older']);
+        expect(settings).not.toHaveProperty('memoHistory');
         expect(settings.routerLastRunAt).toBe(10);
 
         settings.npcRelationshipValues = { 'NPC:1': { friendship: 2, affection: 0 } };
         await saveCampaignFields('npcRelationshipValues');
         expect(requests.at(-1).body).toMatchObject({ component: 'tracker', expectedRevision: 4 });
+    });
+
+    it('validates paired history before publishing any incoming global or campaign state', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        const beforeTracker = readStateComponent('tracker', { fields: ['currentMemo'] }), beforeHistory = readTrackerHistoryView();
+        const beforeGlobal = readStateComponent('global-config', { fields: ['debugMode'] });
+        server.global = { revision: 1, value: { debugMode: true } };
+        server.campaign.tracker = { revision: 4, value: { currentMemo: 'Must not publish' } };
+        server.history = { memoHistory: ['Unpaired'], dungeonMapHistory: [] };
+        await expect(refreshDatabaseCampaign('chat-1', { includeGlobal: true })).rejects.toThrow('invalid bounded view');
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] })).toEqual(beforeTracker);
+        expect(readStateComponent('global-config', { fields: ['debugMode'] })).toEqual(beforeGlobal);
+        expect(readTrackerHistoryView()).toEqual(beforeHistory);
     });
 
     it('reports no change when every component revision is already current', async () => {

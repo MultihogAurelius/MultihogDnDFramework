@@ -8,13 +8,13 @@ const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf
 describe('display-time macro substitution ({{user}} etc.)', () => {
     it('State Tracker rendering substitutes macros in displayMemo, not the raw editable memo', () => {
         expect(indexSource).toContain('export function substituteDisplayMacros(text)');
-        expect(indexSource).toContain('const displayMemo = substituteDisplayMacros(runtimeState.historyViewIndex === -1');
+        expect(indexSource).toContain('const displayMemo = substituteDisplayMacros(historyIndex === -1');
         // The raw memo passed to bindRenderedCardEvents (used for editing) must stay untouched.
         expect(indexSource).toContain('bindRenderedCardEvents(el, memo, false)');
     });
 
     it('quest log rendering also uses the macro-substituted memo', () => {
-        expect(indexSource).toContain('getDisplayQuests(displayMemo)');
+        expect(indexSource).toContain('getDisplayQuests(displayMemo, view)');
         expect(indexSource).not.toContain('getDisplayQuests(memo)');
     });
 

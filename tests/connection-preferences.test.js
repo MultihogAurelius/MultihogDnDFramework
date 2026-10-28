@@ -51,6 +51,17 @@ test('stale clients cannot save the retired book-name filter or partially apply 
     expect(current()).toEqual(before);
 });
 
+test('history arrays and UI cursors cannot be written into campaign components', () => {
+    const before = state.getComponent('campaign', chat.chatId, 'tracker');
+    for (const [path, value] of [['historyIndex', 0], ['memoHistory', ['Snapshot']], ['dungeonMapHistory', [null]]]) {
+        expect(() => state.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: before.revision, mutationId: crypto.randomUUID(), operations: [
+                { type: 'set', path: 'currentMemo', value: 'Must roll back' }, { type: 'set', path, value },
+            ] })).toThrow(expect.objectContaining({ code: 'FIELD_AUTHORITY_MISMATCH' }));
+        expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(before);
+    }
+});
+
 const nativeValue = () => ({ main_api: 'openai', oai_settings: { chat_completion_source: 'openrouter', openrouter_model: 'test-model',
     reasoning_effort: 'high', openrouter_providers: ['fixture'], openrouter_allow_fallbacks: false }, api_key_openai: 'SECRET_SENTINEL', unrelated: 'UNRELATED_SENTINEL' });
 function writeNative(value = nativeValue()) {

@@ -18,7 +18,7 @@ it('real store retries the original module intent after lost acknowledgement and
         const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: revisions['global-config'], value: values['global-config'] },
-            campaign: Object.fromEntries(['campaign-config', 'scheduler', 'tracker', 'map'].map(key => [key, { revision: revisions[key] || 0, value: values[key] || {} }])), history: {}, summary: {} }));
+            campaign: Object.fromEntries(['campaign-config', 'scheduler', 'tracker', 'map'].map(key => [key, { revision: revisions[key] || 0, value: values[key] || {} }])), history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url === '/api/multihog/tracker/modules/inspect') return new Response(JSON.stringify(inspect()));
         if (url !== '/api/multihog/tracker/modules/commit') throw new Error(`Unexpected request ${url}`);

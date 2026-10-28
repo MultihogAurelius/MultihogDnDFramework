@@ -1,4 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
+import { resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
 import { loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { readAcknowledgedChatLoadState } from '../../../../../multihog/chat-load-state.js';
 import { renderEvolutionScheduleStatus, renderWorldScheduleStatus } from '../../../../../multihog/schedule-status.js';
@@ -57,7 +58,7 @@ export function createChatStateLoader({
     renderWorldScheduleStatus();
     renderEvolutionScheduleStatus();
 
-    runtimeState.historyViewIndex = -1;
+    resetTrackerHistorySelection();
 
     const dp = document.getElementById('rpg-tracker-delta-content');
     if (dp) dp.innerHTML = s.lastDelta || '<span class="delta-empty">No changes yet.</span>';

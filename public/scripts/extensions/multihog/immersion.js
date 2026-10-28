@@ -7,7 +7,7 @@ import { resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, str
 import { buildDungeonMapGraph, renderDungeonMapEmbedHtml } from './dungeon-map-graph.js';
 import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dungeon-map-panel.js';
 import { isLocationMappingEnabled } from './src/state/section-enabled.js';
-import { runtimeState } from './src/app/runtime-state.js';
+import { getTrackerHistoryMapOverlay } from '../../multihog/tracker-history-selection.js';
 import { readCampaignLoreEntry } from '../../multihog/lore-catalog.js';
 import { readSceneLocation, readSceneLocationByPath } from '../../multihog/scene-lore.js';
 import { captureVisualScan } from '../../multihog/visual-catalog.js';
@@ -121,7 +121,7 @@ export async function buildImmersionSceneState() {
     let dungeonMap = null;
     if (isLocationMappingEnabled(s)) {
         try {
-            const overlay = runtimeState.dungeonMapHistoryOverlay;
+            const overlay = getTrackerHistoryMapOverlay();
             if (overlay) {
                 dungeonMap = resolveDungeonMapFromHistorySnapshot(overlay, rawLocationText || resolvedPath);
             } else {

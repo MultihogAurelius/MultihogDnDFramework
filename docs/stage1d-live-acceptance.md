@@ -2,6 +2,22 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-28: live browser access, startup, scoped lore and history review
+
+Supported IAB browser2 exposed no stale tabs on the fresh inventory. Opening the authorized localhost URL through the supported browser API succeeded as tab1; no alternate browser, native-app fallback or policy bypass was used. Backend PID37712/session13356 started at3f46a6724; the browser served the final source committed as7f3320276. No backend behavior changed in this browser-only slice.
+
+The loaded chat and Tracker now appear after startup, resolving the reported Initializing hang in this observed session. The older Chat Load Failed toast was not reproduced, so its original cause is not inferred. Actual fresh console inspection exposed two additional faults: CYOA read the campaign before core message rendering had adopted it, and the lore renderer passed a numeric server timestamp to a string-only HTML escaper. Core printMessages now awaits first-party campaign adoption and cancels obsolete rendering when its view signal aborts. Activity timestamps are formatted at the presentation boundary; malformed values are blank and text remains escaped. Reloading with the fixes produced no new errors; captured console history still contained the older errors from17:36:33–17:36:44, which were not mistaken for new failures.
+
+Observed live checks:
+
+- Repeated reloads reached the populated chat, memo and Tracker; the integrated panel started on Tracker.
+- Active lore showed approximately547 tokens and four scoped entries. Pinning Sera Venn exposed Unpin and survived reload. Unpin retained the active entry. The supported pin action clears the previous keyword-triggered flag; this test did not restore that flag or claim byte-identical scope state.
+- Deactivation removed Sera and reduced the estimate to approximately410 tokens. Pinning her through the NPC manifest reactivated her, restored approximately547 tokens, and survived another completed reload. She ended active/unpinned, with all four original entries active and no lore body changes.
+- Detaching the Agent left Tracker visible and exposed Re-attach. Closing the float reattached it and restored the Tracker tab.
+- Tracker Back displayed the prior11:05 memo. Raw view was read-only. Forward returned to LIVE12:05 and a settable memo field. Rendered LIVE was restored without applying a historical snapshot to the database.
+
+Only UI preferences and the described scoped activation intents changed. No messages, memo text or lore bodies were edited or deleted; no paid provider request, migration or push occurred. Post-live SQLite quick_check passed with zero foreign-key violations. Core131suites1981tests and Browser280files1891tests passed. Power controls, other editors, cross-chat/navigation, configured-provider World Progression/Map Evolution, historical/pruned swipe rebuilding and the remaining fault/growth matrix remain open.
+
 ## 2026-10-24: explicit scope hydration and scoped active-lore renderer
 
 Commits `1d5558d3d` and `112670ecd` are local/unpushed. The `0t` investigation

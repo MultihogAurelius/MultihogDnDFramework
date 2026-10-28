@@ -325,10 +325,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:index-js:abilitiesfield:sectionPages:reader:0",
+      "id": "bridge-call:index-js:module:sectionPages:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "abilitiesField",
+      "enclosingName": "(module)",
       "symbol": "sectionPages",
       "role": "reader",
       "feature": "Application entry: Shared tracker pagination object",

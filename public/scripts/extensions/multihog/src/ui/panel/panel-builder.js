@@ -1,5 +1,6 @@
 import { renderRuntimeStatus } from '../../../../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../../../../multihog/runtime-power.js';
+import { getPanelContentMode, setPanelContentMode, resetPanelContentMode } from '../../../../../multihog/panel-content-mode.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { registerPromptConfigurationView } from '../../../../../multihog/prompt-configuration-views.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
@@ -463,11 +464,6 @@ export function resolveModeAfterAgentAttach(chatOpen, storedMode) {
     return chatOpen ? 'tracker' : (storedMode === 'agent' ? 'agent' : 'tracker');
 }
 
-/** The integrated panel always starts on State Tracker after a UI rebuild/reload. */
-export function resolveInitialPanelContentMode(_storedMode) {
-    return 'tracker';
-}
-
 async function promptMappedEvolutionSites(sites, escapeHtml) {
     const rows = Array.isArray(sites) ? sites : [];
     const body = document.createElement('div');
@@ -652,7 +648,7 @@ export function createPanel(dependencies) {
     document.querySelector('body > #rpg-tracker-agent')?.remove();
 
     const agentDetachedOnLoad = localStorage.getItem('rpg_tracker_agent_detached') === 'true';
-    const initialContentMode = resolveInitialPanelContentMode(settings.trackerContentMode);
+    const initialContentMode = resetPanelContentMode();
     const agentModeOnLoad = initialContentMode === 'agent';
     const mainPanelCollapsedOnLoad = (agentModeOnLoad && !agentDetachedOnLoad)
         ? !!settings.agentCollapsed
@@ -786,7 +782,7 @@ export function createPanel(dependencies) {
     function applyPanelCollapseUi() {
         const s = getSettings();
         const detached = isAgentDetachedForCollapse();
-        const integratedAgent = s.trackerContentMode === 'agent' && !detached;
+        const integratedAgent = getPanelContentMode() === 'agent' && !detached;
 
         if (integratedAgent) {
             panel.classList.toggle('rt-panel-collapsed', !!s.agentCollapsed);
@@ -833,9 +829,7 @@ export function createPanel(dependencies) {
             // Closing while detached used to hide the float and leave tabs gone
             // (rt-agent-detached-mode). Reattach so Lorebook Agent stays reachable.
             if (isAgentDetached()) {
-                const s = getSettings();
-                s.trackerContentMode = 'tracker';
-                localStorage.setItem('rpg_tracker_content_mode', 'tracker');
+                setPanelContentMode('tracker');
                 localStorage.setItem('rpg_tracker_agent_detached', 'false');
                 applyAgentDetachedState();
                 return;
@@ -4928,13 +4922,9 @@ export function createPanel(dependencies) {
                 if (isDetached()) {
                     agentPanel.classList.remove('rt-agent-integrated');
                     agentPanel.classList.add('rt-detached-panel');
-                    const s = getSettings();
                     // Always show the float while detached — never leave tabs hidden
                     // with the agent display:none / off-screen and unreachable.
-                    if (s.trackerContentMode !== 'agent') {
-                        s.trackerContentMode = 'agent';
-                        localStorage.setItem('rpg_tracker_content_mode', 'agent');
-                    }
+                    setPanelContentMode('agent');
                     agentPanel.style.display = 'flex';
                     document.body.appendChild(agentPanel);
                     moveAgentHeaderToDetached();
@@ -4986,8 +4976,8 @@ export function createPanel(dependencies) {
                     }
 
                     applyPanelContentMode('tracker', { skipPersist: true });
-                    // applyPanelContentMode always writes memory mode; keep agent while detached.
-                    s.trackerContentMode = 'agent';
+                    // The main pane is Tracker; the detached Agent remains visible.
+                    setPanelContentMode('agent', { persist: false });
                     applyViewState();
                 } else {
                     const chatOpen = panel.classList.contains('rt-tutorial-active');
@@ -5017,7 +5007,7 @@ export function createPanel(dependencies) {
 
                     applyPanelContentMode(resolveModeAfterAgentAttach(
                         chatOpen,
-                        getSettings().trackerContentMode,
+                        getPanelContentMode(),
                     ));
                     // CHAT may be open in its floating panel, in which case the
                     // main panel intentionally no longer has rt-tutorial-active.
@@ -5032,11 +5022,7 @@ export function createPanel(dependencies) {
 
             detachBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const s = getSettings();
-                if (!isDetached()) {
-                    s.trackerContentMode = 'agent';
-                    localStorage.setItem('rpg_tracker_content_mode', 'agent');
-                }
+                if (!isDetached()) setPanelContentMode('agent');
                 localStorage.setItem(DETACHED_AGENT_KEY, isDetached() ? 'false' : 'true');
                 applyDetachedState();
             });
@@ -5226,12 +5212,7 @@ export function createPanel(dependencies) {
     function applyPanelContentMode(mode, options = {}) {
         const isAgentDetached = () => localStorage.getItem('rpg_tracker_agent_detached') === 'true';
         const effectiveMode = mode === 'agent' ? 'agent' : 'tracker';
-        const s = getSettings();
-        s.trackerContentMode = effectiveMode;
-        if (!options.skipPersist) {
-            localStorage.setItem('rpg_tracker_content_mode', effectiveMode);
-            localStorage.removeItem('rpg_tracker_agent_visible');
-        }
+        setPanelContentMode(effectiveMode, { persist: !options.skipPersist });
 
         const modeTrackerBtn = panel.querySelector('#rt-panel-mode-tracker');
         const modeAgentBtn = panel.querySelector('#rt-panel-mode-agent');
@@ -5300,8 +5281,7 @@ export function createPanel(dependencies) {
 
     function applyViewState() {
         const isAgentDetached = () => localStorage.getItem('rpg_tracker_agent_detached') === 'true';
-        const s = getSettings();
-        if (!isAgentDetached() && s.trackerContentMode === 'agent') {
+        if (!isAgentDetached() && getPanelContentMode() === 'agent') {
             updateAgentBtnUI();
             return;
         }

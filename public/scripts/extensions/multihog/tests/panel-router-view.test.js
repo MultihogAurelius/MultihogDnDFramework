@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
-import { createRouterViewRenderer } from '../src/ui/panel/panel-router-view.js';
+import { createRouterViewRenderer, formatRouterLogTime } from '../src/ui/panel/panel-router-view.js';
+import { escapeHtml } from '../memo-processor.js';
 import { stripDungeonMapSection } from '../dungeon-reality.js';
 import { readFileSync } from 'node:fs';
 
@@ -11,6 +12,23 @@ afterEach(() => {
 });
 
 describe('panel router view', () => {
+    it('renders real server numeric timestamps without sacrificing active-key controls', async () => {
+        const time = Date.UTC(2026, 9, 28, 17, 36);
+        const keys = { style: {}, innerHTML: '', querySelectorAll: () => [] }, log = { innerHTML: '' }, tokens = {};
+        const reportError = vi.fn();
+        const render = createRouterViewRenderer({
+            agentPanel: { querySelector: selector => ({ '#rt-agent-router-active-keys': keys, '#rt-agent-router-log': log, '#rt-agent-active-tokens': tokens }[selector] || null) },
+            inspect: async () => ({ scopeState: { value: { activeRouterKeys: ['NPC:1'], routerLog: [{ time, reason: '<server result>' }] } },
+                entries: [{ id: 'NPC:1', book: 'NPCs', entry: { content: 'Captain', comment: 'Sera', key: ['Sera'] } }] }),
+            isCurrent: () => true, readStatus: () => ({}), escapeHtml, refreshScene: vi.fn(), refreshManifest: vi.fn(), reportError,
+        });
+        expect(await render()).toEqual({ ok: true });
+        expect(keys.innerHTML).toContain('data-key="NPC:1"'); expect(tokens.textContent).toBe('(~2t)');
+        expect(log.innerHTML).toContain(new Date(time).toLocaleString()); expect(log.innerHTML).toContain('&lt;server result&gt;');
+        expect(reportError).not.toHaveBeenCalled();
+        expect(formatRouterLogTime('Existing label')).toBe('Existing label');
+        for (const value of [null, {}, NaN, Infinity, 1e30]) expect(formatRouterLogTime(value)).toBe('');
+    });
     it('is returned by its panel owner and injected into chat loading, not stored in shared runtime state', () => {
         const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
         const builder = read('../src/ui/panel/panel-builder.js');

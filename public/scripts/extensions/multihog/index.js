@@ -1,5 +1,6 @@
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
+import { getPanelContentMode, setPanelContentMode } from '../../multihog/panel-content-mode.js';
 import { EXAMPLES, COLOR_EXAMPLES, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
 import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
@@ -66,7 +67,7 @@ import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
-import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
+import { bindNarratorOptions, bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
 import { createCyoaConfigurationEditor, readCyoaConfiguration, readCyoaVisualConfiguration } from '../../multihog/cyoa-configuration-editor.js';
 import { parseCyoaPresetExport } from '../../multihog/cyoa-configuration-contract.js';
 import { openManageGameCartridges, promptAndSaveCurrentAsCartridge } from './game-cartridges.js';
@@ -220,8 +221,7 @@ function isAgentPanelVisible() {
     if (!el) return false;
     const isDetached = localStorage.getItem('rpg_tracker_agent_detached') === 'true';
     if (isDetached) return el.style.display !== 'none';
-    const s = getSettings();
-    return s.trackerContentMode === 'agent';
+    return getPanelContentMode() === 'agent';
 }
 
 function scheduleDeferred(fn) {
@@ -517,7 +517,6 @@ function queueUiFields(keys) {
  * @param {{ forceLayoutRefresh?: boolean }} [opts] When true, rebuild catalog records from scratch (layout toggles).
  */
 export async function refreshLorebookAgentViewsNow(opts = {}) {
-    const s = getSettings();
     refreshNativeAgentConfiguration();
     if (!isAgentPanelVisible()) {
         // Still probe the mapped site so Visuals/Map is ready on first open.
@@ -540,54 +539,10 @@ runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;
  * and the tracker's onboarding screen stay perfectly in sync.
  */
 function syncOnboardingUI() {
-    const s = getSettings();
     const onboarding = document.querySelector('.rt-empty');
     if (!onboarding) return;
-
-
     refreshNativeAgentConfiguration();
-
-    // Quests Enabled Sync
-    const questsEnabled = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_quests_enabled'));
-    if (questsEnabled) {
-        const isEnabled = s.syspromptModules?.quests !== false;
-        questsEnabled.checked = isEnabled;
-        const optionsDiv = /** @type {HTMLElement|null} */ (onboarding.querySelector('#rt_onboarding_quest_options'));
-        if (optionsDiv) optionsDiv.style.display = isEnabled ? 'flex' : 'none';
-    }
-
-    // Deadlines Sync
-    const deadlines = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_quests_deadlines'));
-    if (deadlines) deadlines.checked = !!s.syspromptModules?.questsDeadlines;
-    const frustrationWrapOnb = /** @type {HTMLElement|null} */ (onboarding.querySelector('#rt_onboarding_quests_frustration_wrap'));
-    if (frustrationWrapOnb) frustrationWrapOnb.style.display = deadlines?.checked ? '' : 'none';
-
-    // Frustration levels Sync
-    const frustration = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_quests_frustration'));
-    if (frustration) frustration.checked = !!s.syspromptModules?.questsFrustration;
-
-    const showArchiveOnb = /** @type {HTMLInputElement|null} */ (onboarding.querySelector('#rt_onboarding_quests_show_archive'));
-    if (showArchiveOnb) showArchiveOnb.checked = s.syspromptModules?.questsShowArchive !== false;
-
-
-    // Optional Components Sync
-    const mods = {
-        loot: '#rt_onboarding_mod_loot',
-        random_events: '#rt_onboarding_mod_random_events',
-        resting: '#rt_onboarding_mod_resting',
-        party_bench: '#rt_onboarding_mod_party_bench',
-        dungeon_reality_and_hidden_mapping: '#rt_onboarding_mod_dungeon_reality_and_hidden_mapping',
-        CYOA_mode: '#rt_onboarding_mod_cyoa_mode',
-    };
-    for (const [key, id] of Object.entries(mods)) {
-        const cb = /** @type {HTMLInputElement|null} */ (onboarding.querySelector(id));
-        if (cb) {
-            cb.checked = key === 'CYOA_mode'
-                ? s.syspromptModules?.CYOA_mode === true
-                : (s.syspromptModules?.[key] ?? true);
-        }
-    }
-
+    bindNarratorOptions(onboarding);
     bindCalendarConfiguration(onboarding);
     refreshOnboardingPreferences(onboarding);
 
@@ -595,7 +550,12 @@ function syncOnboardingUI() {
     // disabled — the prompt no longer references it either, so leaving it visible
     // would just collect input that's silently discarded.
     const abilitiesField = /** @type {HTMLElement|null} */ (onboarding.querySelector('#rt-cr-abilities'))?.closest('.rt-cr-field');
-    if (abilitiesField) abilitiesField.style.display = s.modules?.abilities ? '' : 'none';
+    const chat = getChatIdentity();
+    if (abilitiesField) {
+        const modules = chat.state === 'loaded' && chat.chatId
+            ? readStateComponent('campaign-config', { chatId: chat.chatId, fields: ['modules'] }).value.modules : null;
+        abilitiesField.style.display = modules?.abilities ? '' : 'none';
+    }
 
 }
 
@@ -677,16 +637,13 @@ function resetTrackerUi(opts = {}) {
     localStorage.removeItem('rpg_tracker_adventure_companion_detached');
     localStorage.removeItem('rpg_tracker_dungeon_map_detached');
     localStorage.removeItem('rpg_tracker_agent_visible');
-    localStorage.setItem('rpg_tracker_content_mode', 'tracker');
+    setPanelContentMode('tracker');
     localStorage.setItem('rpg_tracker_visible', 'true');
     for (const key of [...Object.keys(localStorage)]) {
         if (key === 'rpg_tracker_geometry' || key.startsWith('rpg_tracker_geometry_')) {
             localStorage.removeItem(key);
         }
     }
-
-    const settings = getSettings();
-    settings.trackerContentMode = 'tracker';
 
     document.getElementById('rpg-tracker-panel')?.remove();
     document.querySelector('body > #rpg-tracker-agent')?.remove();
@@ -2688,9 +2645,6 @@ export const multihogReady = (async function init() {
         });
 
         $('#rpg_tracker_add_custom_field').on('click', async function () {
-            const settings = getSettings();
-            if (!settings.customFields) settings.customFields = [];
-
             let newTag = 'NEW_FIELD';
             let counter = 1;
             const catalog = readStateComponent('global-config', { fields: ['trackerModuleDatabase'] }).value.trackerModuleDatabase;
@@ -4372,7 +4326,7 @@ export const multihogReady = (async function init() {
 
 
         function syncSettingsUi() {
-            const s = getSettings();
+            const s = readStateComponent('global-config', { fields: ['animateAllCustomBarChanges', 'experimentalNpcImport'] }).value;
             bindNativeNarratorOptions();
 
 

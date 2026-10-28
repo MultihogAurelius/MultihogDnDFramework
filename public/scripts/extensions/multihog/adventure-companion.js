@@ -5,6 +5,7 @@
  */
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
 import { getChatIdentity } from '../../chat-state-client.js';
+import { getPanelContentMode } from '../../multihog/panel-content-mode.js';
 import { observeQueuedGeneration } from '../../chat-submission-service.js';
 import { createCompanionSession } from '../../multihog/companion-session.js';
 import { captureCompanionRequest } from '../../multihog/companion-request.js';
@@ -909,7 +910,7 @@ export function showAdventureCompanion() {
     ensureChatShell(_panel);
     bindAdventureCompanionControls(_panel);
 
-    const agentMode = localStorage.getItem('rpg_tracker_content_mode') === 'agent'
+    const agentMode = getPanelContentMode() === 'agent'
         && localStorage.getItem('rpg_tracker_agent_detached') !== 'true';
     if (agentMode) {
         const trackerTab = _panel.querySelector('#rt-panel-mode-tracker');

@@ -2,7 +2,7 @@ import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { normalizeMapTheme, normalizeSavedMapThemePresets } from './map-themes.js';
 
 const RETIRED_KEYS = Object.freeze([
-    'memoHistory', 'dungeonMapHistory', 'historyIndex',
+    'memoHistory', 'dungeonMapHistory', 'historyIndex', 'trackerContentMode',
     'lorebookFilter',
     'chatStates',
     'chatStateProjectionOwner',
@@ -67,12 +67,6 @@ function loadBrowserUiState(settings) {
             settings.agentTerminalTab = validTabs.includes(terminalTab) ? terminalTab : 'lorebook_agent';
         }
 
-        const contentMode = localStorage.getItem('rpg_tracker_content_mode');
-        if (contentMode === null) {
-            localStorage.setItem('rpg_tracker_content_mode', settings.trackerContentMode || 'tracker');
-        } else {
-            settings.trackerContentMode = contentMode === 'agent' ? 'agent' : 'tracker';
-        }
     } catch {
         // UI storage may be unavailable in private or embedded browser contexts.
     }

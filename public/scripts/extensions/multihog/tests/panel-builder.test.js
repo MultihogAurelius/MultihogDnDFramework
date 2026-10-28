@@ -9,7 +9,6 @@ vi.mock('../../../multihog/npc-card-settings.js', () => ({ showNpcCardSettings: 
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
-    resolveInitialPanelContentMode,
     resolveModeAfterAgentAttach,
 } from '../src/ui/panel/panel-builder.js';
 import { renderMapEvolutionHistoryHtml } from '../src/ui/panel/dungeon-map-panel.js';
@@ -161,9 +160,10 @@ describe('panel builder', () => {
     });
 
     it('always opens a rebuilt UI on State Tracker regardless of the saved tab', () => {
-        expect(resolveInitialPanelContentMode('agent')).toBe('tracker');
-        expect(resolveInitialPanelContentMode('tracker')).toBe('tracker');
-        expect(resolveInitialPanelContentMode(undefined)).toBe('tracker');
+        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        expect(source).toContain('const initialContentMode = resetPanelContentMode()');
+        expect(source).not.toContain('trackerContentMode');
+        expect(source).not.toContain("localStorage.setItem('rpg_tracker_content_mode'");
     });
 
     it('shows a private-map viewer button on mapped Lorebook Agent locations', () => {

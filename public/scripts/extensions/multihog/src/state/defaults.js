@@ -95,7 +95,6 @@ export function buildDefaultSettings() {
 
         /** Integrated panel content: 'tracker' | 'agent' (card-flip mode when docked). */
 
-        trackerContentMode: 'tracker',
 
         agentCollapsed: false,
 

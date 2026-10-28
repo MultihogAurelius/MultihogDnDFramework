@@ -4,6 +4,14 @@ import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 
 describe('explicit state view hydration', () => {
+    it('keeps the panel tab out of hydrated state and ignores stale stored UI data', () => {
+        const view = { trackerContentMode: 'agent' };
+        const storageRead = vi.spyOn(localStorage, 'getItem');
+        hydrateRuntimeView(view);
+        expect(view).not.toHaveProperty('trackerContentMode');
+        expect(storageRead.mock.calls.flat()).not.toContain('rpg_tracker_content_mode');
+        storageRead.mockRestore();
+    });
     it('drops the retired no-op lore book filter without altering supported configuration', () => {
         const view = { lorebookFilter: ['Old book name'], ctxWorldInfo: true, systemPromptTemplate: 'Keep custom prompt' };
         hydrateRuntimeView(view);

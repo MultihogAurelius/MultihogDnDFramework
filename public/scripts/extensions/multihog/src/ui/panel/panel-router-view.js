@@ -2,6 +2,14 @@ import { stripDungeonMapSection } from '../../../dungeon-reality.js';
 import { readAgentKeysCollapsed } from '../../../../../multihog/agent-activity-state.js';
 import { inspectLoreScope, changeLoreScope, isLoreScopeCurrent, readRouterStatus } from '../../../../../multihog/lore-scope-controller.js';
 
+/** Server logs carry epoch milliseconds; older display-only records may already be text. */
+export function formatRouterLogTime(value) {
+    if (typeof value === 'string') return value;
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+}
+
 /**
  * Renders the Lorebook Agent's active-key pills, router log, and World Progression status.
  */
@@ -110,10 +118,10 @@ export function createRouterViewRenderer({
             if (entry.consolidate?.length) diffStr += `<span style="color:#9b59b6; font-weight: bold;" title="Consolidated: ${entry.consolidate.join(', ')}">⎘${entry.consolidate.length}</span> `;
             return `<div style="background: rgba(0,0,0,0.3); padding: 6px; border-radius: 4px; font-size: 0.769em; margin-bottom: 4px; border-left: 2px solid rgba(255,255,255,0.05);">
                     <div style="display:flex; justify-content: space-between; opacity: 0.7; margin-bottom: 2px; font-weight: bold;">
-                        <span>${escapeHtml(entry.time || '')}</span>
+                        <span>${escapeHtml(formatRouterLogTime(entry.time))}</span>
                         <span>${diffStr}</span>
                     </div>
-                    <div style="line-height: 1.3;">${escapeHtml(entry.reason)}</div>
+                    <div style="line-height: 1.3;">${escapeHtml(typeof entry.reason === 'string' ? entry.reason : '')}</div>
                 </div>`;
         }).join('') || '<span style="opacity:0.5; font-size:10px;">No logs yet.</span>';
 

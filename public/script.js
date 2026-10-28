@@ -1541,6 +1541,10 @@ export async function showMoreMessages(messagesToLoad = null) {
 }
 
 export async function printMessages() {
+    // First-party renderers read the loaded campaign, never the preceding chat's view.
+    const viewSignal = getChatViewSignal();
+    await notifyFirstPartyChatOpened(getChatIdentity());
+    if (viewSignal.aborted) return;
     let startIndex = 0;
     let count = power_user.chat_truncation || Number.MAX_SAFE_INTEGER;
 

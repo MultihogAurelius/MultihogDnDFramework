@@ -1,6 +1,6 @@
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
-import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
+import { EXAMPLES, COLOR_EXAMPLES, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
 import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
@@ -16,7 +16,7 @@ import { syncLocationMappingRuntime, registerDiceSlashCommand, getNarrativeBlock
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
-import { renderWorldScheduleStatus, renderEvolutionScheduleStatus } from '../../multihog/schedule-status.js';
+import { renderWorldScheduleStatus, renderEvolutionScheduleStatus, holdScheduleControl } from '../../multihog/schedule-status.js';
 import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../../multihog/native-schedule-controls.js';
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
@@ -81,12 +81,12 @@ import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerTheme
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
     commitGlobalValues,
+    readStateComponent,
     approveCustomFieldValue,
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
     saveSettingsFields,
-    saveSettingsFieldsDebounced,
     installDatabaseChatChangeGuard,
     ensureDatabaseCampaignLoaded,
     getActiveDatabaseCampaignId,
@@ -257,28 +257,6 @@ function notifyMapEvolutionPassResult(result) {
     else toastr.error('Could not apply a valid evolution update.', 'Map Evolution');
 }
 
-
-async function persistTrackerSettingsFields(keys, delay = 0) {
-    try {
-        await saveSettingsFieldsDebounced(keys, delay);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] State Tracker settings could not be saved:', error);
-        toastr.error('State Tracker settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
-
-async function persistLorebookAgentFields(keys, delay = 0) {
-    try {
-        await saveSettingsFieldsDebounced(keys, delay);
-        return true;
-    } catch (error) {
-        console.error('[Multihog] Lorebook Agent settings could not be saved:', error);
-        toastr.error('Lorebook Agent settings were not saved. Reload before editing again.', 'Multihog');
-        return false;
-    }
-}
 
 
 
@@ -454,7 +432,7 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
     }
     if (keys.some(key => PORTRAIT_PROMPT_FIELDS.includes(key))) refreshPortraitPromptLibrary();
     if (keys.includes('dayNightCycleEnabled')) refreshDayNightCycleFromCurrentMemo();
-    if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt'].includes(key))) refreshRenderedView();
+    if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt', 'animateAllCustomBarChanges'].includes(key))) refreshRenderedView();
     if (keys.includes('chatLinkEnabled')) {
         const enabled = readStateComponent('global-config', { fields: ['chatLinkEnabled'] }).value.chatLinkEnabled;
         toastr[enabled ? 'success' : 'info'](enabled ? 'Chat Link behavior enabled.' : 'Chat Link behavior paused. Campaign data remains attached to this chat.', 'RPG Tracker');
@@ -2550,12 +2528,6 @@ export const multihogReady = (async function init() {
             }),
         });
 
-        // --- Stock prompts bootstrap (NO sniff-and-replace on every load) ---
-        // Prompt content upgrades happen ONLY via the post-update "Prompt Defaults Updated"
-        // dialog (or Auto-Update Prompts on Upgrade). Silent sniff migrations wiped themed
-        // customs (e.g. Warhammer COMBAT) every time the editor reopened.
-        if (!settings.stockPrompts) settings.stockPrompts = { ...DEFAULT_STOCK_PROMPTS };
-
         bindRuntimePower(document);
 
         bindSettingsHelpIcons();
@@ -2656,10 +2628,9 @@ export const multihogReady = (async function init() {
         });
 
         // Core navigation and committed SQLite events are the first-party lifecycle.
-        sanitizeRouterState(settings);
         const bootChatId = getActiveDatabaseCampaignId();
         runtimeState.currentChatId = bootChatId;
-        if (bootChatId && settings.chatLinkEnabled) {
+        if (bootChatId && readStateComponent('global-config', { fields: ['chatLinkEnabled'] }).value.chatLinkEnabled) {
             loadChatState(bootChatId);
             syncSettingsUi();
             syncAllNarratorTogglesForUnlockState();
@@ -2693,7 +2664,7 @@ export const multihogReady = (async function init() {
                 return;
             }
 
-            const currentFilter = settings.lorebookFilter || [];
+            const currentFilter = readStateComponent('global-config', { fields: ['lorebookFilter'] }).value.lorebookFilter || [];
             const sortedBooks = [...worldNames].sort();
 
             sortedBooks.forEach(bookName => {
@@ -2703,30 +2674,36 @@ export const multihogReady = (async function init() {
                         <span>${bookName}</span>
                     </label>`);
 
-                $item.find('input').on('change', function () {
+                $item.find('input').on('change', async function () {
                     const book = $(this).data('book');
-                    if (!Array.isArray(settings.lorebookFilter)) settings.lorebookFilter = [];
-                    if ($(this).prop('checked')) {
-                        if (!settings.lorebookFilter.includes(book)) {
-                            settings.lorebookFilter.push(book);
-                        }
-                    } else {
-                        settings.lorebookFilter = settings.lorebookFilter.filter(b => b !== book);
-                    }
-                    void persistTrackerSettingsFields(['lorebookFilter']);
+                    const selected = !!$(this).prop('checked');
+                    const view = readStateComponent('global-config', { fields: ['lorebookFilter'] });
+                    const prior = view.value.lorebookFilter || [];
+                    const lorebookFilter = selected ? [...new Set([...prior, book])] : prior.filter(name => name !== book);
+                    $container.find('input').prop('disabled', true);
+                    try {
+                        await commitGlobalValues({ lorebookFilter }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() });
+                    } catch (error) { toastr.error(error.message, 'Lore context was not saved'); }
+                    finally { await refreshLorebookList(); }
                 });
                 $container.append($item);
             });
         }
 
-        $('#rpg_tracker_ctx_worldinfo').prop('checked', settings.ctxWorldInfo ?? false).on('change', async function () {
-            settings.ctxWorldInfo = !!$(this).prop('checked');
-            if (settings.ctxWorldInfo) await refreshLorebookList();
-            $('#rpg_tracker_lorebook_filter_group').toggle(settings.ctxWorldInfo);
-            void persistTrackerSettingsFields(['ctxWorldInfo']);
+        $('#rpg_tracker_ctx_worldinfo').prop('checked', readStateComponent('global-config', { fields: ['ctxWorldInfo'] }).value.ctxWorldInfo).on('change', async function () {
+            const value = !!$(this).prop('checked'), view = readStateComponent('global-config', { fields: ['ctxWorldInfo'] });
+            $(this).prop('disabled', true).prop('checked', view.value.ctxWorldInfo);
+            try {
+                await commitGlobalValues({ ctxWorldInfo: value }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() });
+                $(this).prop('checked', value);
+                $('#rpg_tracker_lorebook_filter_group').toggle(value);
+                if (value) await refreshLorebookList();
+            } catch (error) { toastr.error(error.message, 'Lore context was not saved'); }
+            finally { $(this).prop('disabled', false); }
         });
-        $('#rpg_tracker_lorebook_filter_group').toggle(!!settings.ctxWorldInfo);
-        if (settings.ctxWorldInfo) void refreshLorebookList();
+        const contextEnabled = !!readStateComponent('global-config', { fields: ['ctxWorldInfo'] }).value.ctxWorldInfo;
+        $('#rpg_tracker_lorebook_filter_group').toggle(contextEnabled);
+        if (contextEnabled) void refreshLorebookList();
 
         $('#rpg_tracker_lorebook_list_refresh').on('click', async function () {
             await refreshLorebookList();
@@ -2999,14 +2976,6 @@ export const multihogReady = (async function init() {
             } catch (error) { toastr.error('Modules were not deleted: ' + error.message, 'Multihog'); }
             finally { $(this).prop('disabled', false); }
         });
-
-        $('#rpg_tracker_animate_all_custom_bars')
-            .prop('checked', !!settings.animateAllCustomBarChanges)
-            .on('change', function () {
-                settings.animateAllCustomBarChanges = !!$(this).prop('checked');
-                queueUiFields(['animateAllCustomBarChanges']);
-                refreshRenderedView();
-            });
 
         $('#rt_btn_tag_library').on('click', async function () {
             const { Popup } = SillyTavern.getContext();
@@ -4258,13 +4227,16 @@ export const multihogReady = (async function init() {
             }
         });
 
-        $('#rpg_tracker_router_retire_basic').toggle(!!settings.routerBasicMode).on('click', async function () {
-            settings.routerBasicMode = false;
-            if (await persistLorebookAgentFields(['routerBasicMode'])) {
+        $('#rpg_tracker_router_retire_basic').toggle(!!readStateComponent('global-config', { fields: ['routerBasicMode'] }).value.routerBasicMode).on('click', async function () {
+            const view = readStateComponent('global-config', { fields: ['routerBasicMode'] });
+            $(this).prop('disabled', true);
+            try {
+                await commitGlobalValues({ routerBasicMode: false }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() });
                 $(this).hide();
                 $('#rt-agent-retire-basic').remove();
                 syncRouterPromptUi();
-            } else settings.routerBasicMode = true;
+            } catch (error) { toastr.error(error.message, 'Lorebook mode was not saved'); }
+            finally { $(this).prop('disabled', false); }
         });
 
         refreshNativeAgentConfiguration();
@@ -4551,6 +4523,7 @@ export const multihogReady = (async function init() {
 
     } catch (e) {
         console.error("[RPG Tracker] Failed to build settings UI", e);
+        throw e;
     }
 
     // Managed mode owns Quick Prompt Main. Disabling Multihog leaves Main unchanged.

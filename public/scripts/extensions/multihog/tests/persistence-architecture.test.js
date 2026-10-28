@@ -226,7 +226,7 @@ describe('SQLite-only persistence architecture', () => {
         const entrypoint = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const clearStart = entrypoint.indexOf("$('#rpg_tracker_delete_all_custom_modules').on");
         expect(clearStart).toBeGreaterThan(-1);
-        const clear = entrypoint.slice(clearStart, entrypoint.indexOf("$('#rpg_tracker_animate_all_custom_bars')", clearStart));
+        const clear = entrypoint.slice(clearStart, entrypoint.indexOf("$('#rt_btn_tag_library')", clearStart));
         expect(clear).toContain('inspectCustomModuleClear()');
         expect(clear).toContain('await review.submit()');
         for (const retired of ['getSettings(', 'queueUiFields(', 'parseMemoBlocks(', 'updateUIMemo(']) expect(clear).not.toContain(retired);
@@ -272,7 +272,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(siteControls).not.toContain('getSettings(');
         expect(siteControls).not.toContain('saveSettings');
         expect(siteControls).not.toContain('listMappedEvolutionSites');
-        expect(source).toContain("await saveSettingsFieldsDebounced(keys, delay)");
+        expect(source).not.toContain('persistMapAgentFields');
     });
 
     it('persists World Progression controls through their owning fields', () => {
@@ -291,7 +291,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(owner).toContain("'rpg_world_progression_system_prompt', 'worldProgressionSystemPrompt', 'text'");
         expect(owner).toContain('Object.entries(AGENT_POSITION_ROLES)');
         expect(owner).toContain('pair.every(key => selected.includes(key))');
-        expect(source).toContain('await saveSettingsFieldsDebounced(keys, delay)');
+        expect(source).not.toContain('persistWorldProgressionFields');
     });
 
     it('persists World Skeleton controls and generated source without full settings saves', () => {
@@ -349,8 +349,9 @@ describe('SQLite-only persistence architecture', () => {
         expect(policy).toContain("'rpg_tracker_lookback_since_last_user', 'lookbackSinceLastUser', 'checkbox'");
         expect(policy).toContain("'rpg_tracker_history_count', 'trackerHistoryCount', 'number'");
         expect(source).not.toContain("persistTrackerSettingsFields(['lookbackSinceLastUser'])");
-        expect(controls).toContain("persistTrackerSettingsFields(['lorebookFilter'])");
-        expect(controls).toContain("persistTrackerSettingsFields(['ctxWorldInfo'])");
+        expect(controls).toContain('await commitGlobalValues({ lorebookFilter }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() })');
+        expect(controls).toContain('await commitGlobalValues({ ctxWorldInfo: value }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() })');
+        expect(controls).not.toContain('settings.');
     });
 
     it('saves Lorebook Agent cadence and injection controls by their owning fields', () => {

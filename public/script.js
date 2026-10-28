@@ -187,6 +187,7 @@ import {
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 import { appStateClient } from './scripts/app-state-client.js';
+import { runApplicationStartup } from './scripts/startup-failure.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
 import { createNativeSettingsSaveScheduler, registerNativeSettingsFlusher } from './scripts/native-settings-source.js';
 import {
@@ -13090,7 +13091,7 @@ jQuery(async function () {
     });
 
     // Added here to prevent execution before script.js is loaded and get rid of quirky timeouts
-    await firstLoadInit();
+    await runApplicationStartup(firstLoadInit);
 
     window.addEventListener('beforeunload', (e) => {
         if (isChatSaving || this_edit_mes_id >= 0) {

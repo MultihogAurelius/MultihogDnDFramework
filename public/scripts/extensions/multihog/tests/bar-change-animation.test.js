@@ -128,7 +128,8 @@ describe('universal bar change animation', () => {
         expect(themeManager).toContain('cfg.animateChanges');
         expect(index).toContain('captureBarChangeAnimationState(el, xpAnimationContext)');
         expect(index).toContain('playBarChangeAnimations(el, capturedBars, xpAnimationContext)');
-        expect(index).toContain("$('#rpg_tracker_animate_all_custom_bars')");
+        const controls = readFileSync(new URL('../../../multihog/general-configuration-contract.js', import.meta.url), 'utf8');
+        expect(controls).toContain("['rpg_tracker_animate_all_custom_bars', 'animateAllCustomBarChanges', 'checkbox']");
         expect(styles).toContain('.rt-bar-delta-gain');
         expect(styles).toContain('.rt-bar-delta-loss');
         expect(styles).toContain('.rt-bar-change-floater');

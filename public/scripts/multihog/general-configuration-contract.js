@@ -1,6 +1,7 @@
 /** Native preferences use the same owning queues as the agent settings. */
 export const GENERAL_CONFIGURATION_CONTROLS = [
     ['rpg_tracker_debug', 'debugMode', 'checkbox'],
+    ['rpg_tracker_animate_all_custom_bars', 'animateAllCustomBarChanges', 'checkbox'],
     ['rpg_tracker_chat_link_enabled', 'chatLinkEnabled', 'checkbox'],
     ['rpg_tracker_daynight_cycle', 'dayNightCycleEnabled', 'checkbox'],
     ['rpg_tracker_xp_bar_bottom', 'xpBarAtBottom', 'checkbox'],

@@ -228,7 +228,7 @@ async function getPlayerMacroReplacementNames() {
 // Every top-level sysprompt section (built-in or custom) is addressed by a
 // stable string key: "base:<tag>" for one of the fixed sysprompt.txt tags,
 // or "lib:<id>" for a customSyspromptLibrary entry. settings.syspromptSectionOrder
-// holds the canonical render order of these keys; index.js's buildSysprompt()
+// holds the canonical render order of these keys; buildManagedMainPrompt()
 // walks that order and resolves each key via getSectionRowDescriptor() below
 // to assemble the final prompt in one deterministic pass.
 // ─────────────────────────────────────────────────────────────────────────
@@ -253,7 +253,7 @@ export function syncAllNarratorTogglesForUnlockState() {
 
 /**
  * Resolves one order key into a display/action descriptor used by both the
- * Control Room UI and buildSysprompt()'s final assembly.
+ * Control Room UI and buildManagedMainPrompt()'s final assembly.
  * @param {string} key - "base:<tag>" or "lib:<id>"
  * @param {object} settings
  * @param {Map<string,string>} baseSectionMap - tag -> raw inner content, from extractTopLevelSections()

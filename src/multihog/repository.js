@@ -63,6 +63,7 @@ import { prepareMapThemeIntent, validateMapThemeIntent, invalidMapThemeConfigura
 import { invalidConnectionPreferences } from '../../public/scripts/multihog/connection-preferences-contract.js';
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
+import { invalidRelationshipPreferences } from '../../public/scripts/multihog/relationship-preferences.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -1225,6 +1226,8 @@ export class MultihogRepository {
         const imageError = invalidImagePreferences(value, operations.map(operation => pathParts(operation.path)[0]));
         if (imageError) throw new MultihogStateError(imageError, 'INVALID_IMAGE_PREFERENCES', 400);
         const npcError = invalidNpcCardPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
+        const relationshipError = invalidRelationshipPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (relationshipError) throw new MultihogStateError(relationshipError, 'INVALID_RELATIONSHIP_PREFERENCES', 400);
         const sectionError = invalidSectionPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
         if (sectionError) throw new MultihogStateError(sectionError, 'INVALID_IDENTITY_SECTIONS', 400);
         const calendarError = invalidCalendarConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));

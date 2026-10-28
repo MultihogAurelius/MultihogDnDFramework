@@ -19,6 +19,7 @@ import { PORTRAIT_PROMPT_CONTROLS, PORTRAIT_PROMPT_READ_FIELDS, PORTRAIT_PROMPT_
 import { IMAGE_PREFERENCE_CONTROLS, IMAGE_PREFERENCE_FIELDS, imagePreferenceChange, validImagePreferenceValue } from './image-preferences-contract.js';
 import { syncLocationImageControls } from './location-image-controls.js';
 import { NPC_CARD_CONTROLS, NPC_CARD_FIELDS, validNpcCardValue } from './npc-card-preferences.js';
+import { RELATIONSHIP_PREFERENCE_FIELDS, validRelationshipPreference } from './relationship-preferences.js';
 
 const controls = [
     ...GENERAL_CONFIGURATION_CONTROLS,
@@ -84,10 +85,11 @@ const resets = [
     ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT, 'Map Evolution compression'],
 ];
 const authority = stateAuthorityForKey;
-const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, 'enabled'])];
+const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));
 const valid = (key, value) => {
+    if (RELATIONSHIP_PREFERENCE_FIELDS.includes(key)) return validRelationshipPreference(key, value);
     if (PORTRAIT_PROMPT_FIELDS.includes(key)) return validPortraitPromptValue(key, value);
     if (IMAGE_PREFERENCE_FIELDS.includes(key)) return validImagePreferenceValue(key, value);
     if (NPC_CARD_FIELDS.includes(key)) return validNpcCardValue(key, value);
@@ -119,7 +121,8 @@ export function refreshNativeAgentConfiguration(root = globalThis.document) { co
 /** Other first-party views join the same component owner, not a competing writer. */
 export function commitNativeConfigurationValues(component, values, { chatId, signal, root = globalThis.document } = {}) {
     const target = getChatIdentity();
-    if (signal?.aborted || !chatId || target.state !== 'loaded' || target.chatId !== chatId) throw new Error('The configuration view campaign changed.');
+    if (signal?.aborted || typeof chatId !== 'string' || !['loaded', 'unloaded'].includes(target.state)
+        || (target.chatId || '') !== chatId || (component !== 'global-config' && (target.state !== 'loaded' || !chatId))) throw new Error('The configuration view campaign changed.');
     const binding = bindings.get(root);
     if (!binding) throw new Error('The configuration owner is not ready.');
     return binding.save(component, values);

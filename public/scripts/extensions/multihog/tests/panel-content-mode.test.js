@@ -36,7 +36,7 @@ it('all panel consumers use the same imported view owner, with no settings mirro
         expect(source).not.toMatch(/localStorage\.(?:getItem|setItem)\('rpg_tracker_content_mode'/);
     }
     const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    const onboarding = source.slice(source.indexOf('function syncOnboardingUI()'), source.indexOf('// ── Renderer / navigation state'));
-    expect(onboarding).toContain('bindNarratorOptions(onboarding)');
-    expect(onboarding).not.toMatch(/getSettings|\.checked\s*=|syspromptModules/);
+    expect(source).not.toContain('function syncOnboardingUI()');
+    const cards = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
+    expect(cards).toContain('bindNarratorOptions(el');
 });

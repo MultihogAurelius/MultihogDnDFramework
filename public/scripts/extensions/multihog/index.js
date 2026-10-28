@@ -1,9 +1,11 @@
+import { showRelationshipSettings } from '../../multihog/relationship-settings.js';
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode } from '../../multihog/panel-content-mode.js';
-import { EXAMPLES, COLOR_EXAMPLES, RT_PROMPTS, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState, buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES } from './state-manager.js';
+import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
+import { getSettings } from './src/state/settings.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
@@ -25,7 +27,6 @@ import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../..
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
-import { refreshOnboardingPreferences } from '../../multihog/onboarding-preferences.js';
 import { isCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
@@ -67,7 +68,7 @@ import { openDisplayGroupsManager } from './display-groups.js';
 import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
 import { isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
-import { bindNarratorOptions, bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
+import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
 import { createCyoaConfigurationEditor, readCyoaConfiguration, readCyoaVisualConfiguration } from '../../multihog/cyoa-configuration-editor.js';
 import { parseCyoaPresetExport } from '../../multihog/cyoa-configuration-contract.js';
 import { openManageGameCartridges, promptAndSaveCurrentAsCartridge } from './game-cartridges.js';
@@ -89,7 +90,6 @@ import {
     flushStateSaves,
     getStateStoreStatus,
     initializeSqliteStateStore,
-    saveSettingsFields,
     installDatabaseChatChangeGuard,
     ensureDatabaseCampaignLoaded,
     getActiveDatabaseCampaignId,
@@ -494,25 +494,6 @@ function sleepMs(ms) {
 
 
 /**
- * Centralized save helper that handles both global settings and
- * the Chat-Linked State for the active chat.
- */
-/** UI controller helper: explicit ownership is mandatory; there is no whole-state save. */
-async function commitUiFields(keys, options = {}) {
-    try {
-        await saveSettingsFields(keys, options);
-        syncOnboardingUI();
-    } catch (error) {
-        toastr.error(error.message || 'The change was not saved.', 'Multihog');
-        throw error;
-    }
-}
-
-function queueUiFields(keys) {
-    void commitUiFields(keys).catch(() => {});
-}
-
-/**
  * Sync portrait-related extension checkboxes, then refresh the open Lorebook Agent view.
  * @param {{ forceLayoutRefresh?: boolean }} [opts] When true, rebuild catalog records from scratch (layout toggles).
  */
@@ -532,32 +513,6 @@ export async function refreshLorebookAgentViewsNow(opts = {}) {
 }
 
 runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;
-
-/**
- * Synchronizes the onboarding UI elements with the current settings state.
- * This is called whenever a setting is saved to ensure both the main sidebar
- * and the tracker's onboarding screen stay perfectly in sync.
- */
-function syncOnboardingUI() {
-    const onboarding = document.querySelector('.rt-empty');
-    if (!onboarding) return;
-    refreshNativeAgentConfiguration();
-    bindNarratorOptions(onboarding);
-    bindCalendarConfiguration(onboarding);
-    refreshOnboardingPreferences(onboarding);
-
-    // Hide the Abilities preference field entirely when the [ABILITIES] module is
-    // disabled — the prompt no longer references it either, so leaving it visible
-    // would just collect input that's silently discarded.
-    const abilitiesField = /** @type {HTMLElement|null} */ (onboarding.querySelector('#rt-cr-abilities'))?.closest('.rt-cr-field');
-    const chat = getChatIdentity();
-    if (abilitiesField) {
-        const modules = chat.state === 'loaded' && chat.chatId
-            ? readStateComponent('campaign-config', { chatId: chat.chatId, fields: ['modules'] }).value.modules : null;
-        abilitiesField.style.display = modules?.abilities ? '' : 'none';
-    }
-
-}
 
 // ── Renderer / navigation state ──
 export const _sectionPages = sectionPages;
@@ -2084,57 +2039,13 @@ const ROW_TYPE_OPTIONS = [
 ];
 
 
-/**
- * Rebuilds the system prompt by stripping out XML blocks that are
- * disabled in settings.syspromptModules.
- * @param {string} rawText
- * @returns {string}
- */
-/**
- * Fetches the raw (unprocessed) base sysprompt text — either sysprompt.txt or
- * sysprompt_legacy.txt depending on settings — falling back to the bundled
- * RT_PROMPTS copy if the live file can't be fetched.
- * @param {Record<string, any>} [settingsOverride]
- * @returns {Promise<string>}
- */
-export async function fetchBaseSyspromptRaw(settingsOverride = null) {
-    const s = settingsOverride || getSettings();
-    const fileName = s.diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
-    let content;
-    try {
-        const response = await fetch(`/scripts/extensions/${FOLDER_NAME}/${fileName}`);
-        if (response.ok) {
-            content = await response.text();
-        } else {
-            throw new Error(`Server returned ${response.status}`);
-        }
-    } catch (err) {
-        console.warn(`[Multihog Framework] fetchBaseSyspromptRaw: could not fetch ${fileName}, using fallback:`, err);
-        content = RT_PROMPTS[fileName];
-    }
-    return content || '';
-}
-
-
 let _autoApplyTimer = null;
 function scheduleAutoApply() {
     syncLocationMappingRuntime();
-    const s = getSettings();
+    const s = readStateComponent('global-config', { fields: ['enabled', 'customSysprompt'] }).value;
     if (!s.enabled || s.customSysprompt) return;
     if (_autoApplyTimer) clearTimeout(_autoApplyTimer);
     _autoApplyTimer = setTimeout(() => { _autoApplyTimer = null; autoApplySysprompt(); }, 400);
-}
-
-/**
- * Assembles the complete final sysprompt in one deterministic pass: extracts the
- * built-in tags from `rawText`, reconciles them with the System Prompt Control
- * Room's row order (built-in + custom/unlocked/wizard library entries), then
- * resolves and joins every enabled row's content in that order. See
- * normalizeSectionOrder()/getSectionRowDescriptor()/transformBaseSectionContent()
- * in game-systems.js for the row-level logic this builds on.
- */
-export function buildSysprompt(rawText) {
-    return buildManagedMainPrompt(rawText, getSettings());
 }
 
 const CONNECTION_SETTINGS_UI = [
@@ -2270,7 +2181,6 @@ export const multihogReady = (async function init() {
     configureRuntimeActions({
         refreshRenderedView,
         autoApplySysprompt,
-        fetchBaseSyspromptRaw,
         sendDirectPrompt,
         isRouterRunning,
         refreshAgentManifestNow,
@@ -2290,7 +2200,6 @@ export const multihogReady = (async function init() {
         createOrSelectGameMasterCard,
         fileToDataUrl,
         getPageSize,
-        getSettings,
         handleCategorySettings,
         handleCharacterCreatorGenerate,
         loadBenchedExpanded,
@@ -2518,7 +2427,7 @@ export const multihogReady = (async function init() {
         });
 
         $('#rpg_tracker_purge_all_portraits').on('click', async function () {
-            const s = getSettings();
+            const s = readVisualState();
             const embedded = countEmbeddedPortraitDataUrls(s);
             const fileRefs = [...collectAllPortraitRefs(s)].filter(isManagedPortraitPath).length;
             const totalMaps = Object.keys(s.customPortraits || {}).length
@@ -2747,12 +2656,12 @@ export const multihogReady = (async function init() {
         });
 
         $('#rpg_tracker_export_all_modules').on('click', () => {
-            const s = getSettings();
-            if (!s.customFields || s.customFields.length === 0) {
+            const fields = readStateComponent('global-config', { fields: ['trackerModuleDatabase'] }).value.trackerModuleDatabase || [];
+            if (fields.length === 0) {
                 toastr['info']('No custom modules to export.', 'Multihog Framework');
                 return;
             }
-            exportModules(s.customFields);
+            exportModules(fields);
         });
 
         $('#rpg_tracker_import_modules').on('click', async () => {
@@ -3967,56 +3876,10 @@ export const multihogReady = (async function init() {
         document.getElementById('rpg_cyoa_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup());
         document.getElementById('rt_onboarding_cyoa_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup());
 
-        async function showRelationshipSettingsPopup() {
-            const settings = getSettings();
-            const mode = getRelationshipUpdateMode(settings);
-            const configuredPrompt = typeof settings.npcRelationshipStateTrackerPrompt === 'string'
-                ? settings.npcRelationshipStateTrackerPrompt
-                : '';
-            const builtInPrompt = buildStateTrackerRelationshipCommandInstruction(
-                getNpcRelationshipMax(settings),
-                false,
-            );
-            const displayedPrompt = configuredPrompt || builtInPrompt;
-            const { Popup, POPUP_TYPE, POPUP_RESULT: PR } = SillyTavern.getContext();
-            const html = `<div style="min-width:360px;padding:4px 2px;">
-                <div style="font-size:15px;font-weight:700;margin-bottom:8px;">Relationship Update Method</div>
-                <div style="font-size:12px;opacity:.75;margin-bottom:14px;">Select one method. The inactive method receives no instructions and does not run.</div>
-                <label style="display:block;padding:10px;margin-bottom:8px;border:1px solid rgba(255,255,255,.16);border-radius:7px;cursor:pointer;">
-                    <input type="radio" name="rpg_relationship_update_mode" value="state_tracker" ${mode === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER ? 'checked' : ''}>
-                    <strong> State Tracker Tags</strong>
-                    <div style="font-size:11px;opacity:.7;margin:5px 0 0 23px;">State Tracker emits a temporary <code>[RELATIONS]</code> block and code applies its lines.</div>
-                </label>
-                <label style="display:block;padding:10px;border:1px solid rgba(255,255,255,.16);border-radius:7px;cursor:pointer;">
-                    <input type="radio" name="rpg_relationship_update_mode" value="regex" ${mode === RELATIONSHIP_UPDATE_MODES.REGEX ? 'checked' : ''}>
-                    <strong> Narrator Regex</strong>
-                    <div style="font-size:11px;opacity:.7;margin:5px 0 0 23px;">Parses <code>(Friendship: Name +X)</code> annotations from the narrator output.</div>
-                </label>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:14px;">
-                    <label style="font-size:12px;font-weight:700;">State Tracker relationship instruction</label>
-                    <button id="rpg_relationship_state_tracker_prompt_reset" type="button" class="menu_button interactable" style="padding:2px 7px;font-size:11px;width:auto !important;min-width:max-content;white-space:nowrap;line-height:1.2;flex:0 0 auto;">Reset to built-in</button>
-                </div>
-                <div style="font-size:11px;opacity:.7;margin:4px 0 6px;">Used only with State Tracker Tags. Edit what the tracker should expect and output. Optional placeholders: <code>{{max}}</code> and <code>{{full_audit_rule}}</code>.</div>
-                <textarea id="rpg_relationship_state_tracker_prompt" rows="13" style="width:100%;resize:vertical;box-sizing:border-box;font-family:var(--mainFontFamily, monospace);font-size:11px;line-height:1.35;">${escapeHtml(displayedPrompt)}</textarea>
-            </div>`;
-            const popup = new Popup(html, POPUP_TYPE.CONFIRM, '', { okButton: 'Apply', cancelButton: 'Cancel' });
-            const promptField = popup.dlg?.querySelector('#rpg_relationship_state_tracker_prompt');
-            popup.dlg?.querySelector('#rpg_relationship_state_tracker_prompt_reset')?.addEventListener('click', () => {
-                if (!promptField) return;
-                promptField.value = builtInPrompt;
-                promptField.focus();
-            });
-            const result = await popup.show();
-            if (result !== PR.YES && result !== 1) return;
-            const selected = popup.dlg?.querySelector('input[name="rpg_relationship_update_mode"]:checked')?.value;
-            settings.npcRelationshipUpdateMode = selected === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER
-                ? RELATIONSHIP_UPDATE_MODES.STATE_TRACKER
-                : RELATIONSHIP_UPDATE_MODES.REGEX;
-            settings.npcRelationshipStateTrackerPrompt = promptField?.value.trim() || '';
-            await commitUiFields(['npcRelationshipUpdateMode', 'npcRelationshipStateTrackerPrompt']);
-            scheduleAutoApply();
-        }
-        document.getElementById('rpg_relationship_settings_btn')?.addEventListener('click', () => void showRelationshipSettingsPopup());
+        document.getElementById('rpg_relationship_settings_btn')?.addEventListener('click', () => {
+            void showRelationshipSettings({ onSaved: scheduleAutoApply })
+                .catch(error => toastr.error(error.message, 'Relationship settings were not saved'));
+        });
 
         // Quests Help Trigger
         $('#rt_quests_hardcore_help').on('click', (e) => {

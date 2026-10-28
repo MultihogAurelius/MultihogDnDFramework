@@ -24,6 +24,24 @@ const current = () => state.getComponent('global', 'current', 'global-config');
 const request = values => ({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: current().revision,
     mutationId: crypto.randomUUID(), operations: Object.entries(values).map(([path, value]) => ({ type: 'set', path, value })) });
 
+test('relationship mode and literal instruction commit together while invalid payloads roll back unrelated fields', () => {
+    const before = current();
+    for (const invalid of [{ npcRelationshipUpdateMode: 'unknown' }, { npcRelationshipStateTrackerPrompt: {} },
+        { npcRelationshipStateTrackerPrompt: 'x'.repeat(256 * 1024 + 1) }]) {
+        expect(() => state.commitComponent(request({ debugMode: true, ...invalid }))).toThrow(expect.objectContaining({ code: 'INVALID_RELATIONSHIP_PREFERENCES' }));
+        expect(current()).toEqual(before);
+    }
+    const values = { npcRelationshipUpdateMode: 'regex', npcRelationshipStateTrackerPrompt: 'Literal {{max}} <instruction>\nKeep spacing.' };
+    const input = request(values), result = state.commitComponent(input);
+    expect(result.value).toMatchObject(values); expect(result.revision).toBe(before.revision + 1);
+    expect(state.commitComponent(input)).toMatchObject({ revision: result.revision, value: result.value, idempotent: true });
+    const committed = current();
+    const failing = request({ npcRelationshipUpdateMode: 'state_tracker', npcRelationshipStateTrackerPrompt: '' });
+    state.testHooks.beforeCommit = () => { throw new Error('Relationship fault'); };
+    expect(() => state.commitComponent(failing)).toThrow('Relationship fault'); expect(current()).toEqual(committed);
+    delete state.testHooks.beforeCommit;
+});
+
 test('manual Tracker lore is selected only by the active immutable campaign scope, never a book-name filter', () => {
     const create = (scopeId, book, label, content) => lore.commitEntries({ scopeId, mutationId: crypto.randomUUID(),
         operations: [{ op: 'create', book, category: 'NPC', label, content }] }).created[0].id;

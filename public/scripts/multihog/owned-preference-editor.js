@@ -76,5 +76,12 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
         return task;
     }
     return { isCurrent, stage, flush, transform, hasPending: key => Object.hasOwn(staged, key) || Object.hasOwn(pending?.values || {}, key),
-        async save(values) { stage(values, 0); await flush(); } };
+        async save(values) {
+            assertCurrent();
+            const selected = Object.keys(values || {});
+            const retry = pending && !Object.keys(staged).length && selected.length === Object.keys(pending.values).length
+                && selected.every(key => Object.hasOwn(pending.values, key) && matches(pending.values[key], values[key], key));
+            if (!retry) stage(values, 0);
+            await flush();
+        } };
 }

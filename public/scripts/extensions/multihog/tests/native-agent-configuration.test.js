@@ -108,6 +108,45 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('publishes manual lore inclusion only after its exact global acknowledgement and retries the original failed write', async () => {
+        const f = fixture(), node = f.nodes.get('#rpg_tracker_ctx_worldinfo');
+        let finish; f.write.mockImplementationOnce((component, changes) => new Promise(resolve => { finish = () => {
+            Object.assign(f.values[component], changes); f.values[component].debugMode = true;
+            resolve({ ...f.read(component), revision: 4 });
+        }; }));
+        node.checked = true; node.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledOnce());
+        expect(node.checked).toBe(false); expect(node.disabled).toBe(true); expect(f.afterSaved).not.toHaveBeenCalled();
+        expect(f.write.mock.calls[0].slice(0, 2)).toEqual(['global-config', { ctxWorldInfo: true }]);
+        finish(); await vi.waitFor(() => expect(node.disabled).toBe(false)); expect(node.checked).toBe(true);
+        expect(f.values['global-config'].debugMode).toBe(true);
+        const retry = fixture(), retryNode = retry.nodes.get('#rpg_tracker_ctx_worldinfo');
+        retry.write.mockRejectedValueOnce(new Error('lost acknowledgement'));
+        retryNode.checked = true; retryNode.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(retry.report).toHaveBeenCalledOnce());
+        expect(retryNode.checked).toBe(false);
+        retryNode.checked = true; retryNode.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(retry.afterSaved).toHaveBeenCalledOnce());
+        expect(retry.write).toHaveBeenCalledTimes(2);
+        expect(retry.write.mock.calls[0]).toEqual(retry.write.mock.calls[1]);
+    });
+    it('both legacy Basic-mode retirement buttons await one acknowledged owning write and cannot re-enable the mode', async () => {
+        const f = fixture(), first = f.nodes.get('#rpg_tracker_router_retire_basic'), second = f.nodes.get('#rt-agent-retire-basic');
+        f.values['global-config'].routerBasicMode = true; f.binding.refresh();
+        expect(first.style.display).toBe(''); expect(second.style.display).toBe('');
+        f.write.mockRejectedValueOnce(new Error('lost acknowledgement'));
+        first.dispatchEvent(new Event('click'));
+        await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+        expect(first.style.display).toBe(''); expect(second.style.display).toBe('');
+        second.dispatchEvent(new Event('click'));
+        await vi.waitFor(() => expect(f.afterSaved).toHaveBeenCalledOnce());
+        expect(f.write).toHaveBeenCalledTimes(2); expect(f.write.mock.calls[0]).toEqual(f.write.mock.calls[1]);
+        expect(f.write.mock.calls[0].slice(0, 2)).toEqual(['global-config', { routerBasicMode: false }]);
+        expect(first.style.display).toBe('none'); expect(second.style.display).toBe('none');
+        const editor = createAgentConfigurationEditor('global-config', { read: f.read,
+            identity: () => ({ state: 'loaded', chatId: 'a' }), signal: () => new AbortController().signal });
+        expect(() => editor.stage({ routerBasicMode: true })).toThrow('Valid owning');
+    });
     it('coalesces NPC word targets globally and writes relationship visibility only to its campaign owner', async () => {
         const f = fixture();
         for (const [id, value] of [['rpg_tracker_npc_major_words', '333'], ['rpg_tracker_npc_minor_words', '111']]) {

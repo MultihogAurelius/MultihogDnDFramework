@@ -96,6 +96,7 @@ const valid = (key, value) => {
     const definition = controls.find(([, field]) => field === key);
     if (!definition) return false;
     const [, , kind, min, max] = definition;
+    if (kind === 'force-off') return value === false;
     if (kind === 'text') return typeof value === 'string' && value.length <= 256 * 1024;
     if (kind === 'choice') return min.includes(value);
     if (['choice-button', 'choice-radio'].includes(kind)) return controls.filter(([, field]) => field === key).some(([, , , choice]) => choice === value);
@@ -249,6 +250,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             else if (kind === 'choice-radio') node.checked = values[key] === mode;
             else if (kind === 'choice-button') node.classList.toggle('active', values[key] === mode);
             else if (kind === 'lookback-mode') node.checked = lookbackMode === mode;
+            else if (kind === 'force-off') node.style.display = values[key] ? '' : 'none';
             else if (kind === 'toggle') {
                 node.textContent = values[key] ? '▶' : '⏸'; node.title = key === 'paused'
                     ? values[key] ? 'Resume Tracker' : 'Pause Tracker'
@@ -312,7 +314,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             };
             listen(node, 'input', () => stage(false));
             if (kind === 'number') listen(node, 'change', () => stage(true));
-        } else listen(node, ['toggle', 'choice-button'].includes(kind) ? 'click' : 'change', async event => {
+        } else listen(node, ['toggle', 'force-off', 'choice-button'].includes(kind) ? 'click' : 'change', async event => {
             if (node.disabled) return;
             if (['lookback-mode', 'choice-radio', 'rng-mode'].includes(kind) && !node.checked) return;
             if (['toggle', 'choice-button'].includes(kind)) event.stopPropagation();
@@ -347,7 +349,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     [AGENT_POSITION_ROLES[key]]: selected?.value === '4' ? Number(selected.dataset.role) : 0 }
                     : kind === 'lookback-mode' ? { routerLookbackSinceLastRun: min === 'since_last_run', routerLookbackSinceLastUser: min === 'since_last_user' }
                         : { [key]: ['choice-button', 'choice-radio'].includes(kind) ? min
-                            : kind === 'toggle' ? !read('global-config', { fields: [key] }).value[key] : kind === 'checkbox' ? checked : node.value };
+                            : kind === 'force-off' ? false : kind === 'toggle' ? !read('global-config', { fields: [key] }).value[key] : kind === 'checkbox' ? checked : node.value };
                 refresh();
                 await editor.save(changes);
             }

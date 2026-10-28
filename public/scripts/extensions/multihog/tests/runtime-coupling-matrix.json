@@ -2820,18 +2820,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:syncSettingsUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "syncSettingsUi",
-      "role": "reader",
-      "feature": "Tracker panel builder: Sync settings controls from state",
-      "owningController": "settings-ui",
-      "sourceMatch": "runtimeState.syncSettingsUi()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:performmanifestrefresh:refreshImmersionView:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

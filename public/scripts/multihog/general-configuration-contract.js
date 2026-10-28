@@ -2,6 +2,7 @@
 export const GENERAL_CONFIGURATION_CONTROLS = [
     ['rpg_tracker_debug', 'debugMode', 'checkbox'],
     ['rpg_tracker_animate_all_custom_bars', 'animateAllCustomBarChanges', 'checkbox'],
+    ['rpg_tracker_ctx_worldinfo', 'ctxWorldInfo', 'checkbox'],
     ['rpg_tracker_chat_link_enabled', 'chatLinkEnabled', 'checkbox'],
     ['rpg_tracker_daynight_cycle', 'dayNightCycleEnabled', 'checkbox'],
     ['rpg_tracker_xp_bar_bottom', 'xpBarAtBottom', 'checkbox'],

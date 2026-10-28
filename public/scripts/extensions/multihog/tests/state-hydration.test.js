@@ -4,6 +4,12 @@ import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 
 describe('explicit state view hydration', () => {
+    it('drops the retired no-op lore book filter without altering supported configuration', () => {
+        const view = { lorebookFilter: ['Old book name'], ctxWorldInfo: true, systemPromptTemplate: 'Keep custom prompt' };
+        hydrateRuntimeView(view);
+        expect(view).not.toHaveProperty('lorebookFilter');
+        expect(view.ctxWorldInfo).toBe(true); expect(view.systemPromptTemplate).toBe('Keep custom prompt');
+    });
     it('does not repair, rewrite, or read browser storage when a view is read', () => {
         const runtime = getRuntimeSettings();
         const original = structuredClone(runtime);

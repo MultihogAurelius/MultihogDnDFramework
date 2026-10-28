@@ -337,21 +337,18 @@ describe('SQLite-only persistence architecture', () => {
         expect(timeline).not.toContain('s.worldProgressionLastFiredAtMinutes = -1');
     });
 
-    it('saves State Tracker advanced controls without a startup settings write', () => {
+    it('owns manual Tracker lore inclusion without obsolete book filters or startup catalog requests', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const controls = source.slice(
-            source.indexOf('// ── Lorebook Context UI'),
-            source.indexOf("$('#rpg_tracker_lorebook_list_refresh')", source.indexOf('// ── Lorebook Context UI')),
-        );
-        expect(controls).not.toContain('saveSettings(');
-        expect(controls).not.toContain(".trigger('change')");
         const policy = readFileSync(new URL('../../../multihog/agent-policy-contract.js', import.meta.url), 'utf8');
         expect(policy).toContain("'rpg_tracker_lookback_since_last_user', 'lookbackSinceLastUser', 'checkbox'");
         expect(policy).toContain("'rpg_tracker_history_count', 'trackerHistoryCount', 'number'");
         expect(source).not.toContain("persistTrackerSettingsFields(['lookbackSinceLastUser'])");
-        expect(controls).toContain('await commitGlobalValues({ lorebookFilter }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() })');
-        expect(controls).toContain('await commitGlobalValues({ ctxWorldInfo: value }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() })');
-        expect(controls).not.toContain('settings.');
+        for (const retired of ['lorebookFilter', 'refreshLorebookList', 'fetchAssociatedLorebookCatalog', 'rpg_tracker_lorebook_filter_group']) expect(source).not.toContain(retired);
+        const controls = readFileSync(new URL('../../../multihog/general-configuration-contract.js', import.meta.url), 'utf8');
+        expect(controls).toContain("['rpg_tracker_ctx_worldinfo', 'ctxWorldInfo', 'checkbox']");
+        const markup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+        expect(markup).toContain('Include active campaign lore in manual runs');
+        expect(markup).not.toContain('rpg_tracker_lorebook_list');
     });
 
     it('saves Lorebook Agent cadence and injection controls by their owning fields', () => {

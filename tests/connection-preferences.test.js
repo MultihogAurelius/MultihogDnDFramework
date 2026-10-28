@@ -11,6 +11,7 @@ import { readConnectionCatalog } from '../src/multihog/connection-catalog.js';
 import { copiedConnectionPreferences, CONNECTION_PREFERENCE_FIELDS } from '../public/scripts/multihog/connection-preferences-contract.js';
 import { componentKeys } from '../public/scripts/multihog/schema-registry.js';
 import { readNativeGenerationProfile } from '../src/multihog/native-profile-capture.js';
+import { composeManualTrackerPlan } from '../src/multihog/manual-tracker-plan.js';
 let root, app, chats, state, lore, chat, directories;
 beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'connections-owner-')); app = new AppStateRepository(root); lore = new LorebookRepository(root);
@@ -22,6 +23,33 @@ afterEach(() => { state.close(); chats.close(); lore.close(); app.close(); fs.rm
 const current = () => state.getComponent('global', 'current', 'global-config');
 const request = values => ({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: current().revision,
     mutationId: crypto.randomUUID(), operations: Object.entries(values).map(([path, value]) => ({ type: 'set', path, value })) });
+
+test('manual Tracker lore is selected only by the active immutable campaign scope, never a book-name filter', () => {
+    const create = (scopeId, book, label, content) => lore.commitEntries({ scopeId, mutationId: crypto.randomUUID(),
+        operations: [{ op: 'create', book, category: 'NPC', label, content }] }).created[0].id;
+    const active = create(chat.chatId, 'Renamed mixed records', 'Active', 'ACTIVE_SENTINEL');
+    const pinned = create(chat.chatId, 'Another human title', 'Pinned', 'PINNED_SENTINEL');
+    create(chat.chatId, 'Renamed mixed records', 'Archived', 'ARCHIVED_SENTINEL');
+    const foreign = create('other-scope', 'Other campaign records', 'Foreign', 'FOREIGN_SENTINEL');
+    lore.saveScopeState({ scopeId: chat.chatId, expectedRevision: 0, mutationId: 'scope-active',
+        state: { activeRouterKeys: [active, foreign], pinnedRouterKeys: [pinned], keywordActivatedKeys: [active] } });
+    expect(composeManualTrackerPlan(state.database, chat.chatId, { mode: 'update' }).lore).toBe('');
+    state.commitComponent(request({ ctxWorldInfo: true }));
+    const frozen = composeManualTrackerPlan(state.database, chat.chatId, { mode: 'update' });
+    expect(frozen.lore).toContain('ACTIVE_SENTINEL'); expect(frozen.lore).toContain('PINNED_SENTINEL');
+    expect(frozen.lore).not.toMatch(/ARCHIVED_SENTINEL|FOREIGN_SENTINEL/);
+    expect(frozen.lore.match(/ACTIVE_SENTINEL/g)).toHaveLength(1);
+    state.commitComponent(request({ ctxWorldInfo: false }));
+    expect(composeManualTrackerPlan(state.database, chat.chatId, { mode: 'update' }).lore).toBe('');
+    expect(frozen.lore).toContain('ACTIVE_SENTINEL');
+});
+
+test('stale clients cannot save the retired book-name filter or partially apply an unrelated field', () => {
+    const before = current(); expect(componentKeys('global-config')).not.toContain('lorebookFilter');
+    expect(() => state.commitComponent(request({ lorebookFilter: ['Unused'], debugMode: true })))
+        .toThrow(expect.objectContaining({ code: 'FIELD_AUTHORITY_MISMATCH' }));
+    expect(current()).toEqual(before);
+});
 
 const nativeValue = () => ({ main_api: 'openai', oai_settings: { chat_completion_source: 'openrouter', openrouter_model: 'test-model',
     reasoning_effort: 'high', openrouter_providers: ['fixture'], openrouter_allow_fallbacks: false }, api_key_openai: 'SECRET_SENTINEL', unrelated: 'UNRELATED_SENTINEL' });

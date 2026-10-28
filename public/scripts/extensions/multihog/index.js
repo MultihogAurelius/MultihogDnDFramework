@@ -80,7 +80,6 @@ import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
 import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerThemeToDom, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
-    commitGlobalValues,
     readStateComponent,
     approveCustomFieldValue,
     flushStateSaves,
@@ -494,7 +493,6 @@ function sleepMs(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-const fetchAssociatedLorebookCatalog = () => readCampaignLoreCatalog();
 
 /**
  * Centralized save helper that handles both global settings and
@@ -2648,66 +2646,6 @@ export const multihogReady = (async function init() {
 
 
 
-        // ── Lorebook Context UI ──
-        async function refreshLorebookList() {
-            const $container = $('#rpg_tracker_lorebook_list');
-            $container.empty();
-            let worldNames = [];
-            try {
-                worldNames = (await fetchAssociatedLorebookCatalog()).books;
-            } catch (e) {
-                console.warn('[RPG Tracker] Scoped lorebook catalog failed:', e);
-            }
-
-            if (!worldNames || worldNames.length === 0) {
-                $container.append('<i style="opacity:0.6;">No lorebooks found.</i>');
-                return;
-            }
-
-            const currentFilter = readStateComponent('global-config', { fields: ['lorebookFilter'] }).value.lorebookFilter || [];
-            const sortedBooks = [...worldNames].sort();
-
-            sortedBooks.forEach(bookName => {
-                const isChecked = currentFilter.includes(bookName);
-                const $item = $(`<label class="checkbox_label" style="font-size: 0.9em;">
-                        <input type="checkbox" data-book="${bookName}" ${isChecked ? 'checked' : ''} />
-                        <span>${bookName}</span>
-                    </label>`);
-
-                $item.find('input').on('change', async function () {
-                    const book = $(this).data('book');
-                    const selected = !!$(this).prop('checked');
-                    const view = readStateComponent('global-config', { fields: ['lorebookFilter'] });
-                    const prior = view.value.lorebookFilter || [];
-                    const lorebookFilter = selected ? [...new Set([...prior, book])] : prior.filter(name => name !== book);
-                    $container.find('input').prop('disabled', true);
-                    try {
-                        await commitGlobalValues({ lorebookFilter }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() });
-                    } catch (error) { toastr.error(error.message, 'Lore context was not saved'); }
-                    finally { await refreshLorebookList(); }
-                });
-                $container.append($item);
-            });
-        }
-
-        $('#rpg_tracker_ctx_worldinfo').prop('checked', readStateComponent('global-config', { fields: ['ctxWorldInfo'] }).value.ctxWorldInfo).on('change', async function () {
-            const value = !!$(this).prop('checked'), view = readStateComponent('global-config', { fields: ['ctxWorldInfo'] });
-            $(this).prop('disabled', true).prop('checked', view.value.ctxWorldInfo);
-            try {
-                await commitGlobalValues({ ctxWorldInfo: value }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() });
-                $(this).prop('checked', value);
-                $('#rpg_tracker_lorebook_filter_group').toggle(value);
-                if (value) await refreshLorebookList();
-            } catch (error) { toastr.error(error.message, 'Lore context was not saved'); }
-            finally { $(this).prop('disabled', false); }
-        });
-        const contextEnabled = !!readStateComponent('global-config', { fields: ['ctxWorldInfo'] }).value.ctxWorldInfo;
-        $('#rpg_tracker_lorebook_filter_group').toggle(contextEnabled);
-        if (contextEnabled) void refreshLorebookList();
-
-        $('#rpg_tracker_lorebook_list_refresh').on('click', async function () {
-            await refreshLorebookList();
-        });
 
 
         // Theme Select + Wizard
@@ -4227,18 +4165,6 @@ export const multihogReady = (async function init() {
             }
         });
 
-        $('#rpg_tracker_router_retire_basic').toggle(!!readStateComponent('global-config', { fields: ['routerBasicMode'] }).value.routerBasicMode).on('click', async function () {
-            const view = readStateComponent('global-config', { fields: ['routerBasicMode'] });
-            $(this).prop('disabled', true);
-            try {
-                await commitGlobalValues({ routerBasicMode: false }, { expectedRevision: view.revision, mutationId: crypto.randomUUID() });
-                $(this).hide();
-                $('#rt-agent-retire-basic').remove();
-                syncRouterPromptUi();
-            } catch (error) { toastr.error(error.message, 'Lorebook mode was not saved'); }
-            finally { $(this).prop('disabled', false); }
-        });
-
         refreshNativeAgentConfiguration();
 
         refreshNativeAgentConfiguration();
@@ -4496,7 +4422,6 @@ export const multihogReady = (async function init() {
 
             // Router Agent
             renderRuntimeStatus();
-            $('#rpg_tracker_router_retire_basic').toggle(!!s.routerBasicMode);
 
 
             // NPC Relationship & Time Settings

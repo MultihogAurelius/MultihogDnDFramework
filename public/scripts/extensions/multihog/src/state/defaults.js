@@ -551,8 +551,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         ctxWorldInfo: false,
 
-        lorebookFilter: [],
-
         openaiMaxTokens: 0,
 
         chatLinkEnabled: true,

@@ -949,19 +949,6 @@ export function createPanel(dependencies) {
             });
         }
 
-        // Old saved configurations may be disabled explicitly, but never enabled again.
-        const retireBasic = agentPanel.querySelector('#rt-agent-retire-basic');
-        if (retireBasic) {
-            retireBasic.addEventListener('click', async () => {
-                const s = getSettings();
-                s.routerBasicMode = false;
-                if (await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')) {
-                    retireBasic.remove();
-                    runtimeState.syncSettingsUi();
-                } else s.routerBasicMode = true;
-            });
-        }
-
 
         // Tracks which lorebook folders are open across refreshes
         const _manifestOpenFolders = new Set();

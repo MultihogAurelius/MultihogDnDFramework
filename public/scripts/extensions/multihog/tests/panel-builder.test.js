@@ -103,7 +103,6 @@ describe('panel builder', () => {
     it('saves panel changes by owning field, including debounced inputs and cross-field edits', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         for (const call of [
-            "await persistOwnedFieldsNow(['routerBasicMode'], 'Lorebook Agent mode')",
             'await showNpcCardSettings(',
             'await showLocationDisplaySettings(',
             'await restoreTrackerHistory(runtimeState.historyViewIndex)',
@@ -111,6 +110,7 @@ describe('panel builder', () => {
         ]) {
             expect(source).toContain(call);
         }
+        expect(source).not.toContain("persistOwnedFieldsNow(['routerBasicMode']");
 
         expect(source).toContain('bindMapUpdaterCadence(mapRunEveryInput)');
         expect(source).not.toContain("persistOwnedFieldsDebounced(['mapUpdaterRunEvery']");

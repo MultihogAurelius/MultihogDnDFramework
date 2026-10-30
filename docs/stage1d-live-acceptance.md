@@ -2,6 +2,14 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-30: owning Agent category editor
+
+Backend2867312a5 and browser0247793b0 are local/unpushed. Healthy idle server restart replaced verified PID41100 with PID18392/session84059; five stages ready, webpack6604ms, exact executable/command and sole0.0.0.0:8000 listener verified. ComfyUI8188 remains unavailable. Supported IAB2/tab2 reached the populated chat after reload; no startup error toast. One retained lifecycle fetch error coincided with the intentional restart outage, not a later editor failure.
+
+NPC disable saved as a sparse override, survived reload and was restored. Custom category create allocated NEW_TAG; rename to STAGE1D_TEST, instruction typing/blur and slot addition committed. Reload showed the persisted name, instruction and added slot. Removed the added slot and disposable test category. Live typing exposed a late-refresh draft-loss race;0247793b0 protects drafts, with a regression test and full browser pass. The automation fill-only path did not produce the native change event; final instruction acceptance used actual keyboard typing and blur, then verified reload and SQLite.
+
+Only global-config changed, revision292→300 over eight acknowledged mutations; final checksum equals original b8f6da2f71ec3fe476b438df05286a6421f925c4fd1be131a2d413f99b0f4ebb. All20 campaign component revision/checksum rows remained identical,21 total rows. quick_check ok/FK0. Counts unchanged:6 finalized runs,65 succeeded jobs,1 succeeded utility,0 image jobs. No paid/model request or chat/memo/lore-body edit. Restored closed Modular Repertoire and rendered LIVE Tracker. Full Core132suites1989tests passed on2867312a5; Browser287files1921tests passed on0247793b0. Remaining cross-feature/provider/fault/growth gates stay open.
+
 ## 2026-10-30: browser-only panel preferences
 
 Implementation4fb815331 is local/unpushed. User confirmation says startup is clean/no error toasts; the pasted log separately shows unavailable ComfyUI endpoints and colliding manifest timers. This slice removes the shared timer labels rather than claiming the external image service is available.

@@ -2,6 +2,16 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-30: browser-only panel preferences
+
+Implementation4fb815331 is local/unpushed. User confirmation says startup is clean/no error toasts; the pasted log separately shows unavailable ComfyUI endpoints and colliding manifest timers. This slice removes the shared timer labels rather than claiming the external image service is available.
+
+Supported IAB browser2 had no retained tabs; opened authorized localhost as tab2 without an alternate surface or policy workaround. Fresh startup reached the populated chat and LIVE Tracker. Verified Tracker collapse survived reload, expanded it, selected Raw and verified Raw survived another reload, then restored Rendered. Opened Quick Settings, Modular Repertoire, Terminal/Direct Prompt, Map Evolution and World Progression; selected Map Updater terminal. Reloaded and verified all five drawers stayed open and Map Updater stayed selected. Restored the original State Tracker terminal and closed drawers, verified Agent collapse/expand, then returned to rendered LIVE Tracker. Fresh console warnings/errors were empty, including no manifest timer collision.
+
+Read-only metadata inspection before/after all UI actions found the same21 component revisions/checksums: SHA256355110962760c0093937c88f1efa9b92f4623eece99ff5b8acd24b49aa4f4b61. quick_check passed and foreign-key violations were0. No campaign/configuration mutation, model request, migration, production content deletion or push occurred. Current port8000 owner is PID41100, exact Node executable and server.js command verified; no server restart was needed/performed for this UI-only slice. The process's startup revision is not inferred from its current source checkout.
+
+Full automated evidence: Core131suites1982tests and Browser284files1911tests passed. Private-storage denial, write-only quota failures, malformed stored values, closed field allowlisting and hydration/factory exclusion are automated checks, not separate live browser modes. Remaining Agent module/custom-tag writers, general/rendering facades, provider accounting and the broader acceptance matrix remain open.
+
 ## 2026-10-28: relationship owner save, restore and reload
 
 Implementationd1f056a5b is local/unpushed. Restarted only the verified healthy idle Node server PID37712, then deployed as PID37824/session38764 on0.0.0.0:8000. All five initialization stages passed, webpack compiled in6686ms, and exact executable/command/listener ownership was checked. Preflight had6 finalized runs,65 succeeded jobs,1 succeeded utility and no image jobs; quick_check/FK checks passed before and after testing.

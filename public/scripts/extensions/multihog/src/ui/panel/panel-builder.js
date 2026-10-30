@@ -1,3 +1,4 @@
+import { readPanelUi, readPanelUiState, setPanelUi, togglePanelUi } from '../../../../../multihog/panel-ui-state.js';
 import { renderRuntimeStatus } from '../../../../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../../../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode, resetPanelContentMode } from '../../../../../multihog/panel-content-mode.js';
@@ -623,6 +624,7 @@ export function createPanel(dependencies) {
     } = dependencies;
 
     const settings = getSettings();
+    const ui = readPanelUiState();
     const reportFieldSaveError = (label, error) => {
         console.error(`[Multihog] Could not save ${label}:`, error);
         toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
@@ -651,15 +653,15 @@ export function createPanel(dependencies) {
     const initialContentMode = resetPanelContentMode();
     const agentModeOnLoad = initialContentMode === 'agent';
     const mainPanelCollapsedOnLoad = (agentModeOnLoad && !agentDetachedOnLoad)
-        ? !!settings.agentCollapsed
-        : !!settings.trackerCollapsed;
-    const agentPanelCollapsedClass = (agentDetachedOnLoad && settings.agentCollapsed) ? 'rt-panel-collapsed ' : '';
+        ? !!ui.agentCollapsed
+        : !!ui.trackerCollapsed;
+    const agentPanelCollapsedClass = (agentDetachedOnLoad && ui.agentCollapsed) ? 'rt-panel-collapsed ' : '';
 
     const panel = document.createElement('div');
     panel.id = 'rpg-tracker-panel';
     panel.className = `rpg-tracker-panel ${mainPanelCollapsedOnLoad ? 'rt-panel-collapsed ' : ''}${settings.trackerTheme || 'rt-theme-native'}`;
     panel.style.setProperty('--rt-base-size', (settings.fontSize || 13) + 'px');
-    panel.innerHTML = buildPanelMarkup({ settings, agentPanelCollapsedClass });
+    panel.innerHTML = buildPanelMarkup({ settings, ui, agentPanelCollapsedClass });
 
     document.body.appendChild(panel);
 
@@ -780,7 +782,7 @@ export function createPanel(dependencies) {
     const isAgentDetachedForCollapse = () => localStorage.getItem('rpg_tracker_agent_detached') === 'true';
 
     function applyPanelCollapseUi() {
-        const s = getSettings();
+        const s = readPanelUiState();
         const detached = isAgentDetachedForCollapse();
         const integratedAgent = getPanelContentMode() === 'agent' && !detached;
 
@@ -849,9 +851,7 @@ export function createPanel(dependencies) {
 
         // ── Agent collapse/expand ──
         const toggleAgentCollapse = () => {
-            const s = getSettings();
-            s.agentCollapsed = !s.agentCollapsed;
-            localStorage.setItem('rpg_tracker_agent_collapsed', String(s.agentCollapsed));
+            togglePanelUi('agentCollapsed');
             applyPanelCollapseUi();
         };
 
@@ -873,18 +873,16 @@ export function createPanel(dependencies) {
 
         // ── Agent Quick Settings Toggle ──
         const toggleAgentSettings = () => {
-            const s = getSettings();
-            s.agentSettingsOpen = !s.agentSettingsOpen;
-            localStorage.setItem('rpg_tracker_agent_settings_open', String(s.agentSettingsOpen));
+            const open = togglePanelUi('agentSettingsOpen');
 
             const drawer = agentPanel.querySelector('#rt-agent-settings-drawer');
             if (drawer) {
-                drawer.style.display = s.agentSettingsOpen ? 'block' : 'none';
+                drawer.style.display = open ? 'block' : 'none';
             }
 
             const icon = agentPanel.querySelector('#rt-agent-settings-toggle-icon');
             if (icon) {
-                icon.className = s.agentSettingsOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+                icon.className = open ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
             }
         };
 
@@ -898,18 +896,16 @@ export function createPanel(dependencies) {
 
         // ── Agent Modular Repertoire Toggle ──
         const toggleAgentModules = () => {
-            const s = getSettings();
-            s.agentModulesOpen = !s.agentModulesOpen;
-            localStorage.setItem('rpg_tracker_agent_modules_open', String(s.agentModulesOpen));
+            const open = togglePanelUi('agentModulesOpen');
 
             const modulesDrawer = agentPanel.querySelector('#rt-agent-modules-drawer');
             if (modulesDrawer) {
-                modulesDrawer.style.display = s.agentModulesOpen ? 'block' : 'none';
+                modulesDrawer.style.display = open ? 'block' : 'none';
             }
 
             const icon = agentPanel.querySelector('#rt-agent-modules-toggle-icon');
             if (icon) {
-                icon.className = s.agentModulesOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+                icon.className = open ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
             }
         };
 
@@ -922,18 +918,16 @@ export function createPanel(dependencies) {
 
         // ── Agent Console Toggle ──
         const toggleAgentConsole = () => {
-            const s = getSettings();
-            s.agentConsoleOpen = !s.agentConsoleOpen;
-            localStorage.setItem('rpg_tracker_agent_console_open', String(s.agentConsoleOpen));
+            const open = togglePanelUi('agentConsoleOpen');
 
             const consoleSection = agentPanel.querySelector('#rt-agent-console-drawer');
             if (consoleSection) {
-                consoleSection.style.display = s.agentConsoleOpen ? 'block' : 'none';
+                consoleSection.style.display = open ? 'block' : 'none';
             }
 
             const icon = agentPanel.querySelector('#rt-agent-console-toggle-icon');
             if (icon) {
-                icon.className = s.agentConsoleOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+                icon.className = open ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
             }
         };
 
@@ -1882,9 +1876,7 @@ export function createPanel(dependencies) {
                 const lorebookRenderTask = async () => {
                     try {
                         if (gen !== _manifestRenderGen) return;
-                        console.time('[RPG Tracker] getLorebookManifest');
                         const manifest = hasCampaign ? await getLorebookManifest(!forceFullRefresh) : [];
-                        console.timeEnd('[RPG Tracker] getLorebookManifest');
 
                         if (gen !== _manifestRenderGen) return;
                         const existingLoading = list.querySelector('#rt-agent-manifest-loading');
@@ -5077,18 +5069,11 @@ export function createPanel(dependencies) {
         }
     };
 
-    const getActiveTerminalTab = () => {
-        const s = getSettings();
-        return isValidTerminalTab(s.agentTerminalTab) ? s.agentTerminalTab : 'lorebook_agent';
-    };
+    const getActiveTerminalTab = () => readPanelUi('agentTerminalTab');
 
     const applyTerminalTab = (tabId, { persist = true } = {}) => {
         const nextTab = isValidTerminalTab(tabId) ? tabId : 'lorebook_agent';
-        if (persist) {
-            const s = getSettings();
-            s.agentTerminalTab = nextTab;
-            localStorage.setItem('rpg_tracker_agent_terminal_tab', nextTab);
-        }
+        if (persist) setPanelUi('agentTerminalTab', nextTab);
         terminalTabButtons.forEach(btn => {
             const isActive = btn.getAttribute('data-terminal-tab') === nextTab;
             btn.classList.toggle('rt-agent-view-mode-btn-active', isActive);
@@ -5202,13 +5187,6 @@ export function createPanel(dependencies) {
     // View toggle (Raw ↔ Rendered)
     let _viewBtn = /** @type {HTMLElement} */ (panel.querySelector('#rpg-tracker-view-btn'));
 
-    if (settings.renderedViewActive !== undefined) {
-        runtimeState.renderedViewActive = settings.renderedViewActive;
-    } else {
-        runtimeState.renderedViewActive = true;
-        settings.renderedViewActive = true;
-    }
-
     function applyPanelContentMode(mode, options = {}) {
         const isAgentDetached = () => localStorage.getItem('rpg_tracker_agent_detached') === 'true';
         const effectiveMode = mode === 'agent' ? 'agent' : 'tracker';
@@ -5297,7 +5275,7 @@ export function createPanel(dependencies) {
         const viewBtnEl = panel.querySelector('#rpg-tracker-view-btn');
         if (!taEl || !rvEl || !viewBtnEl) return;
 
-        if (runtimeState.renderedViewActive) {
+        if (readPanelUi('renderedViewActive')) {
             taEl.style.display = 'none';
             rvEl.style.display = 'block';
             viewBtnEl.textContent = '≡';
@@ -5330,10 +5308,8 @@ export function createPanel(dependencies) {
     if (modeAgentBtn) {
         modeAgentBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const s = getSettings();
-            if (s.trackerCollapsed) {
-                s.trackerCollapsed = false;
-                localStorage.setItem('rpg_tracker_collapsed', 'false');
+            if (readPanelUi('trackerCollapsed')) {
+                setPanelUi('trackerCollapsed', false);
                 panel.classList.remove('rt-panel-collapsed');
                 const colIcon = panel.querySelector('#rpg-tracker-collapse-btn i');
                 if (colIcon) colIcon.className = 'fa-solid fa-chevron-up';
@@ -5358,9 +5334,7 @@ export function createPanel(dependencies) {
         }
         try { await rawMemo.flush(); }
         catch { return; }
-        runtimeState.renderedViewActive = !runtimeState.renderedViewActive;
-        settings.renderedViewActive = runtimeState.renderedViewActive;
-        localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));
+        togglePanelUi('renderedViewActive');
         applyViewState();
     });
 
@@ -5425,9 +5399,7 @@ export function createPanel(dependencies) {
 
     // Collapse panel
     const toggleTrackerCollapse = () => {
-        const s = getSettings();
-        s.trackerCollapsed = !s.trackerCollapsed;
-        localStorage.setItem('rpg_tracker_collapsed', String(s.trackerCollapsed));
+        togglePanelUi('trackerCollapsed');
         applyPanelCollapseUi();
     };
 

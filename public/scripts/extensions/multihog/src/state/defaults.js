@@ -91,27 +91,18 @@ export function buildDefaultSettings() {
 
         paused: false,
 
-        trackerCollapsed: false,
-
-        /** Integrated panel content: 'tracker' | 'agent' (card-flip mode when docked). */
 
 
-        agentCollapsed: false,
+
 
         agentImmersionMode: false,
 
 
-        agentSettingsOpen: true,
 
-        agentConsoleOpen: true,
 
-        agentTerminalTab: 'lorebook_agent',
 
-        agentModulesOpen: true,
 
-        agentMapEvolutionOpen: false,
 
-        agentWorldOpen: false,
 
         dayNightCycleEnabled: false,
 
@@ -159,7 +150,6 @@ export function buildDefaultSettings() {
         characterCreationConnectionProfileId: "",
         characterCreationCompletionPresetId: "",
 
-        renderedViewActive: true,
 
         panelLayoutMode: 'stack',   // 'stack' = classic vertical stack | 'tabs' = compact tab mode (Character/Combat pinned, rest behind tabs)
 

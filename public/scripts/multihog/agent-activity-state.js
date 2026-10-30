@@ -1,5 +1,6 @@
 import { getChatIdentity } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { readPanelUi, setPanelUi } from './panel-ui-state.js';
 
 /** Only the acknowledged configuration and cadence fields displayed by the panel. */
 export function readAgentActivityState({ read = readStateComponent, identity = getChatIdentity } = {}) {
@@ -16,6 +17,5 @@ export function readAgentActivityState({ read = readStateComponent, identity = g
     return Object.freeze({ ...global.value, ...campaign.value, ...scheduler.value });
 }
 
-const KEYS_COLLAPSED = 'rpg_tracker_agent_keys_collapsed';
-export function readAgentKeysCollapsed() { return globalThis.localStorage?.getItem(KEYS_COLLAPSED) === 'true'; }
-export function saveAgentKeysCollapsed(value) { globalThis.localStorage?.setItem(KEYS_COLLAPSED, String(!!value)); }
+export function readAgentKeysCollapsed() { return readPanelUi('agentKeysCollapsed'); }
+export function saveAgentKeysCollapsed(value) { setPanelUi('agentKeysCollapsed', value); }

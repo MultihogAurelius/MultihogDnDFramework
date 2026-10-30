@@ -2,6 +2,7 @@ import { showRelationshipSettings } from '../../multihog/relationship-settings.j
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode } from '../../multihog/panel-content-mode.js';
+import { readPanelUi } from '../../multihog/panel-ui-state.js';
 import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
 import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
@@ -1684,7 +1685,7 @@ function getDisplayQuests(memoText, view = readTrackerDisplayState({ layout: tru
 }
 
 export function refreshRenderedView() {
-    if (!runtimeState.renderedViewActive) return;
+    if (!readPanelUi('renderedViewActive')) return;
     const view = readTrackerDisplayState({ layout: true });
     const s = { ...view.tracker, ...view.config };
     const historyIndex = getTrackerHistoryIndex(view.history);

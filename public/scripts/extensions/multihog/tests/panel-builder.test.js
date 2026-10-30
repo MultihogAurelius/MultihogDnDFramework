@@ -134,7 +134,8 @@ describe('panel builder', () => {
         expect(source).not.toContain('applyLocationImageSetting');
         expect(source).toContain('bindRouterLogClear({ button: logClear, renderRouter });');
         expect(source).not.toContain('persistLorebookScopeState');
-        expect(source).toContain("localStorage.setItem('rpg_tracker_rendered_view_active', String(runtimeState.renderedViewActive));");
+        expect(source).toContain("togglePanelUi('renderedViewActive')");
+        expect(source).not.toContain('runtimeState.renderedViewActive');
         expect(source).not.toContain('s.currentMemo = snapshot;');
         expect(source).not.toContain('clearMemoAndMapHistory(settings);');
         const history = source.slice(source.indexOf('// Restore via label click'), source.indexOf('// Clear memo button'));
@@ -147,10 +148,10 @@ describe('panel builder', () => {
         expect(typeof createPanel).toBe('function');
         expect(runtimeState).toMatchObject({
             currentChatId: null,
-            renderedViewActive: false,
         });
         expect(runtimeState).not.toHaveProperty('historyViewIndex');
         expect(runtimeState).not.toHaveProperty('dungeonMapHistoryOverlay');
+        expect(runtimeState).not.toHaveProperty('renderedViewActive');
     });
 
     it('restores the tracker pane when the agent is attached during CHAT', () => {

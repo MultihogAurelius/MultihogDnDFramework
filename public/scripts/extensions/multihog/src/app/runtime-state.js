@@ -7,7 +7,6 @@ export const runtimeState = {
     serverAgentRunning: false,
     applyServerRunSnapshot: null,
     currentChatId: null,
-    renderedViewActive: false,
     finalizeCyoaNarratorRender: () => {},
     refreshAgentManifest: async () => {},
     refreshImmersionView: async () => {},

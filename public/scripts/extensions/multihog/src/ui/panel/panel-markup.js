@@ -1,7 +1,8 @@
 /** Produces the static Tracker and Lorebook Agent panel structure. */
 import { AGENT_TERMINAL_TABS, resolveActiveTerminalTab } from './agent-terminal.js';
+import { readPanelUiState } from '../../../../../multihog/panel-ui-state.js';
 
-export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
+export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = readPanelUiState() }) {
     return `
             <div class="rt-resizer-tr" id="rt-resizer-tr" title="Resize from top-right"></div>
             <div class="rpg-tracker-header" id="rpg-tracker-header">
@@ -24,7 +25,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                     <button class="rpg-tracker-icon-btn" id="rpg-tracker-pause-btn" title="Pause Tracker">⏸</button>
                     <button class="rpg-tracker-icon-btn" id="rpg-tracker-portraits-menu-btn" title="AI Portrait Actions">🖼️</button>
                     <button class="rpg-tracker-icon-btn rt-overflow-trigger" id="rt-overflow-btn" title="More actions">⋯</button>
-                    <button class="rpg-tracker-icon-btn" id="rpg-tracker-collapse-btn" title="Collapse Panel"><i class="fa-solid ${settings.trackerCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}"></i></button>
+                    <button class="rpg-tracker-icon-btn" id="rpg-tracker-collapse-btn" title="Collapse Panel"><i class="fa-solid ${ui.trackerCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}"></i></button>
                     <button class="rpg-tracker-icon-btn" id="rpg-tracker-close-btn" title="Hide panel">✕</button>
                 </div>
                 </div>
@@ -66,7 +67,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                          </div>
                         <button class="rpg-tracker-icon-btn" id="rt-agent-router-pause-btn" title="Pause Agent (skip auto-runs)">⏸</button>
                         <button class="rpg-tracker-icon-btn" id="rt-agent-router-detach" title="Detach Lorebook Agent">⧉</button>
-                        <button class="rpg-tracker-icon-btn" id="rt-agent-router-collapse-btn" title="Collapse Panel"><i class="fa-solid ${settings.agentCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}"></i></button>
+                        <button class="rpg-tracker-icon-btn" id="rt-agent-router-collapse-btn" title="Collapse Panel"><i class="fa-solid ${ui.agentCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}"></i></button>
                         <button class="rpg-tracker-icon-btn" id="rpg-tracker-agent-close" title="Close">✕</button>
                     </div>
                 </div>
@@ -94,13 +95,13 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                     <!-- Quick Settings Collapsible Header -->
                     <div id="rt-agent-settings-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; cursor: pointer; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.08); user-select: none; flex-shrink: 0;">
                         <div style="font-weight: bold; font-size: 0.846em; display: flex; align-items: center; gap: 6px; color: var(--rt-text-muted);">
-                            <i class="fa-solid ${settings.agentSettingsOpen !== false ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-settings-toggle-icon"></i> Quick Settings
+                            <i class="fa-solid ${ui.agentSettingsOpen !== false ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-settings-toggle-icon"></i> Quick Settings
                         </div>
                         <button id="rt-agent-help-btn" style="background: var(--rt-accent-bg); border: 1px solid var(--rt-accent-dim); color: var(--rt-accent); border-radius: 12px; width: 18px; height: 18px; font-size: 0.769em; cursor: pointer; display: flex; align-items: center; justify-content: center; margin: 0; flex-shrink: 0;" title="What is the Lorebook Agent?">?</button>
                     </div>
 
                     <!-- Quick Settings Drawer -->
-                    <div id="rt-agent-settings-drawer" style="display: ${settings.agentSettingsOpen !== false ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
+                    <div id="rt-agent-settings-drawer" style="display: ${ui.agentSettingsOpen !== false ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
                         ${settings.routerBasicMode ? '<button id="rt-agent-retire-basic" class="menu_button">Disable retired Basic Mode to use the first-party Agent</button>' : ''}
 
                         <label style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; cursor: pointer; opacity: 0.8; font-size: 0.846em;" title="When enabled, the extension's keyword scanner is fully disabled. SillyTavern's native lorebook keyword system handles all keyword-based entry activation. The agent will not auto-activate or auto-expire entries based on keywords.">
@@ -176,12 +177,12 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                     <!-- Modular Repertoire Collapsible Header -->
                     <div id="rt-agent-modules-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; cursor: pointer; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.08); user-select: none; flex-shrink: 0;">
                         <div style="font-weight: bold; font-size: 0.846em; display: flex; align-items: center; gap: 6px; color: var(--rt-text-muted);">
-                            <i class="fa-solid ${settings.agentModulesOpen !== false ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-modules-toggle-icon"></i> Modular Repertoire (Prompt Rules)
+                            <i class="fa-solid ${ui.agentModulesOpen !== false ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-modules-toggle-icon"></i> Modular Repertoire (Prompt Rules)
                         </div>
                     </div>
 
                     <!-- Modular Repertoire Drawer -->
-                    <div id="rt-agent-modules-drawer" style="display: ${settings.agentModulesOpen !== false ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
+                    <div id="rt-agent-modules-drawer" style="display: ${ui.agentModulesOpen !== false ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
                         <div style="margin-bottom: 5px; font-weight: bold; opacity: 0.8; font-size: 0.846em;">Enabled Modules (Stock):</div>
                         <div id="rt-agent-stock-modules-list" style="margin-bottom: 10px;"></div>
 
@@ -193,14 +194,14 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                     <!-- Terminal/Direct Prompt Collapsible Header -->
                     <div id="rt-agent-console-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; cursor: pointer; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.08); user-select: none; flex-shrink: 0;">
                         <div style="font-weight: bold; font-size: 0.846em; display: flex; align-items: center; gap: 6px; color: var(--rt-text-muted);">
-                            <i class="fa-solid ${settings.agentConsoleOpen !== false ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-console-toggle-icon"></i> Terminal/Direct Prompt
+                            <i class="fa-solid ${ui.agentConsoleOpen !== false ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-console-toggle-icon"></i> Terminal/Direct Prompt
                         </div>
                     </div>
 
                     <!-- Terminal/Direct Prompt Section Drawer -->
-                    <div id="rt-agent-console-drawer" style="display: ${settings.agentConsoleOpen !== false ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
+                    <div id="rt-agent-console-drawer" style="display: ${ui.agentConsoleOpen !== false ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
                         ${(() => {
-            const activeTab = resolveActiveTerminalTab(settings.agentTerminalTab);
+            const activeTab = resolveActiveTerminalTab(ui.agentTerminalTab);
             const directConfig = {
                 state_tracker: {
                     draft: settings.stateTrackerDirectPrompt || '',
@@ -270,7 +271,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                         <div id="rt-agent-terminal-panes">${panes}</div>`;
         })()}
 
-                        <div id="rt-agent-terminal-log-history" style="display: ${resolveActiveTerminalTab(settings.agentTerminalTab) === 'lorebook_agent' ? 'block' : 'none'};">
+                        <div id="rt-agent-terminal-log-history" style="display: ${resolveActiveTerminalTab(ui.agentTerminalTab) === 'lorebook_agent' ? 'block' : 'none'};">
                         <hr style="border-color: rgba(255,255,255,0.05); margin: 10px 0;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
                             <div style="font-weight: bold; opacity: 0.8; font-size: 0.846em;">Agent Log History:</div>
@@ -284,14 +285,14 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                     <!-- Map Evolution Collapsible Header -->
                     <div id="rt-agent-map-evo-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; cursor: pointer; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.08); user-select: none; flex-shrink: 0;">
                         <div style="font-weight: bold; font-size: 0.846em; display: flex; align-items: center; gap: 6px; color: var(--rt-text-muted);">
-                            <i class="fa-solid ${settings.agentMapEvolutionOpen ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-map-evo-toggle-icon"></i>
+                            <i class="fa-solid ${ui.agentMapEvolutionOpen ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-map-evo-toggle-icon"></i>
                             🗺️ Map Evolution
                         </div>
                         <span id="rt-agent-map-evo-enabled-badge" style="font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; ${settings.mapEvolutionEnabled !== false ? 'background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);' : 'background:rgba(255,255,255,0.06); color:rgba(255,255,255,0.35); border:1px solid rgba(255,255,255,0.1);'}" title="Click to toggle Map Evolution">${settings.mapEvolutionEnabled !== false ? 'ON' : 'OFF'}</span>
                     </div>
 
                     <!-- Map Evolution Drawer -->
-                    <div id="rt-agent-map-evo-drawer" style="display: ${settings.agentMapEvolutionOpen ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
+                    <div id="rt-agent-map-evo-drawer" style="display: ${ui.agentMapEvolutionOpen ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
                         <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
                             <div style="background:var(--rt-card-bg); border:var(--rt-border); border-radius:4px; padding:5px 8px;">
                                 <div style="font-size:0.692em; opacity:0.5; color:var(--rt-text-muted); margin-bottom:2px;">Last evolved</div>
@@ -352,14 +353,14 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass }) {
                     <!-- World Progression Collapsible Header -->
                     <div id="rt-agent-world-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; cursor: pointer; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.08); user-select: none; flex-shrink: 0;">
                         <div style="font-weight: bold; font-size: 0.846em; display: flex; align-items: center; gap: 6px; color: var(--rt-text-muted);">
-                            <i class="fa-solid ${settings.agentWorldOpen ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-world-toggle-icon"></i>
+                            <i class="fa-solid ${ui.agentWorldOpen ? 'fa-chevron-down' : 'fa-chevron-right'}" id="rt-agent-world-toggle-icon"></i>
                             🌍 World Progression
                         </div>
                         <span id="rt-agent-world-enabled-badge" style="font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; cursor:pointer; user-select:none; ${settings.worldProgressionEnabled ? 'background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);' : 'background:rgba(255,255,255,0.06); color:rgba(255,255,255,0.35); border:1px solid rgba(255,255,255,0.1);'}" title="Click to toggle World Progression">${settings.worldProgressionEnabled ? 'ON' : 'OFF'}</span>
                     </div>
 
                     <!-- World Progression Drawer -->
-                    <div id="rt-agent-world-drawer" style="display: ${settings.agentWorldOpen ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
+                    <div id="rt-agent-world-drawer" style="display: ${ui.agentWorldOpen ? 'block' : 'none'}; margin-bottom: 10px; flex-shrink: 0;">
                         <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
                             <div style="background:var(--rt-card-bg); border:var(--rt-border); border-radius:4px; padding:5px 8px;">
                                 <div style="font-size:0.692em; opacity:0.5; color:var(--rt-text-muted); margin-bottom:2px;">Last fired</div>

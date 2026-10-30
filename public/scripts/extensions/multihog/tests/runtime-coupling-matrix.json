@@ -1546,18 +1546,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:refreshrenderedview:renderedViewActive:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshRenderedView",
-      "symbol": "renderedViewActive",
-      "role": "reader",
-      "feature": "Application entry: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive) return;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:syncmemoview:refreshImmersionView:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -1843,18 +1831,6 @@
       "feature": "Runtime state declarations: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "currentChatId:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:renderedViewActive:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "renderedViewActive",
-      "role": "writer",
-      "feature": "Runtime state declarations: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "renderedViewActive:",
       "occurrenceIndex": 0
     },
     {
@@ -2530,30 +2506,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:viewbtn:renderedViewActive:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "_viewBtn",
-      "symbol": "renderedViewActive",
-      "role": "writer",
-      "feature": "Tracker panel builder: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive = settings.renderedViewActive;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderedViewActive:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderedViewActive",
-      "role": "writer",
-      "feature": "Tracker panel builder: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive = true;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:applypanelcontentmode:syncAgentImmersionUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -2564,66 +2516,6 @@
       "owningController": "immersion",
       "sourceMatch": "runtimeState.syncAgentImmersionUi()",
       "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:applyviewstate:renderedViewActive:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "applyViewState",
-      "symbol": "renderedViewActive",
-      "role": "reader",
-      "feature": "Tracker panel builder: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive) {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderedViewActive:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderedViewActive",
-      "role": "reader",
-      "feature": "Tracker panel builder: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderedViewActive:writer:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderedViewActive",
-      "role": "writer",
-      "feature": "Tracker panel builder: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive = !runtimeState.renderedViewActive;",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderedViewActive:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderedViewActive",
-      "role": "reader",
-      "feature": "Tracker panel builder: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive;",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderedViewActive:reader:2",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderedViewActive",
-      "role": "reader",
-      "feature": "Tracker panel builder: Whether tracker cards are currently shown",
-      "owningController": "tracker-history",
-      "sourceMatch": "runtimeState.renderedViewActive));",
-      "occurrenceIndex": 2
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:openmappedlocation:openLocationDetail:reader:0",

@@ -425,7 +425,7 @@ export async function initializeSqliteStateStore(options) {
         revision: Number(data.campaign?.tracker?.revision || 0), epoch: campaignLoadEpoch });
     applyCampaignState(runtime, mergeCampaignComponents(data.campaign),
         data.global.value?.cyoaVisualConfig);
-    hydrateRuntimeView(runtime, { browserUi: true });
+    hydrateRuntimeView(runtime);
     if (!runtime.lorebookScopeId) runtime.lorebookScopeId = requestedChatId;
     await loadLoreScope(runtime);
     runtimeSettings = runtime;
@@ -493,10 +493,10 @@ export function saveSettingsFieldsDebounced(keys, delay = 600) {
         }
         const component = campaignComponentForKey(key);
         if (!component) {
+            if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
             if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
             if (CAMPAIGN_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to campaign state.`);
             if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
-            if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
         }
     }
     for (const key of requested) {
@@ -658,10 +658,10 @@ export async function saveGlobalFields(keys) {
     assertGenericConfigurationFields(requested);
     const defaults = buildDefaultSettings();
     for (const key of requested) {
+        if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
         if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
         if (CAMPAIGN_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to campaign state.`);
         if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
-        if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
         if (stateAuthorityForKey(key) !== MULTIHOG_COMPONENTS.GLOBAL_CONFIG) throw new TypeError(`No global authority owns ${key}.`);
     }
     if (!requested.length) return;

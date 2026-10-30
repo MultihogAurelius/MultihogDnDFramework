@@ -1,3 +1,4 @@
+import { readPanelUi, togglePanelUi } from '../../../../../multihog/panel-ui-state.js';
 import { renderWorldScheduleStatus, holdScheduleControl } from '../../../../../multihog/schedule-status.js';
 import { createWorldPanelEditor, readWorldPanelState } from '../../../../../multihog/world-panel-state.js';
 import { refreshNativeScheduleControls } from '../../../../../multihog/native-schedule-controls.js';
@@ -24,8 +25,8 @@ export function wireAgentWorldProgression({
             }));
             return editors.get(component);
         };
-        let worldOpen = localStorage.getItem('rpg_tracker_agent_world_open') === 'true';
         const paintWorldOpen = () => {
+            const worldOpen = readPanelUi('agentWorldOpen');
             const drawer = agentPanel.querySelector('#rt-agent-world-drawer');
             if (drawer) drawer.style.display = worldOpen ? 'block' : 'none';
             const icon = agentPanel.querySelector('#rt-agent-world-toggle-icon');
@@ -33,8 +34,7 @@ export function wireAgentWorldProgression({
         };
         paintWorldOpen();
         const toggleAgentWorld = () => {
-            worldOpen = !worldOpen;
-            localStorage.setItem('rpg_tracker_agent_world_open', String(worldOpen));
+            togglePanelUi('agentWorldOpen');
             paintWorldOpen();
         };
         const worldHeader = agentPanel.querySelector('#rt-agent-world-header');

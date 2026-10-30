@@ -1,3 +1,4 @@
+import { readPanelUi, togglePanelUi } from '../../../../../multihog/panel-ui-state.js';
 import { renderEvolutionScheduleStatus, holdScheduleControl } from '../../../../../multihog/schedule-status.js';
 import { flushStateSaves } from '../../state/sqlite-state-store.js';
 import { createEvolutionPanelEditor, readEvolutionPanelState } from '../../../../../multihog/evolution-panel-state.js';
@@ -39,8 +40,8 @@ export function wireAgentMapEvolution({
         try { editor(component).stage({ [key]: value }); }
         catch (error) { report(error); }
     };
-    let drawerOpen = localStorage.getItem('rpg_tracker_agent_map_evo_open') === 'true';
     const paintDrawer = () => {
+        const drawerOpen = readPanelUi('agentMapEvolutionOpen');
         const drawer = agentPanel.querySelector('#rt-agent-map-evo-drawer');
         if (drawer) drawer.style.display = drawerOpen ? 'block' : 'none';
         const icon = agentPanel.querySelector('#rt-agent-map-evo-toggle-icon');
@@ -48,8 +49,7 @@ export function wireAgentMapEvolution({
     };
     paintDrawer();
     const toggleAgentMapEvo = () => {
-        drawerOpen = !drawerOpen;
-        localStorage.setItem('rpg_tracker_agent_map_evo_open', String(drawerOpen));
+        togglePanelUi('agentMapEvolutionOpen');
         paintDrawer();
     };
 

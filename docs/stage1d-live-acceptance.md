@@ -2,6 +2,16 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-30: remaining panel preference and delta owners
+
+Final e92aeeab3 deployment check: exact PID31804 command includes --browserLaunchEnabled false and is the sole0.0.0.0:8000 listener. Fresh browser DOM shows loader absent,10 chat messages, rendered Tracker present and no toast messages. Console retains one lifecycle Failed to fetch at16:48:08.743Z across the deployment/reload sequence; do not label that final console entirely empty or infer its cause. Earlier settled pre-restart console reads were empty. Active plan protected-text SHA remains eb95636896e450e6a8021d65c7783573f58283fba3bab76e695a91299b820307; all219 archived historical source records compare verbatim to27dadf5c9.
+
+e28400b66/e92aeeab3 are local/unpushed. Initial markup reads declared component fields, never a mutable settings snapshot. Cleanup controls and direct lookback use native owning queues; Scene mode refreshes after acknowledgement. Delta clears only lastDelta and retains exact failed requests; its rollback/navigation/retry evidence is automated, not a live destructive clear. Close-panel counting no longer writes SQLite. Panel getSettings expressions6→1; Library→Player Card still needs retirement.
+
+Supported IAB2/tab2 saved lookback0 and verified it after reload, then restored5. Cleanup threshold450/interval3/threshold-mode false survived reload, including dimmed disabled threshold row. Restored300/0/true. Visuals/Map showed Testford, survived reload and was restored to Campaign Records; ended on rendered LIVE Tracker. All component payload checksums exactly match data/stage1d-panel-controls-baseline.json, campaign revisions unchanged, only global revision300→307. quick_check ok/FK0;6 finalized Narrator runs/65 succeeded jobs/1 succeeded utility/images0 unchanged. No paid call, chat/lore-body change or live delta clear.
+
+First restart: exact idle PID32400→40264/session99546 on e28400b66, five stages ready, webpack5940ms. One native-settings revision-conflict/save toast appeared on reload at16:37:19.772Z, then browser inspection timed out. Reset/rebind of the same browser tab restored access; settled subsequent reloads had empty warning/error logs. No speculative native-settings fix; broader restart/multi-tab gate stays open. Final restart: exact idle PID40264→31804/session40113 on e92aeeab3 with automatic browser launch disabled, five stages ready, webpack5818ms/listening8000. Core135suites2001tests passed; Browser293files1948tests passed; final focused panel tests passed after equivalent contract extraction. Full core report predates that extraction. Broader final live/provider/fault/growth acceptance remains open.
+
 ## 2026-10-30: scoped NPC relationships and branch navigation
 
 Final console caveat: two localforage non-string-key warnings occurred during recoverable test-branch deletion. Source inspection identifies structured CHAT_DELETED payloads passed as itemized-prompt storage keys and a still-live SillyTavern_Prompts browser authority. Prompt inspection/storage retirement is an open gate; this bounded live acceptance does not prove clean browser storage. Original component/lore checksums remain unchanged, and no cache was purged.

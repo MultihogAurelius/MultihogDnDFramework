@@ -4221,8 +4221,7 @@ export const multihogReady = (async function init() {
             if (typeof syncRouterPromptUi === 'function') syncRouterPromptUi();
 
             // Refresh Agent modules & custom tags list in the UI if present
-            runtimeState.renderAgentModules();
-            runtimeState.renderAgentCustomTags();
+            refreshPromptConfigurationViews(document);
             // Cartridges can replace the CYOA setup, including its visual theme.
             // Rebuild the live style block so loaded button colours apply immediately.
             updateCyoaStyle();

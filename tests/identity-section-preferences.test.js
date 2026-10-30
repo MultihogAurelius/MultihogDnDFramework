@@ -28,7 +28,8 @@ test.each([[], [{ ...DEFAULT_NPC_SECTIONS[0], color: 'red' }], [DEFAULT_NPC_SECT
     expect(state.getComponent('global', 'current', 'global-config').revision).toBe(0);
 });
 test('named presets and sections commit together without changing custom instructions or campaign state', () => {
-    state.commitComponent(input({ routerModules: { npc: { instruction: 'Custom NPC prompt' }, loc: { instruction: 'Custom location prompt' } } }));
+    for (const [id, value] of [['npc', 'Custom NPC prompt'], ['loc', 'Custom location prompt']]) state.commitLoreDefinition({
+        operation: { type: 'stock-set', id, field: 'instruction', value }, expectedRevision: state.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID() });
     const chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Scene', mutationId: 'chat', messages: [] });
     const before = state.bootstrap(chat.chatId).campaign;
     const sections = [{ ...DEFAULT_NPC_SECTIONS[0], name: 'Lineage' }];

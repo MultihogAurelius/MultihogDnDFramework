@@ -12,6 +12,7 @@ import { DEFAULT_MODULES } from '../public/scripts/extensions/multihog/src/state
 let root, dirs, app, chats, state, lore, chat;
 function open() { app = new AppStateRepository(root); lore = new LorebookRepository(root); chats = new ChatStateRepository(dirs, { importExisting: false }); state = new MultihogRepository(root); }
 function close() { state.close(); chats.close(); lore.close(); app.close(); }
+function define(operation) { return state.commitLoreDefinition({ operation, expectedRevision: state.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID() }); }
 function request(values, component = 'scheduler') { return { scope: component === 'global-config' ? 'global' : 'campaign', scopeId: component === 'global-config' ? 'current' : chat.chatId,
     component, mutationId: crypto.randomUUID(), expectedRevision: state.getComponent(component === 'global-config' ? 'global' : 'campaign', component === 'global-config' ? 'current' : chat.chatId, component).revision,
     operations: Object.entries(values).map(([path, value]) => ({ type: 'set', path, value })) }; }
@@ -19,7 +20,7 @@ beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'calendar-config
     chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Clock', mutationId: 'create', messages: [] }); });
 afterEach(() => { close(); fs.rmSync(root, { recursive: true, force: true }); });
 test('calendar writes update only scheduler leaves and leave custom prompt/module bodies unchanged', () => {
-    state.commitComponent(request({ routerModules: { npc: { instruction: 'Custom Day X NPC prose' } } }, 'global-config'));
+    define({ type: 'stock-set', id: 'npc', field: 'instruction', value: 'Custom Day X NPC prose' });
     const before = state.getComponent('global', 'current', 'global-config');
     state.commitComponent(request({ use24hTime: true, initialTime: '00:00', useDdMmYyFormat: true, initialDate: '31/12/2040' }));
     expect(state.getComponent('global', 'current', 'global-config')).toEqual(before);
@@ -39,8 +40,9 @@ test('calendar rollback, acknowledgement loss, restart and corrupt-primary repla
     expect(state.commitComponent(input)).toEqual(saved); expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
 });
 test('section-only release resets preserve literal custom modules and Lore reset stores canonical factory definitions', () => {
-    const modules = { npc: { ...DEFAULT_MODULES.npc, instruction: 'Custom NPC prose' }, loc: { ...DEFAULT_MODULES.loc, instruction: 'Custom location prose' } };
-    state.commitComponent(request({ routerModules: modules, npcCoreSections: [{ id: 'custom', name: 'Custom section' }] }, 'global-config'));
+    for (const [id, value] of [['npc', 'Custom NPC prose'], ['loc', 'Custom location prose']]) define({ type: 'stock-set', id, field: 'instruction', value });
+    const modules = state.getComponent('global', 'current', 'global-config').value.routerModules;
+    state.commitComponent(request({ npcCoreSections: [{ id: 'custom', name: 'Custom section' }] }, 'global-config'));
     const release = categories => { const view = state.inspectPromptRelease({ chatId: chat.chatId }); return { chatId: chat.chatId, expectedChatRevision: view.chatRevision,
         expectedRevisions: view.expectedRevisions, fingerprint: view.release.fingerprint, mutationId: crypto.randomUUID(), categories }; };
     state.commitPromptRelease(release(['sections']));

@@ -3,7 +3,7 @@ export const STRUCTURAL_CATALOG_FIELDS = Object.freeze(['customFields', 'customS
     'trackerModuleDatabase', 'syspromptSnippetDatabase', 'gameSystemDatabase', 'gameCartridges']);
 
 export function assertGenericConfigurationFields(keys) {
-    const field = keys.find(key => STRUCTURAL_CATALOG_FIELDS.includes(String(key || '').trim().split('.')[0]));
+    const field = keys.find(key => [...STRUCTURAL_CATALOG_FIELDS, 'routerModules', 'routerCustomTags'].includes(String(key || '').trim().split('.')[0]));
     if (field) throw new TypeError(`${field} requires its owning catalog intent.`);
 }
 

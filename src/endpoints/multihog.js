@@ -217,6 +217,11 @@ router.post('/npc-library/commit', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/lore/definitions/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitLoreDefinition(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/runtime/power', (request, response) => {
     response.set('Cache-Control', 'no-store');
     try { response.json(commitRuntimePower(request.user.directories.root, request.body || {})); }

@@ -1,5 +1,6 @@
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
+import { DEFAULT_MODULES } from './default-modules.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
 import { createTrackerHistorySnapshot } from '../../../../multihog/tracker-history-view.js';
 import { validCyoaAcknowledgement } from '../../../../multihog/cyoa-configuration-contract.js';
@@ -751,6 +752,29 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
 }
 
 /** Library edits are record intents, never a browser replacement of the catalog. */
+export function commitLoreDefinitionValue(operation, { expectedRevision, mutationId } = {}) {
+    const captured = clone(operation);
+    const queued = globalQueue.catch(() => {}).then(async () => {
+        if (expectedRevision !== globalRevision) throw Object.assign(new Error('The inspected lore definitions changed. Reload their editor.'), { code: 'REVISION_CONFLICT' });
+        const result = await postStateWrite('/api/multihog/lore/definitions/commit', { operation: captured, expectedRevision, mutationId });
+        if (result.scopeId !== 'current' || result.component !== 'global-config' || result.mutationId !== mutationId
+            || result.revision !== expectedRevision + 1 || JSON.stringify(result.operation) !== JSON.stringify(captured)
+            || !result.value || typeof result.value !== 'object' || Array.isArray(result.value)
+            || !Array.isArray(result.affectedIds) || result.affectedIds.some(id => typeof id !== 'string')) {
+            revisionConflict = Object.assign(new Error('Lore definition acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+            throw revisionConflict;
+        }
+        globalValue = clone(result.value); globalRevision = result.revision;
+        runtimeSettings.routerModules = clone(result.value.routerModules || {});
+        for (const [id, defaults] of Object.entries(DEFAULT_MODULES)) runtimeSettings.routerModules[id] = { ...clone(defaults), ...runtimeSettings.routerModules[id] };
+        runtimeSettings.routerCustomTags = clone(result.value.routerCustomTags || []);
+        notifyManagedMainChanged();
+        return result;
+    });
+    globalQueue = queued;
+    return queued;
+}
+
 export function commitNpcLibraryOperations(operations, { expectedRevision, mutationId = crypto.randomUUID() } = {}) {
     const captured = clone(operations);
     const queued = globalQueue.catch(() => {}).then(async () => {

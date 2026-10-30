@@ -93,10 +93,12 @@ describe('panel builder', () => {
     });
     it('commits Lorebook Agent module definitions without a whole-settings save', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
-        const editor = source.split('const persistRouterDefinition =')[1]?.split('const maxAct =')[0] || '';
-        expect(editor).toContain("persistRouterDefinition('routerModules')");
-        expect(editor).toContain("persistRouterDefinition('routerCustomTags')");
-        expect(editor).not.toMatch(/\bsaveSettings\s*\(/);
+        const editor = readFileSync(new URL('../../../multihog/lore-definition-controls.js', import.meta.url), 'utf8');
+        expect(source).toContain('mountLoreDefinitionControls(agentPanel, { buildSlotBar })');
+        expect(source).not.toContain('persistRouterDefinition');
+        expect(editor).toContain("type: 'stock-set', id, field, value");
+        expect(editor).toContain("type: 'custom-set', id: tag.tag, field, value");
+        expect(editor).not.toMatch(/\b(saveSettings|getSettings|saveGlobalFields)\s*\(/);
     });
 
     it('saves panel changes by owning field, including debounced inputs and cross-field edits', () => {

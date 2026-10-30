@@ -73,12 +73,15 @@ test('Main reset preserves non-prompt CYOA preferences and resets custom slots w
     expect(after.campaign.tracker).toEqual(before);
 });
 test('section and Lore resets preserve module enable choices and custom modules while rebuilding stock instructions', () => {
-    write('global-config', { routerModules: { npc: { enabled: false, tag: 'NPC', instruction: 'OLD NPC', format: 'OLD FORMAT' },
-        custom: { enabled: true, tag: 'CUSTOM', instruction: 'PRESERVE CUSTOM', format: 'custom' } }, npcCoreSections: [{ id: 'old', name: 'OLD SECTIONS' }] });
+    for (const operation of [{ type: 'stock-set', id: 'npc', field: 'enabled', value: false },
+        { type: 'stock-set', id: 'npc', field: 'instruction', value: 'OLD NPC' }, { type: 'custom-create' },
+        { type: 'custom-set', id: 'NEW_TAG', field: 'instruction', value: 'PRESERVE CUSTOM' }]) state.commitLoreDefinition({
+            operation, expectedRevision: state.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID() });
+    write('global-config', { npcCoreSections: [{ id: 'old', name: 'OLD SECTIONS' }] });
     state.commitPromptRelease(request(['sections', 'lorebook']));
     const global = state.bootstrap(chat.chatId).global.value;
     expect(global.routerModules.npc.enabled).toBe(false); expect(global.routerModules.npc.instruction).not.toBe('OLD NPC');
-    expect(global.routerModules.custom.instruction).toBe('PRESERVE CUSTOM'); expect(global.npcCoreSections).toBeUndefined();
+    expect(global.routerCustomTags[0].instruction).toBe('PRESERVE CUSTOM'); expect(global.npcCoreSections).toBeUndefined();
 });
 test('release preparation never clones unrelated global payloads and guards the NPC tracker dependency', () => {
     const input = request(['lorebook']); write('tracker', { npcRelationshipMax: 250 });

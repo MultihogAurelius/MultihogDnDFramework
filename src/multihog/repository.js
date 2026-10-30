@@ -64,6 +64,7 @@ import { invalidConnectionPreferences } from '../../public/scripts/multihog/conn
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { invalidRelationshipPreferences } from '../../public/scripts/multihog/relationship-preferences.js';
+import { prepareLoreDefinitionOperation, validateLoreDefinitionOperation } from '../../public/scripts/multihog/lore-definition-contract.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
 import { credentialConfigPaths, stripRetiredConnections, STRUCTURAL_CATALOG_FIELDS } from '../../public/scripts/multihog/configuration-policy.js';
@@ -1325,6 +1326,22 @@ export class MultihogRepository {
             } });
     }
 
+    commitLoreDefinition({ expectedRevision, mutationId, operation }) {
+        if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128 || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+            throw new MultihogStateError('A global revision and mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        validateLoreDefinitionOperation(operation);
+        return commitGenerationMutation(this, { mutationId, request: { action: 'lore-definition', expectedRevision, operation }, apply: () => {
+            const current = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            if (current.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, current.revision);
+            const prepared = prepareLoreDefinitionOperation(current.value, operation);
+            const result = this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID, component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+                expectedRevision, mutationId, operations: [{ type: prepared.remove ? 'delete' : 'set', path: prepared.field,
+                    ...(prepared.remove ? {} : { value: prepared.value }) }] }, Date.now());
+            return { ...result, mutationId, operation, affectedIds: prepared.affectedIds };
+        } });
+    }
+
     commitNpcLibrary({ expectedRevision, mutationId, operations }) {
         if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200
             || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
@@ -1449,6 +1466,10 @@ export class MultihogRepository {
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
         this.#assertTarget(scope, scopeId, component);
+        if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
+            && operations.some(operation => ['routerModules', 'routerCustomTags'].includes(pathParts(operation.path)[0]))) {
+            throw new MultihogStateError('Lore category definitions require inspected owning operations.', 'LORE_DEFINITION_INTENT_REQUIRED', 410);
+        }
         if (component === MULTIHOG_COMPONENTS.MAP && Array.isArray(operations)
             && operations.some(operation => Object.values(SKELETON_SOURCE_FIELDS).includes(pathParts(operation.path)[0]))) {
             throw new MultihogStateError('Skeleton source choices require inspected immutable-book intents.', 'SKELETON_SOURCE_INTENT_REQUIRED', 410);

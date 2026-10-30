@@ -3,7 +3,7 @@ import { renderRuntimeStatus } from '../../../../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../../../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode, resetPanelContentMode } from '../../../../../multihog/panel-content-mode.js';
 import { runtimeState } from '../../app/runtime-state.js';
-import { registerPromptConfigurationView } from '../../../../../multihog/prompt-configuration-views.js';
+import { mountLoreDefinitionControls } from '../../../../../multihog/lore-definition-controls.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
 import { createNpcEntryEditor } from '../../../../../multihog/npc-entry-editor.js';
@@ -17,7 +17,6 @@ import { getTrackerHistoryIndex, resetTrackerHistorySelection } from '../../../.
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
 import { showNpcCardSettings } from '../../../../../multihog/npc-card-settings.js';
-import { resolveLoreCategoryInstruction } from '../../../../../multihog/npc-card-preferences.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
 import { createRouterViewRenderer } from './panel-router-view.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
@@ -47,7 +46,7 @@ import { bindMapUpdaterCadence, refreshNativeAgentConfiguration } from '../../..
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
-import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, saveGlobalFields, saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent } from '../../state/sqlite-state-store.js';
+import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent } from '../../state/sqlite-state-store.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
@@ -540,8 +539,6 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
 export function createPanel(dependencies) {
     let scheduleViews = null;
     const {
-        DEFAULT_MODULES,
-        MODULE_BOOK_CATEGORY,
         DEFAULT_NPC_SECTIONS,
         DEFAULT_PC_SECTIONS,
         applyLocationImageData,
@@ -4355,8 +4352,7 @@ export function createPanel(dependencies) {
                         const s = parseSegs(bar.dataset.fmt);
                         s[idx + 1] = inp.value.trim() || label;
                         const nf = s.join(' | ');
-                        bar.dataset.fmt = nf;
-                        onFormatChange(nf);
+                        void onFormatChange(nf);
                     });
                     wrap.appendChild(inp);
 
@@ -4368,8 +4364,7 @@ export function createPanel(dependencies) {
                         const s = parseSegs(bar.dataset.fmt);
                         s.splice(idx + 1, 1);
                         const nf = s.join(' | ');
-                        onFormatChange(nf);
-                        renderBar(nf);
+                        void onFormatChange(nf);
                     });
                     wrap.appendChild(rmBtn);
                     bar.appendChild(wrap);
@@ -4383,8 +4378,7 @@ export function createPanel(dependencies) {
                     const s = parseSegs(bar.dataset.fmt);
                     s.splice(s.length - 1, 0, 'Slot');
                     const nf = s.join(' | ');
-                    onFormatChange(nf);
-                    renderBar(nf);
+                    void onFormatChange(nf);
                 });
                 bar.appendChild(addBtn);
 
@@ -4408,175 +4402,8 @@ export function createPanel(dependencies) {
             return bar;
         };
 
-        const persistRouterDefinition = (field) => {
-            void saveGlobalFields([field]).catch(error => {
-                console.error(`[Multihog] Could not save Lorebook Agent ${field}:`, error);
-                toastr.error('Lorebook Agent settings were not saved. Reload before editing again.', 'Lorebook Agent');
-            });
-        };
-
-        const renderAgentModules = () => {
-            const s = getSettings();
-            const list = agentPanel.querySelector('#rt-agent-stock-modules-list');
-            if (!list) return;
-            list.innerHTML = '';
-
-            Object.entries(s.routerModules || {}).forEach(([id, config]) => {
-                // The 'world' module is now managed by the standalone World Progression panel
-                // (Settings → World Progression). Hide it here to avoid confusion.
-                if (id === 'world') return;
-                const row = document.createElement('div');
-                row.style.cssText = 'margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.05);';
-
-                const header = document.createElement('div');
-                header.style.cssText = 'display:flex; align-items:center; gap:4px; margin-bottom:3px;';
-                // Show the actual lorebook name this module writes to (e.g. "Locations") alongside
-                // its prompt tag (LOC) so the naming never appears to mismatch the user's own books.
-                const bookCategory = MODULE_BOOK_CATEGORY?.[id];
-                const moduleLabel = bookCategory
-                    ? `${bookCategory} <span style="opacity:0.6; font-weight:normal;" title="Prompt tag used in the Lorebook Agent's output — the actual lorebook is named ..._${bookCategory}">(${config.tag})</span>`
-                    : config.tag;
-                header.innerHTML = `
-                        <input type="checkbox" class="rt-agent-module-check" ${config.enabled ? 'checked' : ''} style="cursor:pointer; margin:0; flex-shrink:0;">
-                        <span style="font-size:0.769em; font-weight:bold; opacity:0.7; flex:1;">${moduleLabel}</span>
-                        <button class="rt-agent-module-reset" style="background:transparent; border:none; color:var(--rt-accent); cursor:pointer; font-size:0.692em; padding:0 4px; opacity:0.5;" title="Reset slots and instruction to default"><i class="fa-solid fa-arrow-rotate-left"></i></button>
-                    `;
-                header.querySelector('.rt-agent-module-check').addEventListener('change', (e) => {
-                    const st = getSettings();
-                    st.routerModules[id].enabled = (/** @type {HTMLInputElement} */ (e.target)).checked;
-                    persistRouterDefinition('routerModules');
-                });
-                header.querySelector('.rt-agent-module-reset').addEventListener('click', () => {
-                    if (confirm(`Reset ${id.toUpperCase()} module slots and instruction to default?`)) {
-                        const st = getSettings();
-                        if (DEFAULT_MODULES[id]) {
-                            if (id === 'npc') {
-                                st.routerModules[id].instruction = DEFAULT_MODULES[id].instruction;
-                            } else {
-                                st.routerModules[id].instruction = DEFAULT_MODULES[id].instruction;
-                            }
-                            if (DEFAULT_MODULES[id].format != null) st.routerModules[id].format = DEFAULT_MODULES[id].format;
-                            persistRouterDefinition('routerModules');
-                            renderAgentModules();
-                        }
-                    }
-                });
-                row.appendChild(header);
-
-                row.appendChild(buildSlotBar(config.tag, config.format || 'Name | Description | Keywords', (nf) => {
-                    const st = getSettings();
-                    st.routerModules[id].format = nf;
-                    persistRouterDefinition('routerModules');
-                }));
-
-                const inst = document.createElement('textarea');
-                inst.value = resolveLoreCategoryInstruction(id, s, config.instruction);
-                inst.rows = 2;
-                inst.title = 'Instruction text — guidance about what to write in each slot';
-                inst.style.cssText = 'width:100%; background:rgba(0,0,0,0.3); color:var(--rt-text); border:1px solid rgba(255,255,255,0.1); border-radius:3px; font-size:0.692em; padding:2px 4px; box-sizing:border-box; margin-top:2px; resize:vertical !important; min-height:38px; font-family:inherit;';
-                inst.addEventListener('change', () => {
-                    const st = getSettings();
-                    st.routerModules[id].instruction = inst.value;
-                    persistRouterDefinition('routerModules');
-                });
-                row.appendChild(inst);
-                list.appendChild(row);
-            });
-        };
-        renderAgentModules();
-        runtimeState.renderAgentModules = renderAgentModules;
-        registerPromptConfigurationView(document, 'lore-modules', () => { if (agentPanel.isConnected !== false) renderAgentModules(); });
-
-        const renderAgentCustomTags = () => {
-            const s = getSettings();
-            const list = agentPanel.querySelector('#rt-agent-custom-tags-list');
-            if (!list) return;
-            list.innerHTML = '';
-
-            (s.routerCustomTags || []).forEach((tag, idx) => {
-                const fmt = tag.format || 'Name | Description | Keywords';
-                const row = document.createElement('div');
-                row.style.cssText = 'margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.05);';
-
-                const header = document.createElement('div');
-                header.style.cssText = 'display:flex; align-items:center; gap:4px; margin-bottom:3px;';
-
-                const tagInp = document.createElement('input');
-                tagInp.type = 'text';
-                tagInp.value = tag.tag;
-                tagInp.placeholder = 'TAG';
-                tagInp.style.cssText = 'width:60px; flex-shrink:0; background:rgba(0,0,0,0.3); color:var(--rt-text); border:1px solid rgba(255,255,255,0.1); border-radius:3px; font-size:0.769em; font-weight:bold; padding:1px 4px; box-sizing:border-box;';
-                tagInp.addEventListener('change', () => {
-                    const st = getSettings();
-                    st.routerCustomTags[idx].tag = tagInp.value.toUpperCase();
-                    persistRouterDefinition('routerCustomTags');
-                    renderAgentCustomTags();
-                });
-                header.appendChild(tagInp);
-
-                // Live preview of the lorebook name this custom tag actually writes to, using the
-                // exact same rule as the router (see catMap fallback in router.js): capitalize the
-                // first letter, lowercase the rest. Keeps the UI honest about real book names.
-                const bookPreview = document.createElement('span');
-                bookPreview.style.cssText = 'font-size:0.692em; opacity:0.5; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
-                const previewName = (t) => t ? (t.charAt(0).toUpperCase() + t.slice(1).toLowerCase()) : '';
-                bookPreview.textContent = tag.tag ? `→ ..._${previewName(tag.tag)}` : '';
-                tagInp.addEventListener('input', () => {
-                    bookPreview.textContent = tagInp.value ? `→ ..._${previewName(tagInp.value)}` : '';
-                });
-                header.appendChild(bookPreview);
-
-                const delBtn = document.createElement('button');
-                delBtn.style.cssText = 'background:#422; color:#f99; border:none; font-size:0.692em; cursor:pointer; padding:1px 6px; border-radius:3px;';
-                delBtn.title = 'Delete this custom tag';
-                delBtn.textContent = '✕';
-                delBtn.addEventListener('click', () => {
-                    const st = getSettings();
-                    st.routerCustomTags.splice(idx, 1);
-                    persistRouterDefinition('routerCustomTags');
-                    renderAgentCustomTags();
-                });
-                header.appendChild(delBtn);
-                row.appendChild(header);
-
-                row.appendChild(buildSlotBar(tag.tag || 'CUSTOM', fmt, (nf) => {
-                    const st = getSettings();
-                    st.routerCustomTags[idx].format = nf;
-                    persistRouterDefinition('routerCustomTags');
-                }));
-
-                const inst = document.createElement('textarea');
-                inst.value = tag.instruction || '';
-                inst.rows = 2;
-                inst.placeholder = 'Instructions for this tag...';
-                inst.title = 'Instruction text — guidance about what to write in each slot';
-                inst.style.cssText = 'width:100%; background:rgba(0,0,0,0.3); color:var(--rt-text); border:1px solid rgba(255,255,255,0.1); border-radius:3px; font-size:0.692em; padding:2px 4px; box-sizing:border-box; margin-top:2px; resize:vertical !important; min-height:38px; font-family:inherit;';
-                inst.addEventListener('change', () => {
-                    const st = getSettings();
-                    st.routerCustomTags[idx].instruction = inst.value;
-                    persistRouterDefinition('routerCustomTags');
-                });
-                row.appendChild(inst);
-                list.appendChild(row);
-            });
-        };
-
-        const addTagBtn = agentPanel.querySelector('#rt-agent-add-custom-tag');
-        if (addTagBtn) {
-            addTagBtn.addEventListener('click', () => {
-                const s = getSettings();
-                if (!s.routerCustomTags) s.routerCustomTags = [];
-                s.routerCustomTags.push({ tag: 'NEW_TAG', instruction: 'New instructions...', format: 'Name | Description | Keywords' });
-                persistRouterDefinition('routerCustomTags');
-                renderAgentCustomTags();
-            });
-        }
-        renderAgentCustomTags();
-        runtimeState.renderAgentCustomTags = renderAgentCustomTags;
-
-
-
-
+        const loreDefinitions = mountLoreDefinitionControls(agentPanel, { buildSlotBar });
+        const renderAgentModules = () => loreDefinitions.refresh();
 
         const mapRunEveryInput = /** @type {HTMLInputElement} */ (agentPanel.querySelector('#rt-agent-map-updater-run-every'));
         const mapCadence = bindMapUpdaterCadence(mapRunEveryInput);

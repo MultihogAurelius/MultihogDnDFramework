@@ -12,7 +12,7 @@ import { autoApplySysprompt } from './src/app/runtime-bridge.js';
 import { flushStateSaves } from './src/state/sqlite-state-store.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
-import { runtimeState } from './src/app/runtime-state.js';
+import { refreshPromptConfigurationViews } from '../../multihog/prompt-configuration-views.js';
 import {
     buildInstantActionOpeningMessage,
     buildInstantActionPromptSection,
@@ -83,7 +83,7 @@ function setQuickStartBusy(rootEl, disabled) {
 async function applyQuickStartConfiguration() {
     await autoApplySysprompt(true);
 
-    runtimeState.renderAgentModules();
+    refreshPromptConfigurationViews(document);
 }
 
 /**

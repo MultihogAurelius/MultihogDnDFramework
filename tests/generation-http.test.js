@@ -110,6 +110,23 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('lore definition HTTP requires revisions, acknowledges the exact intent and rejects stale retries', async () => {
+        const postDefinition = async body => {
+            const response = await fetch(`${url.replace('/api/generation', '/api/multihog')}/lore/definitions/commit`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        expect((await postDefinition({})).status).toBe(428);
+        const body = { expectedRevision: 0, mutationId: 'http-category', operation: { type: 'custom-create' } };
+        const saved = await postDefinition(body);
+        expect(saved).toMatchObject({ status: 200, body: { scopeId: 'current', component: 'global-config', revision: 1,
+            mutationId: body.mutationId, operation: body.operation, affectedIds: ['custom:NEW_TAG'] } });
+        expect(await postDefinition(body)).toEqual(saved);
+        expect((await postDefinition({ ...body, mutationId: 'stale' })).status).toBe(409);
+        expect((await postDefinition({ ...body, expectedRevision: 1, mutationId: 'invalid', operation: { type: 'custom-delete', id: 0 } })).status).toBe(400);
+        expect(captures).toHaveLength(0); expect(chats.getChat(chat.chatId).messages).toEqual([]);
+    });
+
     test('NPC editor HTTP writes preserve entry metadata and publish projections without provider dispatch', async () => {
         const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-npc-seed', operations: [
             { op: 'create', book: 'HTTP NPCs', category: 'NPC', entry: { uid: 0, comment: 'Sera', key: ['Sera'],

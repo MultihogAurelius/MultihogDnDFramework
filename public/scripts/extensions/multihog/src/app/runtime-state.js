@@ -19,8 +19,6 @@ export const runtimeState = {
     updateUiMemo: () => {},
     syncAgentImmersionUi: () => {},
     refreshLorebookAgentViews: async () => {},
-    renderAgentModules: () => {},
-    renderAgentCustomTags: () => {},
     syncSettingsUi: () => {},
     updateSkeletonStatus: async () => {},
     syncPanelBgSettingsUi: null,

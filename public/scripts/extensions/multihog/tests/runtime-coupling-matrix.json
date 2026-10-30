@@ -1690,30 +1690,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "runtime-state:index-js:syncsettingsui:renderAgentModules:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Application entry: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:syncsettingsui:renderAgentCustomTags:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncSettingsUi",
-      "symbol": "renderAgentCustomTags",
-      "role": "reader",
-      "feature": "Application entry: Render agent custom tags",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentCustomTags()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:init:syncSettingsUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -1783,18 +1759,6 @@
       "feature": "Narrative hooks: Reset tracker UI after chat change",
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.resetTrackerUi({ quiet })",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:quickstart-js:applyquickstartconfiguration:renderAgentModules:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/quickstart.js",
-      "enclosingName": "applyQuickStartConfiguration",
-      "symbol": "renderAgentModules",
-      "role": "reader",
-      "feature": "Onboarding quickstart: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules()",
       "occurrenceIndex": 0
     },
     {
@@ -1975,30 +1939,6 @@
       "feature": "Runtime state declarations: Refresh lorebook agent panel views",
       "owningController": "lorebook-agent",
       "sourceMatch": "refreshLorebookAgentViews:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:renderAgentModules:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "renderAgentModules",
-      "role": "writer",
-      "feature": "Runtime state declarations: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "renderAgentModules:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:renderAgentCustomTags:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "renderAgentCustomTags",
-      "role": "writer",
-      "feature": "Runtime state declarations: Render agent custom tags",
-      "owningController": "tracker-panel",
-      "sourceMatch": "renderAgentCustomTags:",
       "occurrenceIndex": 0
     },
     {
@@ -2479,30 +2419,6 @@
       "feature": "Tracker panel builder: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap) return;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderAgentModules:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderAgentModules",
-      "role": "writer",
-      "feature": "Tracker panel builder: Render agent modules",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentModules = renderAgentModules;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:renderAgentCustomTags:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "createPanel",
-      "symbol": "renderAgentCustomTags",
-      "role": "writer",
-      "feature": "Tracker panel builder: Render agent custom tags",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.renderAgentCustomTags = renderAgentCustomTags;",
       "occurrenceIndex": 0
     },
     {

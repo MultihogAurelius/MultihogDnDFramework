@@ -8,12 +8,13 @@ vi.mock('../../../multihog/character-setup-client.js', () => ({ captureCharacter
 } }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ flushStateSaves: f.flush }));
 vi.mock('../src/app/runtime-bridge.js', () => ({ autoApplySysprompt: f.configuration }));
-vi.mock('../src/app/runtime-state.js', () => ({ runtimeState: { renderAgentModules: vi.fn() } }));
+vi.mock('../../../multihog/prompt-configuration-views.js', () => ({ refreshPromptConfigurationViews: vi.fn() }));
 vi.mock('../character-creator.js', () => ({ getArchetypesForGenre: () => ['Fighter'], generateQuickStartCharacter: f.character,
     generatePersonaBio: f.bio, addPlayerCardToLorebookAgent: f.card, activateSillyTavernPersona: f.persona }));
 vi.mock('../../../chat-submission-service.js', () => ({ submitUserMessage: f.send }));
 import { runQuickStart } from '../quickstart.js';
 beforeEach(() => {
+    vi.stubGlobal('document', {});
     vi.resetAllMocks(); f.chatId = 'original'; f.changeAt = ''; f.calls = [];
     f.preferences = Object.freeze({ onboardingLevel: 1, onboardingGearTier: 'auto', onboardingPersonaWords: '150', onboardingSendStarterMessage: true });
     f.read.mockReturnValue(f.preferences);

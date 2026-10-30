@@ -1,5 +1,6 @@
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
+import { DEFAULT_MODULES } from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 import { MultihogStateError } from './errors.js';
 
 /** Configuration belongs to the queued turn; state belongs to its committed pipeline. */
@@ -26,5 +27,8 @@ export function generationSettings(repository, run, stateComponents) {
         return repository.getComponent('campaign', run.chatId, component).value;
     });
     // Detach nested values: prompt preparation may normalize settings in memory.
-    return Object.assign(buildDefaultSettings(), structuredClone(Object.assign({}, ...configuration, ...state)));
+    const settings = Object.assign(buildDefaultSettings(), structuredClone(Object.assign({}, ...configuration, ...state)));
+    settings.routerModules = { ...settings.routerModules };
+    for (const [id, defaults] of Object.entries(DEFAULT_MODULES)) settings.routerModules[id] = { ...structuredClone(defaults), ...settings.routerModules[id] };
+    return settings;
 }

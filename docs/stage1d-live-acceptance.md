@@ -2,6 +2,16 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-30: scoped NPC relationships and branch navigation
+
+Final console caveat: two localforage non-string-key warnings occurred during recoverable test-branch deletion. Source inspection identifies structured CHAT_DELETED payloads passed as itemized-prompt storage keys and a still-live SillyTavern_Prompts browser authority. Prompt inspection/storage retirement is an open gate; this bounded live acceptance does not prove clean browser storage. Original component/lore checksums remain unchanged, and no cache was purged.
+
+Backend0a2b38b1e deployed as PID32400/session81836 after exact idle/health/process/port validation; five stages ready, webpack6587ms,0.0.0.0:8000 verified. Browser50d51a200/db482a02e/70b17a4a6 loaded through reloads. Test branch1b32ccf6-ba5e-45f1-9612-6c163e201401 opened by UUID, inherited campaign/scoped lore and survived reload. First branchc5a13617-5f32-4d8f-8604-d1838a191d28 had exposed UUID-as-filename loading failure;50d51a200 fixes it, with regression tests. Name-appended cloned books then exposed category UI coupling;db482a02e groups normalized NPC/LOC/FAC/etc categories and leaves explicit WI/custom rows separate. Reload verified populated friendly headers without duplicate empty NPC/Locations groups.
+
+Relationships enabled only on the isolated branch. NPC:35 friendship37 and affection−12 committed, each with one manual audit record; NPC:36 inherited values stayed intact. Reopened after reload and saw both values/audit rows. Browser-native clear confirmation stalled automation without committing a clear; rebinding the same retained tab restored access.70b17a4a6 uses core async Popup. Live Clear Log then removed only test NPC:35 audit rows after acknowledgement while preserving37/−12. No native Windows app automation or access-policy workaround.
+
+Back to parent selected original UUIDd11d1a20-1bc7-43ca-b830-8fdbb22c54f8. Both test branches were recycled with recoverable Chat History deletion; no purge. Original chat revision14,21 original component revision/checksum rows and15 original lore-entry revisions/body hashes stayed unchanged against data/stage1d-npc-relationship-baseline.json. quick_check ok/FK0. Original rendered LIVE Tracker expanded; Chat History closed. No model/paid request, original story/memo/lore-body mutation or push. Core134suites1999tests passed on50d51a200; Browser291files1938tests passed on70b17a4a6. Optional ComfyUI remains unavailable. Full branch/provider/swipe/restart/growth acceptance is not inferred from this bounded test.
+
 ## 2026-10-30: owning Agent category editor
 
 Backend2867312a5 and browser0247793b0 are local/unpushed. Healthy idle server restart replaced verified PID41100 with PID18392/session84059; five stages ready, webpack6604ms, exact executable/command and sole0.0.0.0:8000 listener verified. ComfyUI8188 remains unavailable. Supported IAB2/tab2 reached the populated chat after reload; no startup error toast. One retained lifecycle fetch error coincided with the intentional restart outage, not a later editor failure.

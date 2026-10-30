@@ -42,4 +42,6 @@ it('removes the entrypoint/panel mutable-settings handoff and browser-built Play
     expect(panel).not.toMatch(/\bgetSettings\b|\bsaveSettingsFields\b|buildApplyLibraryCardAsPcPrompt/);
     expect(entry).not.toMatch(/\bgetSettings\b/);
     expect(panel).toContain("selector: { kind: 'player' }"); expect(panel).toContain("mode: 'library-player'");
+    expect(panel).toContain("Popup.show.confirm('Remove library card'");
+    expect(panel).not.toContain('confirm(`Remove "${rec.name}"');
 });

@@ -1401,11 +1401,12 @@ export class MultihogRepository {
             const current = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
             if (current.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, current.revision);
             const prepared = prepareNpcLibraryOperations(current.value, operations);
+            const catalog = prepared.value.npcLibrary;
             const result = this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID,
                 component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision, mutationId,
-                operations: [{ type: 'set', path: 'npcLibrary', value: prepared.value.npcLibrary }] }, Date.now());
+                operations: [catalog.length ? { type: 'set', path: 'npcLibrary', value: catalog } : { type: 'delete', path: 'npcLibrary' }] }, Date.now());
             return { ...result, affectedIds: prepared.affectedIds,
-                records: prepared.affectedIds.map(id => result.value.npcLibrary.find(record => record.id === id) || null) };
+                records: prepared.affectedIds.map(id => result.value.npcLibrary?.find(record => record.id === id) || null) };
         } });
     }
 

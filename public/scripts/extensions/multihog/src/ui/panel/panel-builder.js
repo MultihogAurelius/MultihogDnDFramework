@@ -4041,9 +4041,11 @@ export function createPanel(dependencies) {
                         delBtn.title = 'Remove from library';
                         delBtn.addEventListener('click', async (e) => {
                             e.stopPropagation();
-                            if (!confirm(`Remove "${rec.name}" from the Library? This does not delete them from the current story.`)) return;
                             try {
-                                await createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision }).remove();
+                                const editor = createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision });
+                                const { Popup } = SillyTavern.getContext();
+                                if (!await Popup.show.confirm('Remove library card', escapeHtml(`Remove "${rec.name}" from the Library? This does not delete them from the current story.`))) return;
+                                await editor.remove();
                                 toastr['info'](`Removed "${rec.name}" from the library.`, 'NPC Library');
                                 renderLibraryList();
                             } catch (err) {

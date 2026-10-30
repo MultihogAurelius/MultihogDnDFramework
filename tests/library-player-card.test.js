@@ -68,6 +68,13 @@ test('a later card or catalog edit prevents follow-up dispatch rather than swapp
     state.commitNpcLibrary({ expectedRevision: global().revision, mutationId: 'remove-source', operations: [{ op: 'delete', id: libraryId }] });
     expect(() => composeManualTrackerPlan(state.database, chat.chatId, next)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
 });
+test('removing the last library record retains a sparse global document and an idempotent deletion receipt', () => {
+    const before = global().value; delete before.npcLibrary;
+    const input = { expectedRevision: global().revision, mutationId: 'remove-last', operations: [{ op: 'delete', id: libraryId }] };
+    const result = state.commitNpcLibrary(input);
+    expect(result.records).toEqual([null]); expect(result.value).toEqual(before);
+    expect(result.value).not.toHaveProperty('npcLibrary'); expect(state.commitNpcLibrary(input)).toEqual(result);
+});
 test('rollback, lost acknowledgement, restart and corrupt-primary replay preserve exactly one installation', async () => {
     await maintainRecoveryBases(chats); const input = request(), before = tracker();
     state.testHooks.beforeCommit = () => { throw new Error('before installation'); };

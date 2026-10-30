@@ -131,7 +131,8 @@ describe('panel builder', () => {
         expect(source).not.toContain('sanitizeNpcLibraryRecords');
         expect(source).toContain('libraryEditor = createNpcLibraryEditor(record.id)');
         expect(source).toContain('await libraryEditor.save(');
-        expect(source).toContain('createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision }).remove()');
+        expect(source).toContain('const editor = createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision })');
+        expect(source).toContain('await editor.remove()');
         expect(source).not.toMatch(/applyNpcPortraitSetting|setNpcRelationshipMaxForCurrentChat/);
         expect(source).not.toContain('applyLocationImageSetting');
         expect(source).toContain('bindRouterLogClear({ button: logClear, renderRouter });');

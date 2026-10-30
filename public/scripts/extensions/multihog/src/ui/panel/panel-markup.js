@@ -460,7 +460,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                 <div class="rpg-tracker-prompt-actions">
                     <label class="rt-lookback-field rt-prompt-ctx-control" title="Lookback: number of recent messages to include">
                         <span class="rt-lookback-field-label">Lookback:</span>
-                        <input type="text" inputmode="numeric" pattern="[0-9]*" class="rt-lookback-field-input" id="rt-prompt-context-val" value="${settings.directPromptContext || 5}" min="0" max="50">
+                        <input type="text" inputmode="numeric" pattern="[0-9]*" class="rt-lookback-field-input" id="rt-prompt-context-val" value="${settings.directPromptContext ?? 5}" min="0" max="50">
                     </label>
                     <button class="rpg-tracker-prompt-send" id="rpg-tracker-prompt-send" title="Send instruction">▶</button>
                 </div>

@@ -37,6 +37,7 @@ import { createTagMapFromList } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 import { branchSqliteChat, createSqliteChat, getChatIdentity } from './chat-state-client.js';
+import { openChatReference } from './chat-reference-navigation.js';
 
 import {
     getUniqueName,
@@ -187,6 +188,10 @@ function getBranchMessageSnapshot(mesId, { swipeId = null } = {}) {
 
 // Export is used by Timelines extension. Do not remove.
 export async function createBranch(mesId, { swipeId = null, sourceChatId = null } = {}) {
+    return (await createBranchReference(mesId, { swipeId, sourceChatId }))?.chatId;
+}
+
+async function createBranchReference(mesId, { swipeId = null, sourceChatId = null } = {}) {
     const sourceIdentity = getChatIdentity();
     if (sourceChatId && sourceIdentity.chatId !== sourceChatId) {
         throw new Error('The requested branch source is no longer loaded.');
@@ -248,7 +253,7 @@ export async function createBranch(mesId, { swipeId = null, sourceChatId = null 
     }
     const chatId = typeof created === 'string' ? created : created?.chatId;
     lastMes.extra.branches.push({ chatId, label: name });
-    return chatId;
+    return { chatId, label: name };
 }
 
 /**
@@ -457,20 +462,18 @@ export async function branchChat(mesId, { swipeId = null } = {}) {
         return null;
     }
 
-    const fileName = await createBranch(mesId, { swipeId });
-    if (!fileName) {
+    const sourceChatId = getChatIdentity().chatId, groupId = selected_group;
+    const reference = await createBranchReference(mesId, { swipeId, sourceChatId });
+    if (!reference) {
         return null;
     }
 
-    await saveItemizedPrompts(fileName);
-
-    if (selected_group) {
-        await openGroupChat(selected_group, fileName);
-    } else {
-        await openCharacterChat(fileName);
+    await saveItemizedPrompts(reference.chatId);
+    // A late completed branch remains available without redirecting a different visible chat.
+    if (getChatIdentity().chatId === sourceChatId && selected_group === groupId) {
+        await openChatReference(reference, { groupId, openGroupChat, openCharacterChat });
     }
-
-    return fileName;
+    return reference.chatId;
 }
 
 function registerBookmarksSlashCommands() {

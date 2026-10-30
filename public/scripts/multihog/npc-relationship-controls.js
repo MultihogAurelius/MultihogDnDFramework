@@ -1,8 +1,14 @@
 import { clampRelationshipValue, relationshipBarPct } from '../extensions/multihog/src/state/relationship-math.js';
 
+async function confirmRelationshipLogClear() {
+    const { callGenericPopup, POPUP_TYPE } = await import('../popup.js');
+    return Boolean(await callGenericPopup('Clear relationship history for this NPC? Relationship values will be kept.',
+        POPUP_TYPE.CONFIRM, '', { okButton: 'Clear Log', cancelButton: 'Cancel' }));
+}
+
 /** Slider movement is a local preview. Canonical cards/logs change only after acknowledgement. */
 export function bindNpcRelationshipControls(root, editor, { renderTier = () => '', afterSaved = () => {},
-    confirmClear = () => confirm('Clear relationship history log for this NPC? (This cannot be undone)'),
+    confirmClear = confirmRelationshipLogClear,
     report = error => globalThis.toastr?.error(error.message, 'NPC relationship was not saved') } = {}) {
     const clear = root.querySelector('.rt-npc-log-clear-btn'), retry = root.ownerDocument.createElement('button');
     retry.type = 'button'; retry.textContent = 'Retry pending relationship change'; retry.hidden = true; root.append(retry);
@@ -49,7 +55,15 @@ export function bindNpcRelationshipControls(root, editor, { renderTier = () => '
         }
     }
     retry.addEventListener('click', () => { if (retryOperation) void save(retryOperation); });
-    clear?.addEventListener('click', () => { if (!busy && !editor.hasPending && confirmClear()) void save({ type: 'clear-log' }); });
+    clear?.addEventListener('click', async () => {
+        if (busy || editor.hasPending) return;
+        busy = true; lock();
+        let confirmed = false;
+        try { confirmed = await confirmClear(); }
+        catch (error) { if (editor.isCurrent()) report(error); }
+        finally { busy = false; lock(); }
+        if (confirmed && editor.isCurrent()) await save({ type: 'clear-log' });
+    });
     for (const field of fields) {
         const { slider, input } = controls[field];
         if (!slider || !input) continue;

@@ -46,11 +46,13 @@ import { createManifestPinAction } from './manifest-pin-control.js';
 import { createManifestEntryActions } from './manifest-entry-actions.js';
 import { bindRouterLogClear } from './router-log-control.js';
 import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
-import { bindMapUpdaterCadence, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
+import { bindTrackerDeltaClear } from '../../../../../multihog/tracker-delta-control.js';
+import { readPanelLayout } from '../../../../../multihog/panel-layout-state.js';
+import { bindMapUpdaterCadence, refreshNativeAgentConfiguration, commitNativeConfigurationValues } from '../../../../../multihog/native-agent-configuration.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
-import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, saveSettingsFields, saveSettingsFieldsDebounced, readStateComponent } from '../../state/sqlite-state-store.js';
+import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, saveSettingsFields, readStateComponent } from '../../state/sqlite-state-store.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
@@ -621,26 +623,11 @@ export function createPanel(dependencies) {
         updateAgentStatusIndicator,
     } = dependencies;
 
-    const settings = getSettings();
+    const layout = readPanelLayout();
     const ui = readPanelUiState();
     const reportFieldSaveError = (label, error) => {
         console.error(`[Multihog] Could not save ${label}:`, error);
         toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
-    };
-    const persistOwnedFieldsNow = async (fields, label) => {
-        try {
-            await saveSettingsFields(fields);
-            return true;
-        } catch (error) {
-            reportFieldSaveError(label, error);
-            return false;
-        }
-    };
-    const persistOwnedFields = (fields, label) => {
-        void persistOwnedFieldsNow(fields, label);
-    };
-    const persistOwnedFieldsDebounced = (fields, label) => {
-        void saveSettingsFieldsDebounced(fields).catch(error => reportFieldSaveError(label, error));
     };
 
     // Cleanup any existing detached panels from the body to prevent duplicates on re-init
@@ -657,9 +644,9 @@ export function createPanel(dependencies) {
 
     const panel = document.createElement('div');
     panel.id = 'rpg-tracker-panel';
-    panel.className = `rpg-tracker-panel ${mainPanelCollapsedOnLoad ? 'rt-panel-collapsed ' : ''}${settings.trackerTheme || 'rt-theme-native'}`;
-    panel.style.setProperty('--rt-base-size', (settings.fontSize || 13) + 'px');
-    panel.innerHTML = buildPanelMarkup({ settings, ui, agentPanelCollapsedClass });
+    panel.className = `rpg-tracker-panel ${mainPanelCollapsedOnLoad ? 'rt-panel-collapsed ' : ''}${layout.trackerTheme || 'rt-theme-native'}`;
+    panel.style.setProperty('--rt-base-size', (layout.fontSize || 13) + 'px');
+    panel.innerHTML = buildPanelMarkup({ settings: layout, ui, agentPanelCollapsedClass });
 
     document.body.appendChild(panel);
 
@@ -743,7 +730,7 @@ export function createPanel(dependencies) {
 
     // ── Router Agent UI ──
     const agentPanel = /** @type {HTMLElement} */ (panel.querySelector('#rpg-tracker-agent'));
-    agentPanel.style.setProperty('--rt-base-size', (settings.agentFontSize || 13) + 'px');
+    agentPanel.style.setProperty('--rt-base-size', (layout.agentFontSize || 13) + 'px');
     const agentCloseBtn = /** @type {HTMLElement} */ (document.getElementById('rpg-tracker-agent-close'));
 
     let refreshRouterScene = async () => {};
@@ -4150,11 +4137,14 @@ export function createPanel(dependencies) {
                 const btn = e.target.closest('.rt-agent-view-mode-btn');
                 if (!btn || btn.classList.contains('rt-agent-view-mode-btn-active')) return;
                 e.stopPropagation();
-                const s = getSettings();
+                const s = readSceneViewState();
                 if (btn.id === 'rt-agent-view-mode-visualization' && !s.locationImages && !runtimeState.hasActiveDungeonMap) return;
-                s.agentImmersionMode = btn.id === 'rt-agent-view-mode-visualization';
-                persistOwnedFields(['agentImmersionMode'], 'Scene view');
-                await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true });
+                const chatId = getChatIdentity().chatId || '';
+                try {
+                    await commitNativeConfigurationValues('global-config', { agentImmersionMode: btn.id === 'rt-agent-view-mode-visualization' }, { chatId });
+                } catch (error) { reportFieldSaveError('Scene view', error); return; }
+                try { await refreshLorebookAgentViewsNow({ forceLayoutRefresh: true }); }
+                catch (error) { console.error('[Multihog] Scene view saved; refresh failed:', error); }
             });
         }
         syncAgentImmersionUi();
@@ -4412,10 +4402,6 @@ export function createPanel(dependencies) {
         const cleanupRunBtn = queryAgentUi('#rt-cleanup-run-btn');
         const cleanupSettingsToggle = queryAgentUi('#rt-cleanup-settings-toggle');
         const cleanupSettingsPanel = queryAgentUi('#rt-cleanup-settings-panel');
-        const cleanupThresholdInp = /** @type {HTMLInputElement|null} */ (queryAgentUi('#rt-cleanup-threshold-inp'));
-        const cleanupEveryInp = /** @type {HTMLInputElement|null} */ (queryAgentUi('#rt-cleanup-every-inp'));
-        const cleanupUseThresholdChk = /** @type {HTMLInputElement|null} */ (queryAgentUi('#rt-cleanup-use-threshold-chk'));
-        const cleanupThresholdRow = /** @type {HTMLElement|null} */ (queryAgentUi('#rt-cleanup-threshold-row'));
         const cleanupMenuWrap = queryAgentUi('#rt-cleanup-menu-wrap');
 
         if (cleanupBroomBtn && cleanupDropdown) {
@@ -4514,38 +4500,6 @@ export function createPanel(dependencies) {
                 });
             }
 
-            // Threshold input → persists immediately
-            if (cleanupThresholdInp) {
-                cleanupThresholdInp.addEventListener('change', (e) => {
-                    const s = getSettings();
-                    const v = parseInt(/** @type {HTMLInputElement} */(e.target).value) || 300;
-                    s.routerCleanupTokenThreshold = Math.max(50, Math.min(5000, v));
-                        /** @type {HTMLInputElement} */ (e.target).value = String(s.routerCleanupTokenThreshold);
-                    persistOwnedFields(['routerCleanupTokenThreshold'], 'Lorebook Agent cleanup');
-                });
-            }
-
-            // Interval input → persists immediately
-            if (cleanupEveryInp) {
-                cleanupEveryInp.addEventListener('change', (e) => {
-                    const s = getSettings();
-                    const v = parseInt(/** @type {HTMLInputElement} */(e.target).value);
-                    s.routerCleanupEvery = isNaN(v) ? 0 : Math.max(0, Math.min(100, v));
-                        /** @type {HTMLInputElement} */ (e.target).value = String(s.routerCleanupEvery);
-                    persistOwnedFields(['routerCleanupEvery'], 'Lorebook Agent cleanup');
-                });
-            }
-
-            // Use-threshold checkbox → dims threshold row and persists
-            if (cleanupUseThresholdChk && cleanupThresholdRow) {
-                cleanupUseThresholdChk.addEventListener('change', () => {
-                    const s = getSettings();
-                    s.routerCleanupUseThreshold = cleanupUseThresholdChk.checked;
-                    cleanupThresholdRow.style.opacity = cleanupUseThresholdChk.checked ? '1' : '0.35';
-                    cleanupThresholdRow.style.pointerEvents = cleanupUseThresholdChk.checked ? 'auto' : 'none';
-                    persistOwnedFields(['routerCleanupUseThreshold'], 'Lorebook Agent cleanup');
-                });
-            }
         }
 
         // ── Lorebook Agent Detaching ──
@@ -4982,7 +4936,7 @@ export function createPanel(dependencies) {
         }
         // Always re-apply day/night from the current textarea (covers Raw→Rendered toggles
         // and ensures the tint matches any manual edits flushed just before the switch).
-        refreshDayNightCycleFromMemo(taEl.value || settings.currentMemo || '');
+        refreshDayNightCycleFromMemo(taEl.value);
         if (typeof updateAgentBtnUI === 'function') {
             updateAgentBtnUI();
         }
@@ -5078,12 +5032,10 @@ export function createPanel(dependencies) {
     });
 
     // Delta clear button
-    panel.querySelector('#rpg-tracker-delta-clear').addEventListener('click', () => {
-        settings.lastDelta = '';
+    bindTrackerDeltaClear(panel.querySelector('#rpg-tracker-delta-clear'), { afterSaved: () => {
         const dp = document.getElementById('rpg-tracker-delta-content');
         if (dp) dp.innerHTML = '<span class="delta-empty">Log cleared.</span>';
-        persistOwnedFields(['lastDelta'], 'Tracker delta');
-    });
+    } });
 
     // Delta resize handle drag
     setupDeltaResize(/** @type {HTMLElement} */(panel));
@@ -5105,15 +5057,14 @@ export function createPanel(dependencies) {
     });
 
     // Close panel
+    let hiddenNoticeShown = false;
     panel.querySelector('#rpg-tracker-close-btn').addEventListener('click', () => {
         panel.style.display = 'none';
         localStorage.setItem('rpg_tracker_visible', 'false');
-        settings.closeCount = (settings.closeCount || 0) + 1;
-        // Only show toast on the 1st close and every 10th close thereafter
-        if (settings.closeCount === 1 || settings.closeCount % 10 === 0) {
+        if (!hiddenNoticeShown) {
+            hiddenNoticeShown = true;
             toastr['info']('Tracker hidden. You can reopen it at any time from the Extensions (Wand) Menu.', 'RPG Tracker');
         }
-        persistOwnedFields(['closeCount'], 'Tracker close count');
     });
 
     // Direct prompt toggle
@@ -5140,10 +5091,6 @@ export function createPanel(dependencies) {
     panel.querySelector('#rpg-tracker-prompt-send').addEventListener('click', promptSend);
     panel.querySelector('#rpg-tracker-prompt-input').addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); promptSend(); }
-    });
-    panel.querySelector('#rt-prompt-context-val').addEventListener('change', (e) => {
-        settings.directPromptContext = parseInt(/** @type {HTMLInputElement} */(e.target).value) || 0;
-        persistOwnedFields(['directPromptContext'], 'State Tracker lookback');
     });
 
     // Manual update from panel button

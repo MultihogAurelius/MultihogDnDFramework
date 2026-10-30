@@ -517,7 +517,6 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         rngQueueD100: false,
 
-        closeCount: 0,
 
         lookbackMessages: 2,
 

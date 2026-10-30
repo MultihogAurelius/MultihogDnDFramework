@@ -12,6 +12,10 @@ export const GENERAL_CONFIGURATION_CONTROLS = [
     ['rpg_tracker_custom_sysprompt', 'customSysprompt', 'checkbox'],
     ['rpg_tracker_font_size', 'fontSize', 'number', 8, 32, 13],
     ['rpg_agent_font_size', 'agentFontSize', 'number', 8, 32, 13],
+    ['rt-cleanup-threshold-inp', 'routerCleanupTokenThreshold', 'number', 50, 5000, 300],
+    ['rt-cleanup-every-inp', 'routerCleanupEvery', 'number', 0, 100, 0],
+    ['rt-cleanup-use-threshold-chk', 'routerCleanupUseThreshold', 'checkbox'],
+    ['rt-prompt-context-val', 'directPromptContext', 'number', 0, Number.MAX_SAFE_INTEGER, 5],
     ...['stack', 'tabs'].map(value => [`#rpg_tracker_layout_mode_seg button[data-value="${value}"]`, 'panelLayoutMode', 'choice-button', value]),
     ...['normal', 'shorter_outputs', 'high_agency', 'downtime'].map(value =>
         [`input[name="rpg_narrative_pacing"][value="${value}"]`, 'narrativePacing', 'choice-radio', value]),
@@ -29,6 +33,21 @@ export function renderGeneralConfiguration(root, values) {
     const narrator = root?.querySelector?.('#rpg_narrator_config_block');
     if (narrator) narrator.style.display = values.customSysprompt ? 'none' : '';
     renderNarrativePacing(root, values.narrativePacing);
+    const threshold = root?.querySelector?.('#rt-cleanup-threshold-row');
+    if (threshold) {
+        threshold.style.opacity = values.routerCleanupUseThreshold ? '1' : '0.35';
+        threshold.style.pointerEvents = values.routerCleanupUseThreshold ? 'auto' : 'none';
+    }
+}
+
+/** The server applies the same bounds as the panel, including non-UI callers. */
+export function invalidPanelConfiguration(value, changed) {
+    for (const [id, key, kind, min, max] of GENERAL_CONFIGURATION_CONTROLS) {
+        if (!id.startsWith('rt-') || !changed.includes(key) || value[key] === undefined) continue;
+        if (kind === 'checkbox' ? typeof value[key] !== 'boolean'
+            : !Number.isSafeInteger(value[key]) || value[key] < min || value[key] > max) return `Invalid ${key} panel preference.`;
+    }
+    return null;
 }
 
 export function renderNarrativePacing(root, mode) {

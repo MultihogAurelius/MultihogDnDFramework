@@ -6,6 +6,7 @@ const RETIRED_KEYS = Object.freeze([
     ...Object.keys(PANEL_UI_DEFINITIONS),
     'memoHistory', 'dungeonMapHistory', 'historyIndex', 'trackerContentMode',
     'lorebookFilter',
+    'closeCount',
     'chatStates',
     'chatStateProjectionOwner',
     '_persistence',

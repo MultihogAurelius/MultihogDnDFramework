@@ -6,7 +6,8 @@ import { reconcileTrackerMemo } from '../extensions/multihog/memo-processor.js';
 export function createRawMemoEditor({ identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
     commit = commitCampaignValues, register = registerStateSaveDrain, mutationId = () => crypto.randomUUID(),
     onSaved = () => {}, onError = () => {} } = {}) {
-    const target = identity(), fence = signal();
+    const { state, chatId } = identity();
+    const target = { state, chatId }, fence = signal();
     if (target.state !== 'loaded' || !target.chatId) throw new Error('A loaded memo campaign is required.');
     let view, policy, staged = null, pending = null, running = null, timer = null, unregister = null;
     const isCurrent = () => !fence.aborted && identity().state === 'loaded' && identity().chatId === target.chatId;

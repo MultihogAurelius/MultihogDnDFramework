@@ -48,6 +48,13 @@ describe('captured raw memo drafts', () => {
         await expect(f.editor.flush()).resolves.toBeUndefined();
         const g = fixture(); g.navigate(); expect(() => g.editor.stage('Wrong')).toThrow('campaign changed');
     });
+    it('rejects an in-place identity change even when no abort event was delivered', async () => {
+        const target = { state: 'loaded', chatId: 'a' }, f = fixture();
+        const editor = createRawMemoEditor({ ...f.options, identity: () => target });
+        editor.stage('One', 0); target.chatId = 'b';
+        await expect(editor.flush()).rejects.toThrow('campaign changed');
+        expect(f.commit).not.toHaveBeenCalled();
+    });
     it('reconciles newly completed quests rather than persisting only their stripped memo', async () => {
         const f = fixture(); const quest = { id: 'new', title: 'Deliver', status: 'completed' };
         f.editor.stage(`[QUESTS]\n${JSON.stringify([quest])}\n[/QUESTS]`, 0); await f.editor.flush();

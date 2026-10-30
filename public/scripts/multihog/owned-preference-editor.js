@@ -8,7 +8,8 @@ export function createOwnedPreferenceEditor(component, { label, fields, valid, v
     mutationId = () => crypto.randomUUID(), onSaved = () => {}, onError = () => {},
 } = {}) {
     if (!fields[component]) throw new TypeError(`Unknown ${label} panel authority.`);
-    const target = identity(), fence = signal();
+    const { state, chatId } = identity();
+    const target = { state, chatId }, fence = signal();
     if (component !== 'global-config' && (target.state !== 'loaded' || !target.chatId)) throw new Error(`A loaded ${label} campaign is required.`);
     let view, staged = {}, pending = null, running = null, timer = null, unregister = null;
     let transformTail = Promise.resolve(), unregisterTransforms = null;

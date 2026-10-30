@@ -57,7 +57,7 @@ import { invalidSectionPreferences } from '../../public/scripts/multihog/section
 import { invalidCalendarConfiguration } from '../../public/scripts/multihog/calendar-configuration-contract.js';
 import { invalidModuleEditorConfiguration } from '../../public/scripts/multihog/module-editor-contract.js';
 import { invalidCharacterCreatorConfiguration } from '../../public/scripts/multihog/character-creator-contract.js';
-import { invalidFullViewPreference } from '../../public/scripts/multihog/general-configuration-contract.js';
+import { invalidFullViewPreference, invalidPanelConfiguration } from '../../public/scripts/multihog/general-configuration-contract.js';
 import { prepareCyoaIntent, validateCyoaIntent, invalidCyoaConfiguration } from '../../public/scripts/multihog/cyoa-configuration-contract.js';
 import { prepareMapThemeIntent, validateMapThemeIntent, invalidMapThemeConfiguration } from '../../public/scripts/multihog/map-theme-contract.js';
 import { invalidConnectionPreferences } from '../../public/scripts/multihog/connection-preferences-contract.js';
@@ -1240,6 +1240,8 @@ export class MultihogRepository {
         if (creatorError) throw new MultihogStateError(creatorError, 'INVALID_CHARACTER_CREATOR_CONFIGURATION', 400);
         const fullViewError = invalidFullViewPreference(value, operations.map(operation => pathParts(operation.path)[0]));
         if (fullViewError) throw new MultihogStateError(fullViewError, 'INVALID_SECTION_VIEW_PREFERENCE', 400);
+        const panelError = invalidPanelConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
+        if (panelError) throw new MultihogStateError(panelError, 'INVALID_PANEL_CONFIGURATION', 400);
         const cyoaError = invalidCyoaConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (cyoaError) throw new MultihogStateError(cyoaError, 'INVALID_CYOA_CONFIGURATION', 400);
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && operations.some(operation => ['mapTheme', 'savedMapThemePresets'].includes(pathParts(operation.path)[0]))) externalizeMapThemeImports(this.database, value);

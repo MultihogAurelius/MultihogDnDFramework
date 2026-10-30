@@ -108,6 +108,16 @@ function fixture() {
 }
 
 describe('shared native and Agent-panel policy ownership', () => {
+    it('coalesces cleanup and direct-lookback inputs into one owning global write after 600 ms', async () => {
+        vi.useFakeTimers(); const f = fixture();
+        for (const [id, value] of [['rt-cleanup-threshold-inp', '450'], ['rt-cleanup-every-inp', '3'], ['rt-prompt-context-val', '0']]) {
+            const input = f.nodes.get('#' + id); input.value = value; input.dispatchEvent(new Event('input'));
+        }
+        await vi.advanceTimersByTimeAsync(599); expect(f.write).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(f.write.mock.calls[0].slice(0, 2)).toEqual(['global-config', { routerCleanupTokenThreshold: 450, routerCleanupEvery: 3, directPromptContext: 0 }]);
+        expect(f.afterSaved).toHaveBeenCalledOnce();
+    });
     it('publishes manual lore inclusion only after its exact global acknowledgement and retries the original failed write', async () => {
         const f = fixture(), node = f.nodes.get('#rpg_tracker_ctx_worldinfo');
         let finish; f.write.mockImplementationOnce((component, changes) => new Promise(resolve => { finish = () => {

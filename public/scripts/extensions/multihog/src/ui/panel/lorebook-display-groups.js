@@ -2,9 +2,9 @@ import { isSkeletonEntry } from '../../state/lore-entry-role.js';
 
 const STOCK_CATEGORIES = new Map([
     ['npc', 'NPCs'], ['npcs', 'NPCs'],
-    ['location', 'Locations'], ['locations', 'Locations'],
+    ['loc', 'Locations'], ['location', 'Locations'], ['locations', 'Locations'],
     ['quest', 'Quests'], ['quests', 'Quests'],
-    ['faction', 'Factions'], ['factions', 'Factions'],
+    ['fac', 'Factions'], ['faction', 'Factions'], ['factions', 'Factions'],
     ['event', 'Events'], ['events', 'Events'],
     ['world', 'World'],
 ]);
@@ -21,7 +21,9 @@ export function groupLorebookManifest(manifest, options = {}) {
     const prefix = String(options.prefix || '').trim();
     for (const item of manifest || []) {
         if (!item?.book || isSkeletonEntry(item)) continue;
-        const category = stockLorebookCategory(item.book);
+        // Database category survives book renames and branch clone labels. Public ID prefixes
+        // and book names are not a substitute for a current normalized category.
+        const category = item.category ? STOCK_CATEGORIES.get(String(item.category).toLowerCase()) || null : stockLorebookCategory(item.book);
         const key = category ? `stock:${category}` : `book:${item.book}`;
         const displayName = category || (prefix && item.book.startsWith(`${prefix}_`)
             ? item.book.slice(prefix.length + 1) : item.book);

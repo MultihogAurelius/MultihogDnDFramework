@@ -1905,19 +1905,14 @@ export function createPanel(dependencies) {
                             const isOpen = _manifestOpenFolders.has(groupKey);
 
                             // ── Detect NPC books ──
-                            const bookNameLowerFull = bookName.toLowerCase();
-                            const displayNameLower = displayName.toLowerCase();
                             const layoutS = readStateComponent('global-config', { fields: ['npcPortraits', 'locationImages'] }).value;
-                            const isNpcBook = displayNameLower === 'npcs' || displayNameLower === 'npc' ||
-                                bookNameLowerFull.endsWith('_npcs') || bookNameLowerFull.endsWith('_npc');
+                            const isNpcBook = groupKey === 'stock:NPCs';
                             const useNpcCardView = isNpcBook && layoutS.npcPortraits !== false;
 
-                            const isLocBook = displayNameLower === 'locations' || displayNameLower === 'location' ||
-                                bookNameLowerFull.endsWith('_locations') || bookNameLowerFull.endsWith('_location');
+                            const isLocBook = groupKey === 'stock:Locations';
                             const useLocImageView = isLocBook && !!layoutS.locationImages;
 
-                            const isWorldBook = displayNameLower === 'world' ||
-                                bookNameLowerFull.endsWith('_world');
+                            const isWorldBook = groupKey === 'stock:World';
 
                             const folder = document.createElement('div');
                             folder.style.cssText = 'flex-shrink: 0; margin-bottom: 2px;';

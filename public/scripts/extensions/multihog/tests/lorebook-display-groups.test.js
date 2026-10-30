@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { groupLorebookManifest, stockLorebookCategory } from '../src/ui/panel/lorebook-display-groups.js';
 
 describe('Lorebook Agent display groups', () => {
+    it('groups renamed and branched books by normalized categories without duplicate empty action headers', () => {
+        const rows = [{ id: 'NPC:1', category: 'NPC', book: 'Old_NPCs (Branch #2)' },
+            { id: 'LOC:2', category: 'LOC', book: 'Completely renamed atlas' }, { id: 'FAC:3', category: 'FAC', book: 'Friends and foes' }];
+        const groups = groupLorebookManifest(rows, { ensureNpcs: true, ensureLocations: true });
+        expect(groups.map(group => group.displayName)).toEqual(['NPCs', 'Locations', 'Factions']);
+        expect(groups[0].items).toEqual([rows[0]]); expect(groups[0].bookName).toBe('Old_NPCs (Branch #2)');
+    });
+    it('does not infer a category from an immutable prefix or a misleading book label', () => {
+        const rows = [{ id: 'NPC:1', category: 'LOC', book: 'Old_NPCs' }, { id: 'WI:2', category: 'WI', book: 'Notes_NPCs' }];
+        const groups = groupLorebookManifest(rows);
+        expect(groups.map(group => group.key)).toEqual(['stock:Locations', 'book:Notes_NPCs']);
+    });
     it('hides tagged seeds but retains ordinary records in misleadingly named books', () => {
         const ordinary = { id: 'NPC:1', book: 'Ordinary_Skeleton' };
         const groups = groupLorebookManifest([ordinary, { id: 'LOC:2', book: 'Renamed', isSkeleton: true }]);

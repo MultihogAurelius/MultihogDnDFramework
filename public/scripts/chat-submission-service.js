@@ -111,9 +111,9 @@ export function registerTrackerTaskController({ submit, stop }) {
     };
 }
 
-export function submitTrackerTask(options = {}, connectionSettings) {
+export function submitTrackerTask(options = {}, connectionSettings, { chatId: targetChatId } = {}) {
     if (!trackerSubmitter) return Promise.reject(new Error('The Tracker task controller is not ready.'));
-    return trackerSubmitter({ options: structuredClone(options),
+    return trackerSubmitter({ options: structuredClone(options), ...(targetChatId ? { targetChatId } : {}),
         connectionSettings: connectionSettings ? Object.fromEntries(
             ['connectionSource', 'connectionProfileId', 'completionPresetId', 'maxTokens']
                 .filter(key => Object.hasOwn(connectionSettings, key)).map(key => [key, connectionSettings[key]])) : undefined });

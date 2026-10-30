@@ -1,9 +1,9 @@
 import { submitTrackerTask } from '../chat-submission-service.js';
 
 /** UI intent and acknowledged outcome only. SQLite jobs own prompts, results and navigation affinity. */
-export async function runManualTracker(options = {}, connectionSettings) {
+export async function runManualTracker(options = {}, connectionSettings, target) {
     try {
-        const result = await submitTrackerTask(options, connectionSettings);
+        const result = await submitTrackerTask(options, connectionSettings, target);
         if (result.detached) return { ...result, success: false, status: 'detached', changed: false,
             message: 'The view changed. Any queued Tracker task remains attached to its original chat.' };
         const success = result.status === 'finalized';

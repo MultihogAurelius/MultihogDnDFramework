@@ -64,8 +64,10 @@ describe('NPC Manager portrait generation', () => {
         expect(source).toContain("addBtn.textContent = '+ Add as is'");
         expect(source).toContain("pcBtn.textContent = '▶ Play as PC'");
         expect(source).toContain('installLibraryCardAsPlayerCharacter');
-        expect(source).toContain('buildApplyLibraryCardAsPcPrompt(rec)');
-        expect(source).toContain('playerCharacter = {');
+        expect(source).toContain('captureLibraryPlayerCard(rec.id, libraryRevision)');
+        expect(source).toContain('await action.install()');
+        expect(source).toContain("mode: 'library-player'");
+        expect(source).not.toContain('buildApplyLibraryCardAsPcPrompt(rec)');
         expect(source).toContain("roleRow.className = 'rt-npc-library-split-row'");
         expect(source).toContain("title=\"Save to Library\"");
     });

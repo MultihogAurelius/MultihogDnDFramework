@@ -6,6 +6,7 @@ import { runtimeState } from '../../app/runtime-state.js';
 import { mountLoreDefinitionControls } from '../../../../../multihog/lore-definition-controls.js';
 import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
+import { captureLibraryPlayerCard } from '../../../../../multihog/library-player-card.js';
 import { createNpcEntryEditor } from '../../../../../multihog/npc-entry-editor.js';
 import { createNpcCreator } from '../../../../../multihog/npc-creation-client.js';
 import { createNpcLibraryEditor } from '../../../../../multihog/npc-library-editor.js';
@@ -52,10 +53,10 @@ import { bindMapUpdaterCadence, refreshNativeAgentConfiguration, commitNativeCon
 import { openSettingsOverlay } from '../settings-overlay.js';
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
-import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, saveSettingsFields, readStateComponent } from '../../state/sqlite-state-store.js';
+import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, readStateComponent } from '../../state/sqlite-state-store.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
-import { buildAddLibraryNpcToPartyPrompt, buildApplyLibraryCardAsPcPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
+import { buildAddLibraryNpcToPartyPrompt, extractLibraryIdentityContent, findLibraryNpcByName } from '../../../npc-library-lib.js';
 import { readNpcLibrary } from '../../../npc-library.js';
 
 const MAPS_GUIDE_HTML = `
@@ -570,7 +571,6 @@ export function createPanel(dependencies) {
         getNarrativeBlocks,
         getNpcRelationshipMax,
         getRequestHeaders,
-        getSettings,
         importNpcPackages,
         isMapUpdaterRunning,
         isMapEvolutionRunning,
@@ -3805,42 +3805,43 @@ export function createPanel(dependencies) {
 
                 let libraryFilter = '';
 
-                const applyLibraryPortrait = async (name, portraitPath) => {
+                const applyLibraryPortrait = async (name, portraitPath, { selector = null, assertCurrent = () => {}, propagate = false } = {}) => {
                     if (!portraitPath || !name) return;
                     try {
+                        assertCurrent();
                         let src = portraitPath;
                         if (!String(src).startsWith('data:image/')) {
                             try { src = await fetchSrcAsDataUrl(src) || src; } catch (_) { /* keep path */ }
                         }
-                        await applyPortraitData(name, src);
+                        assertCurrent();
+                        await applyPortraitData(name, src, selector);
+                        assertCurrent();
                     } catch (err) {
+                        if (propagate) throw err;
                         console.warn('[RPG Tracker] Failed to apply library portrait:', err);
                     }
                 };
 
-                const installLibraryCardAsPlayerCharacter = async (rec) => {
-                    const chatId = runtimeState.currentChatId || SillyTavern.getContext()?.chatId;
-                    if (!chatId) {
-                        toastr['warning']('No active chat to attach a Player Card.', 'Library');
-                        return false;
+                const installLibraryCardAsPlayerCharacter = async (action) => {
+                    action.assertCurrent();
+                    const rec = action.record, existing = action.previous;
+                    if (!action.installed && existing?.name) {
+                        const message = String(existing.name) === String(rec.name)
+                            ? `"${rec.name}" is already the Player Card. Overwrite it from the library?`
+                            : `Replace Player Card "${existing.name}" with "${rec.name}"?`;
+                        const { Popup } = SillyTavern.getContext();
+                        if (!await Popup.show.confirm('Player Card', escapeHtml(message))) return false;
+                        action.assertCurrent();
                     }
-                    const s = getSettings();
-                    const existing = s.playerCharacter;
-                    if (existing?.name && String(existing.name) !== String(rec.name)) {
-                        if (!confirm(`Replace Player Card "${existing.name}" with "${rec.name}"?`)) return false;
-                    } else if (existing?.name && String(existing.name) === String(rec.name)) {
-                        if (!confirm(`"${rec.name}" is already the Player Card. Overwrite it from the library?`)) return false;
-                    }
-                    s.playerCharacter = {
-                        name: rec.name,
-                        bio: rec.content || '',
-                        wordCount: existing?.wordCount || 150,
-                        timestamp: Date.now(),
-                    };
-                    await saveSettingsFields(['playerCharacter'], { chatId });
-                    await applyLibraryPortrait(rec.name, rec.portraitPath);
-                    toastr['info'](`Setting "${rec.name}" as Player Card and updating [CHARACTER]…`, 'Library');
-                    const result = await sendDirectPrompt(buildApplyLibraryCardAsPcPrompt(rec));
+                    const saved = await action.install();
+                    action.assertCurrent();
+                    try { await applyLibraryPortrait(rec.name, rec.portraitPath, { selector: { kind: 'player' }, assertCurrent: action.assertCurrent, propagate: true }); }
+                    catch (error) { toastr.warning(`Player Card saved; portrait was not applied: ${error.message}`, 'Library'); }
+                    action.assertCurrent();
+                    toastr['info'](`"${rec.name}" is saved as Player Card. Updating [CHARACTER]…`, 'Library');
+                    const result = await runManualTracker({ mode: 'library-player', libraryId: rec.id,
+                        expectedGlobalRevision: saved.globalRevision, expectedTrackerRevision: saved.revision }, undefined, { chatId: action.chatId });
+                    action.assertCurrent();
                     if (typeof refreshAgentManifestNow === 'function') await refreshAgentManifestNow();
                     if (typeof refreshRenderedView === 'function') refreshRenderedView();
                     if (result?.success) {
@@ -3998,14 +3999,16 @@ export function createPanel(dependencies) {
                         pcBtn.className = 'rt-charpicker-add-btn rt-npc-library-pc-btn';
                         pcBtn.textContent = '▶ Play as PC';
                         pcBtn.title = 'Make this identity the Player Card and ask the State Tracker to swap [CHARACTER].';
+                        let pcAction;
                         pcBtn.addEventListener('click', async (e) => {
                             e.stopPropagation();
                             pcBtn.disabled = true;
                             pcBtn.textContent = '⏳ Setting...';
                             try {
-                                await installLibraryCardAsPlayerCharacter(rec);
+                                pcAction ||= await captureLibraryPlayerCard(rec.id, libraryRevision);
+                                await installLibraryCardAsPlayerCharacter(pcAction);
                             } catch (err) {
-                                toastr['error'](`Failed: ${String(err.message || err).substring(0, 100)}`, 'Library');
+                                toastr['error'](`${pcAction?.installed ? 'Player Card saved; follow-up failed' : 'Player Card was not saved'}: ${String(err.message || err).substring(0, 100)}`, 'Library');
                             } finally {
                                 pcBtn.disabled = false;
                                 pcBtn.textContent = '▶ Play as PC';

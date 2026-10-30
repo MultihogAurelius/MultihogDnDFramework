@@ -2386,18 +2386,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:installlibrarycardasplayercharacter:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "installLibraryCardAsPlayerCharacter",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId || SillyTavern.getContext()?.chatId;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:hasActiveDungeonMap:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

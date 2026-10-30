@@ -18,6 +18,25 @@ function fixture() {
 }
 
 describe('manual Tracker controller', () => {
+    test('an explicit library follow-up target cannot become the currently visible different chat', async () => {
+        const f = fixture();
+        await expect(f.controller.submit({ targetChatId: 'B', options: { mode: 'library-player' } })).rejects.toMatchObject({ code: 'CHAT_CHANGED' });
+        expect(f.deps.flush).not.toHaveBeenCalled(); expect(f.deps.session.submitTracker).not.toHaveBeenCalled();
+        const dispose = registerTrackerTaskController(f.controller);
+        try {
+            const result = await runManualTracker({ mode: 'library-player' }, undefined, { chatId: 'B' });
+            expect(result).toMatchObject({ success: false, code: 'CHAT_CHANGED' });
+            expect(f.deps.session.submitTracker).not.toHaveBeenCalled();
+        } finally { dispose(); }
+    });
+    test('an in-place identity change during profile resolution cannot redirect a manual task', async () => {
+        const f = fixture(), identity = { chatId: 'A', state: 'loaded', revision: 3, loadToken: 'signed' };
+        f.deps.getIdentity = () => identity;
+        f.deps.resolveProfile.mockImplementation(async () => { identity.chatId = 'B'; return { id: 'tracker', revision: 4 }; });
+        const controller = createTrackerTaskController(f.deps);
+        expect(await controller.submit()).toEqual({ detached: true, chatId: 'A' });
+        expect(f.deps.session.submitTracker).not.toHaveBeenCalled();
+    });
     test.each([['Map Evolution', 'map-evolution'], ['Lorebook Agent', 'lorebook-agent'], ['Map Updater', 'map-updater']])
     ('%s controller captures intent, refuses navigation and stops only its own task', async (label, kind) => {
         const f = fixture();

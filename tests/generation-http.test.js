@@ -385,6 +385,33 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(captures.map(row => row.purpose)).toEqual(['world-progression']);
     });
 
+    test('library Player Card HTTP installs an immutable record and queues a server-composed targeted Tracker task', async () => {
+        const global = multihog.getComponent('global', 'current', 'global-config');
+        const library = multihog.commitNpcLibrary({ expectedRevision: global.revision, mutationId: 'http-library',
+            operations: [{ op: 'create', name: 'Sera Venn', content: 'A patient merchant.', keys: ['Captain Venn'] }] });
+        const libraryId = library.affectedIds[0], input = { chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedTrackerRevision: multihog.getComponent('campaign', chat.chatId, 'tracker').revision,
+            expectedGlobalRevision: library.revision, libraryId, loadToken: chat.loadToken, mutationId: 'http-player-card' };
+        const install = async body => {
+            const response = await fetch(`${url.replace('/api/generation', '/api/multihog')}/npc-library/player-card`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        expect((await install({ ...input, loadToken: '' })).status).toBe(428);
+        const saved = await install(input); expect(saved.status).toBe(200);
+        expect(saved.body).toMatchObject({ libraryId, value: { playerCharacter: { name: 'Sera Venn', bio: 'A patient merchant.' } } });
+        expect(await install(input)).toEqual(saved);
+        const queued = await post('/tracker/start', { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'http-library-tracker', profileId: 'http-profile', expectedProfileRevision: 1, options: {
+                mode: 'library-player', libraryId, expectedGlobalRevision: saved.body.globalRevision, expectedTrackerRevision: saved.body.revision } });
+        expect(queued.status).toBe(202);
+        for (let i = 0; i < 100 && multihog.getGenerationRun(queued.body.runId).status !== 'finalized'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        expect(multihog.getGenerationRun(queued.body.runId).status).toBe('finalized');
+        expect(captures).toHaveLength(1); expect(captures[0].purpose).toBe('state-tracker');
+        expect(JSON.stringify(captures[0].messages)).toContain('A patient merchant.');
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+    });
+
     test('manual Tracker route uses revisioned committed inputs and never adds chat messages', async () => {
         const request = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'http-manual-tracker', profileId: 'http-profile', expectedProfileRevision: 1,

@@ -8,13 +8,17 @@ export function createManualTaskController({ session, submitTask, label, kind = 
         && (session.run.agentKind === kind || session.run.jobs?.some(job => job.kind === kind));
     return {
         isRunning,
-        async submit({ options = {}, connectionSettings } = {}) {
-            const identity = getIdentity();
+        async submit({ options = {}, connectionSettings, targetChatId } = {}) {
+            const loaded = getIdentity(), identity = { state: loaded.state, chatId: loaded.chatId, revision: loaded.revision, loadToken: loaded.loadToken };
             const signal = getViewSignal();
             const intent = structuredClone(options);
+            if (targetChatId !== undefined && identity.chatId !== targetChatId) throw Object.assign(new Error(`The ${label} target campaign changed.`), { code: 'CHAT_CHANGED' });
             if (!canStartServerGeneration(identity)) throw Object.assign(new Error(`Load a chat before running ${label}.`),
                 { code: 'LOAD_TOKEN_REQUIRED' });
-            const detached = () => signal.aborted || getIdentity().chatId !== identity.chatId;
+            const detached = () => {
+                const current = getIdentity();
+                return signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId || current.revision !== identity.revision;
+            };
             const detachedResult = () => ({ detached: true, chatId: identity.chatId });
             await flush();
             if (detached()) return detachedResult();

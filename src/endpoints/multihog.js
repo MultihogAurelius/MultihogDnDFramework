@@ -218,6 +218,11 @@ router.post('/npc-library/commit', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/npc-library/player-card', (request, response) => {
+    try { response.json(repositoryFor(request).commitLibraryPlayerCard(request.body || {}, getChatStateRepository(request.user.directories))); }
+    catch (error) { sendError(response, error); }
+});
+
 router.post('/npc/relationship/read', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).readNpcRelationship(request.body || {}, getChatStateRepository(request.user.directories))); }
     catch (error) { sendError(response, error); }

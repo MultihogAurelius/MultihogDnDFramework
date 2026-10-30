@@ -1334,6 +1334,29 @@ export class MultihogRepository {
         return inspectNpcRelationship(this, chatId, entryId);
     }
 
+    commitLibraryPlayerCard(input, chats) {
+        const { chatId, expectedChatRevision, expectedTrackerRevision, expectedGlobalRevision, libraryId, loadToken, mutationId } = input || {};
+        if (!input || Object.keys(input).some(key => !['chatId', 'expectedChatRevision', 'expectedTrackerRevision', 'expectedGlobalRevision', 'libraryId', 'loadToken', 'mutationId'].includes(key))
+            || ![chatId, libraryId, loadToken, mutationId].every(value => typeof value === 'string' && value.trim() && value.length <= 2048)
+            || ![expectedChatRevision, expectedTrackerRevision, expectedGlobalRevision].every(value => Number.isSafeInteger(value) && value >= 0)) {
+            throw new MultihogStateError('A loaded, revisioned library Player Card intent is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return commitGenerationMutation(this, { mutationId, request: { action: 'library-player-card', chatId,
+            expectedChatRevision, expectedTrackerRevision, expectedGlobalRevision, libraryId }, apply: () => {
+            this.#assertCampaignIdle(chatId);
+            chats.validateLoadedChat({ chatId, expectedRevision: expectedChatRevision, loadToken });
+            const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+            if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
+            const record = global.value.npcLibrary?.find(row => row.id === libraryId);
+            if (!record) throw new MultihogStateError('The inspected library record no longer exists.', 'NPC_LIBRARY_NOT_FOUND', 404);
+            const tracker = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
+            const card = { name: record.name, bio: record.content || '', wordCount: tracker.value.playerCharacter?.wordCount || 150, timestamp: Date.now() };
+            const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+                expectedRevision: expectedTrackerRevision, mutationId, operations: [{ type: 'set', path: 'playerCharacter', value: card }] }, Date.now());
+            return { ...result, mutationId, libraryId, globalRevision: global.revision, record: structuredClone(record) };
+        } });
+    }
+
     commitNpcRelationship({ inspection, operation, loadToken, mutationId }, chats) {
         if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128 || typeof loadToken !== 'string' || !loadToken) {
             throw new MultihogStateError('A loaded revisioned relationship intent is required.', 'REVISION_CONTRACT_REQUIRED', 428);

@@ -752,6 +752,34 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
 }
 
 /** NPC relationships are scoped leaf intents; only their acknowledged Tracker component is adopted. */
+export function commitLibraryPlayerCardValue(request) {
+    const captured = clone(request), epoch = campaignLoadEpoch;
+    const { chatId, expectedTrackerRevision, expectedGlobalRevision, libraryId } = captured;
+    const queueKey = `${chatId}\u0000tracker`, prior = campaignQueues.get(queueKey) || Promise.resolve();
+    const queued = prior.catch(() => {}).then(async () => {
+        if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch || expectedGlobalRevision !== globalRevision
+            || expectedTrackerRevision !== Number(campaignRevisions.get('tracker') || 0)) {
+            throw Object.assign(new Error('The inspected Player Card or library changed. Reopen the library.'), { code: 'REVISION_CONFLICT' });
+        }
+        const result = await postStateWrite('/api/multihog/npc-library/player-card', captured);
+        const card = result.value?.playerCharacter;
+        if (result.scopeId !== chatId || result.component !== 'tracker' || result.mutationId !== captured.mutationId
+            || result.libraryId !== libraryId || result.globalRevision !== expectedGlobalRevision || result.revision !== expectedTrackerRevision + 1
+            || !result.value || typeof result.value !== 'object' || Array.isArray(result.value)
+            || result.record?.id !== libraryId || typeof result.record.name !== 'string' || typeof result.record.content !== 'string'
+            || card?.name !== result.record.name || card?.bio !== result.record.content) {
+            revisionConflict = Object.assign(new Error('Player Card acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+            throw revisionConflict;
+        }
+        if (activeCampaignId === chatId && epoch === campaignLoadEpoch) {
+            campaignValues.tracker = clone(result.value); campaignRevisions.set('tracker', result.revision);
+            runtimeSettings.playerCharacter = clone(card); notifyManagedMainChanged();
+        }
+        return result;
+    });
+    campaignQueues.set(queueKey, queued); return queued;
+}
+
 export function commitNpcRelationshipValue(request) {
     const captured = clone(request), epoch = campaignLoadEpoch;
     const { chatId, trackerRevision } = captured.inspection;

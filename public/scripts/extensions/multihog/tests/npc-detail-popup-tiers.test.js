@@ -17,6 +17,8 @@ describe('Full NPC Card popup relationship-tier helper wiring', () => {
         expect(panelBuilderSource).toMatch(/^\s+renderRelTierDetailed,/m);
         expect(panelBuilderSource).not.toMatch(/renderRelTiersDetailed/);
         expect(panelBuilderSource).toContain('${renderRelTierDetailed(type, clamped, relMax)}');
-        expect(panelBuilderSource).toContain('tierEl.innerHTML = renderRelTierDetailed(type, val, relMax)');
+        expect(panelBuilderSource).toContain('renderTier: renderRelTierDetailed,');
+        const controls = readFileSync(new URL('../../../multihog/npc-relationship-controls.js', import.meta.url), 'utf8');
+        expect(controls).toContain('tier.innerHTML = renderTier(field, value, editor.max)');
     });
 });

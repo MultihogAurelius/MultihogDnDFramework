@@ -2242,18 +2242,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "areAgentCharacterDetailHandlersReady",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Tracker panel builder: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId && s.playerCharacter;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:openNpcDetail:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",

@@ -1,4 +1,5 @@
 import express from 'express';
+import { getChatStateRepository } from '../chat-state/registry.js';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from '../multihog/errors.js';
@@ -214,6 +215,15 @@ router.post('/control-room/commit', (request, response) => {
 
 router.post('/npc-library/commit', (request, response) => {
     try { response.json(repositoryFor(request).commitNpcLibrary(request.body || {})); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/npc/relationship/read', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).readNpcRelationship(request.body || {}, getChatStateRepository(request.user.directories))); }
+    catch (error) { sendError(response, error); }
+});
+router.post('/npc/relationship/commit', (request, response) => {
+    try { response.json(repositoryFor(request).commitNpcRelationship(request.body || {}, getChatStateRepository(request.user.directories))); }
     catch (error) { sendError(response, error); }
 });
 

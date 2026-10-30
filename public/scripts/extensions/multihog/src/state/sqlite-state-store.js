@@ -751,6 +751,39 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
     return acknowledged;
 }
 
+/** NPC relationships are scoped leaf intents; only their acknowledged Tracker component is adopted. */
+export function commitNpcRelationshipValue(request) {
+    const captured = clone(request), epoch = campaignLoadEpoch;
+    const { chatId, trackerRevision } = captured.inspection;
+    const queueKey = `${chatId}\u0000tracker`, prior = campaignQueues.get(queueKey) || Promise.resolve();
+    const queued = prior.catch(() => {}).then(async () => {
+        if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch || trackerRevision !== Number(campaignRevisions.get('tracker') || 0)) {
+            throw Object.assign(new Error('The inspected relationship campaign changed. Reopen its card.'), { code: 'REVISION_CONFLICT' });
+        }
+        const result = await postStateWrite('/api/multihog/npc/relationship/commit', captured);
+        const relation = result.value?.npcRelationshipValues?.[captured.inspection.entryId];
+        if (result.scopeId !== chatId || result.component !== 'tracker' || result.mutationId !== captured.mutationId
+            || result.entryId !== captured.inspection.entryId || result.revision !== trackerRevision + 1
+            || !result.value || typeof result.value !== 'object' || Array.isArray(result.value)
+            || !Array.isArray(result.affectedIds) || result.affectedIds.length !== 1 || result.affectedIds[0] !== result.entryId
+            || JSON.stringify(result.operation) !== JSON.stringify(captured.operation)
+            || Object.keys(captured.inspection).some(key => result.inspection?.[key] !== (key === 'trackerRevision' ? result.revision : captured.inspection[key]))
+            || (captured.operation.type === 'set' && relation?.[captured.operation.field] !== captured.operation.value)
+            || (captured.operation.type === 'clear-log' && result.value?.npcRelationshipLog?.[result.entryId] !== undefined)) {
+            revisionConflict = Object.assign(new Error('Relationship acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+            throw revisionConflict;
+        }
+        if (activeCampaignId === chatId && epoch === campaignLoadEpoch) {
+            campaignValues.tracker = clone(result.value); campaignRevisions.set('tracker', result.revision);
+            for (const key of ['npcRelationshipValues', 'npcRelationshipLog']) runtimeSettings[key] = clone(result.value[key] || {});
+            notifyManagedMainChanged();
+        }
+        return result;
+    });
+    campaignQueues.set(queueKey, queued);
+    return queued;
+}
+
 /** Library edits are record intents, never a browser replacement of the catalog. */
 export function commitLoreDefinitionValue(operation, { expectedRevision, mutationId } = {}) {
     const captured = clone(operation);

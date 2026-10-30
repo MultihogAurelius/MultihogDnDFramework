@@ -1,5 +1,5 @@
 import { readPanelUi, readPanelUiState, setPanelUi, togglePanelUi } from '../../../../../multihog/panel-ui-state.js';
-import { renderRuntimeStatus } from '../../../../../multihog/runtime-status.js';
+import { renderRuntimeStatus, readRuntimeStatus } from '../../../../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../../../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode, resetPanelContentMode } from '../../../../../multihog/panel-content-mode.js';
 import { runtimeState } from '../../app/runtime-state.js';
@@ -15,6 +15,10 @@ import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
 import { getChatIdentity } from '../../../../../chat-state-client.js';
 import { getTrackerHistoryIndex, resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
+import { readSceneViewState } from '../../../../../multihog/scene-state.js';
+import { readCampaignRecordsView, readNpcRelationshipView, readCardSections, readLocationMappingPreferences } from '../../../../../multihog/campaign-records-view.js';
+import { createNpcRelationshipEditor } from '../../../../../multihog/npc-relationship-editor.js';
+import { bindNpcRelationshipControls } from '../../../../../multihog/npc-relationship-controls.js';
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
 import { showNpcCardSettings } from '../../../../../multihog/npc-card-settings.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
@@ -539,12 +543,9 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
 export function createPanel(dependencies) {
     let scheduleViews = null;
     const {
-        DEFAULT_NPC_SECTIONS,
-        DEFAULT_PC_SECTIONS,
         applyLocationImageData,
         applyPanelBackgroundToDom,
         applyPortraitData,
-        applyRelTierBadgeElement,
         autoGenerateEnemyPortraits,
         autoGeneratePartyPortraits,
         buildImmersionSceneState,
@@ -766,8 +767,8 @@ export function createPanel(dependencies) {
     /** When true, refreshManifest runs catalog handler init while Scene View stays visible. */
     let _manifestBypassImmersion = false;
     const areAgentCharacterDetailHandlersReady = () => {
-        const s = getSettings();
-        const needsPcHandler = runtimeState.currentChatId && s.playerCharacter;
+        const chat = getChatIdentity();
+        const needsPcHandler = chat.state === 'loaded' && readStateComponent('tracker', { chatId: chat.chatId, fields: ['playerCharacter'] }).value.playerCharacter;
         return typeof runtimeState.openNpcDetail === 'function'
             && typeof runtimeState.parseNpcRelationship === 'function'
             && (!needsPcHandler || typeof runtimeState.openPcDetail === 'function');
@@ -947,7 +948,7 @@ export function createPanel(dependencies) {
         const _openEntries = new Set();
 
         const openDungeonMapPopup = async (item) => {
-            if (!isLocationMappingEnabled(getSettings())) return;
+            if (!isLocationMappingEnabled(readLocationMappingPreferences())) return;
             const map = extractDungeonMapSection(item?.content);
             if (!map) return;
             const mapDocument = parseDungeonMapDocument(map, item.label || '').document;
@@ -1249,8 +1250,8 @@ export function createPanel(dependencies) {
                 toastr['warning']('This card has no name to save.', 'Library');
                 return;
             }
-            const s = getSettings();
-            const existing = findLibraryNpcByName(s, name);
+            const s = readVisualState();
+            const existing = findLibraryNpcByName({ npcLibrary: readNpcLibrary() }, name);
             if (existing && !confirm(`"${name}" is already in the Library. Overwrite it?`)) return;
             try {
                 const campaignPortrait = resolvePortraitSrcForPlayerCharacter(s, name) || '';
@@ -1284,7 +1285,7 @@ export function createPanel(dependencies) {
                 dynamicContent = '';
             }
 
-            const customSecs = isPC ? (getSettings().pcCoreSections || DEFAULT_PC_SECTIONS) : (getSettings().npcCoreSections || DEFAULT_NPC_SECTIONS);
+            const customSecs = readCardSections(isPC);
             const escRgx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             const customNames = customSecs.map(s => escRgx(s.name.trim())).join('|');
             const legacyNames = 'Appearance\\/Species|Appearance|Personality|Brief Background|(?<!Brief\\s)Background|Habits(?:\\/|\\s*&\\s*|\\s+and\\s+)Behaviors|Habits|(?<!Habits\\/)(?<!Habits & )(?<!Habits and )Behaviors|Strengths|Flaws|Relationship with\\s*\\{\\{user\\}\\}|(?<!Friendship\\/)(?<!Affection\\/)Relationship';
@@ -1360,7 +1361,7 @@ export function createPanel(dependencies) {
 
         const renderSectionsHtml = (rawContent, isPC = false, options = {}) => {
             const parsed = parseNpcSections(stripDungeonMapSection(rawContent), isPC);
-            const customSecs = isPC ? (getSettings().pcCoreSections || DEFAULT_PC_SECTIONS) : (getSettings().npcCoreSections || DEFAULT_NPC_SECTIONS);
+            const customSecs = readCardSections(isPC);
             let html = '';
             const coreEntries = Object.entries(parsed.core);
             if (coreEntries.length > 0) {
@@ -1425,7 +1426,7 @@ export function createPanel(dependencies) {
                 toastr['error'](`Open failed: ${String(error.message || error).substring(0, 120)}`, 'NPC Library');
                 return;
             }
-            const hidePortrait = getSettings().npcPortraits === false;
+            const hidePortrait = readStateComponent('global-config', { fields: ['npcPortraits'] }).value.npcPortraits === false;
             const portraitSrc = libraryPortraitDisplaySrc(record.portraitPath);
             const keysLabel = Array.isArray(record.keys) && record.keys.length
                 ? record.keys.join(', ')
@@ -1548,7 +1549,7 @@ export function createPanel(dependencies) {
 
         const performManifestRefresh = async (source = 'auto') => {
             if (source === 'auto' && agentPanel.style.display === 'none') return;
-            const s = getSettings();
+            const s = readSceneViewState();
             const dungeonRealityEnabled = isLocationMappingEnabled(s);
             if (!_manifestBypassImmersion && (dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode)) {
                 await runtimeState.refreshImmersionView();
@@ -1575,7 +1576,7 @@ export function createPanel(dependencies) {
             const escapeHtml = (unsafe) => (unsafe || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 
             try {
-                const s = getSettings();
+                const s = readCampaignRecordsView();
                 const prefix = (s.routerCampaignPrefix || '').trim();
                 const hasCampaign = getChatIdentity().state === 'loaded';
                 // ── Player Character Rendering ──
@@ -1906,7 +1907,7 @@ export function createPanel(dependencies) {
                             // ── Detect NPC books ──
                             const bookNameLowerFull = bookName.toLowerCase();
                             const displayNameLower = displayName.toLowerCase();
-                            const layoutS = getSettings();
+                            const layoutS = readStateComponent('global-config', { fields: ['npcPortraits', 'locationImages'] }).value;
                             const isNpcBook = displayNameLower === 'npcs' || displayNameLower === 'npc' ||
                                 bookNameLowerFull.endsWith('_npcs') || bookNameLowerFull.endsWith('_npc');
                             const useNpcCardView = isNpcBook && layoutS.npcPortraits !== false;
@@ -1987,7 +1988,7 @@ export function createPanel(dependencies) {
                                             const choice = await promptAndCreateMappedLocation({
                                                  listMappedEvolutionSites,
                                                  escapeHtml,
-                                                 lookbackDefault: getSettings()?.mapArchitectLookback,
+                                                 lookbackDefault: readStateComponent('global-config', { fields: ['mapArchitectLookback'] }).value.mapArchitectLookback,
                                             });
                                             if (choice?.cancelled) return;
                                             if (choice?.ok) {
@@ -2031,7 +2032,7 @@ export function createPanel(dependencies) {
 
                                 // Helper: parse relationship values — read from code-owned settings, not entry text
                                 parseRelationship = (entryId) => {
-                                    const s = getSettings();
+                                    const s = readNpcRelationshipView();
                                     const rel = (s.npcRelationshipValues || {})[entryId];
                                     return {
                                         friendship: rel?.friendship ?? 0,
@@ -2041,7 +2042,7 @@ export function createPanel(dependencies) {
 
                                 // Helper: render a dual-direction bar (always renders, even at 0)
                                 renderRelBar = (value, type, entryId) => {
-                                    const relMax = getNpcRelationshipMax();
+                                    const relMax = getNpcRelationshipMax(readNpcRelationshipView());
                                     const clamped = clampRelationshipValue(value, relMax);
                                     const pct = relationshipBarPct(clamped, relMax);
                                     const icon = type === 'friendship' ? '🤝' : '💗';
@@ -2052,19 +2053,7 @@ export function createPanel(dependencies) {
                                     const valClass = type === 'friendship'
                                         ? (clamped > 0 ? 'val-positive' : clamped < 0 ? 'val-negative' : 'val-zero')
                                         : (clamped > 0 ? 'val-affection-positive' : clamped < 0 ? 'val-affection-negative' : 'val-zero');
-                                    // Last-delta badge from log
-                                    const curS = getSettings();
-                                    const log = (curS.npcRelationshipLog?.[entryId] || []).find(e => e.field === type);
-                                    // (User requested hiding the visual badge, so we keep this blank)
                                     const badgeHtml = '';
-                                    /* log
-                                        ? (() => {
-                                            const badgeColor = log.source === 'manual' ? 'rgba(180,180,180,0.7)' : (log.delta > 0 ? '#4ade80' : '#ef4444');
-                                            const sign = log.delta > 0 ? '+' : '';
-                                            const label = log.source === 'manual' ? '✋' : '🤖';
-                                            return `<span style="font-size:9px;font-weight:bold;color:${badgeColor};margin-left:4px;opacity:0.85;" title="${label} last change: ${sign}${log.delta}">${sign}${log.delta}</span>`;
-                                          })()
-                                        : ''; */
                                     return `<div class="rt-npc-bar-row">
                                 <span class="rt-npc-bar-icon">${icon}</span>
                                 <div class="rt-npc-bar-track">
@@ -2077,10 +2066,10 @@ export function createPanel(dependencies) {
 
                                 /** Compact friendship/affection labels for the tree list view. */
                                 renderCompactRelStats = (entryId) => {
-                                    if (!getSettings().npcRelationshipBars) return '';
+                                    if (!readNpcRelationshipView().npcRelationshipBars) return '';
                                     const rel = parseRelationship(entryId);
                                     const fmtVal = (val, type) => {
-                                        const relMax = getNpcRelationshipMax();
+                                        const relMax = getNpcRelationshipMax(readNpcRelationshipView());
                                         const clamped = clampRelationshipValue(val, relMax);
                                         const icon = type === 'friendship' ? '🤝' : '💗';
                                         let color = 'rgba(255,255,255,0.45)';
@@ -2102,14 +2091,18 @@ export function createPanel(dependencies) {
                                 openNpcDetailPopup = async (item, rel) => {
                                     const ctx = SillyTavern.getContext();
                                     if (!ctx.callGenericPopup) return;
-                                    let npcEditor;
-                                    try { npcEditor = await createNpcEntryEditor(item.id); }
+                                    const s = readCampaignRecordsView();
+                                    let npcEditor, relationshipEditor;
+                                    try {
+                                        npcEditor = await createNpcEntryEditor(item.id);
+                                        if (s.npcRelationshipBars) { relationshipEditor = await createNpcRelationshipEditor(item.id); rel = relationshipEditor.relationship; }
+                                    }
                                     catch (error) { toastr.error(error.message, 'NPC entry unavailable'); return; }
                                     item = { ...item, content: npcEditor.entry.content, label: npcEditor.entry.label, keys: npcEditor.entry.keys };
 
                                     // Friendship/Affection bars for popup (large version, with editable sliders)
                                     const makeBigBar = (val, label, colorPos, colorNeg, icon, type) => {
-                                        const relMax = getNpcRelationshipMax(s);
+                                        const relMax = relationshipEditor?.max ?? getNpcRelationshipMax(s);
                                         const clamped = clampRelationshipValue(val, relMax);
                                         const pct = relationshipBarPct(clamped, relMax);
                                         const isPos = clamped >= 0;
@@ -2173,7 +2166,7 @@ export function createPanel(dependencies) {
                                     // Build relationship history log rows (plain string concatenation)
                                     let relLogHtml = '';
                                     if (s.npcRelationshipBars) {
-                                        const logEntries = (s.npcRelationshipLog && s.npcRelationshipLog[item.id] || []).slice(0, 20);
+                                        const logEntries = (relationshipEditor?.log || []).slice(0, 20);
                                         let rows = '';
                                         for (const e of logEntries) {
                                             const date = new Date(e.timestamp);
@@ -2380,133 +2373,10 @@ export function createPanel(dependencies) {
                                         aiApplyBtn.textContent = '✅ Apply';
                                     });
 
-                                    const clearLogBtn = popupDom.querySelector('.rt-npc-log-clear-btn');
-                                    if (clearLogBtn) {
-                                        clearLogBtn.addEventListener('click', () => {
-                                            if (confirm('Clear relationship history log for this NPC? (This cannot be undone)')) {
-                                                const cleanS = getSettings();
-                                                if (cleanS.npcRelationshipLog) {
-                                                    delete cleanS.npcRelationshipLog[item.id];
-                                                    persistOwnedFields(['npcRelationshipLog'], 'NPC relationship log');
-                                                }
-                                                const logContainer = popupDom.querySelector('.rt-npc-log-container');
-                                                if (logContainer) logContainer.style.display = 'none';
-
-                                                // Also clear the badges in the background card UI!
-                                                const cardEl = document.querySelector(`.rt-npc-card[data-entry-id="${item.id}"]`);
-                                                if (cardEl) {
-                                                    cardEl.querySelectorAll('.rt-npc-bar-value span').forEach(badge => badge.remove());
-                                                }
-                                            }
-                                        });
-                                    }
-
-                                    const bindSlider = (type) => {
-                                        const slider = popupDom.querySelector(`#rt-npc-detail-${type}-slider`);
-                                        const fill = popupDom.querySelector(`#rt-npc-detail-${type}-fill`);
-                                        const input = popupDom.querySelector(`#rt-npc-detail-${type}-input`);
-                                        const tierEl = popupDom.querySelector(`#rt-npc-detail-${type}-tier`);
-                                        if (!slider || !fill || !input) return;
-
-                                        let originalValue = parseInt(slider.value, 10) || 0;
-
-                                        slider.addEventListener('input', () => {
-                                            const val = parseInt(slider.value, 10) || 0;
-                                            const relMax = getNpcRelationshipMax(s);
-                                            const pct = relationshipBarPct(val, relMax);
-                                            const isPos = val >= 0;
-                                            fill.style.width = pct + '%';
-                                            fill.style.left = isPos ? '50%' : 'auto';
-                                            fill.style.right = isPos ? 'auto' : '50%';
-
-                                            const colorPos = type === 'friendship' ? '#4ade80' : '#f472b6';
-                                            const colorNeg = type === 'friendship' ? '#ef4444' : '#a855f7';
-                                            const bgColor = isPos ? colorPos : colorNeg;
-                                            fill.style.background = bgColor;
-
-                                            input.value = String(val);
-                                            input.style.color = val === 0 ? 'var(--SmartThemeEmColor, inherit)' : bgColor;
-
-                                            if (tierEl) tierEl.innerHTML = renderRelTierDetailed(type, val, relMax);
-                                        });
-
-                                        slider.addEventListener('change', () => {
-                                            const val = clampRelationshipValue(parseInt(slider.value, 10) || 0, getNpcRelationshipMax(s));
-                                            slider.value = String(val);
-                                            input.value = String(val);
-                                            if (val === originalValue) return;
-
-                                            // Update the setting
-                                            if (!s.npcRelationshipValues) s.npcRelationshipValues = {};
-                                            if (!s.npcRelationshipValues[item.id]) s.npcRelationshipValues[item.id] = { friendship: 0, affection: 0 };
-                                            s.npcRelationshipValues[item.id][type] = val;
-                                            persistOwnedFields(['npcRelationshipValues'], 'NPC relationship');
-
-                                            originalValue = val;
-
-                                            // Dynamically re-render the NPC card in the background UI
-                                            const cardEl = document.querySelector(`.rt-npc-card[data-entry-id="${item.id}"]`);
-                                            if (cardEl) {
-                                                const bgIsPos = val >= 0;
-                                                const bgBarColor = bgIsPos
-                                                    ? (type === 'friendship' ? '#4ade80' : '#f472b6')
-                                                    : (type === 'friendship' ? '#ef4444' : '#a855f7');
-
-                                                const barFill = cardEl.querySelector(`.rt-npc-bar-fill.${type}-pos, .rt-npc-bar-fill.${type}-neg`);
-                                                if (barFill) {
-                                                    barFill.style.width = relationshipBarPct(val, getNpcRelationshipMax(s)) + '%';
-                                                    barFill.style.left = bgIsPos ? '50%' : 'auto';
-                                                    barFill.style.right = bgIsPos ? 'auto' : '50%';
-                                                    barFill.style.background = bgBarColor;
-                                                    barFill.className = `rt-npc-bar-fill ${type}-${bgIsPos ? 'pos positive' : 'neg negative'}`;
-
-                                                    const rowEl = barFill.closest('.rt-npc-bar-row');
-                                                    if (rowEl) {
-                                                        const valText = rowEl.querySelector('.rt-npc-bar-value');
-                                                        if (valText) {
-                                                            if (valText.firstChild && valText.firstChild.nodeType === Node.TEXT_NODE) {
-                                                                valText.firstChild.nodeValue = `${val > 0 ? '+' : ''}${val}`;
-                                                            } else {
-                                                                valText.innerHTML = `${val > 0 ? '+' : ''}${val}`;
-                                                            }
-
-                                                            const valClass = type === 'friendship'
-                                                                ? (val > 0 ? 'val-positive' : val < 0 ? 'val-negative' : 'val-zero')
-                                                                : (val > 0 ? 'val-affection-positive' : val < 0 ? 'val-affection-negative' : 'val-zero');
-                                                            valText.className = `rt-npc-bar-value ${valClass}`;
-                                                        }
-                                                    }
-                                                }
-
-                                                const tierBadge = cardEl.querySelector(`.rt-npc-tier-badge.${type}`);
-                                                if (tierBadge) applyRelTierBadgeElement(tierBadge, type, val, getNpcRelationshipMax(s));
-                                            }
-                                        });
-
-                                        input.addEventListener('input', () => {
-                                            const typed = Number(input.value);
-                                            if (!Number.isFinite(typed)) return;
-                                            const val = clampRelationshipValue(Math.trunc(typed), getNpcRelationshipMax(s));
-                                            slider.value = String(val);
-                                            slider.dispatchEvent(new Event('input'));
-                                        });
-
-                                        input.addEventListener('change', () => {
-                                            const typed = Number(input.value);
-                                            const val = Number.isFinite(typed)
-                                                ? clampRelationshipValue(Math.trunc(typed), getNpcRelationshipMax(s))
-                                                : originalValue;
-                                            input.value = String(val);
-                                            slider.value = String(val);
-                                            slider.dispatchEvent(new Event('input'));
-                                            slider.dispatchEvent(new Event('change'));
-                                        });
-                                    };
-
-                                    if (s.npcRelationshipBars) {
-                                        bindSlider('friendship');
-                                        bindSlider('affection');
-                                    }
+                                    if (relationshipEditor) bindNpcRelationshipControls(popupDom, relationshipEditor, {
+                                        renderTier: renderRelTierDetailed,
+                                        afterSaved: async () => { document.dispatchEvent(new CustomEvent('rt_lore_agent_updated')); await refreshManifest(); },
+                                    });
 
                                     saveBtn.addEventListener('click', async () => {
                                         if (isRouterRunning()) {
@@ -3235,7 +3105,7 @@ export function createPanel(dependencies) {
                                                     {
                                                         siteId: node.item.id,
                                                         listMappedEvolutionSites,
-                                                        lookbackDefault: getSettings()?.mapArchitectLookback,
+                                                        lookbackDefault: readStateComponent('global-config', { fields: ['mapArchitectLookback'] }).value.mapArchitectLookback,
                                                     },
                                                 );
                                                 if (choice?.cancelled) return;
@@ -3398,7 +3268,7 @@ export function createPanel(dependencies) {
 
         const createNpcFromCharCard = async (charCard, creator, draft) => {
             creator.assertCurrent();
-            const s = getSettings();
+            const s = readStateComponent('global-config', { fields: ['enablePortraits', 'npcPortraits', 'portraitAutoGenerateNpcs'] }).value;
             const { name, content, keywords: keys } = draft;
             let createdEntry;
 
@@ -3674,11 +3544,11 @@ export function createPanel(dependencies) {
                         const directBtn = document.createElement('button');
                         directBtn.className = 'rt-charpicker-add-btn direct';
                         directBtn.textContent = '+ Add as is';
-                        directBtn.title = getSettings().npcAddAsIsMode === 'ai_review'
+                        directBtn.title = readStateComponent('global-config', { fields: ['npcAddAsIsMode'] }).value.npcAddAsIsMode === 'ai_review'
                             ? 'AI Review mode: sends card to AI for a minimal logical review before adding (era/world conflicts only).'
                             : 'Literal mode: wraps the card content in [CORE][/CORE] exactly as written. No AI involved.';
                         directBtn.addEventListener('click', async () => {
-                            const mode = getSettings().npcAddAsIsMode ?? 'ai_review';
+                            const mode = readStateComponent('global-config', { fields: ['npcAddAsIsMode'] }).value.npcAddAsIsMode ?? 'ai_review';
                             directBtn.disabled = true;
                             directBtn.textContent = mode === 'ai_review' ? '⏳ Reviewing...' : '⏳ Adding...';
                             try {
@@ -4451,7 +4321,7 @@ export function createPanel(dependencies) {
                     toastr.warning('An agent is already running.', 'Map Updater');
                     return;
                 }
-                const s = getSettings();
+                const s = readStateComponent('campaign-config', { fields: ['routerLookback'] }).value;
                 toastr['info']('Starting Map Updater pass...');
                 updateAgentStatusIndicator(isRouterRunning());
                 const task = captureUpdaterTask();
@@ -4614,8 +4484,7 @@ export function createPanel(dependencies) {
                     }
 
                     const { Popup } = SillyTavern.getContext();
-                    const s = getSettings();
-                    const threshold = s.routerCleanupTokenThreshold || 300;
+                    const threshold = readStateComponent('global-config', { fields: ['routerCleanupTokenThreshold'] }).value.routerCleanupTokenThreshold || 300;
                     const promptHtml = `
                             <div style="text-align: left; font-size: 0.9em; line-height: 1.4;">
                                 <p>You are triggering a <b>Global Cleanup Mode</b> pass to consolidate all bloated lore entries (&gt;${threshold} tokens).</p>
@@ -5378,11 +5247,11 @@ export function createPanel(dependencies) {
             overflowMenu.style.right = (panelRect.right - rect.right) + 'px';
             overflowMenu.style.left = 'auto';
             // Refresh dynamic labels
-            const s = getSettings();
+            const s = readRuntimeStatus();
             const enableLabel = overflowMenu.querySelector('#rt-ov-enable-label');
             if (enableLabel) enableLabel.textContent = s.enabled ? 'Disable Framework' : 'Enable Framework';
             const pauseLabel = overflowMenu.querySelector('#rt-ov-pause-label');
-            if (pauseLabel) pauseLabel.textContent = s.trackerPaused ? 'Resume Tracker' : 'Pause Tracker';
+            if (pauseLabel) pauseLabel.textContent = s.paused ? 'Resume Tracker' : 'Pause Tracker';
             overflowMenu.style.display = 'flex';
             const closeOv = () => { overflowMenu.style.display = 'none'; document.removeEventListener('click', closeOv); };
             setTimeout(() => document.addEventListener('click', closeOv), 10);

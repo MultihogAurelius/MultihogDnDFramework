@@ -64,6 +64,7 @@ import { invalidConnectionPreferences } from '../../public/scripts/multihog/conn
 import { trackerModulePanelSettings, validateTrackerModuleOperation, trackerModuleOperations } from '../../public/scripts/multihog/tracker-module-panel-contract.js';
 import { NPC_CARD_DEFAULTS, NPC_CARD_FIELDS, validateNpcCardChanges, invalidNpcCardPreferences } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { invalidRelationshipPreferences } from '../../public/scripts/multihog/relationship-preferences.js';
+import { inspectNpcRelationship, validateNpcRelationshipRequest, npcRelationshipOperations, RELATIONSHIP_INSPECTION_FIELDS } from './npc-relationships.js';
 import { prepareLoreDefinitionOperation, validateLoreDefinitionOperation } from '../../public/scripts/multihog/lore-definition-contract.js';
 import { inspectPromptRelease, validatePromptRelease, validatePromptReset, preparePromptRelease } from './prompt-release.js';
 import { resolveCreatedRelationshipWrites } from './lorebook-initial-relationships.js';
@@ -1324,6 +1325,30 @@ export class MultihogRepository {
                 return { chatId, chatRevision: chat.revision, actorId, label: prepared.bindings[actorId].label,
                     componentRevisions: { tracker: result.revision }, undoAvailable: result.undoAvailable };
             } });
+    }
+
+    readNpcRelationship({ chatId, expectedRevision, loadToken, entryId }, chats) {
+        chats.validateLoadedChat({ chatId, expectedRevision, loadToken });
+        return inspectNpcRelationship(this, chatId, entryId);
+    }
+
+    commitNpcRelationship({ inspection, operation, loadToken, mutationId }, chats) {
+        if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128 || typeof loadToken !== 'string' || !loadToken) {
+            throw new MultihogStateError('A loaded revisioned relationship intent is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        validateNpcRelationshipRequest(inspection, operation);
+        return commitGenerationMutation(this, { mutationId, request: { action: 'npc-relationship', inspection, operation }, apply: () => {
+            this.#assertCampaignIdle(inspection.chatId);
+            const current = this.readNpcRelationship({ chatId: inspection.chatId, expectedRevision: inspection.chatRevision,
+                loadToken, entryId: inspection.entryId }, chats);
+            if (RELATIONSHIP_INSPECTION_FIELDS.some(key => current.inspection[key] !== inspection[key])) {
+                throw new MultihogStateError('The inspected NPC relationship changed. Reopen its card.', 'REVISION_CONFLICT', 409);
+            }
+            const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: inspection.chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+                expectedRevision: inspection.trackerRevision, mutationId, operations: npcRelationshipOperations(current, operation, Date.now()) }, Date.now());
+            return { ...result, mutationId, entryId: inspection.entryId, operation,
+                inspection: { ...inspection, trackerRevision: result.revision }, affectedIds: [inspection.entryId] };
+        } });
     }
 
     commitLoreDefinition({ expectedRevision, mutationId, operation }) {

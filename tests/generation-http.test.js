@@ -110,6 +110,26 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('NPC relationship HTTP binds loaded identity and commits one named field with its audit log', async () => {
+        const id = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-rel-seed', operations: [{ op: 'create', book: 'Relations', category: 'NPC',
+            entry: { uid: 0, comment: 'Sera', content: 'Private NPC body', key: ['Captain'] } }] }).created[0].id;
+        const postRelationship = async (action, body) => {
+            const response = await fetch(`${url.replace('/api/generation', '/api/multihog')}/npc/relationship/${action}`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, entryId: id };
+        expect((await postRelationship('read', { ...contract, loadToken: '' })).status).toBeGreaterThanOrEqual(400);
+        const read = await postRelationship('read', contract); expect(read.status).toBe(200);
+        expect(JSON.stringify(read.body)).not.toMatch(/Private NPC body|Captain/);
+        const body = { inspection: read.body.inspection, operation: { type: 'set', field: 'friendship', value: 30 }, loadToken: chat.loadToken, mutationId: 'http-rel' };
+        const result = await postRelationship('commit', body);
+        expect(result).toMatchObject({ status: 200, body: { entryId: id, affectedIds: [id], component: 'tracker', value: { npcRelationshipValues: { [id]: { friendship: 30 } } } } });
+        expect(await postRelationship('commit', body)).toEqual(result);
+        expect((await postRelationship('commit', { ...body, mutationId: 'stale-rel' })).status).toBe(409);
+        expect(captures).toHaveLength(0);
+    });
+
     test('lore definition HTTP requires revisions, acknowledges the exact intent and rejects stale retries', async () => {
         const postDefinition = async body => {
             const response = await fetch(`${url.replace('/api/generation', '/api/multihog')}/lore/definitions/commit`,

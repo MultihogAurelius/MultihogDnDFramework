@@ -1372,10 +1372,15 @@ export class ChatStateRepository {
             book ? { bookId: Number(book.id) } : { newBookName: bookName }) };
     }
 
-    readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId }) {
+    validateLoadedChat({ chatId, expectedRevision, loadToken }) {
         this.#verifyLoadToken(loadToken, chatId, expectedRevision);
         const chat = this.#chatRow(chatId);
         if (chat.revision !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, chat.revision);
+        return { chatId, revision: chat.revision };
+    }
+
+    readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId }) {
+        const chat = this.validateLoadedChat({ chatId, expectedRevision, loadToken });
         return { chatId, chatRevision: chat.revision, ...readScopedNpcEntry(this.database, chatId, entryId) };
     }
 

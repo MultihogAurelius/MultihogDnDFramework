@@ -14,7 +14,8 @@ export function mountLoreDefinitionControls(panel, { buildSlotBar, read = readLo
     const retry = doc.createElement('button');
     retry.type = 'button'; retry.textContent = 'Retry pending category change'; retry.hidden = true;
     customList?.after(retry);
-    let retryRequest = null;
+    let retryRequest = null, draft = false;
+    for (const list of [stockList, customList]) list?.addEventListener('input', () => { draft = true; });
     const inputs = () => [...(stockList?.querySelectorAll('input, textarea, button') || []),
         ...(customList?.querySelectorAll('input, textarea, button') || []), ...(add ? [add] : [])];
     const disable = value => inputs().forEach(input => { input.disabled = value; });
@@ -22,6 +23,7 @@ export function mountLoreDefinitionControls(panel, { buildSlotBar, read = readLo
         disable(true); retry.disabled = true;
         try {
             const result = await editor.submit(operation, revision);
+            draft = false;
             retryRequest = null; retry.hidden = true;
             if (!result.detached) refresh();
             return true;
@@ -52,7 +54,7 @@ export function mountLoreDefinitionControls(panel, { buildSlotBar, read = readLo
         return result;
     }
     function refresh() {
-        if (panel.isConnected === false || editor.isBusy() || editor.hasPending()) return;
+        if (panel.isConnected === false || draft || editor.isBusy() || editor.hasPending()) return;
         const view = read();
         stockList?.replaceChildren(); customList?.replaceChildren();
         for (const [id, defaults] of Object.entries(DEFAULT_MODULES)) {

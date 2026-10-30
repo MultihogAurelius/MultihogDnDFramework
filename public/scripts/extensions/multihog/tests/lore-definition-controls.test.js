@@ -46,3 +46,13 @@ it('renders literal custom text, stock category labels, and no writable world ca
     expect(f.stock.children.map(row => row.children[0].children[1].textContent)).toEqual(['NPCs (NPC)', 'Locations (LOC)', 'Factions (FAC)', 'Quests (QUEST)', 'Events (EVENT)']);
     expect(f.custom.children[0].children[2].value).toBe('<literal>');
 });
+it('a late lifecycle refresh cannot replace local typing before its change event and acknowledgement', async () => {
+    const f = fixture(), before = f.custom.children[0], input = before.children[2];
+    input.value = 'Local typing'; f.custom.events.input(); f.owner.refresh();
+    expect(f.custom.children[0]).toBe(before); expect(input.value).toBe('Local typing');
+    f.editor.submit.mockResolvedValue({ revision: 4 });
+    f.replace({ revision: 4, values: { routerCustomTags: [{ tag: 'SHIPS', instruction: 'Local typing' }] } });
+    input.events.change();
+    await vi.waitFor(() => expect(f.custom.children[0]).not.toBe(before));
+    expect(f.custom.children[0].children[2].value).toBe('Local typing');
+});

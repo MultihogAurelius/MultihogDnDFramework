@@ -10,9 +10,16 @@ export async function captureLibraryPlayerCard(libraryId, expectedGlobalRevision
     write = commitLibraryPlayerCardValue, register = registerStateSaveDrain, mutationId = () => crypto.randomUUID(),
 } = {}) {
     const loaded = identity(), target = { state: loaded.state, chatId: loaded.chatId, revision: loaded.revision, loadToken: loaded.loadToken }, fence = signal();
+    let pending, running, installed, unregister;
     const assertCurrent = () => {
         const current = identity();
         if (fence.aborted || current.state !== 'loaded' || current.chatId !== target.chatId || current.revision !== target.revision) throw conflict();
+        if (installed) {
+            const tracker = read('tracker', { chatId: target.chatId, fields: ['playerCharacter'] });
+            const card = installed.value?.playerCharacter;
+            if (tracker.scopeId !== target.chatId || !card || ['name', 'bio', 'wordCount', 'timestamp']
+                .some(key => tracker.value.playerCharacter?.[key] !== card[key])) throw conflict();
+        }
     };
     if (target.state !== 'loaded' || !target.chatId || !target.loadToken) throw conflict();
     await flush(); assertCurrent();
@@ -20,7 +27,6 @@ export async function captureLibraryPlayerCard(libraryId, expectedGlobalRevision
     const tracker = read('tracker', { chatId: target.chatId, fields: ['playerCharacter'] });
     const record = structuredClone(global.value.npcLibrary?.find(row => row.id === libraryId));
     if (global.scopeId !== 'current' || global.revision !== expectedGlobalRevision || tracker.scopeId !== target.chatId || !record) throw conflict();
-    let pending, running, installed, unregister;
     const install = () => {
         assertCurrent();
         if (installed) return Promise.resolve(structuredClone(installed));

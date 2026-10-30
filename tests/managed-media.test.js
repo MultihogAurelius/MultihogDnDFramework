@@ -162,7 +162,7 @@ describe('SQLite managed image imports', () => {
         expect(updated.records[0]).toMatchObject({ id: first.id, name: 'Serena', notes: 'Retain notes', portraitPath: first.portraitPath });
         const cleared = library([{ op: 'update', id: first.id, name: 'Serena', content: 'Updated captain.', keys: [], portraitSrc: '' }], 2, 'clear-image');
         expect(cleared.records[0].portraitPath).toBe('');
-        expect(library([{ op: 'delete', id: first.id }], 3, 'delete').value.npcLibrary).toEqual([]);
+        expect(library([{ op: 'delete', id: first.id }], 3, 'delete').value).not.toHaveProperty('npcLibrary');
         expect(count()).toBe(1);
         expect(() => library([{ op: 'delete', id: first.id }], 4, 'delete-again')).toThrow(expect.objectContaining({ code: 'NPC_LIBRARY_NOT_FOUND' }));
     });

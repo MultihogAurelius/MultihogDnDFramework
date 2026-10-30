@@ -5,13 +5,17 @@ import { captureLibraryPlayerCard } from '../../../multihog/library-player-card.
 function fixture() {
     const target = { state: 'loaded', chatId: 'a', revision: 7, loadToken: 'token' }, fence = new AbortController(), drains = new Set();
     const record = { id: 'library-id', name: 'Sera', content: 'Merchant' };
+    let card = { name: 'Old PC' };
     const read = vi.fn(component => component === 'global-config' ? { scopeId: 'current', revision: 3, value: { npcLibrary: [record] } }
-        : { scopeId: 'a', revision: 4, value: { playerCharacter: { name: 'Old PC' } } });
-    const write = vi.fn(async input => ({ scopeId: 'a', component: 'tracker', revision: 5, mutationId: input.mutationId,
-        libraryId: record.id, globalRevision: 3, record, value: { playerCharacter: { name: record.name, bio: record.content } } }));
+        : { scopeId: 'a', revision: 4, value: { playerCharacter: card } });
+    const write = vi.fn(async input => {
+        card = { name: record.name, bio: record.content };
+        return { scopeId: 'a', component: 'tracker', revision: 5, mutationId: input.mutationId,
+            libraryId: record.id, globalRevision: 3, record, value: { playerCharacter: card } };
+    });
     const options = { identity: () => target, signal: () => fence.signal, read, write, flush: vi.fn(), mutationId: () => 'install',
         register: drain => { drains.add(drain); return () => drains.delete(drain); } };
-    return { target, fence, drains, read, write, options, capture: () => captureLibraryPlayerCard(record.id, 3, options) };
+    return { target, fence, drains, read, write, options, capture: () => captureLibraryPlayerCard(record.id, 3, options), replaceCard: value => { card = value; } };
 }
 it('captures the displayed ID and revisions and joins installation retries/drains without resaving an acknowledged card', async () => {
     const f = fixture(), action = await f.capture(); f.write.mockRejectedValueOnce(new Error('lost acknowledgement'));
@@ -35,6 +39,12 @@ it('never publishes a late acknowledgement into a different campaign', async () 
     f.write.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ revision: 5 }); }));
     const pending = action.install(); f.target.chatId = 'b'; finish(); await expect(pending).rejects.toThrow();
     expect(f.write.mock.calls[0][0].chatId).toBe('a'); expect(action.installed).toBe(true); expect(f.drains.size).toBe(0);
+});
+it('blocks portrait or Tracker follow-up if the installed card is replaced in the same chat', async () => {
+    const f = fixture(), action = await f.capture(); await action.install();
+    f.replaceCard({ name: 'A different PC', bio: 'Different identity' });
+    expect(() => action.assertCurrent()).toThrow(); expect(() => action.install()).toThrow();
+    expect(f.write).toHaveBeenCalledOnce();
 });
 it('removes the entrypoint/panel mutable-settings handoff and browser-built Player Card instruction', () => {
     const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');

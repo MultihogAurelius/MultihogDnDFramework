@@ -49,10 +49,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:game-systems-js:opengamesystemwizard:autoApplySysprompt:reader:0",
+      "id": "bridge-call:game-systems-js:rungamesystemwizard:autoApplySysprompt:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "openGameSystemWizard",
+      "enclosingName": "runGameSystemWizard",
       "symbol": "autoApplySysprompt",
       "role": "reader",
       "feature": "Game Systems: Apply the managed system prompt",
@@ -61,10 +61,10 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:game-systems-js:opengamesystemwizard:autoApplySysprompt:reader:1",
+      "id": "bridge-call:game-systems-js:rungamesystemwizard:autoApplySysprompt:reader:1",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "openGameSystemWizard",
+      "enclosingName": "runGameSystemWizard",
       "symbol": "autoApplySysprompt",
       "role": "reader",
       "feature": "Game Systems: Apply the managed system prompt",

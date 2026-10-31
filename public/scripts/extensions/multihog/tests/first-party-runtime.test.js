@@ -118,7 +118,7 @@ describe('first-party runtime', () => {
             core.indexOf('registerUserMessageSubmitter(async'),
         );
         expect(submission.indexOf('await flushFirstPartyMultihogState();'))
-            .toBeLessThan(submission.indexOf('await getFirstPartyMultihogSettings();'));
+            .toBeLessThan(submission.indexOf('await readFirstPartyGenerationConfiguration();'));
         expect(submission.indexOf('await flushFirstPartyMultihogState();'))
             .toBeLessThan(submission.indexOf('await generationSession.submit({'));
     });

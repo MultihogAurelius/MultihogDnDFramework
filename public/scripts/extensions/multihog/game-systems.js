@@ -3,6 +3,7 @@ import { generateGameSystemPreview } from '../../multihog/game-system-generation
 import { getChatViewSignal } from '../../chat-state-client.js';
 import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
+import { createWizardPreferences, readGameSystemCatalog } from '../../multihog/wizard-preferences.js';
 export { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, parseWizardResponse };
 // ─────────────────────────────────────────────────────────────────────────
 // Game Systems — Wizard, bundle management, and base-section unlocking.
@@ -18,14 +19,14 @@ export { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, parseWi
 //                              intact.
 // ─────────────────────────────────────────────────────────────────────────
 
-import { getSettings, getChatSetupItemScope } from './state-manager.js';
+import { getChatSetupItemScope } from './state-manager.js';
 import { escapeHtml } from './memo-processor.js';
 import { renderMemoAsCards } from './renderer.js';
 import { refreshOrderList } from './ui-editors.js';
 import { getSortableDelay } from '../../utils.js';
 import { POPUP_RESULT } from '../../popup.js';
 import { openManageGameCartridges } from './game-cartridges.js';
-import { saveSettingsFields, saveSettingsFieldsDebounced, flushStateSaves, approveGameSystemValues, manageGameSystemValues, commitControlRoomValues, readStateComponent } from './src/state/sqlite-state-store.js';
+import { flushStateSaves, approveGameSystemValues, manageGameSystemValues, commitControlRoomValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { resolvePromptSettings } from '../../multihog/managed-main.js';
 import { loadBasePromptTemplate } from '../../multihog/prompt-template-service.js';
 import { applyControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../multihog/control-room-contract.js';
@@ -50,10 +51,6 @@ import {
 
 export { isBaseSectionEnabled, isEffectiveSectionEnabled } from './src/state/section-enabled.js';
 
-const WIZARD_CONTEXT_FIELDS = [
-    'gameSystemWizardLookback', 'gameSystemWizardLookbackAll', 'gameSystemWizardInjectLore',
-    'gameSystemWizardInjectMemo', 'gameSystemWizardInjectModulePrompts', 'gameSystemWizardModuleExampleKeys',
-];
 const gameSystemReviewContexts = new WeakMap();
 function assertWizardView(signal) {
     if (signal.aborted) throw Object.assign(new Error('This Wizard belongs to a previous chat view. Reopen it.'), { code: 'REVISION_CONFLICT' });
@@ -63,24 +60,6 @@ function reportGameSystemSaveError(label, error) {
     console.error(`[Multihog] Could not save ${label}:`, error);
     toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
 }
-
-async function persistGameSystemFields(fields, label) {
-    try {
-        await saveSettingsFields(fields);
-        return true;
-    } catch (error) {
-        reportGameSystemSaveError(label, error);
-        return false;
-    }
-}
-
-function persistGameSystemFieldsDebounced(fields, label, delay = 600) {
-    const write = delay > 0
-        ? saveSettingsFieldsDebounced(fields, delay)
-        : saveSettingsFields(fields);
-    void Promise.resolve(write).catch(error => reportGameSystemSaveError(label, error));
-}
-
 
 function readControlRoomDraft() {
     const context = captureUtilityEditorContext({ globalFields: [] });
@@ -127,17 +106,15 @@ const GS_WIZARD_PROMPT_TEXTAREA_STYLE = 'width:100%; max-width:100%; box-sizing:
 /** @param {object} settings @param {string} [overrideText] */
 
 /** @param {object} settings @param {string} text @param {number} [delay] */
-function persistWizardSystemPrompt(settings, text, delay = 600) {
-    const trimmed = (text || '').trim();
-    const defaultPrompt = buildWizardSystemPrompt();
-    settings.gameSystemWizardSystemPrompt = (trimmed && trimmed !== defaultPrompt) ? trimmed : '';
-    const write = delay > 0
-        ? saveSettingsFieldsDebounced(['gameSystemWizardSystemPrompt'], delay)
-        : saveSettingsFields(['gameSystemWizardSystemPrompt']);
-    return Promise.resolve(write).catch(error => {
+async function persistWizardSystemPrompt(wizard, text, delay = 600) {
+    try {
+        wizard.stagePrompt(text, delay);
+        if (delay <= 0) await wizard.flush();
+        return true;
+    } catch (error) {
         reportGameSystemSaveError('Wizard system prompt', error);
         return false;
-    });
+    }
 }
 
 /** @param {string} textareaId @param {string} promptText */
@@ -161,7 +138,7 @@ function buildWizardPromptEditorHtml(textareaId, promptText) {
 }
 
 /** @param {object} settings @param {string} textareaId */
-function bindWizardPromptEditor(settings, textareaId) {
+function bindWizardPromptEditor(wizard, textareaId) {
     document.querySelector(`.rt-gs-copy-wizard-prompt[data-target="${textareaId}"]`)?.addEventListener('click', async () => {
         const ta = document.getElementById(textareaId);
         if (!ta) return;
@@ -175,24 +152,22 @@ function bindWizardPromptEditor(settings, textareaId) {
             toastr['success']('Wizard system prompt copied.', 'Game System Wizard');
         }
     });
-    document.querySelector(`.rt-gs-reset-wizard-prompt[data-target="${textareaId}"]`)?.addEventListener('click', () => {
+    document.querySelector(`.rt-gs-reset-wizard-prompt[data-target="${textareaId}"]`)?.addEventListener('click', async () => {
         const ta = document.getElementById(textareaId);
         if (!ta) return;
         ta.value = buildWizardSystemPrompt();
-        persistWizardSystemPrompt(settings, '', 0);
-        toastr['info']('Wizard system prompt reset to default.', 'Game System Wizard');
+        if (await persistWizardSystemPrompt(wizard, '', 0)) toastr['info']('Wizard system prompt reset to default.', 'Game System Wizard');
     });
     const ta = document.getElementById(textareaId);
-    ta?.addEventListener('change', () => persistWizardSystemPrompt(settings, ta.value, 0));
-    ta?.addEventListener('input', () => persistWizardSystemPrompt(settings, ta.value));
+    ta?.addEventListener('change', () => persistWizardSystemPrompt(wizard, ta.value, 0));
+    ta?.addEventListener('input', () => persistWizardSystemPrompt(wizard, ta.value));
 }
 
 /** @param {object} settings @param {string} [overrideText] */
-function readWizardSystemPromptFromUi(settings, textareaId) {
+function readWizardSystemPromptFromUi(wizard, textareaId) {
     const ta = document.getElementById(textareaId);
     const text = ta?.value?.trim() || '';
-    persistWizardSystemPrompt(settings, text, 0);
-    return getEffectiveWizardSystemPrompt(settings, text);
+    return getEffectiveWizardSystemPrompt(wizard.settings, text);
 }
 
 /** Persona / player names that must not be baked into wizard output (use {{user}} instead). */
@@ -591,8 +566,13 @@ export async function runManualSectionBuilder(options = {}) {
 
 
 /** One combined AI call that drafts both halves of a new game system. */
-async function generateGameSystemDraft(settings, description, systemPrompt, effectOwner = 'tracker') {
-    return generateGameSystemPreview({ kind: 'game-system', mode: 'draft', description, systemPrompt, effectOwner });
+async function generateGameSystemDraft(description, systemPrompt, context) {
+    return generateGameSystemPreview({ kind: 'game-system', mode: 'draft', description, systemPrompt, effectOwner: 'tracker' }, { context });
+}
+
+async function generateWizardRevision(wizard, intent) {
+    await wizard.flush();
+    return generateGameSystemPreview(intent, { context: wizard.context });
 }
 
 
@@ -601,14 +581,14 @@ async function generateGameSystemDraft(settings, description, systemPrompt, effe
 
 
 /** Focused regeneration of just the GM half, keeping the tracker half's current text as context. */
-async function regenerateGmSection(settings, description, gmTag, drivers, trackerTag = '', effectOwner = 'tracker', systemPrompt) {
-    const result = await generateGameSystemPreview({ kind: 'game-system', mode: 'gm', description, gmTag, drivers, ...(trackerTag ? { trackerTag } : {}), effectOwner, systemPrompt });
+async function regenerateGmSection(wizard, description, gmTag, drivers, trackerTag = '', effectOwner = 'tracker', systemPrompt) {
+    const result = await generateWizardRevision(wizard, { kind: 'game-system', mode: 'gm', description, gmTag, drivers, ...(trackerTag ? { trackerTag } : {}), effectOwner, systemPrompt });
     return result.gmContent;
 }
 
 /** Focused regeneration of just the tracker half. */
-async function regenerateTrackerModule(settings, description, trackerTag, drivers, effectOwner = 'tracker', systemPrompt) {
-    return generateGameSystemPreview({ kind: 'game-system', mode: 'tracker', description, trackerTag, drivers, effectOwner, systemPrompt });
+async function regenerateTrackerModule(wizard, description, trackerTag, drivers, effectOwner = 'tracker', systemPrompt) {
+    return generateWizardRevision(wizard, { kind: 'game-system', mode: 'tracker', description, trackerTag, drivers, effectOwner, systemPrompt });
 }
 
 /**
@@ -618,16 +598,16 @@ async function regenerateTrackerModule(settings, description, trackerTag, driver
  * since regenerating only one half independently can leave the pair in a
  * mismatched state (e.g. one half still written for the old effect owner).
  */
-async function regenerateBothHalves(settings, description, gmTag, trackerTag, drivers, effectOwner = 'tracker', systemPrompt) {
-    return generateGameSystemPreview({ kind: 'game-system', mode: 'both', description, gmTag, trackerTag, drivers, effectOwner, systemPrompt });
+async function regenerateBothHalves(wizard, description, gmTag, trackerTag, drivers, effectOwner = 'tracker', systemPrompt) {
+    return generateWizardRevision(wizard, { kind: 'game-system', mode: 'both', description, gmTag, trackerTag, drivers, effectOwner, systemPrompt });
 }
 
 /**
  * Revises the current draft in place using user iteration feedback. Keeps tags
  * and driver/effect-owner settings from the preview UI; only rewrites content.
  */
-async function iterateGameSystemDraft(settings, options) {
-    return generateGameSystemPreview({ ...options, kind: 'game-system', mode: 'iterate' });
+async function iterateGameSystemDraft(wizard, options) {
+    return generateWizardRevision(wizard, { ...options, kind: 'game-system', mode: 'iterate' });
 }
 
 /** @returns {Promise<string|null>} User's iteration feedback, or null if cancelled. */
@@ -683,7 +663,9 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
     assertWizardView(wizardViewSignal);
     const approvalContext = captureUtilityEditorContext({ globalFields: [] });
     const { Popup } = SillyTavern.getContext();
-    const settings = getSettings();
+    const wizard = createWizardPreferences({ context: approvalContext,
+        onError: error => reportGameSystemSaveError('Wizard preferences', error) });
+    const settings = wizard.settings;
     const previewContextPrefs = normalizeGameSystemWizardContextPrefs(settings);
 
     let state = {
@@ -827,8 +809,8 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
 
     setTimeout(() => {
         const $id = (id) => document.getElementById(id);
-        bindWizardPromptEditor(settings, 'rt-gs-wizard-system-prompt');
-        const getWizardSystemPrompt = () => readWizardSystemPromptFromUi(settings, 'rt-gs-wizard-system-prompt');
+        bindWizardPromptEditor(wizard, 'rt-gs-wizard-system-prompt');
+        const getWizardSystemPrompt = () => readWizardSystemPromptFromUi(wizard, 'rt-gs-wizard-system-prompt');
         const previewLookback = $id('rt_gs_preview_lookback');
         const previewLookbackAll = $id('rt_gs_preview_lookback_all');
         const previewLore = $id('rt_gs_preview_inject_lore');
@@ -837,6 +819,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
         bindGameSystemWizardModuleExamplePicker(previewRoot, 'rt_gs_preview');
         const syncPreviewContextPrefs = () => {
             const prefs = normalizeGameSystemWizardContextPrefs({
+                ...settings,
                 gameSystemWizardLookback: previewLookback?.value,
                 gameSystemWizardLookbackAll: !!previewLookbackAll?.checked,
                 gameSystemWizardInjectLore: !!previewLore?.checked,
@@ -844,17 +827,12 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
                 gameSystemWizardInjectModulePrompts: !!previewRoot?.querySelector('#rt_gs_preview_inject_modules')?.checked,
                 gameSystemWizardModuleExampleKeys: readGameSystemWizardModuleExampleKeysFromUi(previewRoot),
             });
-            settings.gameSystemWizardLookback = prefs.lookback;
-            settings.gameSystemWizardLookbackAll = prefs.lookbackAll;
-            settings.gameSystemWizardInjectLore = prefs.injectLore;
-            settings.gameSystemWizardInjectMemo = prefs.injectMemo;
-            settings.gameSystemWizardInjectModulePrompts = prefs.injectModulePrompts;
-            settings.gameSystemWizardModuleExampleKeys = prefs.moduleExampleKeys;
+            try { wizard.stageContext(prefs); }
+            catch (error) { reportGameSystemSaveError('Wizard context', error); }
             if (previewLookback) {
                 previewLookback.value = String(prefs.lookback);
                 previewLookback.disabled = prefs.lookbackAll;
             }
-            persistGameSystemFieldsDebounced(WIZARD_CONTEXT_FIELDS, 'Wizard context');
         };
         previewLookback?.addEventListener('input', syncPreviewContextPrefs);
         previewLookback?.addEventListener('change', syncPreviewContextPrefs);
@@ -995,7 +973,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
                 try {
                     const drivers = { time: state.driverTime, gmAnnotation: state.driverGmAnnotation, statedFact: state.driverStatedFact };
                     assertWizardView(wizardViewSignal);
-                    const content = await regenerateGmSection(settings, description || state.name, sanitizeSnakeTag(state.gmTag), drivers, sanitizeUpperTag(state.trackerTag), state.effectOwner, getWizardSystemPrompt());
+                    const content = await regenerateGmSection(wizard, description || state.name, sanitizeSnakeTag(state.gmTag), drivers, sanitizeUpperTag(state.trackerTag), state.effectOwner, getWizardSystemPrompt());
                     assertWizardView(wizardViewSignal);
                     state.gmContent = content;
                     const ta = $id('rt-gs-gmcontent');
@@ -1016,7 +994,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
                 try {
                     const drivers = { time: state.driverTime, gmAnnotation: state.driverGmAnnotation, statedFact: state.driverStatedFact };
                     assertWizardView(wizardViewSignal);
-                    const block = await regenerateTrackerModule(settings, description || state.name, sanitizeUpperTag(state.trackerTag), drivers, state.effectOwner, getWizardSystemPrompt());
+                    const block = await regenerateTrackerModule(wizard, description || state.name, sanitizeUpperTag(state.trackerTag), drivers, state.effectOwner, getWizardSystemPrompt());
                     assertWizardView(wizardViewSignal);
                     state.trackerContent = block.content;
                     if (block.attrs.label) state.trackerLabel = block.attrs.label;
@@ -1044,7 +1022,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
                 try {
                     const drivers = { time: state.driverTime, gmAnnotation: state.driverGmAnnotation, statedFact: state.driverStatedFact };
                     assertWizardView(wizardViewSignal);
-                    const both = await regenerateBothHalves(settings, description || state.name, sanitizeSnakeTag(state.gmTag), sanitizeUpperTag(state.trackerTag), drivers, state.effectOwner, getWizardSystemPrompt());
+                    const both = await regenerateBothHalves(wizard, description || state.name, sanitizeSnakeTag(state.gmTag), sanitizeUpperTag(state.trackerTag), drivers, state.effectOwner, getWizardSystemPrompt());
                     applyDraftToPreview(both);
                     toastr['success']('Both halves regenerated together!', 'Game System Wizard');
                 } catch (err) {
@@ -1070,7 +1048,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
 
                     const drivers = { time: state.driverTime, gmAnnotation: state.driverGmAnnotation, statedFact: state.driverStatedFact };
                     assertWizardView(wizardViewSignal);
-                    const draft = await iterateGameSystemDraft(settings, {
+                    const draft = await iterateGameSystemDraft(wizard, {
                         description: description || state.name,
                         iterationFeedback: feedback,
                         gmTag: sanitizeSnakeTag(state.gmTag),
@@ -1148,7 +1126,8 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
         saveMode: state.saveMode || 'apply',
         description,
     };
-    gameSystemReviewContexts.set(approvedDraft, { context: approvalContext, signal: wizardViewSignal });
+    await wizard.flush();
+    gameSystemReviewContexts.set(approvedDraft, { context: wizard.context, signal: wizardViewSignal });
     return approvedDraft;
 }
 
@@ -1235,7 +1214,8 @@ function bindWizardExampleChips(textarea) {
 /** @returns {Promise<{description: string, systemPrompt: string}|null>} User's mechanic description + wizard system prompt, or null if cancelled. */
 async function promptGameSystemWizardDescription(initialDescription = '') {
     const { Popup } = SillyTavern.getContext();
-    const settings = getSettings();
+    const wizard = createWizardPreferences({ onError: error => reportGameSystemSaveError('Wizard preferences', error) });
+    const settings = wizard.settings;
     let description = initialDescription;
     let systemPrompt = getEffectiveWizardSystemPrompt(settings);
     let contextPrefs = normalizeGameSystemWizardContextPrefs(settings);
@@ -1280,7 +1260,7 @@ async function promptGameSystemWizardDescription(initialDescription = '') {
     `;
 
     setTimeout(() => {
-        bindWizardPromptEditor(settings, 'rt_gs_wizard_system_prompt');
+        bindWizardPromptEditor(wizard, 'rt_gs_wizard_system_prompt');
         const ta = document.getElementById('rt_gs_wizard_desc');
         const promptTa = document.getElementById('rt_gs_wizard_system_prompt');
         const lookbackInput = document.getElementById('rt_gs_wizard_lookback');
@@ -1302,6 +1282,7 @@ async function promptGameSystemWizardDescription(initialDescription = '') {
         promptTa?.addEventListener('change', syncPrompt);
         const syncContextPrefs = () => {
             contextPrefs = normalizeGameSystemWizardContextPrefs({
+                ...settings,
                 gameSystemWizardLookback: lookbackInput?.value,
                 gameSystemWizardLookbackAll: !!lookbackAllInput?.checked,
                 gameSystemWizardInjectLore: !!loreInput?.checked,
@@ -1329,17 +1310,12 @@ async function promptGameSystemWizardDescription(initialDescription = '') {
 
     const inputResult = await Popup.show.confirm('🧙 Game System Wizard', inputHtml, { okButton: 'Generate', cancelButton: 'Cancel', ...GS_POPUP_LARGE });
     if (!inputResult) return null;
-    settings.gameSystemWizardLookback = contextPrefs.lookback;
-    settings.gameSystemWizardLookbackAll = contextPrefs.lookbackAll;
-    settings.gameSystemWizardInjectLore = contextPrefs.injectLore;
-    settings.gameSystemWizardInjectMemo = contextPrefs.injectMemo;
-    settings.gameSystemWizardInjectModulePrompts = contextPrefs.injectModulePrompts;
-    settings.gameSystemWizardModuleExampleKeys = contextPrefs.moduleExampleKeys;
-    const saved = await persistGameSystemFields(WIZARD_CONTEXT_FIELDS, 'Wizard context');
-    if (!saved) return null;
+    wizard.stageContext(contextPrefs, 0);
+    wizard.stagePrompt(systemPrompt, 0);
+    await wizard.flush();
     const promptTa = document.getElementById('rt_gs_wizard_system_prompt');
     if (promptTa) {
-        const promptSaved = await persistWizardSystemPrompt(settings, promptTa.value, 0);
+        const promptSaved = await persistWizardSystemPrompt(wizard, promptTa.value, 0);
         if (promptSaved === false) return null;
         systemPrompt = getEffectiveWizardSystemPrompt(settings, promptTa.value);
     }
@@ -1351,7 +1327,7 @@ async function promptGameSystemWizardDescription(initialDescription = '') {
         toastr['warning']('Please describe the mechanic/system you want.', 'Game System Wizard');
         return null;
     }
-    return { description, systemPrompt };
+    return { description, systemPrompt, context: wizard.context };
 }
 
 /**
@@ -1359,8 +1335,16 @@ async function promptGameSystemWizardDescription(initialDescription = '') {
  * to edit it in place instead of creating a new one.
  */
 export async function openGameSystemWizard(existingSystem = null) {
+    const signal = getChatViewSignal();
+    try {
+        await flushStateSaves(); assertWizardView(signal);
+        return await runGameSystemWizard(existingSystem);
+    } catch (error) { reportGameSystemSaveError('Game System Wizard', error); return null; }
+}
+
+async function runGameSystemWizard(existingSystem) {
     const wizardViewSignal = getChatViewSignal();
-    const settings = getSettings();
+    const settings = readGameSystemCatalog();
 
     if (existingSystem) {
         const lib = existingSystem.syspromptLibraryId
@@ -1414,7 +1398,7 @@ export async function openGameSystemWizard(existingSystem = null) {
 
         let parsed;
         try {
-            parsed = await generateGameSystemDraft(settings, description, wizardSystemPrompt);
+            parsed = await generateGameSystemDraft(description, wizardSystemPrompt, wizardInput.context);
         } catch (err) {
             console.error('[RPG Tracker] Game System Wizard error:', err);
             toastr['error'](`Failed to generate game system: ${err.message}`, 'Game System Wizard');
@@ -1455,7 +1439,7 @@ function badgeForSystem(gs) {
 
 /** Serializes a bundle back into the shareable tag-based text blob. */
 export function exportGameSystemToText(gs) {
-    const settings = getSettings();
+    const settings = readGameSystemCatalog();
     const lib = gs.syspromptLibraryId ? (settings.customSyspromptLibrary || []).find(p => p.id === gs.syspromptLibraryId) : null;
     const field = gs.customFieldTag ? (settings.customFields || []).find(f => f.tag.toUpperCase() === gs.customFieldTag) : null;
     const d = normalizeDrivers(gs);

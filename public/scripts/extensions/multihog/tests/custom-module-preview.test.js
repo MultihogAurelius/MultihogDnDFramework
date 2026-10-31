@@ -3,7 +3,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
-import { getSettings } from '../state-manager.js';
 vi.mock('../portrait-storage.js', () => ({ lookupCustomPortraitSrc: () => '' }));
 import { renderMemoAsCards } from '../renderer.js';
 
@@ -13,7 +12,7 @@ beforeEach(() => {
     localStorage.clear(); hydrateRuntimeView(runtime);
 });
 it('renders a private module preview without replacing catalog or pagination settings', () => {
-    const settings = getSettings();
+    const settings = getRuntimeSettings();
     settings.customFields = Object.freeze([]); settings.modulePageSizes = Object.freeze({});
     const catalog = settings.customFields, sizes = settings.modulePageSizes;
     const previewField = { tag: '__PREVIEW__', label: 'Private Preview', icon: 'P', prompt: '', template: '', enabled: true };
@@ -32,7 +31,7 @@ it('has no temporary live catalog or pagination injection in the module editor',
     expect(preview).not.toMatch(/getSettings\(|savedCustomFields|live\.customFields|live\.modulePageSizes|_sectionPages/);
 });
 it('renders a Wizard draft over a matching committed tag without changing that catalog row', () => {
-    const settings = getSettings();
+    const settings = getRuntimeSettings();
     const committed = Object.freeze({ tag: 'WIZARD_TEST', label: 'Committed module', enabled: true });
     settings.customFields = Object.freeze([committed]);
     const html = renderMemoAsCards('[WIZARD_TEST]\nPower: 7\n[/WIZARD_TEST]', 'WIZARD_TEST', {}, {

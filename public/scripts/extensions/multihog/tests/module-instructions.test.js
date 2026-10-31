@@ -4,7 +4,6 @@ import {
     buildLocInstruction,
     buildFacInstruction,
     DEFAULT_MODULES,
-    getSettings,
     FACTORY_SETTINGS_VERSION,
     computeBundledPromptsFingerprint,
     computeBundledPromptsFingerprintForSnapshot,
@@ -27,7 +26,7 @@ beforeEach(() => {
 describe('module instruction builders', () => {
     it('keeps factory instructions independent of mutable live settings', () => {
         const before = buildDefaultSettings().routerModules;
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         settings.npcCoreSections = [{ name: 'PrivateCustomSection', description: 'Only in this campaign.' }];
         settings.useDdMmYyFormat = true; settings.npcRelationshipBars = true; settings.npcRelationshipMax = 999;
         expect(buildDefaultSettings().routerModules).toEqual(before);
@@ -151,12 +150,12 @@ describe('DEFAULT_MODULES lazy instructions', () => {
     });
 });
 
-describe('getSettings fresh install', () => {
+describe('explicitly hydrated fresh-install defaults', () => {
     it('merges defaults and sets settingsVersion without stack overflow', () => {
         for (const key of Object.keys(testExtensionSettings)) {
             delete testExtensionSettings[key];
         }
-        const s = getSettings();
+        const s = getRuntimeSettings();
         expect(s.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(s.routerModules?.npc?.tag).toBe('NPC');
         expect(typeof s.routerModules?.npc?.instruction).toBe('string');
@@ -172,7 +171,7 @@ describe('getSettings fresh install', () => {
             mapEvolutionOnSiteIntervalHours: 4,
             mapEvolutionOnSiteIntervalMinutes: 15,
         });
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         expect(settings.mapEvolutionIntervalHours).toBe(8);
         expect(settings.mapEvolutionOnSiteIntervalHours).toBe(4);
         expect(settings.mapEvolutionOnSiteIntervalMinutes).toBe(15);
@@ -186,7 +185,7 @@ describe('getSettings fresh install', () => {
             mapEvolutionOnSiteIntervalMinutes: 80,
         });
         hydrateRuntimeView(getRuntimeSettings());
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         expect(settings.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(settings.mapEvolutionIntervalHours).toBe(168);
         expect(settings.mapEvolutionOnSiteIntervalHours).toBe(0);
@@ -200,7 +199,7 @@ describe('getSettings fresh install', () => {
             mapEvolutionSystemPrompt: 'Keep this wrapper.\n- Leaving this site: SET_ASSET state FLEEING or REMOVE_ASSET, with detail naming the destination in prose. You cannot MOVE_ASSET to another map.\n- REMOVE_ASSET deletes the record and its causal history. Use it only for mistaken clutter or when nothing of that identity should be remembered. Never REMOVE_ASSET a departure, visit, or flight that later ticks should continue.\nEnd.',
             mapUpdaterSystemPrompt: 'REMOVE vs DESTROYED (both valid — choose by lasting occupancy)\n- Default.\n- REMOVE_ASSET is additional, not a substitute for DESTROYED. Delete the record only when narration establishes nothing map-worthy remains: body disintegrated or was hauled away and gone, mistaken/retracted asset, NPC left the site permanently, summon dismissed into nothing.',
         });
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         expect(settings.mapEvolutionLookback).toBe(10);
         expect(settings.mapEvolutionSystemPrompt).toContain('Keep this wrapper.');
         expect(settings.mapEvolutionSystemPrompt).toContain('SET_ASSET state FLEEING or REMOVE_ASSET');
@@ -211,7 +210,7 @@ describe('getSettings fresh install', () => {
         for (const key of Object.keys(testExtensionSettings)) {
             delete testExtensionSettings[key];
         }
-        expect(getSettings().systemPromptTemplate).toContain(
+        expect(getRuntimeSettings().systemPromptTemplate).toContain(
             "8. Decrement/increment resources such as spell slots if they clearly are spent or gained even if the narrator doesn't explicitly mention that a slot/resource was expended.",
         );
     });
@@ -220,7 +219,7 @@ describe('getSettings fresh install', () => {
         for (const key of Object.keys(testExtensionSettings)) {
             delete testExtensionSettings[key];
         }
-        expect(getSettings().systemPromptTemplate).not.toMatch(/\n[\t ]*\n/);
+        expect(getRuntimeSettings().systemPromptTemplate).not.toMatch(/\n[\t ]*\n/);
     });
 });
 
@@ -229,7 +228,7 @@ describe('shipped prompt fingerprint', () => {
         for (const key of Object.keys(testExtensionSettings)) {
             delete testExtensionSettings[key];
         }
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         settings.useDdMmYyFormat = false;
         settings.use24hTime = false;
         const fingerprint = computeBundledPromptsFingerprint();
@@ -256,7 +255,7 @@ describe('shipped prompt fingerprint', () => {
         for (const key of Object.keys(testExtensionSettings)) {
             delete testExtensionSettings[key];
         }
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         settings.npcRelationshipBars = true;
         settings.npcCoreSections = [
             { id: 'custom', name: 'CustomField', description: 'User-only section', icon: 'fa-star', color: '#fff' },
@@ -302,7 +301,7 @@ describe('first-party lorebook prompt state', () => {
         });
 
         hydrateRuntimeView(getRuntimeSettings());
-        const s = getSettings();
+        const s = getRuntimeSettings();
         expect(s.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(s.routerBasicSystemPromptTemplate).toBe('Rules end here.\n{{example}}');
         expect(s.npcMajorWords).toBe(25);

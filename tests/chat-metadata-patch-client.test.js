@@ -33,7 +33,7 @@ test('late acknowledgements cannot replace the newly loaded chat identity', asyn
 });
 test.each([{ ...ack, chatId: 'foreign' }, { ...ack, revision: 9 }, { ...ack, loadToken: '' }])('malformed acknowledgement fails closed: %j', async invalid => {
     load(); globalThis.fetch = async () => response(invalid);
-    await expect(createSqliteChatMetadataPatch({ patch: { persona: 'avatar' } }).commit()).rejects.toThrow('Invalid chat metadata acknowledgement');
+    await expect(createSqliteChatMetadataPatch({ patch: { persona: 'avatar' } }).commit()).rejects.toThrow('Invalid chat commit acknowledgement');
     expect(getChatIdentity().revision).toBe(3);
 });
 test('invalid metadata and failed loads cannot prepare a write', () => {

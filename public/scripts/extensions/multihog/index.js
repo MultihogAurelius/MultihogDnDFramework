@@ -4,7 +4,7 @@ import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode } from '../../multihog/panel-content-mode.js';
 import { readPanelUi } from '../../multihog/panel-ui-state.js';
 import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getActiveChatId, getEffectiveRouterCampaignPrefix, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from './state-manager.js';
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getActiveChatId, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from './state-manager.js';
 import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
 import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
 import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';

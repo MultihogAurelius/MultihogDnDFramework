@@ -92,7 +92,7 @@ describe('SQLite-only persistence architecture', () => {
 
     it('keeps the live Multihog object outside SillyTavern extension settings', () => {
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
-        const settings = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
+        const settings = readFileSync(new URL('../state-manager.js', import.meta.url), 'utf8');
         expect(store).not.toContain('settingsRoot');
         expect(store).not.toContain('moduleName');
         expect(settings).not.toContain('SillyTavern.getContext()');
@@ -188,11 +188,13 @@ describe('SQLite-only persistence architecture', () => {
     it('saves game-system catalog edits by owning field without rewriting wizard connection secrets', () => {
         const source = readFileSync(new URL('../game-systems.js', import.meta.url), 'utf8');
         expect(source.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
-        expect(source).toContain('const WIZARD_CONTEXT_FIELDS = [');
+        const preferences = readFileSync(new URL('../../../multihog/wizard-preferences.js', import.meta.url), 'utf8');
+        expect(preferences).toContain('export const WIZARD_CONTEXT_FIELDS');
         expect(source).toContain('CONTROL_ROOM_GLOBAL_FIELDS');
         expect(source).toContain('CONTROL_ROOM_CAMPAIGN_FIELDS');
-        expect(source).toContain("persistGameSystemFieldsDebounced(WIZARD_CONTEXT_FIELDS, 'Wizard context')");
-        expect(source).toContain("saveSettingsFieldsDebounced(['gameSystemWizardSystemPrompt'], delay)");
+        expect(source).toContain('wizard.stageContext(prefs)');
+        expect(preferences).toContain("create('global-config'");
+        expect(source).not.toContain('saveSettingsFields');
         expect(source).toContain('await commitControlRoomValues(operations, { context, mutationId })');
         expect(source).not.toContain('deferPersistence');
         expect(source).not.toContain('restoreControlRoomSettings');

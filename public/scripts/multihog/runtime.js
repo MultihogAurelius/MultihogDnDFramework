@@ -29,11 +29,17 @@ export function syncFirstPartyServerRun(run) {
         .catch(error => console.warn('[Multihog] Server turn progress could not be applied:', error));
 }
 
-/** Transitional typed read used while the settings UI is being split out of the legacy entry module. */
-export async function getFirstPartyMultihogSettings() {
+/** Captured routing and combat inputs, never the compatibility settings object. */
+export async function readFirstPartyGenerationConfiguration() {
     await initFirstPartyMultihog();
-    const state = await import('../extensions/multihog/state-manager.js');
-    return state.getSettings();
+    const { readGenerationConfiguration } = await import('./generation-configuration.js');
+    return readGenerationConfiguration();
+}
+
+export async function readFirstPartyAgentConnection(kind) {
+    await initFirstPartyMultihog();
+    const { readAgentConnection } = await import('./generation-configuration.js');
+    return readAgentConnection(kind);
 }
 
 /** Adopt campaign and lore revisions committed by a transactional swipe selection. */

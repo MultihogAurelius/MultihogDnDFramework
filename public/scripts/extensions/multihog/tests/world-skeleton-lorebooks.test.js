@@ -1,6 +1,6 @@
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getSettings } from '../state-manager.js';
 import { testExtensionSettings } from './setup.js';
 
 const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
@@ -52,7 +52,7 @@ Generate exactly {factionCount} factions and {npcCount} NPCs.`,
             },
         };
 
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         expect(settings.worldProgressionSkeletonSystemPrompt).not.toContain('## NPCS');
         expect(settings.worldProgressionSkeletonSystemPrompt).not.toContain('{npcCount}');
         expect(settings.worldProgressionSkeletonSystemPrompt).toContain('## CONFLICTS');

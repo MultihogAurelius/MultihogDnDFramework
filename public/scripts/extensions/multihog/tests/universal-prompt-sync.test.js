@@ -11,7 +11,6 @@ import {
     lorebookPromptTemplateKeys,
     resetLorebookPromptTemplates,
 } from '../src/state/lorebook-prompt-templates.js';
-import { getSettings } from '../src/state/settings.js';
 import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 
@@ -65,7 +64,7 @@ describe('Lorebook prompt templates', () => {
         };
         Object.assign(getRuntimeSettings(), custom);
 
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
 
         expect(settings.routerBasicSystemPromptTemplate).toBe('custom basic');
         expect(settings.routerSystemPromptTemplate).toBe('custom agent base');
@@ -82,7 +81,7 @@ describe('Lorebook prompt templates', () => {
             mapEvolutionSystemPrompt: 'custom evolution prompt',
         });
 
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
 
         expect(settings.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(settings.mapArchitectSystemPrompt).toBe('custom architect prompt');

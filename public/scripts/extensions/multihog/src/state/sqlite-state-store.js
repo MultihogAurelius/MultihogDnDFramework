@@ -1134,6 +1134,7 @@ export function saveSettingsFields(keys, options = {}) {
         global.length ? saveGlobalFields(global) : undefined,
     ]).then(() => undefined);
 }
+/** Test-fixture access to the compatibility projection. Production readers use readStateComponent. */
 export function getRuntimeSettings() { return runtimeSettings; }
 
 function freezeComponentView(value) {

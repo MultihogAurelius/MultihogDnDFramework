@@ -26,7 +26,7 @@ globalThis.localStorage = {
     },
 };
 
-/** Mutable extension settings bag used by getSettings() in unit tests. */
+/** Host-extension fixture for unit tests; first-party component authority is tested separately. */
 export const testExtensionSettings = {};
 
 function saveSettingsDebounced() {}

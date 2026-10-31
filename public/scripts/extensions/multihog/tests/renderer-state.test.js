@@ -101,7 +101,7 @@ describe('acknowledged renderer components', () => {
     it('removes all renderer reads and bar helpers from the old mutable settings authority', () => {
         const renderer = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
         expect(renderer).not.toContain('getSettings'); expect(renderer).not.toContain("from './state-manager.js'");
-        const legacy = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
+        const legacy = readFileSync(new URL('../state-manager.js', import.meta.url), 'utf8');
         for (const symbol of ['getBarBackground', 'getBarAnimateChanges', 'getBarShowAsPercentage']) expect(legacy).not.toContain(symbol);
     });
 });

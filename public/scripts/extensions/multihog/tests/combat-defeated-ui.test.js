@@ -1,3 +1,4 @@
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import './renderer-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,6 @@ import {
     parseCombatants,
     partitionResolvedCombatants,
 } from '../src/state/combat-persistence.js';
-import { getSettings } from '../state-manager.js';
 import {
     buildModulesInstructionText,
     memoForGmContext,
@@ -34,7 +34,7 @@ Status: Healthy
 
 describe('UI-only defeated combatants', () => {
     beforeEach(() => {
-        getSettings().combatDefeatedUi = [];
+        getRuntimeSettings().combatDefeatedUi = [];
     });
 
     it('requires an explicit resolved status rather than zero HP alone', () => {
@@ -227,7 +227,7 @@ Status: Prone
         const ended = mergeTrackerMemo(revived.memo, '[COMBAT]END_COMBAT[/COMBAT]', { combatDefeatedUi: defeated.combatDefeatedUi });
         expect(ended.memo).not.toContain('[COMBAT]');
         expect(ended.combatDefeatedUi).toEqual([]);
-        expect(getSettings().combatDefeatedUi).toEqual([]);
+        expect(getRuntimeSettings().combatDefeatedUi).toEqual([]);
     });
 
     it('marks only explicitly resolved UI entries as defeated', () => {

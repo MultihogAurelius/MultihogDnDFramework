@@ -1,3 +1,4 @@
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import './renderer-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { testExtensionSettings } from './setup.js';
@@ -6,7 +7,6 @@ vi.mock('../portrait-storage.js', () => ({
     lookupCustomPortraitSrc: () => '',
 }));
 
-import { getSettings } from '../state-manager.js';
 import { renderBottomXpBar, renderMemoAsCards, renderTabModeView } from '../renderer.js';
 
 const memo = `[XP]
@@ -35,7 +35,7 @@ describe('bottom XP bar', () => {
     });
 
     it('removes the regular XP card and tab only while bottom mode is enabled', () => {
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         settings.blockOrder = ['XP', 'TIME'];
         expect(settings.xpBarAtBottom).toBe(true);
         settings.xpBarAtBottom = true;

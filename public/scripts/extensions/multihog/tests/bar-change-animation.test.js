@@ -1,3 +1,4 @@
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import './renderer-fixture.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,6 @@ import {
     getBarTrickleDuration,
     getBarTrickleFrame,
 } from '../src/ui/panel/bar-change-animation.js';
-import { getSettings } from '../state-manager.js';
 import { blockToItems, tryRenderMarker } from '../renderer.js';
 
 const snapshot = (current, overrides = {}) => ({
@@ -24,8 +24,8 @@ const snapshot = (current, overrides = {}) => ({
 });
 
 afterEach(() => {
-    getSettings().barColors = {};
-    getSettings().animateAllCustomBarChanges = true;
+    getRuntimeSettings().barColors = {};
+    getRuntimeSettings().animateAllCustomBarChanges = true;
 });
 
 describe('universal bar change animation', () => {
@@ -87,7 +87,7 @@ describe('universal bar change animation', () => {
     });
 
     it('emits stable machine-readable state for an opted-in custom ((BAR))', () => {
-        getSettings().barColors['NPC::Morale'] = {
+        getRuntimeSettings().barColors['NPC::Morale'] = {
             mode: 'solid',
             color: '#123456',
             animateChanges: true,
@@ -101,7 +101,7 @@ describe('universal bar change animation', () => {
     });
 
     it('globally enables custom BAR and BARREL markers without affecting native or other marker bars', () => {
-        getSettings().animateAllCustomBarChanges = true;
+        getRuntimeSettings().animateAllCustomBarChanges = true;
 
         const customBar = tryRenderMarker('Morale: ((BAR)) 20/100', 'NPC');
         const customBarrel = tryRenderMarker('Trust: ((BARREL)) -20/100', 'NPC');

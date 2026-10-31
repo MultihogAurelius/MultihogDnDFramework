@@ -211,7 +211,7 @@ import {
 } from './scripts/chat-state-client.js';
 
 import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
-import { flushFirstPartyMultihogState, getFirstPartyMultihogSettings, initFirstPartyMultihog, notifyFirstPartyChatOpened, refreshFirstPartyCampaign, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
+import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, notifyFirstPartyChatOpened, refreshFirstPartyCampaign, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -1946,7 +1946,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         await flushNativeSettings();
         await flushFirstPartyMultihogState();
         if (signal.aborted) return { detached: true };
-        const multihogSettings = await getFirstPartyMultihogSettings();
+        const multihogSettings = await readFirstPartyGenerationConfiguration();
         if (signal.aborted) return { detached: true };
         const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
             .map(([name, index]) => [name, openai_settings?.[index]])
@@ -1995,7 +1995,7 @@ registerQueuedGenerationObserver(async ({ chatId }) => {
 });
 
 registerTrackerTaskController(createTrackerTaskController({
-    session: generationSession, flush: flushFirstPartyMultihogState, getSettings: getFirstPartyMultihogSettings,
+    session: generationSession, flush: flushFirstPartyMultihogState, readConnection: () => readFirstPartyAgentConnection('state-tracker'),
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-tracker',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
@@ -2005,13 +2005,7 @@ registerTrackerTaskController(createTrackerTaskController({
 registerEvolutionTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitEvolution(options), label: 'Map Evolution', kind: 'map-evolution',
     flush: flushFirstPartyMultihogState,
-    getSettings: async () => {
-        const settings = await getFirstPartyMultihogSettings();
-        return { connectionSource: settings.mapEvolutionConnectionSource || 'default',
-            connectionProfileId: settings.mapEvolutionConnectionProfileId || '',
-            completionPresetId: settings.mapEvolutionCompletionPresetId || '',
-            maxTokens: Math.max(1000, Number(settings.mapEvolutionMaxTokens) || 25000) };
-    },
+    readConnection: () => readFirstPartyAgentConnection('map-evolution'),
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-evolution',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
@@ -2021,13 +2015,7 @@ registerEvolutionTaskController(createManualTaskController({
 registerLorebookTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitLorebook(options), label: 'Lorebook Agent', kind: 'lorebook-agent',
     flush: flushFirstPartyMultihogState,
-    getSettings: async () => {
-        const settings = await getFirstPartyMultihogSettings();
-        return { connectionSource: settings.routerConnectionSource || 'default',
-            connectionProfileId: settings.routerConnectionProfileId || '',
-            completionPresetId: settings.routerCompletionPresetId || '',
-            maxTokens: Math.max(0, Number(settings.routerMaxTokens) || 0) };
-    },
+    readConnection: () => readFirstPartyAgentConnection('lorebook-agent'),
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-lorebook',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
@@ -2037,13 +2025,7 @@ registerLorebookTaskController(createManualTaskController({
 registerUpdaterTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitUpdater(options), label: 'Map Updater', kind: 'map-updater',
     flush: flushFirstPartyMultihogState,
-    getSettings: async () => {
-        const settings = await getFirstPartyMultihogSettings();
-        return { connectionSource: settings.mapRuntimeConnectionSource || 'default',
-            connectionProfileId: settings.mapRuntimeConnectionProfileId || '',
-            completionPresetId: settings.mapRuntimeCompletionPresetId || '',
-            maxTokens: Math.max(1000, Number(settings.mapUpdaterMaxTokens) || 25000) };
-    },
+    readConnection: () => readFirstPartyAgentConnection('map-updater'),
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-updater',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
@@ -2053,13 +2035,7 @@ registerUpdaterTaskController(createManualTaskController({
 registerArchitectTaskController({ ...createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitArchitect(options), label: 'Map Architect', kind: 'map-architect',
     flush: flushFirstPartyMultihogState,
-    getSettings: async () => {
-        const settings = await getFirstPartyMultihogSettings();
-        return { connectionSource: settings.mapArchitectConnectionSource || 'default',
-            connectionProfileId: settings.mapArchitectConnectionProfileId || '',
-            completionPresetId: settings.mapArchitectCompletionPresetId || '',
-            maxTokens: Math.max(1000, Number(settings.mapArchitectMaxTokens) || 25000) };
-    },
+    readConnection: () => readFirstPartyAgentConnection('map-architect'),
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-architect',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),
@@ -2069,13 +2045,7 @@ registerArchitectTaskController({ ...createManualTaskController({
 registerWorldTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitWorld(options), label: 'World Progression', kind: 'world-progression',
     flush: flushFirstPartyMultihogState,
-    getSettings: async () => {
-        const settings = await getFirstPartyMultihogSettings();
-        return { connectionSource: settings.worldConnectionSource || 'default',
-            connectionProfileId: settings.worldConnectionProfileId || '',
-            completionPresetId: settings.worldCompletionPresetId || '',
-            maxTokens: Math.max(0, Number(settings.routerMaxTokens) || 0) };
-    },
+    readConnection: () => readFirstPartyAgentConnection('world-progression'),
     resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-world-progression',
         headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
             getChatCompletionModel, getPresetManager } }),

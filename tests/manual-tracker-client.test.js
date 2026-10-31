@@ -9,7 +9,7 @@ function fixture() {
     let identity = { chatId: 'A', state: 'loaded', revision: 3, loadToken: 'signed' };
     let navigation = new AbortController();
     const deps = { session: { submitTracker: jest.fn(async () => ({ status: 'finalized', changed: true, chatId: 'A' })), act: jest.fn() },
-        flush: jest.fn(async () => {}), getSettings: jest.fn(async () => ({ connectionSource: 'profile', connectionProfileId: 'tracker' })),
+        flush: jest.fn(async () => {}), readConnection: jest.fn(async () => ({ connectionSource: 'profile', connectionProfileId: 'tracker' })),
         resolveProfile: jest.fn(async () => ({ id: 'tracker', revision: 4 })), refresh: jest.fn(async () => {}),
         getIdentity: () => identity, getViewSignal: () => navigation.signal };
     return { deps, controller: createTrackerTaskController(deps),
@@ -124,7 +124,7 @@ describe('manual Tracker controller', () => {
         const f = fixture(); const options = { mode: 'direct', instruction: 'Original' };
         f.deps.flush.mockImplementation(async () => { options.instruction = 'Changed'; });
         await f.controller.submit({ options, connectionSettings: { connectionSource: 'profile', connectionProfileId: 'creator' } });
-        expect(f.deps.getSettings).not.toHaveBeenCalled();
+        expect(f.deps.readConnection).not.toHaveBeenCalled();
         expect(f.deps.resolveProfile).toHaveBeenCalledWith({ connectionSource: 'profile', connectionProfileId: 'creator' });
         expect(f.deps.session.submitTracker.mock.calls[0][0].options.instruction).toBe('Original');
     });

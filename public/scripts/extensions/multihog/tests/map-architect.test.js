@@ -137,7 +137,9 @@ describe('Map Architect component', () => {
         const controls = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         expect(defaults).toContain('mapArchitectMaxTokens: 25000');
-        expect(architect).toContain('Number(settings.mapArchitectMaxTokens) || 25000');
+        const routing = readFileSync(new URL('../../../multihog/generation-configuration.js', import.meta.url), 'utf8');
+        expect(routing).toContain("'map-architect': ['mapArchitectMaxTokens', 1000, 25000]");
+        expect(architect).toContain("readFirstPartyAgentConnection('map-architect')");
         expect(architect).toContain("profileKey: 'manual-map-architect'");
         expect(controls).toContain("'mapArchitectMaxTokens', 'number', 1000, 32000, 25000");
         expect(controls).not.toContain('getSettings');
@@ -147,7 +149,7 @@ describe('Map Architect component', () => {
         expect(settingsMarkup).not.toContain('<b>Architect Prompt</b>');
         expect(defaults).not.toContain('mapArchitectMaxTokens: 6000');
         expect(controls).not.toContain("'mapArchitectMaxTokens', 'number', 1000, 32000, 6000");
-        const settingsSource = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
+        const settingsSource = readFileSync(new URL('../src/state/state-hydration.js', import.meta.url), 'utf8');
         expect(settingsSource).not.toContain('mapArchitectMaxTokensFloored');
         expect(settingsSource).not.toContain('architectTokens < 25000');
         expect(defaults).not.toContain('mapArchitectMaxTokensFloored');
@@ -211,7 +213,7 @@ describe('Map Architect component', () => {
 
     it('ships the current taxonomy prompts directly without prompt-signature migrations', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
-        const settings = readFileSync(new URL('../src/state/settings.js', import.meta.url), 'utf8');
+        const settings = readFileSync(new URL('../src/state/state-hydration.js', import.meta.url), 'utf8');
         expect(defaults).toContain("FACTORY_SETTINGS_VERSION = '2026.8.80'");
         expect(settings).not.toContain('promptSignature');
         expect(defaults).toContain('mapArchitectSystemPrompt: DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT');

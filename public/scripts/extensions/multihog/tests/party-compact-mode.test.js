@@ -1,3 +1,4 @@
+import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import './renderer-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -7,7 +8,6 @@ vi.mock('../portrait-storage.js', () => ({
     lookupCustomPortraitSrc: () => '',
 }));
 
-import { getSettings } from '../state-manager.js';
 import { loadPartyCompact, renderMemoAsCards, savePartyCompact } from '../renderer.js';
 
 const PARTY_MEMO = `[PARTY]
@@ -73,7 +73,7 @@ describe('PARTY compact mode', () => {
     });
 
     it('puts Compact Mode on a Display Group host that contains PARTY', () => {
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         settings.blockOrder = ['PARTY', 'TIME'];
         settings.displayGroupsEnabled = true;
         settings.displayGroups = [{

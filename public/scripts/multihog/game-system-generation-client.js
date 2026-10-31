@@ -6,12 +6,15 @@ import { resolveUtilityGenerationProfile } from '../generation-client.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
 
 /** Wizard jobs produce reviewed previews, never automatic configuration writes. */
-export async function generateGameSystemPreview(intent) {
+export async function generateGameSystemPreview(intent, { context: capturedContext } = {}) {
     const signal = getChatViewSignal();
+    if (capturedContext) assertUtilityEditorContext(capturedContext);
     await flushStateSaves();
-    const context = captureUtilityEditorContext({ tracker: true, globalFields: [
+    const routing = captureUtilityEditorContext({ tracker: true, globalFields: [
         'gameSystemWizardConnectionSource', 'gameSystemWizardConnectionProfileId', 'gameSystemWizardCompletionPresetId', 'maxTokens', 'debugMode',
     ] });
+    const context = capturedContext ? { ...capturedContext, globalView: { ...capturedContext.globalView, value: routing.globalView.value },
+        trackerView: routing.trackerView } : routing;
     const assertCurrent = () => {
         if (signal.aborted) throw Object.assign(new Error('The Wizard context changed. Reopen it before generating or applying a preview.'), { code: 'REVISION_CONFLICT' });
         assertUtilityEditorContext(context);

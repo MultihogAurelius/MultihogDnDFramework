@@ -20,7 +20,6 @@ export * from './src/state/defaults.js';
 export * from './src/state/lorebook-prompt-templates.js';
 export * from './src/state/lorebook-runtime-fragments.js';
 export * from './src/state/factory-and-diff.js';
-export * from './src/state/settings.js';
 export * from './src/state/chat-persistence.js';
 export * from './src/state/chat-setup.js';
 export * from './src/state/map-themes.js';

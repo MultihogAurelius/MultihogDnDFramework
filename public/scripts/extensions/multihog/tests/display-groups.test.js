@@ -7,7 +7,6 @@ vi.mock('../portrait-storage.js', () => ({
     lookupCustomPortraitSrc: () => '',
 }));
 
-import { getSettings } from '../state-manager.js';
 import { CAMPAIGN_STATE_KEYS, getRuntimeSettings } from '../src/state/sqlite-state-store.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 import { renderMemoAsCards, renderTabModeView } from '../renderer.js';
@@ -28,7 +27,7 @@ Status: ((PILLS)) Full
 [/VEHICLE_FUEL]`;
 
 function configureGroups(enabled = true) {
-    const settings = getSettings();
+    const settings = getRuntimeSettings();
     settings.blockOrder = ['ALPHA_STANDING', 'VEHICLE_FUEL'];
     settings.customFields = [
         { tag: 'ALPHA_STANDING', label: 'Alpha Standing', icon: '🐺', enabled: true },
@@ -56,7 +55,7 @@ beforeEach(() => {
 
 describe('Display Groups BETA safety and planning', () => {
     it('is off by default and returns the original flat render plan unchanged', () => {
-        const settings = getSettings();
+        const settings = getRuntimeSettings();
         expect(settings.displayGroupsEnabled).toBe(false);
         expect(settings.displayGroupsShowGaps).toBe(false);
         expect(settings.displayGroups).toEqual([]);

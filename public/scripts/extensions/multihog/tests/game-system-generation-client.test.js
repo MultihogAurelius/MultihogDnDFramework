@@ -31,6 +31,12 @@ describe('typed Wizard previews', () => {
         expect(services.run.mock.calls[0][0]).toMatchObject({ scope: 'global', expectedGlobalRevision: 5 });
         expect(services.run.mock.calls[0][0].chatId).toBeUndefined();
     });
+    it('retains a supplied editor revision instead of silently capturing newer configuration', async () => {
+        const captured = { chat: { chatId: 'original', revision: 3 }, globalView: { revision: 4, value: {} }, campaignView: { revision: 6 } };
+        services.assert.mockImplementation(context => { if (context.globalView.revision === 4) throw new Error('Editor became stale'); });
+        await expect(generateGameSystemPreview({}, { context: captured })).rejects.toThrow('Editor became stale');
+        expect(services.profile).not.toHaveBeenCalled(); expect(services.run).not.toHaveBeenCalled();
+    });
     it('rejects navigation during pending preference saves before dispatch', async () => {
         services.flush.mockImplementationOnce(async () => { services.signal.aborted = true; });
         await expect(generateGameSystemPreview({})).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });

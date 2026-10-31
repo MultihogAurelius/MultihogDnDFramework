@@ -68,7 +68,7 @@ Anti-Echo Diversity: Do not rely on default high-frequency placeholder names. Th
 
 /**
 
- * Builds a fresh copy of every settings default. Extracted from getSettings()
+ * Builds a fresh copy of every settings default at an explicit load boundary.
 
  * so it can be reused by getFactoryCartridgePayload() (the "Stock" Game
 

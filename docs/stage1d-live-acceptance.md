@@ -390,3 +390,22 @@ was fixed; source architecture tests now cover bundled consumers. Provider
 round framing, physical retired-IndexedDB deletion and final cross-feature
 acceptance remain open. Optional ComfyUI discovery500s are not resolved here.
 
+# 2026-10-31 — Scoped narrative commands and durable manual dice
+
+Implementation86bd15d03/d427bcdd8; live persistence fix e888ffa1b, local/unpushed.
+Core137suites2016tests(session62057) passed shared math changes; final
+Browser300files1976tests(session91377) passed browser command/append follow-ups.
+Backend PID18380/session27136, five stages ready, webpack5505ms, listening8000.
+
+Isolated branch1469c026-3b25-4016-94bb-98685adcff34 exposed an inherited bug:
+manual /roll1d1 rendered a result without saving it (11rendered/10SQLite rows,
+revision1). e888ffa1b commits a single immutable message row before rendering.
+Repeated /roll1d1 persisted UUID752bfc9c-ddaa-480a-b8a5-5d120db3d4b2,
+revision2/11rows, and survived reload. Returned to original10message parent and
+recoverably recycled the test branch (deleted_at1793412517935,revision3).
+No paid call. All39 baseline component revisions/checksums and36 lore revision/
+body hashes unchanged; quick_check ok/FK0. No final error toast or sampled
+warning/error log. Tool handle recovery used the same IAB2/tab2, no policy bypass.
+Dialog-navigation and uncertain-acknowledgement behavior is automated evidence;
+not a claim of exhaustive live race/provider acceptance.
+

@@ -1,5 +1,6 @@
 import { lodash } from '../lib.js';
-import { addOneMessage, chat, displayVersion, setSendButtonState, system_avatar, systemUserName } from '../script.js';
+import { addOneMessage, chat, displayVersion, getRequestHeaders, setSendButtonState, system_avatar, systemUserName } from '../script.js';
+import { createSqliteChatMessageAppend, getChatIdentity, getChatViewSignal } from './chat-state-client.js';
 import { t } from './i18n.js';
 import { getMessageTimeStamp } from './RossAscends-mods.js';
 import { getSlashCommandsHelp } from './slash-commands.js';
@@ -179,4 +180,20 @@ export function sendSystemMessage(type, text, extra = {}) {
             browser.searchInput?.focus();
         }
     }
+}
+
+/** First-party durable notices are rendered only after their row is acknowledged. */
+export async function appendCommittedSystemMessage(type, text, extra = {}) {
+    const source = getSystemMessageByType(type, text, extra);
+    if (!source) throw new Error('Unknown system message type.');
+    const message = { ...structuredClone(source), message_id: crypto.randomUUID() };
+    const identity = getChatIdentity(), signal = getChatViewSignal();
+    const mutation = createSqliteChatMessageAppend({ message, headers: getRequestHeaders(), identity, signal });
+    const result = await mutation.commit();
+    if (!result.detached) {
+        chat.push(message);
+        addOneMessage(message);
+        setSendButtonState(false);
+    }
+    return { ...result, messageId: message.message_id };
 }

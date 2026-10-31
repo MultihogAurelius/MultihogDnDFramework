@@ -1,11 +1,12 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readDicePolicy } from './narrative-policy.js';
 import { rollDiceFormula } from './dice-engine.js';
+import { appendCommittedSystemMessage } from '../system-messages.js';
 
 /** Manual slash-command rolls share the Narrator's bounded grammar, never its tool loop. */
 export async function runManualDiceRoll(customFormula, quiet = false, {
     policy = readDicePolicy, identity = getChatIdentity, signal = getChatViewSignal,
-    context = () => SillyTavern.getContext(), roll = rollDiceFormula,
+    context = () => SillyTavern.getContext(), roll = rollDiceFormula, append = appendCommittedSystemMessage,
     warn = message => globalThis.toastr?.warning(message),
 } = {}) {
     const d100 = !!policy().diceD100Mode, defaultFormula = d100 ? '1d100' : '1d20';
@@ -29,7 +30,7 @@ export async function runManualDiceRoll(customFormula, quiet = false, {
     if (result.invalidFormula !== undefined) warn(`Invalid dice formula "${result.invalidFormula}" — defaulting to ${defaultFormula}.`);
     if (!quiet) {
         assertTarget();
-        await host.sendSystemMessage('generic', `${host.name1} rolls a ${result.formula}. The result is: ${result.total} (${result.rolls.join(', ')})`, { isSmallSys: true });
+        await append('generic', `${host.name1} rolls a ${result.formula}. The result is: ${result.total} (${result.rolls.join(', ')})`, { isSmallSys: true });
     }
     return result;
 }

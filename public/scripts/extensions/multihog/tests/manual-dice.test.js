@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('../../../system-messages.js', () => ({ appendCommittedSystemMessage: vi.fn() }));
 import { runManualDiceRoll } from '../../../multihog/manual-dice.js';
 
 function fixture() {
@@ -7,7 +8,7 @@ function fixture() {
     const host = { name1: 'Player', Popup: { show: { input: vi.fn() } }, sendSystemMessage: vi.fn() };
     const roll = vi.fn(() => ({ total: '12', rolls: ['12'], formula: '1d20' }));
     return { target, fence, host, options: { policy: () => ({ diceD100Mode: false }), identity: () => target,
-        signal: () => fence.signal, context: () => host, roll, warn: vi.fn() } };
+        signal: () => fence.signal, context: () => host, roll, append: host.sendSystemMessage, warn: vi.fn() } };
 }
 it('captures a default and draws only once before publishing a manual roll', async () => {
     const f = fixture();

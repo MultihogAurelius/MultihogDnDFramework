@@ -177,26 +177,43 @@ export async function branchSqliteChat({ name, throughMessageId, branchMessagePa
 
 /** A captured leaf patch retries one envelope; it never advances its base to a newer chat revision. */
 export function createSqliteChatMetadataPatch({ patch, headers, identity = getChatIdentity(), signal = getChatViewSignal(), mutationId = crypto.randomUUID() }) {
-    if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || !Number.isSafeInteger(identity.revision) || identity.revision < 1) {
-        throw Object.assign(new Error('A loaded chat is required to change its metadata.'), { code: 'LOAD_TOKEN_REQUIRED' });
-    }
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length
         || Object.keys(patch).some(key => ['__proto__', 'constructor', 'prototype', 'storage'].includes(key))) throw new TypeError('Explicit chat metadata fields are required.');
+    return createCapturedChatCommit({ operations: [{ type: 'metadata.patch', patch }], headers, identity, signal, mutationId });
+}
+
+/** Append one immutable row; keep this captured envelope for an uncertain retry. */
+export function createSqliteChatMessageAppend({ message, headers, identity = getChatIdentity(), signal = getChatViewSignal(), mutationId = crypto.randomUUID() }) {
+    if (!message || typeof message !== 'object' || Array.isArray(message)
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(message.message_id)) {
+        throw new TypeError('A message with an immutable UUID is required.');
+    }
+    const { message_id: messageId, ...payload } = message;
+    return createCapturedChatCommit({ operations: [{ type: 'message.append', messageId, clientId: messageId, payload }],
+        headers, identity, signal, mutationId, validate: result => result.createdMessageIds?.[messageId] === messageId
+            && result.affectedMessageIds?.includes(messageId) });
+}
+
+function createCapturedChatCommit({ operations, headers, identity, signal, mutationId, validate = () => true }) {
+    identity = { ...identity };
+    if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || !Number.isSafeInteger(identity.revision) || identity.revision < 1) {
+        throw Object.assign(new Error('A loaded chat is required to commit a chat change.'), { code: 'LOAD_TOKEN_REQUIRED' });
+    }
     const body = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken, mutationId,
-        operations: [{ type: 'metadata.patch', patch: JSON.parse(JSON.stringify(patch)) }] };
+        operations: JSON.parse(JSON.stringify(operations)) };
     const currentView = () => !signal.aborted && current.chatId === body.chatId && current.state === 'loaded';
     let running, completed;
     return { commit() {
         if (completed) return Promise.resolve(completed);
         if (running) return running;
         running = enqueue(body.chatId, async () => {
-            if (!currentView()) throw Object.assign(new Error('The chat changed before its metadata patch.'), { code: 'CHAT_CHANGED' });
-            if (current.revision !== body.expectedRevision) throw Object.assign(new Error('Reload the changed chat before applying this metadata patch.'), { code: 'REVISION_CONFLICT', status: 409 });
+            if (!currentView()) throw Object.assign(new Error('The chat changed before its captured commit.'), { code: 'CHAT_CHANGED' });
+            if (current.revision !== body.expectedRevision) throw Object.assign(new Error('Reload the changed chat before applying this captured commit.'), { code: 'REVISION_CONFLICT', status: 409 });
             await outboxWrite({ mutationId, url: '/api/chats/commit', body, chatId: body.chatId, createdAt: Date.now() });
             try {
                 const result = await post('/api/chats/commit', body, headers);
-                if (result.chatId !== body.chatId || result.revision !== body.expectedRevision + 1 || typeof result.loadToken !== 'string' || !result.loadToken) {
-                    throw new Error('Invalid chat metadata acknowledgement. Reload before editing.');
+                if (result.chatId !== body.chatId || result.revision !== body.expectedRevision + 1 || typeof result.loadToken !== 'string' || !result.loadToken || !validate(result)) {
+                    throw new Error('Invalid chat commit acknowledgement. Reload before editing.');
                 }
                 await outboxDelete(mutationId);
                 const detached = !currentView() || current.revision !== body.expectedRevision;

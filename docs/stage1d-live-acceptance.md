@@ -409,3 +409,30 @@ warning/error log. Tool handle recovery used the same IAB2/tab2, no policy bypas
 Dialog-navigation and uncertain-acknowledgement behavior is automated evidence;
 not a claim of exhaustive live race/provider acceptance.
 
+# 2026-10-31 — Wizard queue and facade-free routing
+
+fc16f7cf6, local/unpushed. Core137/2016(session5492) and Browser302/1985
+(session13264), zero failures. Backend still PID18380/session27136/d427bcdd8;
+browser-only changes reloaded without restart.
+
+- Wizard import Review rendered a private draft without catalog approval.
+  Lookback10→0→10 used acknowledged leaves, global311→312→313; restored
+  exact checksum b8f6da2f71ec3fe476b438df05286a6421f925c4fd1be131a2d413f99b0f4ebb.
+  Cancelled review. External-change approval rejection is automated evidence.
+- Branch9bd18ea1-69c1-4f15-8c32-839dd5abf6e2: Narrator
+  run2381e9c5-8d0f-486d-b420-fd252fe12f89 finalized via OpenRouter/
+  google/gemini-3.5-flash-lite; reply/footer and12messages survived reload.
+  Required jobs succeeded first attempt. Lore/Evolution not due, World disabled;
+  those provider gates remain open. Tracker had no skip marker.
+- Regular Update dispatched manual Tracker rundf62501b-2271-4350-86b6-3c40a9312202,
+  same provider/model, succeeded attempt1 without skip. Core routing uses exact
+  connection views rather than the removed settings facade.
+- Parent restored/10messages; branch recoverably recycled,
+  deleted_at1793468326154/revision4. All39 baseline component payload hashes,
+  original campaign revisions and36 lore revisions/body hashes unchanged.
+  quick_check ok/FK0. Final dialogs/toasts0, sampled warning/error logs empty.
+
+No original-parent generation, push, billing change or migration. Internal
+compatibility cleanup/callbacks, provider accounting, physical browser-storage
+cleanup and final live/provider/fault/growth acceptance remain open.
+

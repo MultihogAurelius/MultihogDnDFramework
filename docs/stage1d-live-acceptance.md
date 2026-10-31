@@ -362,3 +362,31 @@ unverified: Browser Use refused access under its URL policy. A newly reported
 startup Chat Load Failed toast is awaiting the underlying console exception;
 the generic toast alone does not establish its cause or a loss of stored data.
 
+# 2026-10-31 — Server prompt inspection and branch provenance
+
+Implementation85362e4c1 and browser follow-up d1c47468e, local/unpushed.
+Backend PID27800/session76039; five startup stages ready, webpack6171ms,
+sole0.0.0.0:8000 listener. Final browser-only reload loads the parent chat's
+10 messages with no error toast; sampled settled error/warning logs empty.
+
+- Latest reply: native Prompt opens immutable server evidence for
+  run9d6e8053-efda-4201-a60c-91f9f20059ed, initial composed messages,
+  managed-main/persona/memo/lore contributions and committed tool transcript0.
+  Reference10086 cl100k_base tokens explicitly excludes framing/tools/media.
+- Previous reply comparison: explicit no-retained-prompt message; no fabricated
+  reconstruction or successful diff claim.
+- Branch0adb92dc-e6c8-41ed-b5de-c7d0c8c56a63: new variant UUID, same originating
+  run evidence, source-parent UUID displayed. Returned to parent and recoverably
+  recycled test branch; row removed from history and deleted_at verified.
+- Final reload: original variant's native Prompt action works after renderer
+  rebinding. A floating Tracker occluded early click attempts; exposing it
+  resolved access. No event-delegation root-cause claim.
+- Integrity: all39 baseline component revisions/checksums and36 lore entry
+  revisions/content hashes unchanged; quick_check ok/FK0. No paid call.
+
+Full Core137suites2016tests(session68313); Browser297files1961tests(session96953),
+zero failures. An intermediate missed retired cache import broke startup and
+was fixed; source architecture tests now cover bundled consumers. Provider
+round framing, physical retired-IndexedDB deletion and final cross-feature
+acceptance remain open. Optional ComfyUI discovery500s are not resolved here.
+

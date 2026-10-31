@@ -517,6 +517,21 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(await (await fetch(`${url}/active?chatId=${chat.chatId}`)).json()).toEqual({ run: null });
     }, 15_000);
 
+    test('prompt inspection HTTP reads only a loaded immutable message and omits secret/profile configuration', async () => {
+        const queued = await queue(); await started; release();
+        expect(await (await fetch(`${url}/${queued.body.runId}/events`)).text()).toContain('"status":"finalized"');
+        const run = multihog.getGenerationRun(queued.body.runId), loaded = chats.getLoadIdentity(chat.chatId);
+        const input = { chatId: chat.chatId, expectedRevision: loaded.revision, loadToken: loaded.loadToken, messageId: run.assistantMessageId };
+        const response = await fetch(`${url}/prompts/read`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+        expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('no-store');
+        const view = await response.json();
+        expect(view).toMatchObject({ available: true, runId: run.id, chatId: chat.chatId, messageId: run.assistantMessageId });
+        expect(view.messages.some(message => message.content.includes('Proceed.'))).toBe(true);
+        expect(JSON.stringify(view)).not.toMatch(/fixture-secret|secretRefs|api_key_openai|Authorization/);
+        expect((await post('/prompts/read', { ...input, runId: run.id })).status).toBe(400);
+        expect((await post('/prompts/read', { ...input, loadToken: '' })).status).toBe(428);
+    }, 15_000);
+
     test('saved profiles use revisioned HTTP contracts and remain frozen in queued runs', async () => {
         const base = url.replace(/\/generation$/, '/multihog');
         const profileMutation = async (action, body) => {

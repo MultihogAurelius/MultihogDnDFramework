@@ -72,7 +72,6 @@ import {
     baseChatReplace,
     createLazyFields,
     depth_prompt_depth_default,
-    loadItemizedPrompts,
     animation_duration,
     depth_prompt_role_default,
     shouldAutoContinue,
@@ -316,7 +315,6 @@ export async function getGroupChat(groupId, reload = false) {
         data.shift();
     }
 
-    await loadItemizedPrompts(getCurrentChatId());
     if (Array.isArray(data)) {
         chat.splice(0, chat.length, ...data);
         ensureStableMessageIds(chat);

@@ -11,7 +11,6 @@ import {
     getCharacters,
     chat,
     saveChatConditional,
-    saveItemizedPrompts,
     setActiveGroup,
     getCurrentChatDetails,
 } from '../script.js';
@@ -293,7 +292,6 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
 
     const main = getCurrentChatDetails();
     const newMetadata = { main_chat_ref: { chatId: main.id, label: main.sessionName } };
-    await saveItemizedPrompts(name);
 
     let created;
     if (selected_group) {
@@ -468,7 +466,6 @@ export async function branchChat(mesId, { swipeId = null } = {}) {
         return null;
     }
 
-    await saveItemizedPrompts(reference.chatId);
     // A late completed branch remains available without redirecting a different visible chat.
     if (getChatIdentity().chatId === sourceChatId && selected_group === groupId) {
         await openChatReference(reference, { groupId, openGroupChat, openCharacterChat });

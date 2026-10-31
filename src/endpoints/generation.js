@@ -6,8 +6,18 @@ import { publicGenerationRun, streamGenerationEvents } from '../multihog/generat
 import { MultihogStateError } from '../multihog/errors.js';
 import { abortNarratorGeneration, getMultihogRepository } from '../multihog/registry.js';
 import { readNpcSource } from '../multihog/npc-generation.js';
+import { readPromptInspection } from '../multihog/prompt-inspection.js';
+import { readSecret } from './secrets.js';
 
 export const router = express.Router();
+
+router.post('/prompts/read', (request, response) => {
+    response.set('Cache-Control', 'no-store');
+    try {
+        response.json(readPromptInspection(multihog(request), getChatStateRepository(request.user.directories), request.body || {},
+            { readSecret, directories: request.user.directories }));
+    } catch (error) { sendError(response, error); }
+});
 
 function multihog(request) {
     return getMultihogRepository(request.user.directories.root);

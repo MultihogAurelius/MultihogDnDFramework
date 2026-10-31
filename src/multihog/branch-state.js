@@ -69,7 +69,7 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
             WHERE s.scope_id = ? ORDER BY b.id`).all(scopeId).map(book => ({ ...book,
             entries: database.prepare('SELECT * FROM entries WHERE lorebook_id = ? ORDER BY uid').all(book.id)
                 .map(entry => ({ ...entry, keywords: database.prepare('SELECT * FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal').all(entry.id) })) }));
-        const effects = database.prepare(`SELECT m.message_id, v.id AS variant_id, v.payload_json, slot.swipe_id,
+        const effects = database.prepare(`SELECT m.message_id, v.id AS variant_id, v.payload_json, v.source_run_id, slot.swipe_id,
             CASE WHEN m.ordinal = ? AND ? IS NOT NULL THEN v.id = ? ELSE s.variant_id = v.id END AS selected,
             e.invalidated_at FROM chat_messages m
             JOIN multihog_variant_selection s ON s.message_id = m.message_id
@@ -85,7 +85,7 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
             if (effect?.lore?.scopeId && effect.lore.scopeId !== scopeId) {
                 throw new ChatStateError('Branch effects belong to a different lore scope.', 'BRANCH_SCOPE_CONFLICT', 409);
             }
-            return { messageId: row.message_id, selected: Boolean(row.selected), swipeId: Number(row.swipe_id),
+            return { messageId: row.message_id, sourceRunId: row.source_run_id, selected: Boolean(row.selected), swipeId: Number(row.swipe_id),
                 payload: JSON.parse(row.payload_json), effect };
         });
         let profile = null;
@@ -194,6 +194,7 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
                 .run(targetMessageId, row.swipeId, variantId);
         }
         if (!variantId) throw new ChatStateError('The branch variant could not be identified.', 'BRANCH_VARIANT_MISSING', 409);
+        if (row.sourceRunId) database.prepare('UPDATE multihog_message_variants SET source_run_id=? WHERE id=?').run(row.sourceRunId, variantId);
         if (!row.effect) continue;
         const effect = remap(copy(row.effect));
         for (const [oldId, field] of Object.entries(row.effect.lore?.entries || {})) {

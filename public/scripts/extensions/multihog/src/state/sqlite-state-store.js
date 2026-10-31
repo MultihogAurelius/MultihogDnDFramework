@@ -381,10 +381,10 @@ function ensureDraftDrain() {
 
 async function cleanupRetiredBrowserAuthorities() {
     try {
-        await new Promise(resolve => {
-            const request = indexedDB.deleteDatabase('multihog-durable-persistence');
+        await Promise.all(['multihog-durable-persistence', 'SillyTavern_Prompts'].map(name => new Promise(resolve => {
+            const request = indexedDB.deleteDatabase(name);
             request.onsuccess = request.onerror = request.onblocked = () => resolve();
-        });
+        })));
     } catch { /* unavailable in test/embedded contexts */ }
     try {
         for (const key of RETIRED_LOCAL_KEYS) localStorage.removeItem(key);

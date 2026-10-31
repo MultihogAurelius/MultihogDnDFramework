@@ -3,7 +3,7 @@ import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-stat
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode } from '../../multihog/panel-content-mode.js';
 import { readPanelUi } from '../../multihog/panel-ui-state.js';
-import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
+import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
 import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getActiveChatId, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from './state-manager.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { getMainPromptText } from '../../multihog/main-prompt-slot.js';
@@ -37,7 +37,7 @@ import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.j
 import { bindEvolutionNextDueControl } from '../../multihog/evolution-next-due-control.js';
 import { installPromptReleaseUpdates } from '../../multihog/prompt-release-ui.js';
 import { bindNativePromptResets } from '../../multihog/native-prompt-resets.js';
-import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
+import { escapeHtmlWithColor, getPageSize, loadCollapsed, saveCollapsed, loadDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
@@ -727,20 +727,6 @@ async function resolveActivePersonaDescription() {
 /** Re-sync global persona_description from the currently selected avatar. */
 async function syncActivePersonaDescriptionFromAvatar() {
     await resolveActivePersonaDescription();
-}
-
-/**
- * Send a direct instruction to the State Model bypassing the narrative pipeline.
- * Used for initial character setup and manual corrections.
- * @param {string} message
- * @param {{ systemPromptMode?: 'state_extractor'|'modules_only', connectionSettings?: object }} [options]
- */
-export async function sendDirectPrompt(message, options = {}) {
-    const result = await runManualTracker({ mode: 'direct', instruction: String(message || ''),
-        ...(options.systemPromptMode ? { systemPromptMode: options.systemPromptMode } : {}) }, options.connectionSettings);
-    if (result.success) toastr[result.changed ? 'success' : 'info'](result.message, 'State Tracker');
-    else if (result.status !== 'detached') toastr.error(result.message, 'State Tracker');
-    return result;
 }
 
 
@@ -1827,7 +1813,6 @@ function createPanel() {
         importNpcPackages,
         isMapUpdaterRunning,
         isMapEvolutionRunning,
-        isRouterRunning,
         loadChatState,
         loadDeltaHeight,
         loadLocationEntryByPath,
@@ -1863,7 +1848,6 @@ function createPanel() {
         saveNpcToLibrary,
         scaleImageTo512Square,
         scaleImageToLandscape,
-        sendDirectPrompt,
         setupDeltaResize,
         setupResizeObserver,
         showLocationImageSettingsMenu,
@@ -2164,8 +2148,6 @@ export const multihogReady = (async function init() {
 
     configureRuntimeActions({
         refreshRenderedView,
-        sendDirectPrompt,
-        isRouterRunning,
         refreshAgentManifestNow,
         syncMemoView,
         bindRenderedCardEvents,
@@ -2174,30 +2156,12 @@ export const multihogReady = (async function init() {
         openConnectionsModelsSettings,
         bindAdventureCompanion,
         openAdventureCompanion,
-        blockToItems,
-        buildCombatAndSkillScalingHint,
-        buildOnboardingActiveBlocks,
-        buildOnboardingTimeHint,
-        buildOnboardingXpHint,
-        buildStartingGearHint,
         createOrSelectGameMasterCard,
         fileToDataUrl,
-        getPageSize,
         handleCategorySettings,
         handleCharacterCreatorGenerate,
-        loadBenchedExpanded,
-        loadCollapsed,
-        loadDetached,
-        loadPartyCompact,
-        parseMemoBlocks,
-        refreshAgentManifest: (...args) => runtimeState.refreshAgentManifest(...args),
         refreshNpcManifest: (...args) => runtimeState.refreshNpcManifest(...args),
         resolveActivePersonaDescription,
-        saveActiveTab,
-        saveBenchedExpanded,
-        saveCollapsed,
-        saveDetached,
-        savePartyCompact,
         scaleImageTo512Square,
         scheduleAutoApply,
         showCharacterRollPanel,

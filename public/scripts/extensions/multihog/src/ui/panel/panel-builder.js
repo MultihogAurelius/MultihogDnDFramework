@@ -4,7 +4,8 @@ import { bindRuntimePower } from '../../../../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode, resetPanelContentMode } from '../../../../../multihog/panel-content-mode.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { mountLoreDefinitionControls } from '../../../../../multihog/lore-definition-controls.js';
-import { runManualTracker } from '../../../../../multihog/tracker-actions.js';
+import { runManualTracker, sendDirectPrompt } from '../../../../../multihog/tracker-actions.js';
+import { isLorebookTaskRunning as isRouterRunning } from '../../../../../chat-submission-service.js';
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
 import { captureLibraryPlayerCard } from '../../../../../multihog/library-player-card.js';
 import { createNpcEntryEditor } from '../../../../../multihog/npc-entry-editor.js';
@@ -574,7 +575,6 @@ export function createPanel(dependencies) {
         importNpcPackages,
         isMapUpdaterRunning,
         isMapEvolutionRunning,
-        isRouterRunning,
         loadChatState,
         loadDeltaHeight,
         loadLocationEntryByPath,
@@ -609,7 +609,6 @@ export function createPanel(dependencies) {
         saveNpcToLibrary,
         scaleImageTo512Square,
         scaleImageToLandscape,
-        sendDirectPrompt,
         setupDeltaResize,
         setupResizeObserver,
         showLocationImageSettingsMenu,

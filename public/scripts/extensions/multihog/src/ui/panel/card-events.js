@@ -1,5 +1,8 @@
 import { refreshManagedMain } from '../../../../../multihog/main-prompt-runtime.js';
 import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
+import { buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint } from '../../../constants.js';
+import { blockToItems, getPageSize, loadBenchedExpanded, loadCollapsed, loadPartyCompact, parseMemoBlocks, saveActiveTab, saveBenchedExpanded, saveCollapsed, savePartyCompact } from '../../../renderer.js';
+import { loadDetached, saveDetached } from '../../../../../multihog/detached-panel-state.js';
 import { getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
 import { handleRecolor } from '../../../theme-manager.js';
 import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-control.js';
@@ -23,7 +26,7 @@ import { bindOnboardingPreferences } from '../../../../../multihog/onboarding-pr
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-const { bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, fileToDataUrl, getPageSize, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
+    const { bindQuickStartEvents, createOrSelectGameMasterCard, fileToDataUrl, handleCategorySettings, handleCharacterCreatorGenerate, openAdventureCompanion, openConnectionsModelsSettings, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, scaleImageTo512Square, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;

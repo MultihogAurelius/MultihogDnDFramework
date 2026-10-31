@@ -23,9 +23,9 @@ describe('server-owned State Tracker navigation affinity', () => {
     });
 
     it('direct instructions have no client prompt composition, response merge or campaign commit', () => {
-        const start = indexSource.indexOf('export async function sendDirectPrompt');
-        const direct = indexSource.slice(start, indexSource.indexOf('/** Shared Popup options', start));
+        const direct = readFileSync(new URL('../../../multihog/tracker-actions.js', import.meta.url), 'utf8');
         expect(direct).toContain("runManualTracker({ mode: 'direct'");
+        expect(indexSource).not.toContain('sendDirectPrompt');
         for (const symbol of ['sendStateRequest', 'buildLorebookContext', 'mergeMemo', 'commitUiFields',
             'SillyTavern.getContext', 'currentMemo =']) expect(direct).not.toContain(symbol);
     });

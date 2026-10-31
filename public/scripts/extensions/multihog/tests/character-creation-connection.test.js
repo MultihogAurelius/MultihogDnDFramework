@@ -69,11 +69,11 @@ describe('shared Character Creation connection', () => {
     it('routes Character Creator, Instant Action, and Other Ways through the shared overlay', () => {
         const creator = readFileSync(new URL('../character-creator.js', import.meta.url), 'utf8');
         const cards = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
-        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const actions = readFileSync(new URL('../../../multihog/tracker-actions.js', import.meta.url), 'utf8');
 
         expect(creator.match(/connectionSettings: getCharacterCreationConnectionSettings\(\)/g)?.length).toBeGreaterThanOrEqual(3);
         expect(cards.match(/connectionSettings: getCharacterCreationConnectionSettings\(\)/g)?.length).toBe(3);
-        expect(index).toContain("runManualTracker({ mode: 'direct'");
-        expect(index).toContain('}, options.connectionSettings)');
+        expect(actions).toContain("runManualTracker({ mode: 'direct'");
+        expect(actions).toContain('}, options.connectionSettings)');
     });
 });

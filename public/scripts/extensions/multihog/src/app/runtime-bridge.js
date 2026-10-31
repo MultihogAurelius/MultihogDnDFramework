@@ -38,8 +38,6 @@ export function getRuntimeActions() {
 }
 
 export const refreshRenderedView = (...args) => invoke('refreshRenderedView', args);
-export const sendDirectPrompt = (...args) => invoke('sendDirectPrompt', args);
-export const isRouterRunning = (...args) => invoke('isRouterRunning', args);
 export const refreshAgentManifestNow = (...args) => invoke('refreshAgentManifestNow', args);
 export const syncMemoView = (...args) => invoke('syncMemoView', args);
 export const bindRenderedCardEvents = (...args) => invoke('bindRenderedCardEvents', args);

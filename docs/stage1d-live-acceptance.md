@@ -436,3 +436,14 @@ No original-parent generation, push, billing change or migration. Internal
 compatibility cleanup/callbacks, provider accounting, physical browser-storage
 cleanup and final live/provider/fault/growth acceptance remain open.
 
+# 2026-10-31 — Direct managed Main service
+
+a2b5f4c0f, local/unpushed; Browser303files1988tests(session39915), zero failures.
+Core137/2016/session5492 predates this browser-only extraction. Live reload on
+backend PID18380/session27136/d427bcdd8 reaches original10message chat, no toast;
+sampled warning/error logs empty. Native main_prompt_quick_edit_textarea has
+readOnly=true,25909characters and Derived from committed title. No paid request,
+data edit or backend restart. Custom-mode/template-retry/current-view behavior
+is automated evidence; final cross-feature acceptance remains open. Bridge
+inventory95→80, runtimeState116 unchanged.
+

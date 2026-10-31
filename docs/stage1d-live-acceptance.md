@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-31: snapshot API retirement and retained memo writer
+
+dfdffd012 is local/unpushed. Browser307files1968tests/session49317 and Core137suites2016tests/session36419 passed. Rebound stale IAB2/tab2, reloaded browser-only cleanup and verified original10messages/no toast. Native branch e1ef2913-8ae2-4d66-98df-1f007b84f351 received a raw memo acceptance marker through the600ms writer: Tracker1→2; five other component revisions/checksums unchanged. SQLite and reload both retained the marker. Restored rendered/collapsed UI and parent d11d1a20-1bc7-43ca-b830-8fdbb22c54f8, then recycled only the test branch(deleted_at1793471046474). Final original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0, sampled warnings/errors empty. No paid call or backend restart. [Coverage mapping](stage1d-snapshot-api-retirement.md) explains replacement of obsolete API fixtures; the remaining internal flat compatibility projection is still open.
+
 ## 2026-10-31: direct help and settings navigation
 
 7aeea6cac is local/unpushed. Full Browser306files2003tests/session90650 passed; Core137/2016/session5492 predates this browser-only slice. Rebound stale IAB2/tab2 and reloaded: original10messages/no toast. Settings → Lorebook Agent → Documentation opened the native popup and visibly showed read_entry, compact ID and complete catalog. Dismissed it; State Tracker Configure switched to Connections and opened the state_tracker drawer without a timer. Restored General tab and closed settings; final sampled warning/error logs empty. Image-file/drop and deselection lifecycle checks are automated, not a new live image upload. Preservation check:39 baseline component payload hashes and original campaign revisions unchanged,36 lore revision/body hashes unchanged, quick_check ok/FK0. No paid call or campaign mutation. Backend d427bcdd8/PID18380/session27136 unchanged; no restart, migration or push.

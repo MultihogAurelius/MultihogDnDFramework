@@ -225,36 +225,23 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, refreshAgentManifestNow, syncMemoView, bindRenderedCardEvents, applyPortraitData, bindQuickStartEvents, openConnectionsModelsSettings, bindAdventureCompanion, openAdventureC…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, refreshAgentManifestNow, syncMemoView, bindRenderedCardEvents, bindQuickStartEvents, openAdventureCompanion, createOrSelectGameMasterCard, handleCategorySettings, handleChar…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
         "refreshAgentManifestNow",
         "syncMemoView",
         "bindRenderedCardEvents",
-        "applyPortraitData",
         "bindQuickStartEvents",
-        "openConnectionsModelsSettings",
-        "bindAdventureCompanion",
         "openAdventureCompanion",
         "createOrSelectGameMasterCard",
-        "fileToDataUrl",
         "handleCategorySettings",
         "handleCharacterCreatorGenerate",
         "refreshNpcManifest",
         "resolveActivePersonaDescription",
-        "scaleImageTo512Square",
-        "scheduleAutoApply",
         "showCharacterRollPanel",
-        "showLorebookAgentDocumentation",
-        "showNarrativePacingExplanation",
         "showPcImportPanel",
-        "showPortraitSettingsMenu",
-        "showQuestsHardcoreExplanation",
-        "showRngExplanation",
-        "showSettingsHelpPopup",
-        "getPillDeselectHandler",
-        "setPillDeselectHandler"
+        "showPortraitSettingsMenu"
       ],
       "line": 3944
     },
@@ -320,23 +307,15 @@
       "boundSymbols": [
         "bindQuickStartEvents",
         "createOrSelectGameMasterCard",
-        "fileToDataUrl",
         "handleCategorySettings",
         "handleCharacterCreatorGenerate",
         "openAdventureCompanion",
-        "openConnectionsModelsSettings",
         "refreshNpcManifest",
         "refreshRenderedView",
         "resolveActivePersonaDescription",
-        "scaleImageTo512Square",
         "showCharacterRollPanel",
-        "showLorebookAgentDocumentation",
-        "showNarrativePacingExplanation",
         "showPcImportPanel",
-        "showPortraitSettingsMenu",
-        "showQuestsHardcoreExplanation",
-        "showRngExplanation",
-        "showSettingsHelpPopup"
+        "showPortraitSettingsMenu"
       ]
     },
     {
@@ -376,18 +355,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:openConnectionsModelsSettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "openConnectionsModelsSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Open Connections & Models settings",
-      "owningController": "settings-ui",
-      "sourceMatch": "openConnectionsModelsSettings('character_creation')",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:openAdventureCompanion:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -409,18 +376,6 @@
       "feature": "Rendered-card events: Create or select the GM card",
       "owningController": "game-master-card",
       "sourceMatch": "createOrSelectGameMasterCard({ name })",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:opencrhelp:showSettingsHelpPopup:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "openCrHelp",
-      "symbol": "showSettingsHelpPopup",
-      "role": "reader",
-      "feature": "Rendered-card events: Show settings help popup",
-      "owningController": "settings-ui",
-      "sourceMatch": "showSettingsHelpPopup(msg)",
       "occurrenceIndex": 0
     },
     {
@@ -472,54 +427,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:showRngExplanation:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "showRngExplanation",
-      "role": "reader",
-      "feature": "Rendered-card events: Show RNG explanation",
-      "owningController": "settings-ui",
-      "sourceMatch": "showRngExplanation()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:showLorebookAgentDocumentation:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "showLorebookAgentDocumentation",
-      "role": "reader",
-      "feature": "Rendered-card events: Show Lorebook Agent docs",
-      "owningController": "settings-ui",
-      "sourceMatch": "showLorebookAgentDocumentation()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:showQuestsHardcoreExplanation:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "showQuestsHardcoreExplanation",
-      "role": "reader",
-      "feature": "Rendered-card events: Show hardcore quests explanation",
-      "owningController": "settings-ui",
-      "sourceMatch": "showQuestsHardcoreExplanation()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:showNarrativePacingExplanation:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "showNarrativePacingExplanation",
-      "role": "reader",
-      "feature": "Rendered-card events: Show narrative pacing explanation",
-      "owningController": "settings-ui",
-      "sourceMatch": "showNarrativePacingExplanation()",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:handleCategorySettings:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -541,30 +448,6 @@
       "feature": "Rendered-card events: Refresh NPC portrait manifest",
       "owningController": "portraits",
       "sourceMatch": "refreshNpcManifest()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:fileToDataUrl:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "fileToDataUrl",
-      "role": "reader",
-      "feature": "Rendered-card events: Read a file as a data URL",
-      "owningController": "portraits",
-      "sourceMatch": "fileToDataUrl(file)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:scaleImageTo512Square:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "scaleImageTo512Square",
-      "role": "reader",
-      "feature": "Rendered-card events: Scale an image to 512 square",
-      "owningController": "portraits",
-      "sourceMatch": "scaleImageTo512Square(cropped)",
       "occurrenceIndex": 0
     },
     {

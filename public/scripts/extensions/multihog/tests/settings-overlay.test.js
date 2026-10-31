@@ -69,7 +69,7 @@ describe('settings overlay', () => {
         expect(overlaySource).toContain('match: /Persistent Maps/i');
         expect(indexSource).toContain('initSettingsOverlay(settingsHtml');
         expect(indexSource).toContain("settings-stub");
-        expect(indexSource).toContain("openSettingsOverlay('connections')");
+        expect(overlaySource).toContain("openSettingsOverlay('connections')");
         expect(indexSource).toContain("openSettingsOverlay('maparchitect')");
         expect(indexSource).toContain("document.getElementById('rpg_map_themes_drawer')");
         expect(indexSource).toContain("'#rpg_open_map_themes'");

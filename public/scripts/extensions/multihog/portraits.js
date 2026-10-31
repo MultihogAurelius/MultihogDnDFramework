@@ -34,27 +34,6 @@ export function imageGenToast(level, message, title = 'RPG Tracker', options) {
     else fn(message, title);
 }
 
-// Read an image File as a full-resolution Base64 data URL
-export function fileToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-        if (!file || !file.type.startsWith('image/')) return reject(new Error('Not an image'));
-        const reader = new FileReader();
-        reader.onload = (ev) => resolve(ev.target.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-    });
-}
-
-/**
- * Preserve portrait image at native resolution (no forced downscale).
- * Name kept for call-site compatibility; previously forced 512×512 JPEG.
- * @param {string} dataUrl
- * @returns {Promise<string>}
- */
-export function scaleImageTo512Square(dataUrl) {
-    return Promise.resolve(dataUrl);
-}
-
 // Re-export portrait key helpers (single source of truth in portrait-storage.js)
 export { normalizeEntityName, lookupCustomPortraitSrc } from './portrait-storage.js';
 
@@ -384,12 +363,11 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
                 await showPreview();
             }
         } else if (result) {
-            // Wait for generation to finish, then scale and apply directly
+            // Wait for generation to finish, then apply the native-resolution image.
             try {
                 const dataUrl = await genPromise;
-                const finalUrl = dataUrl.startsWith('data:') ? await scaleImageTo512Square(dataUrl) : dataUrl;
                 if (context.chatId && getActiveChatId() !== context.chatId) throw new Error('Reopen the original campaign before applying this image.');
-                await localApply(finalUrl);
+                await localApply(dataUrl);
                 if (typeof refresh === 'function') refresh();
                 imageGenToast('success', `Portrait applied for ${entityName}!`, 'RPG Tracker');
             } catch (err) {

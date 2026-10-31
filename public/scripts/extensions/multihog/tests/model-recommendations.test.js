@@ -5,6 +5,7 @@ const guidanceFiles = [
     'README.md',
     'docs/multihogDnDdoc.md',
     'index.js',
+    '../../multihog/help-dialogs.js',
     'renderer.js',
     'adventure-companion.js',
 ];
@@ -12,7 +13,7 @@ const guidanceFiles = [
 describe('model recommendation guidance', () => {
     it('keeps model guidance tentative across all active recommendation surfaces', () => {
         const onboarding = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
-        const lorebookHelp = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const lorebookHelp = readFileSync(new URL('../../../multihog/help-dialogs.js', import.meta.url), 'utf8');
 
         expect(onboarding).toContain("For the narrator, I'd recommend trying at least the following:");
         expect(onboarding).toContain('Deepseek V4 Pro and latest Flash');

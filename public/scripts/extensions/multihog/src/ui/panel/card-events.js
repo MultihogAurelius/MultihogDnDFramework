@@ -1,4 +1,6 @@
 import { refreshManagedMain } from '../../../../../multihog/main-prompt-runtime.js';
+import { fileToDataUrl } from '../../../../../multihog/image-file.js';
+import { showLorebookAgentDocumentation, showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } from '../../../../../multihog/help-dialogs.js';
 import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
 import { buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint } from '../../../constants.js';
 import { blockToItems, getPageSize, loadBenchedExpanded, loadCollapsed, loadPartyCompact, parseMemoBlocks, saveActiveTab, saveBenchedExpanded, saveCollapsed, savePartyCompact } from '../../../renderer.js';
@@ -23,10 +25,19 @@ import { runOnboardingCharacter, createPlayerCardFromTracker } from '../../../..
 import { readCharacterCreationConfiguration, readCreatorPreferences } from '../../../../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../../../../multihog/character-creator-editor.js';
 import { bindOnboardingPreferences } from '../../../../../multihog/onboarding-preferences.js';
+import { openConnectionsModelsSettings } from '../settings-overlay.js';
+
+// Card selection is UI-only and belongs to this controller, not the app entrypoint.
+let pillDeselectDocument = null;
+function deselectPills(event) {
+    if (!event.target.closest('.rt-unit-pill')) {
+        document.querySelectorAll('.rt-unit-pill.active').forEach(unit => unit.classList.remove('active'));
+    }
+}
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-    const { bindQuickStartEvents, createOrSelectGameMasterCard, fileToDataUrl, handleCategorySettings, handleCharacterCreatorGenerate, openAdventureCompanion, openConnectionsModelsSettings, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, scaleImageTo512Square, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
+    const { bindQuickStartEvents, createOrSelectGameMasterCard, handleCategorySettings, handleCharacterCreatorGenerate, openAdventureCompanion, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, showCharacterRollPanel, showPcImportPanel, showPortraitSettingsMenu } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -676,15 +687,10 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     });
 
     // Global deselect when clicking anything else
-    let pillDeselectHandler = runtime.getPillDeselectHandler();
-    if (!pillDeselectHandler) {
-        pillDeselectHandler = (e) => {
-            if (!e.target.closest('.rt-unit-pill')) {
-                document.querySelectorAll('.rt-unit-pill.active').forEach(u => u.classList.remove('active'));
-            }
-        };
-        runtime.setPillDeselectHandler(pillDeselectHandler);
-        document.addEventListener('click', pillDeselectHandler);
+    if (pillDeselectDocument !== document) {
+        pillDeselectDocument?.removeEventListener('click', deselectPills);
+        document.addEventListener('click', deselectPills);
+        pillDeselectDocument = document;
     }
 
     // ── Portrait drag-drop and click handlers ─────────────────────────────────
@@ -734,8 +740,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                         { cropImage: dataUrl, cropAspect: 1 }
                     );
                     if (cropped) {
-                        const scaled = await scaleImageTo512Square(cropped);
-                        await localApply(editor, scaled);
+                        await localApply(editor, cropped);
                     }
                 } catch (err) {
                     console.error(err);

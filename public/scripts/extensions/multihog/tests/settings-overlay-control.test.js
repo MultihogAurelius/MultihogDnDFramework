@@ -2,7 +2,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 const store = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: store.read, commitGlobalValues: store.commit }));
-import { getSettingsOverlayAppearance, setSettingsOverlayAppearance } from '../src/ui/settings-overlay.js';
+import { getSettingsOverlayAppearance, setSettingsOverlayAppearance, openConnectionsModelsSettings } from '../src/ui/settings-overlay.js';
 
 let overlay, current, classes, button;
 beforeEach(() => {
@@ -46,4 +46,23 @@ it('rejects unknown modes without writing or inventing a default choice', async 
 it('contains no flat settings access, optimistic settings mutation or swallowed write errors', () => {
     const source = readFileSync(new URL('../src/ui/settings-overlay.js', import.meta.url), 'utf8');
     expect(source).not.toMatch(/getSettings\(|saveGlobalFields|catch\(\(\)\s*=>\s*\{\}/);
+});
+
+it('navigates to literal connection keys without selector interpolation or delayed retries', () => {
+    class Element {
+        constructor(key) { this.dataset = { connectionKey: key }; this.classList = { add: vi.fn() }; this.style = {}; }
+        querySelector() { return null; }
+        scrollIntoView = vi.fn();
+    }
+    vi.stubGlobal('HTMLElement', Element);
+    const connections = new Element(''), creator = new Element('character_creation'), literal = new Element('x"] #unrelated');
+    const query = vi.fn(() => [literal]);
+    vi.stubGlobal('document', { getElementById: id => ({ rpg_connections_models_drawer: connections,
+        rpg_character_creation_connection_drawer: creator })[id] || null, querySelectorAll: query });
+    openConnectionsModelsSettings(literal.dataset.connectionKey);
+    expect(query).toHaveBeenCalledWith('#rt-settings-overlay .rt-central-connection-drawer');
+    expect(literal.classList.add).toHaveBeenCalledWith('open'); expect(literal.scrollIntoView).toHaveBeenCalledOnce();
+    openConnectionsModelsSettings('character_creation'); expect(creator.scrollIntoView).toHaveBeenCalledOnce();
+    openConnectionsModelsSettings('unknown'); expect(connections.scrollIntoView).toHaveBeenCalledOnce();
+    expect(store.commit).not.toHaveBeenCalled();
 });

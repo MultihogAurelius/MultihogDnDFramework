@@ -16,10 +16,12 @@ describe('runtime bridge', () => {
         portraits.capture.mockImplementation((name, selector) => { order.push('capture'); return editor; });
         const container = { closest: () => ({ dataset: { entityName: 'Sera', visualKind: 'actor', actorId: 'actor-uuid' } }),
             classList: { add() {}, remove() {} }, addEventListener: (name, handler) => { events[name] = handler; } };
-        configureRuntimeActions({ bindQuickStartEvents() {}, getPillDeselectHandler: () => null, setPillDeselectHandler() {},
-            getSettings: () => ({}), fileToDataUrl: async () => { order.push('read'); return 'data:image/png;base64,AQID'; },
-            scaleImageTo512Square: async value => value, refreshRenderedView: () => order.push('refresh'), refreshNpcManifest: async () => {} });
-        globalThis.document = { addEventListener() {} };
+        configureRuntimeActions({ bindQuickStartEvents() {},
+            refreshRenderedView: () => order.push('refresh'), refreshNpcManifest: async () => {} });
+        vi.stubGlobal('FileReader', class {
+            readAsDataURL() { order.push('read'); this.onload({ target: { result: 'data:image/png;base64,AQID' } }); }
+        });
+        globalThis.document = { addEventListener() {}, removeEventListener() {} };
         globalThis.SillyTavern = { getContext: () => ({ callGenericPopup: async () => 'cropped', POPUP_TYPE: { CROP: 4 } }) };
         try {
             bindRenderedCardEvents({ querySelector: () => null, querySelectorAll: selector => selector === '.rt-entity-portrait-container' ? [container] : [],
@@ -28,20 +30,37 @@ describe('runtime bridge', () => {
             expect(portraits.capture).toHaveBeenCalledWith('Sera', { kind: 'actor', actorId: 'actor-uuid' });
             expect(order).toEqual(['capture', 'read', 'saved', 'refresh']);
             expect(editor.apply).toHaveBeenCalledWith('cropped');
-        } finally { delete globalThis.document; delete globalThis.SillyTavern; }
+        } finally { delete globalThis.document; delete globalThis.SillyTavern; vi.unstubAllGlobals(); }
     });
     it('loads extracted UI modules without loading the application entry point', () => {
         expect(typeof bindRenderedCardEvents).toBe('function');
         expect(typeof createDetachedPanel).toBe('function');
     });
 
+    it('owns one deselection listener per document across repeated card renders', () => {
+        configureRuntimeActions({ bindQuickStartEvents() {} });
+        const deselect = vi.fn();
+        const firstDocument = { addEventListener: vi.fn(), removeEventListener: vi.fn(),
+            querySelectorAll: () => [{ classList: { remove: deselect } }] };
+        const secondDocument = { ...firstDocument, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+        const root = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
+        vi.stubGlobal('document', firstDocument);
+        try {
+            bindRenderedCardEvents(root, ''); bindRenderedCardEvents(root, '');
+            expect(firstDocument.addEventListener).toHaveBeenCalledOnce();
+            const listener = firstDocument.addEventListener.mock.calls[0][1];
+            listener({ target: { closest: () => ({}) } }); expect(deselect).not.toHaveBeenCalled();
+            listener({ target: { closest: () => null } }); expect(deselect).toHaveBeenCalledWith('active');
+            vi.stubGlobal('document', secondDocument); bindRenderedCardEvents(root, '');
+            expect(firstDocument.removeEventListener).toHaveBeenCalledWith('click', listener);
+            expect(secondDocument.addEventListener).toHaveBeenCalledOnce();
+        } finally { vi.unstubAllGlobals(); }
+    });
+
     it('binds the card-event module through configured runtime actions', () => {
         const quickStartCalls = [];
         configureRuntimeActions({
             bindQuickStartEvents: (element) => quickStartCalls.push(element),
-            getPillDeselectHandler: () => null,
-            setPillDeselectHandler: () => {},
-            getSettings: () => ({}),
         });
         const root = {
             querySelector: () => null,
@@ -50,7 +69,7 @@ describe('runtime bridge', () => {
             contains: () => false,
         };
 
-        globalThis.document = { addEventListener: () => {} };
+        globalThis.document = { addEventListener: () => {}, removeEventListener() {} };
         bindRenderedCardEvents(root, '');
         expect(quickStartCalls).toEqual([root]);
         delete globalThis.document;

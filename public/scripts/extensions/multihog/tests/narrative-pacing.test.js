@@ -19,8 +19,8 @@ describe('Narrator Configuration pacing', () => {
             expect(source).toContain('Shorter Outputs');
         }
 
-        const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(indexSource).toContain('Keeps outputs short to moderate in length. Also does not have the instruction of lightly expanding on your actions, likely leaving more room for you to respond and direct the scene.');
+        const helpSource = readFileSync(new URL('../../../multihog/help-dialogs.js', import.meta.url), 'utf8');
+        expect(helpSource).toContain('Keeps outputs short to moderate in length. Also does not have the instruction of lightly expanding on your actions, likely leaving more room for you to respond and direct the scene.');
         expect(readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8')).toContain("narrativePacing: 'normal'");
     });
 

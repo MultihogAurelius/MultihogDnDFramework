@@ -409,6 +409,26 @@ export function openSettingsOverlay(tabId) {
     else switchSettingsOverlayTab(_lastTab);
 }
 
+export function setSettingsDrawerOpen(drawer) {
+    if (!(drawer instanceof HTMLElement)) return;
+    drawer.classList.add('open');
+    const content = drawer.querySelector(':scope > .inline-drawer-content');
+    if (content instanceof HTMLElement) content.style.display = 'block';
+    drawer.querySelector(':scope > .inline-drawer-toggle .inline-drawer-icon')?.classList.add('down');
+}
+
+export function openConnectionsModelsSettings(targetKey = '') {
+    openSettingsOverlay('connections');
+    const connectionsDrawer = document.getElementById('rpg_connections_models_drawer');
+    setSettingsDrawerOpen(connectionsDrawer);
+    const targetDrawer = targetKey === 'character_creation'
+        ? document.getElementById('rpg_character_creation_connection_drawer')
+        : [...document.querySelectorAll('#rt-settings-overlay .rt-central-connection-drawer')]
+            .find(drawer => drawer.dataset.connectionKey === targetKey);
+    setSettingsDrawerOpen(targetDrawer);
+    (targetDrawer || connectionsDrawer)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+}
+
 export function closeSettingsOverlay() {
     const overlay = document.getElementById('rt-settings-overlay');
     if (!overlay) return;

@@ -1,4 +1,6 @@
 import { readPanelUi, readPanelUiState, setPanelUi, togglePanelUi } from '../../../../../multihog/panel-ui-state.js';
+import { fileToDataUrl } from '../../../../../multihog/image-file.js';
+import { showLorebookAgentDocumentation } from '../../../../../multihog/help-dialogs.js';
 import { renderRuntimeStatus, readRuntimeStatus } from '../../../../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../../../../multihog/runtime-power.js';
 import { getPanelContentMode, setPanelContentMode, resetPanelContentMode } from '../../../../../multihog/panel-content-mode.js';
@@ -565,7 +567,6 @@ export function createPanel(dependencies) {
         escapeHtmlWithColor,
         exportNpcToFile,
         extractCurrentTimeStr,
-        fileToDataUrl,
         fetchSrcAsDataUrl,
         formatInWorldTime,
         getLorebookManifest,
@@ -607,12 +608,10 @@ export function createPanel(dependencies) {
         listMappedEvolutionSites,
         sanitizeLorebookRecordContent,
         saveNpcToLibrary,
-        scaleImageTo512Square,
         scaleImageToLandscape,
         setupDeltaResize,
         setupResizeObserver,
         showLocationImageSettingsMenu,
-        showLorebookAgentDocumentation,
         showPortraitSettingsMenu,
         stopRouterPass,
         stopMapUpdaterPass,
@@ -2732,8 +2731,7 @@ export function createPanel(dependencies) {
                                             if (!file || !file.type.startsWith('image/')) return;
                                             try {
                                                 const dataUrl = await fileToDataUrl(file);
-                                                const scaled = await scaleImageTo512Square(dataUrl);
-                                                await applyPortraitData(item.label, scaled);
+                                                await applyPortraitData(item.label, dataUrl);
                                                 toastr['success'](`Portrait applied for ${item.label}`, 'NPC Portrait');
                                                 await refreshManifest();
                                                 refreshRenderedView();

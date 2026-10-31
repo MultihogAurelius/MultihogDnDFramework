@@ -7,7 +7,7 @@ vi.mock('../../../multihog/character-setup-client.js', () => ({ captureCharacter
     const chatId = f.chatId; return { chatId, assertCurrent: () => { if (f.chatId !== chatId) throw new Error('Original campaign changed'); } };
 } }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ flushStateSaves: f.flush }));
-vi.mock('../src/app/runtime-bridge.js', () => ({ autoApplySysprompt: f.configuration }));
+vi.mock('../../../multihog/main-prompt-runtime.js', () => ({ refreshManagedMain: f.configuration }));
 vi.mock('../../../multihog/prompt-configuration-views.js', () => ({ refreshPromptConfigurationViews: vi.fn() }));
 vi.mock('../character-creator.js', () => ({ getArchetypesForGenre: () => ['Fighter'], generateQuickStartCharacter: f.character,
     generatePersonaBio: f.bio, addPlayerCardToLorebookAgent: f.card, activateSillyTavernPersona: f.persona }));

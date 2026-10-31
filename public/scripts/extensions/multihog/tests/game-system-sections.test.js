@@ -145,7 +145,10 @@ describe('effective system-prompt section state', () => {
         expect(indexSource).not.toContain('syncMapArchitectOpenerNestedVisibility');
         expect(indexSource).toContain('syncLocationMappingRuntime()');
         expect(indexSource).toMatch(/function scheduleAutoApply\(\) \{\s*syncLocationMappingRuntime\(\);/s);
-        expect(indexSource).toMatch(/autoApplySysprompt\(force = false\) \{\s*syncLocationMappingRuntime\(\)/);
+        const mainRuntime = readFileSync(new URL('../../../multihog/main-prompt-runtime.js', import.meta.url), 'utf8');
+        expect(mainRuntime).toContain('syncMapping();');
+        expect(mainRuntime).toContain('syncMapping = syncLocationMappingRuntime');
+        expect(indexSource).not.toContain('autoApplySysprompt');
         const sectionsSource = readFileSync(new URL('../../../multihog/prompt-sections.js', import.meta.url), 'utf8');
         expect(sectionsSource).not.toContain('MAP_ARCHITECT_TEXT_OPENER_RULES');
         expect(sectionsSource).not.toContain('isMapArchitectTextOpener(settings)');

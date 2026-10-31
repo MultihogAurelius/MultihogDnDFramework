@@ -1,3 +1,4 @@
+import { refreshManagedMain } from '../../../../../multihog/main-prompt-runtime.js';
 import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
 import { getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
 import { handleRecolor } from '../../../theme-manager.js';
@@ -22,7 +23,7 @@ import { bindOnboardingPreferences } from '../../../../../multihog/onboarding-pr
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
-const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, fileToDataUrl, getPageSize, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
+const { bindQuickStartEvents, blockToItems, buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint, createOrSelectGameMasterCard, fileToDataUrl, getPageSize, handleCategorySettings, handleCharacterCreatorGenerate, loadBenchedExpanded, loadCollapsed, loadDetached, loadPartyCompact, openAdventureCompanion, openConnectionsModelsSettings, parseMemoBlocks, refreshAgentManifest, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveDetached, savePartyCompact, scaleImageTo512Square, showCharacterRollPanel, showLorebookAgentDocumentation, showNarrativePacingExplanation, showPcImportPanel, showPortraitSettingsMenu, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -460,7 +461,7 @@ const { autoApplySysprompt, bindQuickStartEvents, blockToItems, buildCombatAndSk
     const onboardingBtnApply = el.querySelector('#rt_onboarding_btn_update_sysprompt');
     if (onboardingBtnApply) {
         onboardingBtnApply.addEventListener('click', async () => {
-            await autoApplySysprompt(true);
+            await refreshManagedMain();
             toastr['success']('System prompt applied! \u2705', 'RPG Tracker');
         });
     }

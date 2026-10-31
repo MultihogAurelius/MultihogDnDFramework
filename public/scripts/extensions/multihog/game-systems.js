@@ -1,3 +1,4 @@
+import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, sanitizeSnakeTag, sanitizeUpperTag, buildWizardSystemPrompt, normalizeDrivers, parseWizardResponse } from '../../multihog/game-system-contract.js';
 import { generateGameSystemPreview } from '../../multihog/game-system-generation-client.js';
 import { getChatViewSignal } from '../../chat-state-client.js';
@@ -32,7 +33,6 @@ import { loadBasePromptTemplate } from '../../multihog/prompt-template-service.j
 import { applyControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../multihog/control-room-contract.js';
 import {
     refreshRenderedView,
-    autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
 import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled } from './src/state/section-enabled.js';
 import { normalizeGmContent, unwrapManagedSectionContent } from './src/state/sysprompt-content.js';
@@ -82,7 +82,7 @@ async function applySectionOperation(operation, review) {
     try {
         const result = await commitControlRoomValues([operation], { context: review.context });
         if (review.signal.aborted || result.detached) return false;
-        refreshOrderList(); refreshRenderedView(); await autoApplySysprompt(true);
+        refreshOrderList(); refreshRenderedView(); await refreshManagedMain();
         return true;
     } catch (error) { reportGameSystemSaveError('System prompt', error); return false; }
 }
@@ -1377,7 +1377,7 @@ async function runGameSystemWizard(existingSystem) {
         assertWizardView(wizardViewSignal);
         const saved = await saveGameSystemFromPreview(result, existingSystem.id);
         if (!saved) return;
-        if (result.saveMode === 'apply') await autoApplySysprompt(true);
+        if (result.saveMode === 'apply') await refreshManagedMain();
         toastr['success'](`Game System "${result.name}" saved! ✅`, 'Game System Wizard');
         return;
     }
@@ -1415,7 +1415,7 @@ async function runGameSystemWizard(existingSystem) {
             assertWizardView(wizardViewSignal);
             const saved = await saveGameSystemFromPreview(result, null);
             if (!saved) return;
-            if (result.saveMode === 'apply') await autoApplySysprompt(true);
+            if (result.saveMode === 'apply') await refreshManagedMain();
             toastr['success'](`Game System "${result.name}" saved! ✅`, 'Game System Wizard');
             return;
         }
@@ -1497,7 +1497,7 @@ export async function importGameSystem() {
     if (!result) return;
     const saved = await saveGameSystemFromPreview(result, null);
     if (!saved) return;
-    if (result.saveMode === 'apply') await autoApplySysprompt(true);
+    if (result.saveMode === 'apply') await refreshManagedMain();
     toastr['success'](`Game System "${result.name}" imported! ✅`, 'Game Systems');
 }
 
@@ -1511,7 +1511,7 @@ export async function setGameSystemEnabled(gs, enabled, options = {}) {
     if (!saved) return false;
     refreshOrderList();
     refreshRenderedView();
-    await autoApplySysprompt(true);
+    await refreshManagedMain();
     return true;
 }
 
@@ -1541,7 +1541,7 @@ export async function deleteGameSystemWithConfirm(gs, options = {}) {
     if (!confirm(`Delete the Game System "${gs.name}"? This removes both its GM section and tracker module. This cannot be undone.`)) return false;
     const saved = await commitGameSystemAction({ type: 'delete', systemId: gs.id }, { ...options, signal });
     if (!saved) return false;
-    refreshOrderList(); refreshRenderedView(); await autoApplySysprompt(true);
+    refreshOrderList(); refreshRenderedView(); await refreshManagedMain();
     toastr['info'](`Game System "${gs.name}" deleted.`, 'Game Systems');
     return true;
 }
@@ -1980,7 +1980,7 @@ export async function openSystemPromptControlRoom() {
         refreshRenderedView();
         const narratorBlockEl = document.getElementById('rpg_narrator_config_block');
         if (narratorBlockEl) narratorBlockEl.style.display = settings.customSysprompt ? 'none' : '';
-        await autoApplySysprompt(true);
+        await refreshManagedMain();
         if (settings.customSysprompt) {
             toastr['success']('System prompt sections saved. Quick Prompt Main was left unchanged (Custom Sysprompt Mode).', 'System Prompt Control Room');
         } else {

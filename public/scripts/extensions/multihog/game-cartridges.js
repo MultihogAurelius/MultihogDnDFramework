@@ -1,3 +1,4 @@
+import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 // ─────────────────────────────────────────────────────────────────────────
 // Game Cartridges — save/load/export/import the entire "configuration
 // surface" of the framework (system prompt sections/order/toggles, Game
@@ -16,7 +17,6 @@ import { Popup } from '../../popup.js';
 import { refreshOrderList } from './ui-editors.js';
 import {
     refreshRenderedView,
-    autoApplySysprompt,
 } from './src/app/runtime-bridge.js';
 import { readStateComponent } from './src/state/sqlite-state-store.js';
 import { inspectCartridgeOperation } from '../../multihog/cartridge-library-control.js';
@@ -209,7 +209,7 @@ export async function loadCartridge(cartridge) {
     refreshOrderList();
     syncAllNarratorTogglesForUnlockState();
     refreshRenderedView();
-    await autoApplySysprompt(true);
+    await refreshManagedMain();
     runtimeState.syncSettingsUi();
     toastr['success'](`Cartridge "${cartridge.name}" loaded! 🎮`, 'Game Cartridges');
     return true;

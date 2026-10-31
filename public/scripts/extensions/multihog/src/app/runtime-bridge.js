@@ -38,7 +38,6 @@ export function getRuntimeActions() {
 }
 
 export const refreshRenderedView = (...args) => invoke('refreshRenderedView', args);
-export const autoApplySysprompt = (...args) => invoke('autoApplySysprompt', args);
 export const sendDirectPrompt = (...args) => invoke('sendDirectPrompt', args);
 export const isRouterRunning = (...args) => invoke('isRouterRunning', args);
 export const refreshAgentManifestNow = (...args) => invoke('refreshAgentManifestNow', args);

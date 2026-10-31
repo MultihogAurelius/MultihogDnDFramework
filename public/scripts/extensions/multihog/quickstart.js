@@ -1,3 +1,4 @@
+import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { readCreatorPreferences } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
 import { captureCharacterSetupSession } from '../../multihog/character-setup-client.js';
@@ -8,7 +9,6 @@ import {
     addPlayerCardToLorebookAgent,
     activateSillyTavernPersona,
 } from './character-creator.js';
-import { autoApplySysprompt } from './src/app/runtime-bridge.js';
 import { flushStateSaves } from './src/state/sqlite-state-store.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
 import { submitUserMessage } from '../../chat-submission-service.js';
@@ -81,7 +81,7 @@ function setQuickStartBusy(rootEl, disabled) {
  * Apply the player's current Narrator Configuration before Instant Action begins.
  */
 async function applyQuickStartConfiguration() {
-    await autoApplySysprompt(true);
+    await refreshManagedMain();
 
     refreshPromptConfigurationViews(document);
 }

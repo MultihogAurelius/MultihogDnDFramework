@@ -1,3 +1,4 @@
+import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getChatSetupItemScope } from './state-manager.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { registerPromptConfigurationView } from '../../multihog/prompt-configuration-views.js';
@@ -21,7 +22,6 @@ import {
     syncMemoView,
     bindRenderedCardEvents,
     sectionPages as _sectionPages,
-    autoApplySysprompt
 } from './src/app/runtime-bridge.js';
 import { renderMemoAsCards } from './renderer.js';
 
@@ -1078,7 +1078,7 @@ async function renderModuleOrderList(list, version) {
                 }
                 refreshOrderList();
                 refreshRenderedView();
-                if (linkedGameSystem) await autoApplySysprompt(true);
+                if (linkedGameSystem) await refreshManagedMain();
             } catch (error) { cb.checked = isEnabled; reportEditorSaveError('Module activation', error); }
             finally { cb.disabled = false; }
         };

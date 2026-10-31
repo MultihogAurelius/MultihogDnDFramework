@@ -1,18 +1,6 @@
 {
   "bridge": [
     {
-      "id": "bridge-import:game-systems-js:(module):autoApplySysprompt:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "(module)",
-      "symbol": "autoApplySysprompt",
-      "role": "import",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:game-systems-js:(module):refreshRenderedView:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
@@ -22,18 +10,6 @@
       "feature": "Game Systems: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:applysectionoperation:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "applySectionOperation",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
       "occurrenceIndex": 0
     },
     {
@@ -49,42 +25,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:game-systems-js:rungamesystemwizard:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "runGameSystemWizard",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:rungamesystemwizard:autoApplySysprompt:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "runGameSystemWizard",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-call:game-systems-js:importgamesystem:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "importGameSystem",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:game-systems-js:setgamesystemenabled:refreshRenderedView:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
@@ -94,30 +34,6 @@
       "feature": "Game Systems: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:setgamesystemenabled:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "setGameSystemEnabled",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:deletegamesystemwithconfirm:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "deleteGameSystemWithConfirm",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
       "occurrenceIndex": 0
     },
     {
@@ -142,18 +58,6 @@
       "feature": "Game Systems: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:opensystempromptcontrolroom:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "openSystemPromptControlRoom",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game Systems: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
       "occurrenceIndex": 0
     },
     {
@@ -217,18 +121,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "bridge-import:game-cartridges-js:module:autoApplySysprompt:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "(module)",
-      "symbol": "autoApplySysprompt",
-      "role": "import",
-      "feature": "Game cartridges: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:game-cartridges-js:module:refreshRenderedView:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
@@ -250,18 +142,6 @@
       "feature": "Game cartridges: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:loadcartridge:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "loadCartridge",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Game cartridges: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
       "occurrenceIndex": 0
     },
     {
@@ -345,11 +225,10 @@
       "role": "writer",
       "feature": "Application entry: Install entry-owned runtime actions",
       "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, autoApplySysprompt, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncMemoView, bindRenderedCardEvents, applyPortraitData, bindQuickStartEvents, openConnection…",
+      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, sendDirectPrompt, isRouterRunning, refreshAgentManifestNow, syncMemoView, bindRenderedCardEvents, applyPortraitData, bindQuickStartEvents, openConnectionsModelsSettings, bin…",
       "occurrenceIndex": 0,
       "boundSymbols": [
         "refreshRenderedView",
-        "autoApplySysprompt",
         "sendDirectPrompt",
         "isRouterRunning",
         "refreshAgentManifestNow",
@@ -424,30 +303,6 @@
       "occurrenceIndex": 1
     },
     {
-      "id": "bridge-import:quickstart-js:module:autoApplySysprompt:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/quickstart.js",
-      "enclosingName": "(module)",
-      "symbol": "autoApplySysprompt",
-      "role": "import",
-      "feature": "Onboarding quickstart: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:quickstart-js:applyquickstartconfiguration:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/quickstart.js",
-      "enclosingName": "applyQuickStartConfiguration",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Onboarding quickstart: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:src-ui-panel-card-events-js:module:getRuntimeActions:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -483,7 +338,6 @@
       "sourceMatch": "getRuntimeActions()",
       "occurrenceIndex": 0,
       "boundSymbols": [
-        "autoApplySysprompt",
         "bindQuickStartEvents",
         "blockToItems",
         "buildCombatAndSkillScalingHint",
@@ -764,18 +618,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Rendered-card events: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:loadCollapsed:reader:0",
       "kind": "bridge-call",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
@@ -1028,18 +870,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "bridge-import:ui-editors-js:module:autoApplySysprompt:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "autoApplySysprompt",
-      "role": "import",
-      "feature": "Module and prompt editors: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "bridge-import:ui-editors-js:module:bindRenderedCardEvents:import:0",
       "kind": "bridge-import",
       "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
@@ -1193,18 +1023,6 @@
       "feature": "Module and prompt editors: Refresh tracker card view",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:rendermoduleorderlist:autoApplySysprompt:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "renderModuleOrderList",
-      "symbol": "autoApplySysprompt",
-      "role": "reader",
-      "feature": "Module and prompt editors: Apply the managed system prompt",
-      "owningController": "sysprompt",
-      "sourceMatch": "autoApplySysprompt(true)",
       "occurrenceIndex": 0
     },
     {

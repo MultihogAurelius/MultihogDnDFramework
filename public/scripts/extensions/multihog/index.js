@@ -5,9 +5,8 @@ import { getPanelContentMode, setPanelContentMode } from '../../multihog/panel-c
 import { readPanelUi } from '../../multihog/panel-ui-state.js';
 import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
 import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getActiveChatId, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from './state-manager.js';
-import { buildManagedMainPrompt } from '../../multihog/managed-main.js';
-import { getMainPromptText, registerManagedMainResolver } from '../../multihog/main-prompt-slot.js';
-import { getCommittedPromptValues } from './src/state/sqlite-state-store.js';
+import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
+import { getMainPromptText } from '../../multihog/main-prompt-slot.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
@@ -128,18 +127,7 @@ import { getEntryReference } from './src/state/lorebook-identifiers.js';
 import { applyMapThemeToRoot } from './src/state/map-themes.js';
 import { bindMapThemeControls, refreshMapThemeControls } from '../../multihog/map-theme-controls.js';
 import { readMapThemePreferences } from '../../multihog/map-theme-editor.js';
-import { loadManagedPromptTemplates } from '../../multihog/prompt-template-service.js';
 
-export async function autoApplySysprompt(force = false) {
-    syncLocationMappingRuntime();
-    const templates = await loadManagedPromptTemplates();
-    registerManagedMainResolver(() => {
-        const values = getCommittedPromptValues();
-        if (values.customSysprompt) return null;
-        const name = values.diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
-        return { content: buildManagedMainPrompt(templates[name], values), readOnly: true };
-    });
-}
 export { RENDERING_TAGS_LIBRARY };
 export { bindRenderedCardEvents };
 export { applyPanelBackgroundToDom, applyTrackerThemeToDom };
@@ -2041,7 +2029,7 @@ function scheduleAutoApply() {
     const s = readStateComponent('global-config', { fields: ['enabled', 'customSysprompt'] }).value;
     if (!s.enabled || s.customSysprompt) return;
     if (_autoApplyTimer) clearTimeout(_autoApplyTimer);
-    _autoApplyTimer = setTimeout(() => { _autoApplyTimer = null; autoApplySysprompt(); }, 400);
+    _autoApplyTimer = setTimeout(() => { _autoApplyTimer = null; refreshManagedMain(); }, 400);
 }
 
 const CONNECTION_SETTINGS_UI = [
@@ -2176,7 +2164,6 @@ export const multihogReady = (async function init() {
 
     configureRuntimeActions({
         refreshRenderedView,
-        autoApplySysprompt,
         sendDirectPrompt,
         isRouterRunning,
         refreshAgentManifestNow,
@@ -2772,7 +2759,7 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_btn_update_sysprompt_general').on('click', async function () {
             try {
                 await flushStateSaves();
-                await autoApplySysprompt(true);
+                await refreshManagedMain();
                 toastr['success']('Main preview refreshed from committed configuration.', 'Multihog');
             } catch (error) {
                 console.error('[Multihog] Main preview refresh failed:', error);
@@ -4229,7 +4216,7 @@ export const multihogReady = (async function init() {
     }
 
     // Managed mode owns Quick Prompt Main. Disabling Multihog leaves Main unchanged.
-    await autoApplySysprompt(true);
+    await refreshManagedMain();
 
     // Add wand button to toggle panel visibility
     addWandButton();

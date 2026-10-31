@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-31: direct card-service ownership
+
+c7f17853e is local/unpushed. Browser304files1991tests/session60265 passed. Reloading supported IAB2/tab2 settled at the original10messages, Tracker present, no toast and no sampled warning/error logs. The TIME card was initially hidden by the already-collapsed Tracker panel; after expanding the panel, clicking TIME produced rt-collapsed, clicking again restored rt-section-card. Restored the original collapsed panel layout. No paid call or campaign edit. Sole listener0.0.0.0:8000/PID18380 unchanged; backend d427bcdd8/session27136, browser changes require no restart. These checks cover live renderer/collapse owner imports, not a fresh manual Tracker provider run; that service's forwarding/acknowledgement outcomes are covered by tests and its earlier live pass remains historical evidence.
+
 ## 2026-10-30: library identity → Player Card → real Tracker
 
 Final automated baseline on ea26ae718: Core136suites2010tests/session56400 exit0, Browser295files1955tests/session12749 exit0. Same-chat installed-card replacement is now fenced before follow-up; this guard is automated, not a second paid live run. Backend remains248d8f6c5/PID44580/session8377; browser guard needs reload only. Entrypoint/panel getSettings handoff0 is delivered; broad facade retirement is still partial.

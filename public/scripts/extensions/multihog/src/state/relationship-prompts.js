@@ -2,7 +2,7 @@
  * Relationship instruction / sysprompt string builders.
  */
 
-import { getNpcRelationshipMax } from './relationship-math.js';
+import { requireRelationshipMax, getNpcRelationshipMax } from './relationship-math.js';
 import {
     DEFAULT_ROUTER_REL_SECTION_AGENT,
     DEFAULT_ROUTER_REL_SECTION_BASIC,
@@ -48,7 +48,7 @@ export function buildNpcRelationshipInstruction(max, passedSettings = null) {
 
 /**
  * Basic-mode router prompt block for [[REL:]] tags — same scaled guidelines.
- * @param {number} [max]
+ * @param {number} max
  * @param {Record<string, any>} [passedSettings]
  * @returns {string}
  */
@@ -63,13 +63,13 @@ export function buildRouterRelationshipInstruction(max, passedSettings = null) {
 
 /**
  * State Tracker instruction for tag-based, code-applied relationship changes.
- * @param {number} [max]
+ * @param {number} max
  * @param {boolean} [isFullContext]
  * @param {string} [customPrompt]
  * @returns {string}
  */
 export function buildStateTrackerRelationshipCommandInstruction(max, isFullContext = false, customPrompt = '') {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     const fullAuditRule = isFullContext
         ? 'This is a full-history audit, so do not emit a [RELATIONS] block. Do not replay historical relationship changes.'
         : 'The GM narrator is authoritative for relationship points. Only convert its explicit relationship annotations; never infer, award, adjust, or omit a delta yourself.';
@@ -100,11 +100,11 @@ Each command is one line: axis first (Friendship or Affection), signed whole-num
 
 /**
  * Narrator sysprompt <relationship_tracking> block — scale line tied to configured max.
- * @param {number} [max]
+ * @param {number} max
  * @returns {string}
  */
 export function buildRelationshipTrackingSysprompt(max) {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     return `RELATIONSHIP TRACKING — only active when [NPC_RELATIONS] appears in context.
 
 [NPC_RELATIONS] at the top of each turn shows current standings with active NPCs. Scale: -${m} (deep hostility) to +${m} (deep bond). Friendship = platonic trust. Affection = romantic/emotional warmth. Point changes are absolute increments clamped to ±${m}.

@@ -6,6 +6,10 @@ import {
 } from '../src/state/relationship-prompts.js';
 
 describe('narrator relationship_tracking sysprompt', () => {
+    it('rejects missing scales instead of reading the visible campaign', () => {
+        expect(() => buildRelationshipTrackingSysprompt()).toThrow('explicit positive relationship scale');
+        expect(() => buildStateTrackerRelationshipCommandInstruction()).toThrow('explicit positive relationship scale');
+    });
     it('interpolates the configured scale instead of a hardcoded ±200', () => {
         const prompt = buildRelationshipTrackingSysprompt(80);
         expect(prompt).toContain('Scale: -80 (deep hostility) to +80 (deep bond)');

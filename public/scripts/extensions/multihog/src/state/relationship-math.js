@@ -1,9 +1,22 @@
 /**
  * Relationship clamp/tier/style math.
- * When `max` is omitted, falls back to getNpcRelationshipMax() via settings-ref.
+ * Pure calculations: callers supply captured configuration or an explicit scale.
  */
 
-import { getSettings } from './settings-ref.js';
+/** Reject missing scales rather than reading whichever campaign is now visible. */
+export function requireRelationshipMax(max) {
+    if (typeof max !== 'number' || !Number.isFinite(max) || max <= 0) {
+        throw new TypeError('An explicit positive relationship scale is required.');
+    }
+    return max;
+}
+
+function requireConfiguration(settings) {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+        throw new TypeError('Explicit relationship configuration is required.');
+    }
+    return settings;
+}
 
 /** @param {number} raw */
 function normalizeNpcRelationshipMax(raw) {
@@ -12,48 +25,45 @@ function normalizeNpcRelationshipMax(raw) {
     return Math.max(10, Math.min(10000, Math.round(n)));
 }
 
-/** Global default for new chats / chats without a saved per-chat value. */
+/** Resolve the new-chat default from the supplied global configuration. */
 export function getNpcRelationshipMaxDefault(settings) {
-    const s = settings || getSettings();
+    const s = requireConfiguration(settings);
     return normalizeNpcRelationshipMax(s.npcRelationshipMaxDefault ?? 150);
 }
 
-/** Effective max for the active chat (live `npcRelationshipMax`, else default). */
+/** Resolve a captured campaign scale, falling back only to its supplied defaults. */
 export function getNpcRelationshipMax(settings) {
-    const s = settings || getSettings();
-    if (settings != null && Object.prototype.hasOwnProperty.call(settings, 'npcRelationshipMax') && settings.npcRelationshipMax != null) {
-        return normalizeNpcRelationshipMax(settings.npcRelationshipMax);
-    }
+    const s = requireConfiguration(settings);
     return normalizeNpcRelationshipMax(s.npcRelationshipMax ?? s.npcRelationshipMaxDefault ?? 150);
 }
 
-/** @param {number} value @param {number} [max] */
+/** @param {number} value @param {number} max */
 export function clampRelationshipValue(value, max) {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     const n = Number(value);
     if (!Number.isFinite(n)) return 0;
     return Math.max(-m, Math.min(m, Math.round(n)));
 }
 
-/** Bar fill width in percent (50% of track = full scale). @param {number} value @param {number} [max] */
+/** Bar fill width in percent (50% of track = full scale). @param {number} value @param {number} max */
 export function relationshipBarPct(value, max) {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     if (m <= 0) return 0;
     return (Math.abs(clampRelationshipValue(value, m)) / m) * 50;
 }
 
-/** @param {number} fraction @param {number} [max] */
+/** @param {number} fraction @param {number} max */
 export function relPctOfMax(fraction, max) {
-    return Math.round((max ?? getNpcRelationshipMax()) * fraction);
+    return Math.round((requireRelationshipMax(max)) * fraction);
 }
 
 /**
  * Maps a friendship value to a tier label and behavioral hint (thresholds are % of max).
  * @param {number} value
- * @param {number} [max]
+ * @param {number} max
  */
 export function getFriendshipTier(value, max) {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     const v = clampRelationshipValue(value, m);
     if (v <= -0.85 * m) return { label: 'HOSTILE',              hint: 'open contempt, refuses cooperation, may sabotage or attack' };
     if (v <= -0.65 * m) return { label: 'ENEMY/HATEFUL',        hint: 'deeply despises you, actively seeks to undermine your goals' };
@@ -73,10 +83,10 @@ export function getFriendshipTier(value, max) {
 /**
  * Maps an affection value to a tier label and behavioral hint (thresholds are % of max).
  * @param {number} value
- * @param {number} [max]
+ * @param {number} max
  */
 export function getAffectionTier(value, max) {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     const v = clampRelationshipValue(value, m);
     if (v <= -0.85 * m) return { label: 'REVULSION',                hint: 'finds your presence repulsive, recoils from proximity, hostile to advances' };
     if (v <= -0.65 * m) return { label: 'DISGUSTED',                hint: 'active disdain for romantic or physical proximity, harsh rejections' };
@@ -101,10 +111,10 @@ function lerpTier(a, b, t) {
 /**
  * Intensity 0–1 from absolute value vs configured max.
  * @param {number} value
- * @param {number} [max]
+ * @param {number} max
  */
 export function getRelTierIntensity(value, max) {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     if (m <= 0) return 0;
     const v = clampRelationshipValue(value, m);
     if (v === 0) return 0;
@@ -115,11 +125,11 @@ export function getRelTierIntensity(value, max) {
  * Inline CSS for compact tier pills — color intensity scales with |value|/max.
  * @param {'friendship'|'affection'} type
  * @param {number} value
- * @param {number} [max]
+ * @param {number} max
  * @returns {string}
  */
 export function getRelTierBadgeStyle(type, value, max) {
-    const v = clampRelationshipValue(value, max ?? getNpcRelationshipMax());
+    const v = clampRelationshipValue(value, requireRelationshipMax(max));
     if (v === 0) {
         return 'color:var(--rt-text-muted,rgba(255,255,255,0.45));background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);';
     }
@@ -159,11 +169,11 @@ export function getRelTierBadgeStyle(type, value, max) {
  * Inline CSS for the detailed tier block in the NPC popup (same intensity curve, softer fill).
  * @param {'friendship'|'affection'} type
  * @param {number} value
- * @param {number} [max]
+ * @param {number} max
  * @returns {string}
  */
 export function getRelTierDetailedStyle(type, value, max) {
-    const v = clampRelationshipValue(value, max ?? getNpcRelationshipMax());
+    const v = clampRelationshipValue(value, requireRelationshipMax(max));
     if (v === 0) {
         return 'background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);';
     }
@@ -196,7 +206,7 @@ export function getRelTierDetailedStyle(type, value, max) {
 
 /** @returns {string} Label color for detailed tier block (matches pill intensity). */
 export function getRelTierDetailedLabelStyle(type, value, max) {
-    const v = clampRelationshipValue(value, max ?? getNpcRelationshipMax());
+    const v = clampRelationshipValue(value, requireRelationshipMax(max));
     if (v === 0) return 'color:var(--rt-text-muted,rgba(255,255,255,0.45));';
     const t = getRelTierIntensity(v, max);
     const pos = v > 0;

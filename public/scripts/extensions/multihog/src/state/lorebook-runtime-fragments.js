@@ -6,7 +6,7 @@
  * settings-backed templates the user can edit from the Lorebook Agent prompt UI.
  */
 
-import { getNpcRelationshipMax, relPctOfMax } from './relationship-math.js';
+import { requireRelationshipMax, getNpcRelationshipMax, relPctOfMax } from './relationship-math.js';
 
 /** Local expand helper — avoids a defaults ↔ fragments ↔ lorebook-prompt-templates cycle. */
 function expandFragmentTemplate(template, values = {}) {
@@ -100,11 +100,11 @@ Ongoing relationship changes are tracked automatically by the system from the na
 /**
  * Expand relationship templates that use {{max}} / {{p30}} / {{n05}} style placeholders.
  * @param {string} template
- * @param {number} [max]
+ * @param {number} max
  * @returns {string}
  */
 export function expandRelationshipPctPlaceholders(template, max) {
-    const m = max ?? getNpcRelationshipMax();
+    const m = requireRelationshipMax(max);
     const p = (f) => relPctOfMax(f, m);
     return expandFragmentTemplate(template, {
         max: m,
@@ -165,7 +165,7 @@ export function resolveExistingNpcNudge(settings) {
 /**
  * @param {Record<string, any>} settings
  * @param {'basic'|'agent'} mode
- * @param {number} [max]
+ * @param {number} max
  * @returns {string}
  */
 export function resolveRelSection(settings, mode, max) {

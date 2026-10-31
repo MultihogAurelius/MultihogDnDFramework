@@ -9,8 +9,40 @@ import {
     getRelTierBadgeStyle,
     getRelTierDetailedStyle,
 } from '../state-manager.js';
+import { getNpcRelationshipMax, getNpcRelationshipMaxDefault } from '../src/state/relationship-math.js';
+import { readFileSync } from 'node:fs';
 
 const MAX = 100;
+
+describe('explicit relationship authority', () => {
+    it('keeps captured campaign calculations independent when interleaved', () => {
+        const first = getNpcRelationshipMax({ npcRelationshipMax: 100, npcRelationshipMaxDefault: 150 });
+        const second = getNpcRelationshipMax({ npcRelationshipMax: 400, npcRelationshipMaxDefault: 150 });
+        expect(clampRelationshipValue(250, first)).toBe(100);
+        expect(clampRelationshipValue(250, second)).toBe(250);
+        expect(getFriendshipTier(100, first).label).toBe('BONDED/FAMILY');
+        expect(getFriendshipTier(100, second).label).toBe('AMICABLE');
+        expect(relationshipBarPct(50, first)).toBe(25);
+    });
+
+    it('uses only supplied defaults and rejects omitted or invalid scales', () => {
+        expect(getNpcRelationshipMaxDefault({ npcRelationshipMaxDefault: 300 })).toBe(300);
+        expect(getNpcRelationshipMax({ npcRelationshipMaxDefault: 300 })).toBe(300);
+        expect(getNpcRelationshipMax({ npcRelationshipMax: 80, npcRelationshipMaxDefault: 300 })).toBe(80);
+        expect(getNpcRelationshipMax({})).toBe(150);
+        expect(() => getNpcRelationshipMax()).toThrow('Explicit relationship configuration');
+        expect(() => getNpcRelationshipMaxDefault()).toThrow('Explicit relationship configuration');
+        for (const max of [undefined, null, NaN, Infinity, 0, -1, '100']) {
+            expect(() => clampRelationshipValue(50, max)).toThrow('explicit positive relationship scale');
+            expect(() => getRelTierBadgeStyle('friendship', 10, max)).toThrow('explicit positive relationship scale');
+        }
+    });
+
+    it('has no late-bound settings or component-store dependency', () => {
+        const source = readFileSync(new URL('../src/state/relationship-math.js', import.meta.url), 'utf8');
+        expect(source).not.toMatch(/\bimport\b|getSettings|settings-ref|readStateComponent/);
+    });
+});
 
 describe('clampRelationshipValue', () => {
     it('clamps to ±max and rounds', () => {

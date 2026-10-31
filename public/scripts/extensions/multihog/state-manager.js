@@ -3,7 +3,7 @@
  * Public barrel for game state schema, defaults, persistence, migration, and profile I/O.
  * Implementation lives under src/state/; consumers keep importing from this file.
  *
- * Imports: src/state/* (settings.js binds getSettings into settings-ref)
+ * Imports: src/state/*; pure schema/math helpers have no runtime settings dependency.
  * Imported by: virtually everything — the root dependency.
  */
 

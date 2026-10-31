@@ -5,9 +5,8 @@ import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.
 import { createTrackerHistorySnapshot } from '../../../../multihog/tracker-history-view.js';
 import { validCyoaAcknowledgement } from '../../../../multihog/cyoa-configuration-contract.js';
 import { validMapThemeAcknowledgement } from '../../../../multihog/map-theme-contract.js';
-import { stripRetiredConnections, assertGenericConfigurationFields } from '../../../../multihog/configuration-policy.js';
+import { assertGenericConfigurationFields } from '../../../../multihog/configuration-policy.js';
 import { hydrateRuntimeView } from './state-hydration.js';
-import { getFactoryCartridgePayload } from './factory-and-diff.js';
 import { CYOA_VISUAL_CONFIG_KEYS } from './chat-setup.js';
 import {
     BROWSER_UI_STATE_KEYS as FIRST_PARTY_BROWSER_UI_STATE_KEYS,
@@ -51,10 +50,6 @@ const controllerSaveDrains = new Set();
 const pendingDraftFields = new Map();
 let draftTimer = null;
 let draftDrainPromise = null;
-const pendingOwnedFields = new Map();
-let ownedFieldTimer = null;
-let ownedFieldDrainPromise = null;
-let ownedFieldGeneration = null;
 let dirty = false;
 let failed = null;
 let failedWrite = null;
@@ -70,20 +65,8 @@ const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringi
 
 function refreshDirtyFlag() {
     dirty = Boolean(
-        pendingDraftFields.size || pendingOwnedFields.size || controllerSaveDrains.size
-        || draftTimer || ownedFieldTimer,
+        pendingDraftFields.size || controllerSaveDrains.size || draftTimer,
     );
-}
-
-function sparseDiff(value, defaults) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        return JSON.stringify(value) === JSON.stringify(defaults) ? undefined : clone(value);
-    }
-    const result = {};
-    for (const [key, item] of Object.entries(value)) {
-        if (JSON.stringify(item) !== JSON.stringify(defaults?.[key])) result[key] = clone(item);
-    }
-    return Object.keys(result).length ? result : undefined;
 }
 
 function applyTopLevelOverrides(defaults, stored) {
@@ -113,14 +96,6 @@ function customizedPathsForGlobal(value) {
         .sort();
 }
 
-function sparseCartridges(cartridges) {
-    const factory = getFactoryCartridgePayload();
-    return (Array.isArray(cartridges) ? cartridges : []).slice(0, 32).map(cartridge => ({
-        ...clone(cartridge),
-        payload: sparseDiff(stripRetiredConnections(cartridge?.payload || {}), factory) || {},
-    }));
-}
-
 function cyoaVisualOverrides(config, defaults) {
     const overrides = {};
     for (const key of CYOA_VISUAL_CONFIG_KEYS) {
@@ -136,36 +111,6 @@ function campaignCyoaConfig(config) {
     const value = clone(config || {});
     for (const key of CYOA_VISUAL_CONFIG_KEYS) delete value[key];
     return value;
-}
-
-export function splitRuntimeState(settings) {
-    const global = stripRetiredConnections(clone(settings || {}));
-    const campaign = {};
-    const defaults = buildDefaultSettings();
-    global.cyoaVisualConfig = cyoaVisualOverrides(global.cyoaConfig, defaults.cyoaConfig);
-    for (const key of ['chatStates', 'chatStateProjectionOwner', '_persistence', 'memoPersistedAt', 'memoPersistedBy']) {
-        delete global[key];
-    }
-    for (const key of ['profiles', 'activeProfile', 'routerHistory', 'lastSeenPromptDefaultsSnapshot',
-        'mainSyspromptBackupEnabled', 'stashedMainSysprompt', 'syspromptStashArmed', 'mainSyspromptBackupTs',
-        'pollinationsApiKey']) {
-        delete global[key];
-    }
-    global.gameCartridges = sparseCartridges(global.gameCartridges);
-    for (const key of CAMPAIGN_STATE_KEYS) {
-        if (Object.hasOwn(global, key)) campaign[key] = key === 'cyoaConfig'
-            ? campaignCyoaConfig(global[key]) : clone(global[key]);
-        delete global[key];
-    }
-    for (const key of LORE_SCOPE_STATE_KEYS) delete global[key];
-    for (const key of BROWSER_UI_STATE_KEYS) delete global[key];
-    const sparseGlobal = sparseDiff(global, defaults) || {};
-    sparseGlobal.factoryVersion = FACTORY_SETTINGS_VERSION;
-    sparseGlobal.customizedPaths = customizedPathsForGlobal(sparseGlobal);
-    const campaignDefaults = Object.fromEntries(CAMPAIGN_STATE_KEYS
-        .filter(key => Object.hasOwn(defaults, key))
-        .map(key => [key, key === 'cyoaConfig' ? campaignCyoaConfig(defaults[key]) : defaults[key]]));
-    return { global: sparseGlobal, campaign: sparseDiff(campaign, campaignDefaults) || {} };
 }
 
 function applyLoreScope(runtime, scopeState) {
@@ -342,7 +287,6 @@ function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRev
     return queued;
 }
 
-
 function ensureDraftDrain() {
     if (draftDrainPromise) return draftDrainPromise;
     draftDrainPromise = (async () => {
@@ -410,9 +354,7 @@ export async function initializeSqliteStateStore(options) {
     if (revisionConflict) {
         // Explicit re-bootstrap after a conflict is a reload, not a rebase.
         clearTimeout(draftTimer);
-        clearTimeout(ownedFieldTimer);
-        draftTimer = ownedFieldTimer = null;
-        pendingOwnedFields.clear();
+        draftTimer = null;
         pendingDraftFields.clear();
         campaignQueues.clear();
         globalQueue = Promise.resolve();
@@ -452,7 +394,6 @@ export async function initializeSqliteStateStore(options) {
     return { source: 'sqlite', revision: globalRevision, campaignCount: data.summary?.campaignCount || 0, needsCheckpoint: false };
 }
 
-
 /** Debounce only a campaign-owned direct-prompt draft, never a whole settings snapshot. */
 export function saveDirectPromptDraft(key, value, delay = 600, { chatId = activeCampaignId, viewSignal } = {}) {
     if (!['stateTrackerDirectPrompt', 'routerDirectPrompt', 'mapUpdaterDirectPrompt',
@@ -474,203 +415,6 @@ export function saveDirectPromptDraft(key, value, delay = 600, { chatId = active
     }
     draftTimer = null;
     return ensureDraftDrain();
-}
-
-/**
- * Coalesce high-frequency edits to their owning fields. Values and the active
- * campaign are captured at schedule time. flushStateSaves drains this queue
- * before chat navigation can apply the write to a different campaign.
- */
-export function saveSettingsFieldsDebounced(keys, delay = 600) {
-    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])]
-        .map(key => String(key || '').trim())
-        .filter(Boolean);
-    assertGenericConfigurationFields(requested);
-    const defaults = buildDefaultSettings();
-    for (const key of requested) {
-        if (key === 'npcLibrary') throw new TypeError('NPC library writes require immutable record intents.');
-        if (['cyoaConfig', 'cyoaVisualConfig', 'gameCartridges', 'mapTheme', 'savedMapThemePresets'].includes(key)) {
-            throw new TypeError(`${key} requires its dedicated immediate save path.`);
-        }
-        const component = campaignComponentForKey(key);
-        if (!component) {
-            if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
-            if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
-            if (CAMPAIGN_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to campaign state.`);
-            if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
-        }
-    }
-    for (const key of requested) {
-        const component = campaignComponentForKey(key);
-        pendingOwnedFields.set(key, {
-            chatId: component ? activeCampaignId : null,
-            value: clone(runtimeSettings[key]),
-        });
-    }
-    if (!requested.length) return Promise.resolve();
-    dirty = true;
-    if (!ownedFieldGeneration) {
-        let resolve;
-        let reject;
-        const promise = new Promise((res, rej) => {
-            resolve = res;
-            reject = rej;
-        });
-        ownedFieldGeneration = { promise, resolve, reject };
-    }
-    const promise = ownedFieldGeneration.promise;
-    if (ownedFieldTimer) clearTimeout(ownedFieldTimer);
-    const wait = Number(delay) > 0 ? Number(delay) : 0;
-    if (wait > 0) {
-        ownedFieldTimer = setTimeout(() => {
-            ownedFieldTimer = null;
-            void drainOwnedFieldsNow().catch(() => {});
-        }, wait);
-    } else {
-        ownedFieldTimer = null;
-        void drainOwnedFieldsNow().catch(() => {});
-    }
-    return promise;
-}
-
-function ensureOwnedFieldDrain() {
-    if (ownedFieldDrainPromise) return ownedFieldDrainPromise;
-    ownedFieldDrainPromise = (async () => {
-        while (pendingOwnedFields.size) {
-            const batch = [...pendingOwnedFields.entries()];
-            pendingOwnedFields.clear();
-            try {
-                const mismatched = batch.filter(([, field]) => field.chatId && field.chatId !== activeCampaignId);
-                const writable = batch.filter(([key]) => !mismatched.some(([other]) => other === key));
-                for (const [key, field] of mismatched) {
-                    if (!pendingOwnedFields.has(key)) pendingOwnedFields.set(key, field);
-                }
-                if (writable.length) {
-                    const defaults = buildDefaultSettings();
-                    const campaignSnapshots = new Map();
-                    const globalSnapshot = {};
-                    for (const [key, field] of writable) {
-                        const component = campaignComponentForKey(key);
-                        const snapshot = field.value === undefined || JSON.stringify(field.value) === JSON.stringify(defaults[key])
-                            ? { present: false }
-                            : { present: true, value: field.value };
-                        if (component) {
-                            if (!campaignSnapshots.has(component)) campaignSnapshots.set(component, {});
-                            campaignSnapshots.get(component)[key] = snapshot;
-                        } else {
-                            globalSnapshot[key] = snapshot;
-                        }
-                    }
-                    await Promise.all([
-                        ...[...campaignSnapshots.entries()].map(([component, snapshot]) =>
-                            enqueueCampaignFieldOperations(activeCampaignId, component, snapshot)),
-                        ...(Object.keys(globalSnapshot).length ? [enqueueGlobalFieldOperations(globalSnapshot)] : []),
-                    ]);
-                    failed = null;
-                    statusListener({ unsafe: false });
-                }
-                if (mismatched.length) {
-                    throw new Error('The campaign changed before its field save completed. Reload before editing.');
-                }
-            } catch (error) {
-                for (const [key, field] of batch) {
-                    if (!pendingOwnedFields.has(key)) pendingOwnedFields.set(key, field);
-                }
-                failed = error;
-                statusListener({ unsafe: true, error: error.message });
-                throw error;
-            }
-        }
-        refreshDirtyFlag();
-    })().finally(() => { ownedFieldDrainPromise = null; });
-    return ownedFieldDrainPromise;
-}
-
-async function drainOwnedFieldsNow() {
-    if (ownedFieldTimer) {
-        clearTimeout(ownedFieldTimer);
-        ownedFieldTimer = null;
-    }
-    const generation = ownedFieldGeneration;
-    ownedFieldGeneration = null;
-    try {
-        if (ownedFieldDrainPromise) await ownedFieldDrainPromise;
-        if (pendingOwnedFields.size) await ensureOwnedFieldDrain();
-        generation?.resolve();
-    } catch (error) {
-        generation?.reject(error);
-        throw error;
-    }
-}
-
-/**
- * Persist selected campaign fields through their owning component queues.
- * Values are captured at call time so navigation cannot redirect a late write
- * to the newly active campaign.
- */
-export function saveCampaignFields(keys, { chatId = activeCampaignId } = {}) {
-    if (!chatId) return Promise.resolve();
-    if (chatId !== activeCampaignId) {
-        const error = new Error('The campaign changed before its component write was captured. Reload before editing.');
-        failed = error;
-        statusListener({ unsafe: true, error: error.message });
-        return Promise.reject(error);
-    }
-    const grouped = new Map();
-    const defaults = buildDefaultSettings();
-    for (const key of [...new Set(Array.isArray(keys) ? keys : [keys])]) {
-        const component = campaignComponentForKey(key);
-        if (!component) throw new TypeError(`No campaign component owns ${key}.`);
-        if (!grouped.has(component)) grouped.set(component, {});
-        const fieldValue = key === 'cyoaConfig'
-            ? campaignCyoaConfig(runtimeSettings[key]) : runtimeSettings[key];
-        const defaultValue = key === 'cyoaConfig'
-            ? campaignCyoaConfig(defaults[key]) : defaults[key];
-        const present = Object.hasOwn(runtimeSettings, key)
-            && JSON.stringify(fieldValue) !== JSON.stringify(defaultValue);
-        grouped.get(component)[key] = present
-            ? { present: true, value: clone(fieldValue) }
-            : { present: false };
-    }
-    if (!grouped.size) return Promise.resolve();
-    dirty = true;
-    const writes = [...grouped.entries()]
-        .map(([component, snapshot]) => enqueueCampaignFieldOperations(chatId, component, snapshot));
-    if (grouped.get(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG)?.cyoaConfig) {
-        writes.push(saveGlobalFields(['cyoaVisualConfig']));
-    }
-    return Promise.all(writes)
-        .then(() => {
-            failed = null;
-            refreshDirtyFlag();
-            statusListener({ unsafe: false });
-        });
-}
-
-/**
- * Persist selected global fields without cloning or diffing campaign state.
- * Factory-equal values are deleted from the sparse global document. The two
- * derived schema markers travel with the same atomic commit.
- */
-export async function saveGlobalFields(keys) {
-    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])]
-        .map(key => String(key || '').trim())
-        .filter(Boolean);
-    assertGenericConfigurationFields(requested);
-    const defaults = buildDefaultSettings();
-    for (const key of requested) {
-        if (BROWSER_UI_STATE_KEYS.includes(key)) throw new TypeError(`${key} is browser-local UI state.`);
-        if (!Object.hasOwn(defaults, key)) throw new TypeError(`No global configuration field named ${key}.`);
-        if (CAMPAIGN_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to campaign state.`);
-        if (LORE_SCOPE_STATE_KEYS.includes(key)) throw new TypeError(`${key} belongs to lore scope state.`);
-        if (stateAuthorityForKey(key) !== MULTIHOG_COMPONENTS.GLOBAL_CONFIG) throw new TypeError(`No global authority owns ${key}.`);
-    }
-    if (!requested.length) return;
-    // Capture only these owned values before media work yields. A late upload must
-    // neither serialize the next editor's fields nor persist a new campaign view.
-    const captured = Object.fromEntries(requested.map(key => [key, clone(key === 'cyoaVisualConfig'
-        ? runtimeSettings.cyoaConfig : runtimeSettings[key])]));
-    await persistGlobalValues(captured, defaults);
 }
 
 /** Power and captured-chat cancellation share one server transaction and receipt. */
@@ -1106,9 +850,7 @@ async function persistGlobalValues(captured, defaults, expectedRevision, mutatio
     for (const key of requested) {
         const value = key === 'cyoaVisualConfig'
             ? cyoaVisualOverrides(captured.cyoaVisualConfig, defaults.cyoaConfig)
-            : key === 'gameCartridges'
-                ? sparseCartridges(captured.gameCartridges)
-                : captured[key];
+            : captured[key];
         if (JSON.stringify(value) === JSON.stringify(defaults[key]) || value === undefined) {
             snapshot[key] = { present: false };
         } else {
@@ -1122,18 +864,6 @@ async function persistGlobalValues(captured, defaults, expectedRevision, mutatio
     statusListener({ unsafe: false });
 }
 
-/** Route only the explicit fields; catalog activation belongs to typed server intents. */
-export function saveSettingsFields(keys, options = {}) {
-    const requested = [...new Set(Array.isArray(keys) ? keys : [keys])];
-    try { assertGenericConfigurationFields(requested); }
-    catch (error) { return Promise.reject(error); }
-    const campaign = requested.filter(key => campaignComponentForKey(key));
-    const global = requested.filter(key => !campaignComponentForKey(key));
-    return Promise.all([
-        campaign.length ? saveCampaignFields(campaign, options) : undefined,
-        global.length ? saveGlobalFields(global) : undefined,
-    ]).then(() => undefined);
-}
 /** Test-fixture access to the compatibility projection. Production readers use readStateComponent. */
 export function getRuntimeSettings() { return runtimeSettings; }
 
@@ -1375,7 +1105,7 @@ export function getCommittedPromptValues() {
     return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });
 }
 export function getStateStoreStatus() {
-    return { unsafe: Boolean(failed), dirty, pending: Boolean(controllerSaveDrains.size || draftDrainPromise || ownedFieldDrainPromise), error: failed?.message || null };
+    return { unsafe: Boolean(failed), dirty, pending: Boolean(controllerSaveDrains.size || draftDrainPromise), error: failed?.message || null };
 }
 
 /** Pending controller edits join navigation/generation drains and unregister when acknowledged. */
@@ -1394,7 +1124,6 @@ export async function flushStateSaves() {
     }
     if (draftDrainPromise) await draftDrainPromise;
     if (pendingDraftFields.size) await ensureDraftDrain();
-    await drainOwnedFieldsNow();
     while (controllerSaveDrains.size) {
         const records = [...controllerSaveDrains];
         await Promise.all(records.map(record => record.drain()));
@@ -1523,7 +1252,6 @@ export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, f
     if (id !== activeCampaignId || epoch !== campaignLoadEpoch) return unchanged;
 
     const pending = new Set([
-        ...[...pendingOwnedFields.entries()].filter(([, field]) => !field.chatId || field.chatId === id).map(([key]) => key),
         ...[...pendingDraftFields.entries()].filter(([, field]) => field.chatId === id).map(([key]) => key),
     ]);
     const defaults = buildDefaultSettings();

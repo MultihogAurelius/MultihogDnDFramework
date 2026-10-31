@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const accepted = vi.hoisted(() => ({ chatId: 'campaign-a' }));
-vi.mock('../src/state/sqlite-state-store.js', () => ({ getActiveDatabaseCampaignId: () => accepted.chatId, saveCampaignFields: vi.fn() }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ getActiveDatabaseCampaignId: () => accepted.chatId }));
 
 import { getActiveChatId } from '../src/state/chat-persistence.js';
 

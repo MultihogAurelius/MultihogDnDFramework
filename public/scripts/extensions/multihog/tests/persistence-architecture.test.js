@@ -213,8 +213,8 @@ describe('SQLite-only persistence architecture', () => {
         const store = readFileSync(new URL('../src/state/sqlite-state-store.js', import.meta.url), 'utf8');
         const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         const editors = readFileSync(new URL('../ui-editors.js', import.meta.url), 'utf8');
-        expect(store).toContain('export function saveSettingsFieldsDebounced(keys, delay = 600)');
-        expect(store).toContain('await drainOwnedFieldsNow();');
+        expect(store).toContain('while (controllerSaveDrains.size)');
+        expect(store).not.toMatch(/saveSettingsFieldsDebounced|saveSettingsFields\(|saveCampaignFields|saveGlobalFields|splitRuntimeState|pendingOwnedFields|ownedFieldTimer/);
         expect(panel.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
         expect(editors.match(/\bsaveSettings\s*\(/g) || []).toHaveLength(0);
         expect(editors).toContain('createCategoryAppearanceEditor(tag,');

@@ -9,7 +9,7 @@ import {
     installDatabaseChatChangeGuard,
     refreshDatabaseCampaign,
     readStateComponent,
-    saveCampaignFields,
+    commitCampaignValues,
 } from '../src/state/sqlite-state-store.js';
 import { createRawMemoEditor } from '../../../multihog/raw-memo-editor.js';
 
@@ -135,8 +135,8 @@ describe('server-committed campaign refresh', () => {
         expect(settings).not.toHaveProperty('memoHistory');
         expect(settings.routerLastRunAt).toBe(10);
 
-        settings.npcRelationshipValues = { 'NPC:1': { friendship: 2, affection: 0 } };
-        await saveCampaignFields('npcRelationshipValues');
+        await commitCampaignValues({ npcRelationshipValues: { 'NPC:1': { friendship: 2, affection: 0 } } },
+            { chatId: 'chat-1', component: 'tracker', expectedRevision: 4 });
         expect(requests.at(-1).body).toMatchObject({ component: 'tracker', expectedRevision: 4 });
     });
 

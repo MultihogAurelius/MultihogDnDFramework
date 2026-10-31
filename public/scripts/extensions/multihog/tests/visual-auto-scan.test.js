@@ -6,7 +6,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ stat
 vi.mock('../../../multihog/visual-catalog.js', () => ({ captureVisualScan: () => () => {}, readScopedVisualCatalog: services.read }));
 vi.mock('../../../multihog/visual-subject-client.js', () => ({ resolveImageSubjectContext: services.resolve }));
 vi.mock('../renderer.js', () => ({ parseMemoBlocks: () => services.blocks }));
-vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn(), refreshDatabaseCampaign: services.refresh, saveGlobalFields: vi.fn(), commitCampaignValues: vi.fn() }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn(), refreshDatabaseCampaign: services.refresh, commitCampaignValues: vi.fn() }));
 vi.mock('../../../multihog/image-generation-client.js', () => ({ runImageGeneration: services.image }));
 vi.mock('../../../multihog/portrait-generation-client.js', () => ({ generateVisualPrompt: vi.fn() }));
 vi.mock('../../../multihog/visual-reference-editor.js', () => ({ createVisualReferenceEditor: vi.fn() }));

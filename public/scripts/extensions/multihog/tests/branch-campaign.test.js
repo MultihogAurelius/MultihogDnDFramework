@@ -1,22 +1,27 @@
-import { readFileSync, existsSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-
-describe('database-owned campaign branching', () => {
-    it('has no browser document cloning, legacy key remapping or seed timers', () => {
-        const source = readFileSync(new URL('../src/features/chat/branch-campaign.js', import.meta.url), 'utf8');
-        expect(source).not.toMatch(/cloneCampaignDocument|remapBookKeyed|pendingBranchSeeds|setTimeout/);
-        expect(existsSync(new URL('../src/features/chat/branch-campaign-utils.js', import.meta.url))).toBe(false);
-        expect(source).not.toContain('flushAdventureCompanionForChat');
-        expect(source).toContain('await flushStateSaves()');
-        expect(source).toContain('createBranch(context.chat.length - 1, { sourceChatId })');
-    });
-    it('captures source identity and one boundary payload before asynchronous naming', () => {
-        const source = readFileSync(new URL('../../../bookmarks.js', import.meta.url), 'utf8');
-        const branch = source.slice(source.indexOf('export async function createBranch('), source.indexOf('export async function createNewBookmark('));
-        expect(branch.indexOf('const sourceIdentity = getChatIdentity()')).toBeLessThan(branch.indexOf('await getExistingChatNames()'));
-        expect(branch.indexOf('const branchMessagePayload = getBranchMessageSnapshot')).toBeLessThan(branch.indexOf('await getExistingChatNames()'));
-        expect(branch).toContain('identity: sourceIdentity');
-        expect(source).toContain('structuredClone(chat[mesId])');
-        expect(source).not.toContain('structuredClone(chat.slice(');
-    });
+import { afterEach, expect, it, vi } from 'vitest';
+const state = vi.hoisted(() => ({ branch: vi.fn(), identity: vi.fn(), signal: vi.fn(), flush: vi.fn() }));
+vi.mock('../../../bookmarks.js', () => ({ branchChat: state.branch }));
+vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: state.identity, getChatViewSignal: state.signal }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ flushStateSaves: state.flush }));
+import { branchCampaignChat } from '../src/features/chat/branch-campaign.js';
+afterEach(() => vi.unstubAllGlobals());
+function fixture() {
+    vi.resetAllMocks();
+    const target = { state: 'loaded', chatId: 'source', revision: 3 }, fence = new AbortController();
+    const confirm = vi.fn(async () => true), context = { characterId: 0, chat: [{ message_id: 'first' }, { message_id: 'last' }],
+        Popup: { show: { confirm } }, openCharacterChat: vi.fn(), openGroupChat: vi.fn() };
+    state.identity.mockImplementation(() => target); state.signal.mockReturnValue(fence.signal); state.branch.mockResolvedValue('branch-id');
+    vi.stubGlobal('SillyTavern', { getContext: () => context }); vi.stubGlobal('toastr', { warning: vi.fn(), info: vi.fn(), success: vi.fn(), error: vi.fn() });
+    return { target, context, confirm };
+}
+it('delegates creation and immutable-reference navigation to the core branch controller', async () => {
+    const f = fixture(); expect(await branchCampaignChat()).toBe('branch-id');
+    expect(state.branch).toHaveBeenCalledExactlyOnceWith(1);
+    expect(f.context.openCharacterChat).not.toHaveBeenCalled(); expect(f.context.openGroupChat).not.toHaveBeenCalled();
+});
+it('does not branch if approval is cancelled or the source changes during confirmation', async () => {
+    const f = fixture(); f.confirm.mockResolvedValueOnce(false); expect(await branchCampaignChat()).toBeNull();
+    expect(state.branch).not.toHaveBeenCalled();
+    f.confirm.mockImplementationOnce(async () => { f.target.chatId = 'other'; return true; });
+    expect(await branchCampaignChat()).toBeNull(); expect(state.branch).not.toHaveBeenCalled();
 });

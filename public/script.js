@@ -297,7 +297,7 @@ import { extractReasoningFromData, extractReasoningSignatureFromData, initReason
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
-import { initPromptInspection, showPromptInspection } from './scripts/itemized-prompts.js';
+import { bindPromptInspectionControl, showPromptInspection } from './scripts/itemized-prompts.js';
 import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types, system_messages } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
 import { initAccessibility } from './scripts/a11y.js';
@@ -842,7 +842,6 @@ async function firstLoadInit() {
     await initScrapers();
     initCustomSelectedSamplers();
     initDataMaid();
-    initPromptInspection();
     initAccessibility();
     initSwipePicker();
     addDebugFunctions();
@@ -2828,6 +2827,8 @@ export function addCopyToCodeBlocks(messageElement) {
  */
 function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(message), messageElement = chatElement.find(`.mes[mesid="${messageId}"]`) }) {
     messageElement.find('.mes_prompt').toggle(!message.is_user && typeof message.message_id === 'string');
+    bindPromptInspectionControl(messageElement.find('.mes_prompt')[0], { messageId: message.is_user ? null : message.message_id,
+        previousMessageId: chat.slice(0, messageId).reverse().find(row => !row.is_user && !row.is_system && row.message_id)?.message_id || null });
 }
 
 /**

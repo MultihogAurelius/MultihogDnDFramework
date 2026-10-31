@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { createPromptInspectionReader } from '../../../prompt-inspection-client.js';
 
@@ -32,5 +34,14 @@ it('retires browser prompt storage, snapshot writes, deletion listeners and arra
     const script = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
     expect(prompt).not.toMatch(/localforage|indexedDB|promptStorage|CHAT_DELETED|GROUP_CHAT_DELETED|itemizedPrompts/);
     expect(script).not.toMatch(/saveItemizedPrompts|loadItemizedPrompts|deleteItemizedPromptForMessage|swapItemizedPrompts|thisPromptBits/);
-    expect(prompt).toContain('showPromptInspection(message.message_id');
+    expect(script).toContain('bindPromptInspectionControl(messageElement');
+    expect(script).toContain('message.is_user ? null : message.message_id');
+    expect(prompt).toContain("element.addEventListener('click', action)");
+    expect(prompt).not.toContain('$(document)');
+    const walk = root => readdirSync(root, { withFileTypes: true }).flatMap(entry => entry.isDirectory()
+        ? ['node_modules', 'tests', 'third-party'].includes(entry.name) ? [] : walk(join(root, entry.name))
+        : entry.name.endsWith('.js') ? [join(root, entry.name)] : []);
+    for (const path of walk(fileURLToPath(new URL('../../../', import.meta.url)))) {
+        expect(readFileSync(path, 'utf8'), path).not.toMatch(/\b(?:saveItemizedPrompts|loadItemizedPrompts|deleteItemizedPromptForMessage|swapItemizedPrompts|findItemizedPromptSet|promptItemize)\b/);
+    }
 });

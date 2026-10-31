@@ -1,17 +1,14 @@
-import { createBranch } from '../../../../../bookmarks.js';
-import { saveItemizedPrompts } from '../../../../../itemized-prompts.js';
-import { runtimeState } from '../../app/runtime-state.js';
+import { branchChat } from '../../../../../bookmarks.js';
+import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { flushStateSaves } from '../../state/sqlite-state-store.js';
 /** Create a transcript branch plus an independent SQLite campaign and lore scope. */
 export async function branchCampaignChat() {
     const context = SillyTavern.getContext();
     const title = 'Branch Campaign';
-    const sourceChatId = runtimeState.currentChatId
-        || context.getCurrentChatId?.()
-        || context.chatId
-        || '';
+    const loaded = getChatIdentity(), source = { state: loaded.state, chatId: loaded.chatId, revision: loaded.revision };
+    const signal = getChatViewSignal();
 
-    if (!sourceChatId) {
+    if (source.state !== 'loaded' || !source.chatId) {
         toastr.warning('No active chat to branch from.', title);
         return null;
     }
@@ -23,6 +20,7 @@ export async function branchCampaignChat() {
         toastr.info('No character selected.', title);
         return null;
     }
+    const throughMessageId = context.chat.at(-1)?.message_id;
 
     const confirmed = await context.Popup.show.confirm(title, `
         <div style="text-align:left;font-size:0.9em;line-height:1.5;">
@@ -36,7 +34,13 @@ export async function branchCampaignChat() {
 
     let targetChatId = null;
     try {
-        targetChatId = await createBranch(context.chat.length - 1, { sourceChatId });
+        const current = getChatIdentity();
+        if (signal.aborted || current.state !== 'loaded' || current.chatId !== source.chatId || current.revision !== source.revision) {
+            throw new Error('The source chat changed. Reopen Branch Campaign.');
+        }
+        const index = context.chat.findIndex(message => message.message_id === throughMessageId);
+        if (!throughMessageId || index < 0) throw new Error('The source message is no longer available.');
+        targetChatId = await branchChat(index);
     } catch (error) {
         console.error('[RPG Tracker] Transcript branch failed:', error);
     }
@@ -46,10 +50,6 @@ export async function branchCampaignChat() {
     }
 
     try {
-        try { await saveItemizedPrompts(targetChatId); } catch { /* non-fatal */ }
-        if (context.groupId) await context.openGroupChat(context.groupId, targetChatId);
-        else await context.openCharacterChat(targetChatId);
-
         toastr.success(
             `Branched to "${targetChatId}". Its campaign and lore scope are independent.`,
             title,

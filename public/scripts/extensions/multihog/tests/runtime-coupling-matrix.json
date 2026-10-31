@@ -2038,18 +2038,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:src-features-chat-branch-campaign-js:branchcampaignchat:currentChatId:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/branch-campaign.js",
-      "enclosingName": "branchCampaignChat",
-      "symbol": "currentChatId",
-      "role": "reader",
-      "feature": "Campaign branching: Loaded chat identity",
-      "owningController": "chat-session",
-      "sourceMatch": "runtimeState.currentChatId",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:syncSettingsUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",

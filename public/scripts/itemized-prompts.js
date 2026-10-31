@@ -1,5 +1,4 @@
 import { DiffMatchPatch, DOMPurify } from '../lib.js';
-import { chat } from '../script.js';
 import { Popup, POPUP_TYPE } from './popup.js';
 import { copyText } from './utils.js';
 import { createPromptInspectionReader } from './prompt-inspection-client.js';
@@ -56,14 +55,15 @@ export async function showPromptInspection(messageId, { previousMessageId = null
     await new Popup(content, POPUP_TYPE.TEXT, null, { allowVerticalScrolling: true, leftAlign: true }).show();
 }
 
-export function initPromptInspection() {
-    $(document).on('pointerup', '.mes_prompt', async function () {
-        // The rendered index locates a UI row only; all asynchronous reads use its immutable UUID.
-        const index = Number($(this).closest('.mes').attr('mesid'));
-        const message = chat[index];
-        if (!message?.message_id) return;
-        const previousMessageId = chat.slice(0, index).reverse().find(row => !row.is_user && row.message_id)?.message_id || null;
-        try { await showPromptInspection(message.message_id, { previousMessageId }); }
+const bindings = new WeakMap();
+export function bindPromptInspectionControl(element, { messageId, previousMessageId = null }) {
+    if (!element) return;
+    const previous = bindings.get(element);
+    if (previous) element.removeEventListener('click', previous);
+    if (!messageId) { bindings.delete(element); return; }
+    const action = async () => {
+        try { await showPromptInspection(messageId, { previousMessageId }); }
         catch (error) { toastr.error(error.message, 'Prompt inspection unavailable'); }
-    });
+    };
+    element.addEventListener('click', action); bindings.set(element, action);
 }

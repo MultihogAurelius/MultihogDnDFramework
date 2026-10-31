@@ -43,7 +43,8 @@ describe('getEffectiveRouterCampaignPrefix', () => {
 describe('prefix override wiring', () => {
     it('Branch Campaign clones the authoritative database campaign', () => {
         const source = readFileSync(new URL('../src/features/chat/branch-campaign.js', import.meta.url), 'utf8');
-        expect(source).toContain('await createBranch(context.chat.length - 1, { sourceChatId })');
+        expect(source).toContain('await branchChat(index)');
+        expect(source).toContain('message.message_id === throughMessageId');
         expect(source).toContain('independent SQLite campaign and lore scope');
         expect(source).not.toContain('cloneDatabaseCampaign');
         expect(source).not.toContain('saveDatabaseCampaignDocument');

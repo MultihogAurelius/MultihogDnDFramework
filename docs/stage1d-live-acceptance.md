@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-10-31: direct help and settings navigation
+
+7aeea6cac is local/unpushed. Full Browser306files2003tests/session90650 passed; Core137/2016/session5492 predates this browser-only slice. Rebound stale IAB2/tab2 and reloaded: original10messages/no toast. Settings → Lorebook Agent → Documentation opened the native popup and visibly showed read_entry, compact ID and complete catalog. Dismissed it; State Tracker Configure switched to Connections and opened the state_tracker drawer without a timer. Restored General tab and closed settings; final sampled warning/error logs empty. Image-file/drop and deselection lifecycle checks are automated, not a new live image upload. Preservation check:39 baseline component payload hashes and original campaign revisions unchanged,36 lore revision/body hashes unchanged, quick_check ok/FK0. No paid call or campaign mutation. Backend d427bcdd8/PID18380/session27136 unchanged; no restart, migration or push.
+
 ## 2026-10-31: direct card-service ownership
 
 c7f17853e is local/unpushed. Browser304files1991tests/session60265 passed. Reloading supported IAB2/tab2 settled at the original10messages, Tracker present, no toast and no sampled warning/error logs. The TIME card was initially hidden by the already-collapsed Tracker panel; after expanding the panel, clicking TIME produced rt-collapsed, clicking again restored rt-section-card. Restored the original collapsed panel layout. No paid call or campaign edit. Sole listener0.0.0.0:8000/PID18380 unchanged; backend d427bcdd8/session27136, browser changes require no restart. These checks cover live renderer/collapse owner imports, not a fresh manual Tracker provider run; that service's forwarding/acknowledgement outcomes are covered by tests and its earlier live pass remains historical evidence.

@@ -14,7 +14,6 @@ export const runtimeState = {
     refreshNpcManifest: async () => {},
     refreshTrackerViewRef: null,
     isLoreOrMapAgentBusyRef: null,
-    resetRouterAutoTick: () => {},
     resetTrackerUi: async () => {},
     updateUiMemo: () => {},
     syncAgentImmersionUi: () => {},

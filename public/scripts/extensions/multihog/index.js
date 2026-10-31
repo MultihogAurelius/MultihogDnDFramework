@@ -15,7 +15,7 @@ import { reviewRetainedImage } from '../../multihog/retained-image-review.js';
 import { readVisualState } from '../../multihog/visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
 import { createMemoActorRename, showMemoActorRename } from '../../multihog/memo-actor-rename.js';
-import { syncLocationMappingRuntime, registerDiceSlashCommand, getNarrativeBlocks, resetRouterTick, resetRouterAutoTick, getRouterSchedulerInternals } from './narrative-hooks.js';
+import { syncLocationMappingRuntime, registerDiceSlashCommand, getNarrativeBlocks } from './narrative-hooks.js';
 import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
@@ -40,7 +40,6 @@ import { installPromptReleaseUpdates } from '../../multihog/prompt-release-ui.js
 import { bindNativePromptResets } from '../../multihog/native-prompt-resets.js';
 import { escapeHtmlWithColor, parseMemoBlocks, getPageSize, loadCollapsed, saveCollapsed, loadDetached, saveDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
-import { installSwipeSchedulerDebug } from './swipe-scheduler-debug.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
@@ -554,7 +553,6 @@ export async function openCommittedChat(identity) {
     runtimeState.currentChatId = resolvedId;
     runtimeState.hasActiveDungeonMap = false;
     runtimeState.applyServerRunSnapshot.reset();
-    resetRouterTick(false);
     loadChatState(resolvedId);
     if (!resolvedId) updateUIMemo('');
     syncAllNarratorTogglesForUnlockState();
@@ -699,7 +697,6 @@ runtimeState.applyServerRunSnapshot = createServerRunSync({
         updateAgentStatusIndicator(isRouterRunning());
     },
 });
-runtimeState.resetRouterAutoTick = resetRouterAutoTick;
 runtimeState.resetTrackerUi = resetTrackerUi;
 runtimeState.updateUiMemo = (text) => {
     if (typeof updateUIMemo === 'function') updateUIMemo(text);
@@ -2470,7 +2467,6 @@ export const multihogReady = (async function init() {
         registerDiceSlashCommand();
 
         initializeDebugViewer();
-        installSwipeSchedulerDebug({ getInternals: getRouterSchedulerInternals });
 
         bindPortraitPromptLibrary(document);
 

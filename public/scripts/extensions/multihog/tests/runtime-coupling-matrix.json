@@ -1510,18 +1510,6 @@
       "occurrenceIndex": 0
     },
     {
-      "id": "runtime-state:index-js:module:resetRouterAutoTick:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "resetRouterAutoTick",
-      "role": "writer",
-      "feature": "Application entry: Reset lorebook auto-tick",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.resetRouterAutoTick = resetRouterAutoTick;",
-      "occurrenceIndex": 0
-    },
-    {
       "id": "runtime-state:index-js:module:resetTrackerUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -1879,18 +1867,6 @@
       "feature": "Runtime state declarations: Busy probe for lore/map agents",
       "owningController": "lorebook-agent",
       "sourceMatch": "isLoreOrMapAgentBusyRef:",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:resetRouterAutoTick:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "resetRouterAutoTick",
-      "role": "writer",
-      "feature": "Runtime state declarations: Reset lorebook auto-tick",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "resetRouterAutoTick:",
       "occurrenceIndex": 0
     },
     {

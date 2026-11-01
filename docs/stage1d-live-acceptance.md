@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-01: action-bridge retirement and direct UI owners
+
+d3fd53a21 is local/unpushed. Browser309files1977tests/session34399 passed. The action bridge/proxy/registry is deleted and production-root guards enforce0sites; runtimeState115sites remain. Core138suites2037tests/session19878 is the prior backend baseline; backend16cd7855d/PID948/session5549 unchanged, no restart or paid call. After reacquiring the same stale IAB2/tab2 handle, reload loaded original10messages/no toast. Tracker CHARACTER/TIME/QUESTS/XP rendered; Category Settings opened/closed without edits; raw/rendered switching retained the acknowledged memo. Agent records, NPC expansion, Sera Venn portrait-dialog open/cancel, Visuals/Map and Testford core expansion worked. Restored category folds, Tracker mode and collapsed layout; final reload10messages/no sampled warnings/errors. Original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. This does not constitute location-image editing or blank-onboarding live acceptance, callback retirement, or the final provider/fault/growth matrix.
+
 ## 2026-11-01: provider accounting and fresh startup
 
 16cd7855d is local/unpushed. Core138suites2037tests/session19878 and Browser307files1970tests/session55292 passed. Server PID948/session5549 started from df4133c21 with the exact backend contents committed as16cd7855d; all five stages ready, webpack8008ms, listening0.0.0.0:8000. Fresh supported IAB2/tab2 startup and final reload showed original10messages/no toast; sampled warnings/errors empty. The initial attempt arrived before listening; the generated error page was URL-policy-blocked, while a fresh normal localhost tab succeeded without bypass.

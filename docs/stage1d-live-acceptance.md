@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-01: direct scene ownership
+
+c6ba75bbf is local/unpushed. Browser310files1989tests/session56800 passed; Core138suites2037tests/session19878 retained backend baseline. Scene Visuals/Map, detach/reattach, inspector and independent branch navigation passed before interruption. Resumed server PID33204/session36172 after former listener disappeared; fresh IAB2/tab4 startup clean. Test branch aff414b1-6913-4cd2-b948-91486fa90272 is recoverably recycled(deleted_at1793568051402), parent retained, quick_check ok. Callback inventory50sites/11fields remains; no paid call, migration or push.
+
 ## 2026-11-01: direct generation-progress ownership
 
 9c619f07c removes8shared runtime fields; aef02aa55 fixes retry deduplication to use public job attempts. Browser310files1985tests/session95973 passed. Core138suites2037tests/session19878 remains the prior backend baseline; no backend change/restart. Sole listener0.0.0.0:8000/PID948 verified, backend16cd7855d/session5549 unchanged. Supported IAB2/tab2 reload loaded original10messages/no toast or sampled errors. On native branchfdf786a2-e68c-4954-ae1f-47bf82711e8a, real OpenRouter/google/gemini-3.5-flash-lite Narrator14fd5c8f-a10b-4c2b-9195-04a3f2919684 finalized with all13jobs succeeded/attempt1; actual Narrator/Tracker/Map Updater requests recorded completed usage. Regular Update queued manual Tracker222c799e-7a8f-4928-8d13-ec415eee755f: working text and Tracker Stop display:flex observed, then terminal Tracker/Agent Stop display:none. Manual job succeeded/attempt1 with reported usage. Parent10messages/restored collapsed Tracker, test branch recycled(deleted_at1793500346074); original39component payloads/campaign revisions and36lore revision/body hashes unchanged, quick_check ok/FK0. Active Agent Stop was not sampled during its brief pass; manual Tracker busy and terminal cleanup were observed. Repeated failures are automated coverage, not a live induced failure. Remaining callback inventory89sites/14fields; broader acceptance remains open.

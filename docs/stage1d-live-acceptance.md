@@ -2,6 +2,12 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-01: provider accounting and fresh startup
+
+16cd7855d is local/unpushed. Core138suites2037tests/session19878 and Browser307files1970tests/session55292 passed. Server PID948/session5549 started from df4133c21 with the exact backend contents committed as16cd7855d; all five stages ready, webpack8008ms, listening0.0.0.0:8000. Fresh supported IAB2/tab2 startup and final reload showed original10messages/no toast; sampled warnings/errors empty. The initial attempt arrived before listening; the generated error page was URL-policy-blocked, while a fresh normal localhost tab succeeded without bypass.
+
+Native test branch21add1c9-eb5a-4472-b34f-b282f1993674 ran real OpenRouter Narrator41515e96-185d-4deb-9347-d947f4be4011; all13jobs succeeded. Narrator, State Tracker and Map Updater each recorded completed numeric-only footprint and actual usage(total12653/7672/6125tokens). Prompt inspection visibly displayed all3records. Returned to parentd11d1a20-1bc7-43ca-b830-8fdbb22c54f8 and recoverably recycled the branch(deleted_at1793498820108). All39 original component payload hashes and36lore revision/body hashes match, original campaign revisions unchanged; global313 remains the earlier reversible preference revision, checksum restored. quick_check ok/FK0. This does not cover other provider formats, real media/tool rounds, World Progression/Map Evolution model runs, pruned historical swipe UI, or the final browser-storage audit.
+
 ## 2026-11-01 record: component-only store, Oct31 live verification
 
 0b4238cdf commits the exact Oct31-tested projection retirement after the usage-limit approval failure prevented the original Git command from executing. Full Browser307files1970tests/session69279 passed; Core137suites2016tests/session36419 predates the browser-only store change. Oct31 IAB2/tab2 reload loaded original10messages/no toast, Tracker CHARACTER/TIME/QUESTS, and scoped Lorebook Locations/NPCs with existing active entities. Restored collapsed Tracker; sampled warnings/errors empty. All39 original component hashes/campaign revisions and36lore revisions/body hashes unchanged; quick_check ok/FK0. Backend then remained d427bcdd8/PID18380/session27136, no restart or paid call. These observations are retained as dated evidence, not claimed as a fresh Nov1 provider run. Atomic visual-refresh rejection, late scope arrival, blank campaign defaults and immutable component reads are automated tests.

@@ -1,4 +1,4 @@
-import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { rendererSettings } from './renderer-fixture-state.js';
 import './renderer-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -73,7 +73,7 @@ describe('PARTY compact mode', () => {
     });
 
     it('puts Compact Mode on a Display Group host that contains PARTY', () => {
-        const settings = getRuntimeSettings();
+        const settings = rendererSettings;
         settings.blockOrder = ['PARTY', 'TIME'];
         settings.displayGroupsEnabled = true;
         settings.displayGroups = [{

@@ -41,7 +41,7 @@ describe('committed PC [CHARACTER] context wiring', () => {
 
     it('does not persist a one-shot seed flag with the campaign', () => {
         expect(registrySource).not.toContain('pcCharacterBlockSeeded');
-        expect(storeSource).toContain('mergeCampaignComponents(data.campaign)');
+        expect(storeSource).not.toContain('pcCharacterBlockSeeded');
     });
 
     it('reads the current committed CHARACTER block for every server pass', () => {

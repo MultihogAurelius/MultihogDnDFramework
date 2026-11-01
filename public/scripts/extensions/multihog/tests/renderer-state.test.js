@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 const chat = vi.hoisted(() => ({ state: 'loaded', chatId: 'chat-a' }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => chat }));
 import { appStateClient } from '../../../app-state-client.js';
-import { initializeSqliteStateStore, getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { initializeSqliteStateStore, readStateComponent } from '../src/state/sqlite-state-store.js';
 import { componentKeys } from '../../../multihog/schema-registry.js';
 import { renderMemoAsCards, tryRenderMarker } from '../renderer.js';
 import { createRendererStateReader, readRendererConfiguration, readOnboardingConfiguration, readRendererVisual,
@@ -40,8 +40,16 @@ describe('acknowledged renderer components', () => {
             expect(new Set(fields).size).toBe(fields.length);
         }
     });
+
+    it('reads immutable owning fields without browser storage or write-on-read repair', () => {
+        const read = vi.spyOn(localStorage, 'getItem'), write = vi.spyOn(localStorage, 'setItem');
+        const before = readStateComponent('tracker', { fields: ['currentMemo'] });
+        expect(() => { before.value.currentMemo = 'Uncommitted'; }).toThrow();
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] })).toEqual(before);
+        expect(read).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+    });
     it('renders acknowledged fields rather than staged mutable editor values', () => {
-        const staged = getRuntimeSettings();
+        const staged = { modulePageSizes: {}, ...structuredClone(readStateComponent('global-config', { fields: ['barColors'] }).value) };
         staged.inventoryWorthMode = 'hover'; staged.blockOrder = ['STAGED']; staged.modulePageSizes.COURAGE = 999;
         staged.barColors['PC:HP'].color = '#ffffff'; staged.onboardingGenre = 'staged'; staged.initialTime = 'Midnight';
         const configuration = readRendererConfiguration();
@@ -73,7 +81,7 @@ describe('acknowledged renderer components', () => {
         const memo = '[COURAGE]\nSteady\n[/COURAGE]';
         const before = renderMemoAsCards(memo, null, {});
         const bar = tryRenderMarker('HP: ((BAR)) 20/100', 'PC');
-        const staged = getRuntimeSettings();
+        const staged = { modulePageSizes: {}, ...structuredClone(readStateComponent('global-config', { fields: ['barColors'] }).value) };
         staged.customFields = [{ tag: 'COURAGE', label: 'Unacknowledged label', renderType: 'PILLS' }];
         staged.categoryRenderOptions = { COURAGE: { fontSize: 80 } }; staged.modulePageSizes.COURAGE = 999;
         staged.barColors = {}; staged.blockOrder = ['OTHER'];

@@ -11,7 +11,7 @@ import {
     lorebookPromptTemplateKeys,
     resetLorebookPromptTemplates,
 } from '../src/state/lorebook-prompt-templates.js';
-import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { rendererSettings } from './renderer-fixture-state.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 
 describe('Lorebook prompt templates', () => {
@@ -27,7 +27,7 @@ describe('Lorebook prompt templates', () => {
         expect(new Set(lorebookPromptTemplateKeys('all'))).toEqual(new Set([...basic, ...agent]));
     });
     beforeEach(() => {
-        const runtime = getRuntimeSettings();
+        const runtime = rendererSettings;
         for (const key of Object.keys(runtime)) {
             delete runtime[key];
         }
@@ -62,9 +62,9 @@ describe('Lorebook prompt templates', () => {
                 npc: { enabled: true, tag: 'NPC', format: 'custom format', instruction: 'custom NPC instruction' },
             },
         };
-        Object.assign(getRuntimeSettings(), custom);
+        Object.assign(rendererSettings, custom);
 
-        const settings = getRuntimeSettings();
+        const settings = rendererSettings;
 
         expect(settings.routerBasicSystemPromptTemplate).toBe('custom basic');
         expect(settings.routerSystemPromptTemplate).toBe('custom agent base');
@@ -75,13 +75,13 @@ describe('Lorebook prompt templates', () => {
     });
 
     it('preserves customized map prompts in the current first-party document', () => {
-        Object.assign(getRuntimeSettings(), {
+        Object.assign(rendererSettings, {
             mapArchitectSystemPrompt: 'custom architect prompt',
             mapUpdaterSystemPrompt: 'custom updater prompt',
             mapEvolutionSystemPrompt: 'custom evolution prompt',
         });
 
-        const settings = getRuntimeSettings();
+        const settings = rendererSettings;
 
         expect(settings.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(settings.mapArchitectSystemPrompt).toBe('custom architect prompt');

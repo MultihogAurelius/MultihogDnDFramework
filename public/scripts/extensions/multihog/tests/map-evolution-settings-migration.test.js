@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { rendererSettings } from './renderer-fixture-state.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 
 beforeEach(() => {
-    const runtime = getRuntimeSettings();
+    const runtime = rendererSettings;
     for (const key of Object.keys(runtime)) delete runtime[key];
     hydrateRuntimeView(runtime);
 });
 
 describe('Map Evolution queue settings', () => {
     it('uses the current factory queue size for a fresh state document', () => {
-        expect(getRuntimeSettings().mapEvolutionTickCount).toBe(2);
+        expect(rendererSettings.mapEvolutionTickCount).toBe(2);
     });
 
     it('preserves a deliberate one-map count scope', () => {
-        Object.assign(getRuntimeSettings(), {
+        Object.assign(rendererSettings, {
             mapEvolutionTickScope: 'count',
             mapEvolutionTickCount: 1,
         });
 
-        expect(getRuntimeSettings().mapEvolutionTickCount).toBe(1);
+        expect(rendererSettings.mapEvolutionTickCount).toBe(1);
     });
 });

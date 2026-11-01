@@ -1,4 +1,4 @@
-import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { rendererSettings } from './renderer-fixture-state.js';
 import './renderer-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -34,7 +34,7 @@ Status: Healthy
 
 describe('UI-only defeated combatants', () => {
     beforeEach(() => {
-        getRuntimeSettings().combatDefeatedUi = [];
+        rendererSettings.combatDefeatedUi = [];
     });
 
     it('requires an explicit resolved status rather than zero HP alone', () => {
@@ -227,7 +227,7 @@ Status: Prone
         const ended = mergeTrackerMemo(revived.memo, '[COMBAT]END_COMBAT[/COMBAT]', { combatDefeatedUi: defeated.combatDefeatedUi });
         expect(ended.memo).not.toContain('[COMBAT]');
         expect(ended.combatDefeatedUi).toEqual([]);
-        expect(getRuntimeSettings().combatDefeatedUi).toEqual([]);
+        expect(rendererSettings.combatDefeatedUi).toEqual([]);
     });
 
     it('marks only explicitly resolved UI entries as defeated', () => {

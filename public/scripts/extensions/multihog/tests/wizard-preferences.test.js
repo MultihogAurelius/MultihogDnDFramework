@@ -76,6 +76,6 @@ it('has no remaining first-party settings facade caller or import', () => {
     for (const root of SCAN_ROOTS) for (const file of productionFiles(root)) {
         const source = stripComments(readFileSync(file, 'utf8'));
         expect(source, file).not.toMatch(/\bgetSettings\b|\bgetEffectiveRouterCampaignPrefix\b/);
-        if (!file.endsWith('sqlite-state-store.js')) expect(source, file).not.toMatch(/\bgetRuntimeSettings\b/);
+        expect(source, file).not.toMatch(/\bgetRuntimeSettings\b/);
     }
 });

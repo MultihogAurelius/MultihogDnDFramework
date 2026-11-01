@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
-import { ensureDatabaseCampaignLoaded, getRuntimeSettings, initializeSqliteStateStore,
+import { ensureDatabaseCampaignLoaded, initializeSqliteStateStore,
     refreshTrackerHistory, restoreTrackerHistory, flushStateSaves, commitEvolutionSandboxCommand,
     getCampaignComponentRevision, loadEvolutionHistory, changeEvolutionHistory, readStateComponent, readTrackerHistoryView,
     commitCampaignValues, refreshDatabaseCampaign } from '../src/state/sqlite-state-store.js';
@@ -41,7 +41,8 @@ describe('database-owned Tracker history', () => {
     it('component reads expose only immutable acknowledged owning fields', () => {
         const view = readStateComponent('tracker', { fields: ['currentMemo'] });
         expect(view).toEqual({ component: 'tracker', scopeId: 'chat-a', revision: 3, value: { currentMemo: 'Live' } });
-        getRuntimeSettings().currentMemo = 'Unsaved editor value';
+        const draft = { ...view.value, currentMemo: 'Unsaved editor value' };
+        expect(draft.currentMemo).toBe('Unsaved editor value');
         expect(readStateComponent('tracker', { fields: ['currentMemo'] })).toEqual(view);
         expect(() => { view.value.currentMemo = 'Mutated'; }).toThrow();
         expect(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Live');
@@ -80,7 +81,7 @@ describe('database-owned Tracker history', () => {
             expectedRevisions: { tracker: 3, map: 0, scheduler: 0, 'campaign-config': 0 }, mutationId: expect.any(String) });
         expect(JSON.stringify(write)).not.toContain('Live');
         expect(getCampaignComponentRevision('chat-a', 'tracker')).toBe(4);
-        expect(getRuntimeSettings().currentMemo).toBe('Committed time');
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Committed time');
     });
 
     it('Evolution undo submits an inspected history identity, not any saved payload', async () => {
@@ -124,20 +125,20 @@ describe('database-owned Tracker history', () => {
 
     it('loads only a read-only history view and restores with the inspected token and revision', async () => {
         await refreshTrackerHistory();
-        expect(getRuntimeSettings().currentMemo).toBe('Live');
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Live');
         expect(readTrackerHistoryView().memos).toEqual(['Prior']);
-        expect(getRuntimeSettings()).not.toHaveProperty('memoHistory');
+        expect(readStateComponent('tracker').value).not.toHaveProperty('memoHistory');
         expect(requests.filter(request => request.url.includes('/commit'))).toHaveLength(0);
         expect(await restoreTrackerHistory(0)).toBe(true);
-        expect(getRuntimeSettings().currentMemo).toBe('Prior');
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Prior');
         expect(requests.find(request => request.url.endsWith('/undo')).body).toMatchObject({
             chatId: 'chat-a', expectedRevision: 3, token: 'inspected-history-token', index: 0, mutationId: expect.any(String),
         });
     });
 
-    it('does not publish facade mutations into its immutable memo/map history', async () => {
+    it('keeps memo/map history immutable and scoped across navigation', async () => {
         await refreshTrackerHistory(); const prior = readTrackerHistoryView();
-        getRuntimeSettings().memoHistory = ['Spoofed']; getRuntimeSettings().dungeonMapHistory = [{ maps: ['Spoofed'] }];
+        expect(() => prior.memos.push('Spoofed')).toThrow();
         expect(readTrackerHistoryView().memos).toBe(prior.memos); expect(prior.memos).toEqual(['Prior']);
         expect(() => prior.maps[0].maps.push('Mutate')).toThrow();
         await ensureDatabaseCampaignLoaded('chat-b');
@@ -174,7 +175,7 @@ describe('database-owned Tracker history', () => {
         await refreshTrackerHistory();
         failRestore = true;
         await expect(restoreTrackerHistory(0)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
-        expect(getRuntimeSettings().currentMemo).toBe('Live');
+        expect(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Live');
         expect(readTrackerHistoryView().memos).toEqual(['Prior']);
     });
 

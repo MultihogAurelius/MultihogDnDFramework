@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStateClient } from '../../../app-state-client.js';
 import {
-    getRuntimeSettings,
     getCommittedPromptValues,
     flushStateSaves,
     initializeSqliteStateStore,
@@ -136,7 +135,7 @@ describe('tracker-only memo persistence', () => {
 
     it('writes sparse global metadata without persisting unrelated pending values', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
-        getRuntimeSettings().onboardingGenre = 'unsaved';
+        const pending = { onboardingGenre: 'unsaved' };
         await commitGlobalValues({ debugMode: true }, { expectedRevision: 0 });
         expect(requests.at(-1).body.operations).toEqual([
             { type: 'set', path: 'debugMode', value: true },
@@ -144,6 +143,7 @@ describe('tracker-only memo persistence', () => {
             { type: 'set', path: 'customizedPaths', value: ['debugMode'] },
         ]);
         expect(globalDocument).not.toHaveProperty('onboardingGenre');
+        expect(pending.onboardingGenre).toBe('unsaved');
         await commitGlobalValues({ onboardingGenre: 'scifi' }, { expectedRevision: 1 });
         expect(globalDocument.customizedPaths).toEqual(['debugMode', 'onboardingGenre']);
     });
@@ -196,10 +196,10 @@ describe('tracker-only memo persistence', () => {
 
     it('does not read or commit unrelated theme presets when saving one explicit theme', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
-        const settings = getRuntimeSettings();
+        const settings = { mapTheme: { backgroundImage: '/user/files/theme.png' } };
         Object.defineProperty(settings, 'savedMapThemePresets', { configurable: true, get() { throw new Error('Unowned read'); } });
         try {
-            await commitGlobalValues({ mapTheme: { backgroundImage: '/user/files/theme.png' } }, { expectedRevision: 0 });
+            await commitGlobalValues(settings, { expectedRevision: 0 });
             expect(requests.at(-1).body.operations.some(operation => operation.path === 'savedMapThemePresets')).toBe(false);
         } finally { delete settings.savedMapThemePresets; }
     });
@@ -266,8 +266,7 @@ describe('tracker-only memo persistence', () => {
 
     it('rejects obsolete whole-catalog saves before sending or staging them', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
-        getRuntimeSettings().npcLibrary = [{ id: 'browser-id', name: 'Forged' }];
-        await expect(commitGlobalValues({ npcLibrary: getRuntimeSettings().npcLibrary }, { expectedRevision: 0 })).rejects.toThrow('immutable record intents');
+        await expect(commitGlobalValues({ npcLibrary: [{ id: 'browser-id', name: 'Forged' }] }, { expectedRevision: 0 })).rejects.toThrow('immutable record intents');
         expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
         expect(readStateComponent('global-config').value.npcLibrary).toEqual([]);
     });
@@ -288,7 +287,7 @@ describe('tracker-only memo persistence', () => {
         await first;
         await expect(stale).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(readStateComponent('global-config').revision).toBe(1);
-        expect(getRuntimeSettings().npcLibrary).toEqual([{ id: 'server-id', name: 'Sera' }]);
+        expect(readStateComponent('global-config', { fields: ['npcLibrary'] }).value.npcLibrary).toEqual([{ id: 'server-id', name: 'Sera' }]);
         expect(requests.filter(request => request.url.endsWith('/npc-library/commit'))).toEqual([{
             url: '/api/multihog/npc-library/commit', body: expect.objectContaining({ expectedRevision: 0, mutationId: 'catalog-edit',
                 operations: [{ op: 'create', name: 'Sera', content: 'Captain', keys: ['Sera'] }] }),
@@ -308,7 +307,7 @@ describe('tracker-only memo persistence', () => {
             target: { subjectId: 'subject-uuid', subjectChecksum: 'a'.repeat(64) } };
         await commitVisualReferenceValue('data:image/png;base64,AQID', context, 'manual-approval');
         expect(readStateComponent('visual').revision).toBe(1);
-        expect(getRuntimeSettings().customPortraits.sera).toBe('/api/multihog/images/media/hash');
+        expect(readStateComponent('visual', { fields: ['customPortraits'] }).value.customPortraits.sera).toBe('/api/multihog/images/media/hash');
         expect(requests.filter(request => request.url.endsWith('/reference/commit'))).toEqual([{
             url: '/api/multihog/images/reference/commit', body: expect.objectContaining({ ...context,
                 reference: 'data:image/png;base64,AQID', mutationId: 'manual-approval' }),
@@ -338,7 +337,7 @@ describe('tracker-only memo persistence', () => {
             url: '/api/multihog/images/references/clear', body: expect.objectContaining({ ...context,
                 fields: ['customPortraits', 'customLocationImages'], mutationId: 'clear-intent' }),
         }]);
-        expect(getRuntimeSettings().customPortraits).toEqual({});
+        expect(readStateComponent('visual', { fields: ['customPortraits'] }).value.customPortraits).toEqual({});
         const clearRequest = requests.find(request => request.url.endsWith('/references/clear')).body;
         expect(clearRequest.operations).toBeUndefined();
         expect(clearRequest.expectedRevision).toBeUndefined();
@@ -363,7 +362,7 @@ describe('tracker-only memo persistence', () => {
         await assigning;
         await expect(stale).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(readStateComponent('visual').value.visualReferences).toEqual({ 'subject-uuid': 'managed-image' });
-        expect(getRuntimeSettings().visualReferencesByEntryId['NPC:1'].reference).toBe('managed-image');
+        expect(readStateComponent('visual', { fields: ['visualReferencesByEntryId'] }).value.visualReferencesByEntryId['NPC:1'].reference).toBe('managed-image');
         expect(requests.filter(request => request.url.includes('/images/'))).toEqual([{
             url: '/api/multihog/images/reference/reassign', body: expect.objectContaining({ ...context,
                 unassignedId: 'retained-uuid', mutationId: 'reviewed-image' }),
@@ -379,7 +378,7 @@ describe('tracker-only memo persistence', () => {
         values.stockPrompts.stats = 'Later mutation';
         const acknowledged = await saving;
         expect(acknowledged.value.stockPrompts.stats).toBe('Revised');
-        expect(getRuntimeSettings().stockPrompts.stats).toBe('Revised');
+        expect(readStateComponent('campaign-config', { fields: ['stockPrompts'] }).value.stockPrompts.stats).toBe('Revised');
         expect(requests.filter(request => request.url.endsWith('/commit'))).toEqual([{
             url: '/api/multihog/campaign/commit', body: expect.objectContaining({
                 chatId: 'chat-uuid', component: 'campaign-config', expectedRevision: 2,
@@ -402,13 +401,13 @@ describe('tracker-only memo persistence', () => {
     it('does not publish campaign editor values when the server rejects the write', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         const before = readStateComponent('campaign-config', { fields: ['stockPrompts'] });
-        const runtimeBefore = structuredClone(getRuntimeSettings().stockPrompts);
+        const runtimeBefore = structuredClone(readStateComponent('campaign-config', { fields: ['stockPrompts'] }).value.stockPrompts);
         vi.spyOn(appStateClient, 'post').mockResolvedValue(new Response(JSON.stringify({ error: 'Rejected', code: 'REVISION_CONFLICT' }), {
             status: 409, headers: { 'Content-Type': 'application/json' },
         }));
         await expect(commitCampaignValues({ stockPrompts: { stats: 'Not stored' } }, { expectedRevision: before.revision })).rejects.toThrow('another tab');
         expect(readStateComponent('campaign-config', { fields: ['stockPrompts'] })).toEqual(before);
-        expect(getRuntimeSettings().stockPrompts).toEqual(runtimeBefore);
+        expect(readStateComponent('campaign-config', { fields: ['stockPrompts'] }).value.stockPrompts).toEqual(runtimeBefore);
     });
 
     it('commits detached global values without publishing pending edits', async () => {
@@ -420,7 +419,7 @@ describe('tracker-only memo persistence', () => {
         expect(readStateComponent('global-config', { fields: ['onboardingGenre'] })).toEqual(before);
         const after = await saving;
         expect(after.value.onboardingGenre).toBe('Mystery');
-        expect(getRuntimeSettings().onboardingGenre).toBe('Mystery');
+        expect(readStateComponent('global-config', { fields: ['onboardingGenre'] }).value.onboardingGenre).toBe('Mystery');
         expect(Object.isFrozen(after.value)).toBe(true);
     });
 
@@ -445,7 +444,7 @@ describe('tracker-only memo persistence', () => {
         }));
         await expect(commitGlobalValues({ onboardingGenre: 'Not stored' }, { expectedRevision: before.revision })).rejects.toThrow('another tab');
         expect(readStateComponent('global-config', { fields: ['onboardingGenre'] })).toEqual(before);
-        expect(getRuntimeSettings().onboardingGenre).toBe(before.value.onboardingGenre);
+        expect(readStateComponent('global-config', { fields: ['onboardingGenre'] }).value.onboardingGenre).toBe(before.value.onboardingGenre);
     });
 
     it('writes only currentMemo to the tracker component', async () => {
@@ -469,7 +468,6 @@ describe('tracker-only memo persistence', () => {
 
     it('derives prompt values only from acknowledgements, not pending UI edits', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
-        getRuntimeSettings().currentMemo = 'Unsaved';
         const committed = getCommittedPromptValues();
         expect(committed.currentMemo).toBe('Before');
         committed.currentMemo = 'Mutated detached view';
@@ -482,10 +480,10 @@ describe('tracker-only memo persistence', () => {
         await initializeSqliteStateStore({ chatId: 'chat-uuid' });
         await saveDirectPromptDraft('routerDirectPrompt', 'hello');
         await saveDirectPromptDraft('routerDirectPrompt', 'hello world');
-        expect(getRuntimeSettings().routerDirectPrompt).toBe('');
+        expect(readStateComponent('campaign-config', { fields: ['routerDirectPrompt'] }).value.routerDirectPrompt).toBe('');
         expect(requests.filter(request => request.url.endsWith('/commit'))).toHaveLength(0);
         await flushStateSaves();
-        expect(getRuntimeSettings().routerDirectPrompt).toBe('hello world');
+        expect(readStateComponent('campaign-config', { fields: ['routerDirectPrompt'] }).value.routerDirectPrompt).toBe('hello world');
         const commits = requests.filter(request => request.url.endsWith('/commit'));
         expect(commits).toHaveLength(1);
         expect(commits[0]).toMatchObject({

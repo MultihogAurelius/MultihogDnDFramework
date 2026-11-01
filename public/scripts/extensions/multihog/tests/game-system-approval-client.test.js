@@ -219,26 +219,26 @@ describe('atomic acknowledged Game System approval client', () => {
         const pending = store.approveGameSystemValues(draft, { context: context(), mutationId: 'approve' });
         await vi.waitFor(() => expect(release).toBeTypeOf('function'));
         draft.name = 'Later editor mutation';
-        expect(store.getRuntimeSettings().gameSystems).toEqual([]);
-        expect(store.getRuntimeSettings().setup?.gameSystemStates || {}).toEqual({});
+        expect(store.readStateComponent('global-config', { fields: ['gameSystems'] }).value.gameSystems).toEqual([]);
+        expect(store.readStateComponent('campaign-config', { fields: ['setup'] }).value.setup?.gameSystemStates || {}).toEqual({});
         release(); await pending;
         expect(posted).toHaveLength(1);
         expect(posted[0]).toMatchObject({ chatId: 'original', expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2,
             mutationId: 'approve', draft: { name: 'Reviewed draft' } });
-        expect(store.getRuntimeSettings().gameSystems[0].name).toBe('Reviewed draft');
-        expect(store.getRuntimeSettings().setup.gameSystemStates['acknowledged-system']).toBe(true);
+        expect(store.readStateComponent('global-config', { fields: ['gameSystems'] }).value.gameSystems[0].name).toBe('Reviewed draft');
+        expect(store.readStateComponent('campaign-config', { fields: ['setup'] }).value.setup.gameSystemStates['acknowledged-system']).toBe(true);
     });
     it('stale reviewed revisions fail without a write or a mutable-view edit', async () => {
         await expect(store.approveGameSystemValues({ name: 'Stale' }, { context: { ...context(), globalView: { revision: 3 } } }))
             .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
-        expect(posted).toEqual([]); expect(store.getRuntimeSettings().gameSystems).toEqual([]);
+        expect(posted).toEqual([]); expect(store.readStateComponent('global-config', { fields: ['gameSystems'] }).value.gameSystems).toEqual([]);
     });
     it('failed acknowledgement never installs a draft into the visible state', async () => {
         const original = service.post.getMockImplementation();
         service.post.mockImplementation((url, body) => url === '/api/multihog/game-systems/approve'
             ? Promise.resolve(new Response(JSON.stringify({ error: 'Injected failure' }), { status: 500 })) : original(url, body));
         await expect(store.approveGameSystemValues({ name: 'Not committed' }, { context: context() })).rejects.toThrow('Injected failure');
-        expect(store.getRuntimeSettings().gameSystems).toEqual([]);
+        expect(store.readStateComponent('global-config', { fields: ['gameSystems'] }).value.gameSystems).toEqual([]);
         expect(service.finishWrite).not.toHaveBeenCalled();
         expect(service.failWrite).toHaveBeenCalledOnce();
     });
@@ -250,7 +250,7 @@ describe('atomic acknowledged Game System approval client', () => {
         await vi.waitFor(() => expect(release).toBeTypeOf('function'));
         await store.initializeSqliteStateStore({ chatId: 'other' }); release();
         expect(await pending).toMatchObject({ detached: true, chatId: 'original' });
-        expect(store.getRuntimeSettings().setup?.gameSystemStates || {}).toEqual({});
+        expect(store.readStateComponent('campaign-config', { fields: ['setup'] }).value.setup?.gameSystemStates || {}).toEqual({});
         expect(store.readStateComponent('campaign-config', { fields: [] }).scopeId).toBe('other');
     });
     it('management writes only the immutable target and action, never browser catalog snapshots', async () => {
@@ -263,7 +263,7 @@ describe('atomic acknowledged Game System approval client', () => {
             expectedGlobalRevision: 4, expectedCampaignRevision: 2, expectedChatRevision: 8, mutationId: 'disable' });
         expect(posted[0]).not.toHaveProperty('draft');
         expect(posted[0]).not.toHaveProperty('gameSystems');
-        expect(store.getRuntimeSettings().setup.gameSystemStates['existing-system']).toBe(false);
+        expect(store.readStateComponent('campaign-config', { fields: ['setup'] }).value.setup.gameSystemStates['existing-system']).toBe(false);
     });
     it('Control Room queues typed actions without publishing a draft before acknowledgement', async () => {
         const original = service.post.getMockImplementation(); let release;
@@ -273,9 +273,9 @@ describe('atomic acknowledged Game System approval client', () => {
         const pending = store.commitControlRoomValues(operations, { context: context(), mutationId: 'control-room' });
         await vi.waitFor(() => expect(release).toBeTypeOf('function'));
         operations[0].enabled = true;
-        expect(store.getRuntimeSettings().syspromptModules.loot).toBe(true);
+        expect(store.readStateComponent('campaign-config', { fields: ['syspromptModules'] }).value.syspromptModules.loot).toBe(true);
         release(); await pending;
         expect(posted[0].operations).toEqual([{ type: 'section-enabled', key: 'base:loot', enabled: false }]);
-        expect(store.getRuntimeSettings().syspromptModules.loot).toBe(false);
+        expect(store.readStateComponent('campaign-config', { fields: ['syspromptModules'] }).value.syspromptModules.loot).toBe(false);
     });
 });

@@ -4,11 +4,11 @@ import { vi } from 'vitest';
 // semantics are exercised separately by renderer-state and SQLite store tests.
 vi.mock('../../../multihog/renderer-state.js', async importOriginal => {
     const actual = await importOriginal();
-    const { getRuntimeSettings } = await import('../src/state/sqlite-state-store.js');
+    const { rendererSettings } = await import('./renderer-fixture-state.js');
     const reader = actual.createRendererStateReader({
         identity: () => ({ state: 'loaded', chatId: 'render-fixture' }),
         read: (_component, { fields }) => ({ scopeId: 'render-fixture', value: Object.fromEntries(
-            fields.map(field => [field, structuredClone(getRuntimeSettings()[field])])) }),
+            fields.map(field => [field, structuredClone(rendererSettings[field])])) }),
     });
     return { ...actual, readRendererConfiguration: fields => reader.configuration(fields), readOnboardingConfiguration: () => reader.onboarding(),
         readRendererVisual: () => reader.visual(),

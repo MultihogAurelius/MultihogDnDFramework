@@ -1,4 +1,4 @@
-import { getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { rendererSettings } from './renderer-fixture-state.js';
 import './renderer-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { testExtensionSettings } from './setup.js';
@@ -35,7 +35,7 @@ describe('bottom XP bar', () => {
     });
 
     it('removes the regular XP card and tab only while bottom mode is enabled', () => {
-        const settings = getRuntimeSettings();
+        const settings = rendererSettings;
         settings.blockOrder = ['XP', 'TIME'];
         expect(settings.xpBarAtBottom).toBe(true);
         settings.xpBarAtBottom = true;

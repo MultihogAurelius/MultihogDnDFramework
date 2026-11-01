@@ -7,7 +7,8 @@ vi.mock('../portrait-storage.js', () => ({
     lookupCustomPortraitSrc: () => '',
 }));
 
-import { CAMPAIGN_STATE_KEYS, getRuntimeSettings } from '../src/state/sqlite-state-store.js';
+import { CAMPAIGN_STATE_KEYS } from '../../../multihog/schema-registry.js';
+import { rendererSettings } from './renderer-fixture-state.js';
 import { hydrateRuntimeView } from '../src/state/state-hydration.js';
 import { renderMemoAsCards, renderTabModeView } from '../renderer.js';
 import {
@@ -27,7 +28,7 @@ Status: ((PILLS)) Full
 [/VEHICLE_FUEL]`;
 
 function configureGroups(enabled = true) {
-    const settings = getRuntimeSettings();
+    const settings = rendererSettings;
     settings.blockOrder = ['ALPHA_STANDING', 'VEHICLE_FUEL'];
     settings.customFields = [
         { tag: 'ALPHA_STANDING', label: 'Alpha Standing', icon: '🐺', enabled: true },
@@ -47,7 +48,7 @@ function configureGroups(enabled = true) {
 
 beforeEach(() => {
     for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
-    const runtime = getRuntimeSettings();
+    const runtime = rendererSettings;
     for (const key of Object.keys(runtime)) delete runtime[key];
     localStorage.clear();
     hydrateRuntimeView(runtime);
@@ -55,7 +56,7 @@ beforeEach(() => {
 
 describe('Display Groups BETA safety and planning', () => {
     it('is off by default and returns the original flat render plan unchanged', () => {
-        const settings = getRuntimeSettings();
+        const settings = rendererSettings;
         expect(settings.displayGroupsEnabled).toBe(false);
         expect(settings.displayGroupsShowGaps).toBe(false);
         expect(settings.displayGroups).toEqual([]);

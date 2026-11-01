@@ -75,7 +75,7 @@ describe('server-owned run status', () => {
     it('reports job transitions once by immutable job ID and never reports another chat', () => {
         const onTrackerProgress = vi.fn();
         const apply = createServerRunSync({ getActiveChatId: () => 'chat-1', setTrackerBusy: () => {}, setAgentBusy: () => {}, onTrackerProgress });
-        const jobs = [{ id: 'job-1', kind: 'state-tracker', status: 'running', attemptCount: 1 }];
+        const jobs = [{ id: 'job-1', kind: 'state-tracker', status: 'running', attempts: 1 }];
         apply(run('streaming', jobs, { mode: 'manual', updatedAt: 1 }));
         apply(run('streaming', jobs, { mode: 'manual', updatedAt: 2 }));
         expect(onTrackerProgress).toHaveBeenCalledTimes(1);
@@ -84,5 +84,17 @@ describe('server-owned run status', () => {
             { chatId: 'chat-1', generationId: 'run-1', jobId: 'job-1', variantId: null, serverOwned: true });
         apply(run('streaming', jobs, { chatId: 'chat-2', updatedAt: 4 }));
         expect(onTrackerProgress).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports a new retry attempt even when its public status is still waiting_retry', () => {
+        const onTrackerProgress = vi.fn();
+        const apply = createServerRunSync({ getActiveChatId: () => 'chat-1', setTrackerBusy: () => {}, setAgentBusy: () => {}, onTrackerProgress });
+        const retry = { id: 'job-1', kind: 'state-tracker', status: 'waiting_retry', attempts: 1 };
+        apply(run('streaming', [retry], { updatedAt: 1 }));
+        apply(run('streaming', [retry], { updatedAt: 2 }));
+        expect(onTrackerProgress).toHaveBeenCalledTimes(1);
+        apply(run('streaming', [{ ...retry, attempts: 2 }], { updatedAt: 3 }));
+        expect(onTrackerProgress).toHaveBeenCalledTimes(2);
+        expect(onTrackerProgress.mock.calls.every(([type]) => type === 'error')).toBe(true);
     });
 });

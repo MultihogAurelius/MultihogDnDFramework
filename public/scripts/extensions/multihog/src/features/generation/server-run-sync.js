@@ -35,7 +35,7 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
         const jobs = Array.isArray(run.jobs) ? run.jobs : [];
         const trackerJobs = new Map();
         for (const job of jobs.filter(job => job.id && TRACKER_JOB_KINDS.has(job.kind))) {
-            const signature = `${job.status}:${job.attemptCount || 0}`;
+            const signature = `${job.status}:${job.attempts || 0}`;
             trackerJobs.set(job.id, signature);
             if (previous?.trackerJobs?.get(job.id) === signature) continue;
             const type = job.status === 'succeeded' ? 'result'

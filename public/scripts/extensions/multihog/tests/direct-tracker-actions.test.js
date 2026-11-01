@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const submit = vi.hoisted(() => vi.fn());
 vi.mock('../../../chat-submission-service.js', () => ({ submitTrackerTask: submit }));
@@ -42,10 +42,9 @@ it('distinguishes unchanged, cancelled, failed and detached outcomes', async () 
 });
 
 it('keeps Tracker submission and Lorebook busy state outside the entrypoint action bridge', () => {
-    const bridge = readFileSync(new URL('../src/app/runtime-bridge.js', import.meta.url), 'utf8');
+    expect(existsSync(new URL('../src/app/runtime-bridge.js', import.meta.url))).toBe(false);
     const entry = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
     const panel = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
-    expect(bridge).not.toMatch(/sendDirectPrompt|isRouterRunning/);
     expect(entry).not.toContain('sendDirectPrompt');
     expect(panel).toContain("import { runManualTracker, sendDirectPrompt } from '../../../../../multihog/tracker-actions.js'");
     expect(panel).toContain("import { isLorebookTaskRunning as isRouterRunning } from '../../../../../chat-submission-service.js'");

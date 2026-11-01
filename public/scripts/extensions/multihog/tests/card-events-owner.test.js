@@ -1,23 +1,28 @@
-import { describe, expect, it, vi } from 'vitest';
-const portraits = vi.hoisted(() => ({ capture: vi.fn() }));
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const portraits = vi.hoisted(() => ({ capture: vi.fn(), refresh: vi.fn(), quickStart: vi.fn() }));
+vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: portraits.refresh, syncMemoView: vi.fn() }));
+vi.mock('../quickstart.js', () => ({ bindQuickStartEvents: portraits.quickStart }));
+vi.mock('../src/ui/game-master-card.js', () => ({ createOrSelectGameMasterCard: vi.fn() }));
+vi.mock('../character-creator.js', () => ({ handleCharacterCreatorGenerate: vi.fn(), showCharacterRollPanel: vi.fn(), showPcImportPanel: vi.fn() }));
+vi.mock('../adventure-companion.js', () => ({ openAdventureCompanion: vi.fn() }));
+vi.mock('../ui-editors.js', () => ({ handleCategorySettings: vi.fn() }));
+vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showPortraitSettingsMenu: vi.fn() }));
 vi.mock('../portraits.js', () => ({ capturePortraitReferenceEditor: portraits.capture }));
-import {
-    configureRuntimeActions,
-    refreshRenderedView,
-    sectionPages,
-} from '../src/app/runtime-bridge.js';
+import { sectionPages } from '../../../multihog/tracker-render-state.js';
+import { runtimeState } from '../src/app/runtime-state.js';
+import { readFileSync } from 'node:fs';
 import { bindRenderedCardEvents } from '../src/ui/panel/card-events.js';
 import { createDetachedPanel } from '../src/ui/panel/detached-panel.js';
 
-describe('runtime bridge', () => {
+describe('card event feature owners', () => {
+    beforeEach(() => { vi.clearAllMocks(); runtimeState.refreshNpcManifest = async () => {}; });
     it('captures the immutable actor before reading a dropped file and awaits approval', async () => {
         const events = {}, order = [];
         const editor = { apply: vi.fn(async () => { order.push('saved'); }) };
         portraits.capture.mockImplementation((name, selector) => { order.push('capture'); return editor; });
         const container = { closest: () => ({ dataset: { entityName: 'Sera', visualKind: 'actor', actorId: 'actor-uuid' } }),
             classList: { add() {}, remove() {} }, addEventListener: (name, handler) => { events[name] = handler; } };
-        configureRuntimeActions({ bindQuickStartEvents() {},
-            refreshRenderedView: () => order.push('refresh'), refreshNpcManifest: async () => {} });
+        portraits.refresh.mockImplementation(() => order.push('refresh'));
         vi.stubGlobal('FileReader', class {
             readAsDataURL() { order.push('read'); this.onload({ target: { result: 'data:image/png;base64,AQID' } }); }
         });
@@ -38,7 +43,6 @@ describe('runtime bridge', () => {
     });
 
     it('owns one deselection listener per document across repeated card renders', () => {
-        configureRuntimeActions({ bindQuickStartEvents() {} });
         const deselect = vi.fn();
         const firstDocument = { addEventListener: vi.fn(), removeEventListener: vi.fn(),
             querySelectorAll: () => [{ classList: { remove: deselect } }] };
@@ -57,11 +61,8 @@ describe('runtime bridge', () => {
         } finally { vi.unstubAllGlobals(); }
     });
 
-    it('binds the card-event module through configured runtime actions', () => {
-        const quickStartCalls = [];
-        configureRuntimeActions({
-            bindQuickStartEvents: (element) => quickStartCalls.push(element),
-        });
+    it('binds Quick Start directly through its feature owner', () => {
+
         const root = {
             querySelector: () => null,
             querySelectorAll: () => [],
@@ -71,21 +72,16 @@ describe('runtime bridge', () => {
 
         globalThis.document = { addEventListener: () => {}, removeEventListener() {} };
         bindRenderedCardEvents(root, '');
-        expect(quickStartCalls).toEqual([root]);
+        expect(portraits.quickStart).toHaveBeenCalledExactlyOnceWith(root);
         delete globalThis.document;
     });
 
-    it('delegates feature-module actions to the configured application action', () => {
-        const calls = [];
-        configureRuntimeActions({
-            refreshRenderedView: (...args) => {
-                calls.push(args);
-                return 'saved';
-            },
-        });
-
-        expect(refreshRenderedView(true, 250)).toBe('saved');
-        expect(calls).toEqual([[true, 250]]);
+    it('imports feature owners without an entrypoint action registry or lazy proxy', () => {
+        const card = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
+        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        expect(card).not.toMatch(/getRuntimeActions|runtime-bridge|from ['"][^'"]*index\.js/);
+        expect(index).not.toContain('configureRuntimeActions');
+        expect(card).toContain("import { openAdventureCompanion } from '../../../adventure-companion.js'");
     });
 
     it('provides one shared page-state object for rendered-card views', () => {

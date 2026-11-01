@@ -29,7 +29,7 @@ it('rejects invalid views before changing state and works when UI storage is den
     owner.reset(); expect(owner.read()).toBe('tracker');
 });
 it('all panel consumers use the same imported view owner, with no settings mirror', () => {
-    for (const path of ['../index.js', '../adventure-companion.js', '../src/ui/panel/panel-builder.js']) {
+    for (const path of ['../../../multihog/agent-view-refresh.js', '../adventure-companion.js', '../src/ui/panel/panel-builder.js']) {
         const source = readFileSync(new URL(path, import.meta.url), 'utf8');
         expect(source).toContain('getPanelContentMode()');
         expect(source).not.toContain('trackerContentMode');

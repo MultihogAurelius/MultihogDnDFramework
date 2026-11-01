@@ -32,7 +32,7 @@ describe('XP gain animation', () => {
 
     it('renders machine-readable XP values and wires animation into refreshes', () => {
         const renderer = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
-        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const index = readFileSync(new URL('../../../multihog/tracker-view.js', import.meta.url), 'utf8');
         const styles = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
         expect(renderer).toContain('data-xp-current="${cur}"');

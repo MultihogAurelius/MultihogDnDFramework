@@ -1,22 +1,26 @@
+import { refreshAll, refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
+import { isAgentPanelVisible, scheduleAgentManifestRefresh, refreshAgentManifestNow, refreshLorebookAgentViewsNow } from "../../multihog/agent-view-refresh.js";
+import { resolveActivePersonaDescription } from '../../multihog/active-persona.js';
+import { showPortraitSettingsMenu, showLocationImageSettingsMenu } from '../../multihog/visual-settings-dialogs.js';
 import { showRelationshipSettings } from '../../multihog/relationship-settings.js';
 import { bindSettingsHelpIcons, showComponentsExplanation, showLorebookAgentDocumentation, showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation } from '../../multihog/help-dialogs.js';
 import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
-import { getPanelContentMode, setPanelContentMode } from '../../multihog/panel-content-mode.js';
-import { readPanelUi } from '../../multihog/panel-ui-state.js';
-import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, resolveTimePromptKey, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from './constants.js';
-import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, getActiveChatId, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from './state-manager.js';
+import { setPanelContentMode } from "../../multihog/panel-content-mode.js";
+
+import { EXAMPLES, COLOR_EXAMPLES, BLOCK_ORDER, buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from "./constants.js";
+import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, normalizeStockPromptOverrides, getNpcRelationshipMax, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, clearExtensionLocalStorageUiState } from "./state-manager.js";
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
-import { getMainPromptText } from '../../multihog/main-prompt-slot.js';
+
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
-import { reviewRetainedImage } from '../../multihog/retained-image-review.js';
+
 import { readVisualState } from '../../multihog/visual-state.js';
-import { captureImageContext, capturePortraitReferenceEditor, captureLocationReferenceEditor } from './portraits.js';
-import { createMemoActorRename, showMemoActorRename } from '../../multihog/memo-actor-rename.js';
+
+
 import { syncLocationMappingRuntime, registerDiceSlashCommand, getNarrativeBlocks } from './narrative-hooks.js';
-import { computeDelta, escapeHtml, cleanToolCallMessage, parseQuestsFromMemo, extractCurrentTimeStr, isArchivedQuestStatus, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from './memo-processor.js';
+import { escapeHtml, cleanToolCallMessage, extractCurrentTimeStr, parseInWorldTime, sanitizeLorebookRecordContent, memoForGmContext } from "./memo-processor.js";
 import { formatCurrentCampaignTime as formatInWorldTime } from '../../multihog/campaign-time.js';
 import { renderCommittedMemo } from '../../multihog/raw-memo-editor.js';
 import { readTrackerDisplayState } from '../../multihog/tracker-display-state.js';
@@ -27,7 +31,7 @@ import { bindNativeScheduleControls, refreshNativeScheduleControls } from '../..
 import { openEvolutionSiteEditor } from '../../multihog/evolution-site-editor.js';
 import { bindNativeAgentConfiguration, refreshNativeAgentConfiguration } from '../../multihog/native-agent-configuration.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
-import { isCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
+
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
 import { IMAGE_PREFERENCE_FIELDS } from '../../multihog/image-preferences-contract.js';
@@ -38,14 +42,14 @@ import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.j
 import { bindEvolutionNextDueControl } from '../../multihog/evolution-next-due-control.js';
 import { installPromptReleaseUpdates } from '../../multihog/prompt-release-ui.js';
 import { bindNativePromptResets } from '../../multihog/native-prompt-resets.js';
-import { escapeHtmlWithColor, getPageSize, loadCollapsed, saveCollapsed, loadDetached, loadPartyCompact, savePartyCompact, blockToItems, renderMemoAsCards, renderTabModeView, renderBottomXpBar, renderQuestLog, renderLorebookTerminal, saveActiveTab, getTimeOfDayInfo, MARKER_TYPE_MAP, getMarkerLibraryKeys, loadBenchedExpanded, saveBenchedExpanded } from './renderer.js';
+import { escapeHtmlWithColor, renderLorebookTerminal, MARKER_TYPE_MAP, getMarkerLibraryKeys } from "./renderer.js";
 import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { evolutionIntervalHoursForSettings, getSiteEvolutionIntervalOverride } from './map-evolution-lib.js';
 import { getRequestHeaders } from '../../../script.js';
-import { appStateClient } from '../../app-state-client.js';
+
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
 import { captureWorldTask } from '../../multihog/world-actions.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
@@ -54,20 +58,20 @@ import { readCampaignLoreCatalog } from '../../multihog/lore-catalog.js';
 import { isSkeletonEntry } from './src/state/lore-entry-role.js';
 import { bindConnectionControls, refreshConnectionControls } from '../../multihog/connection-controls.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
-import { scaleImageToLandscape, applyPortraitData, applyLocationImageData, generatePortraitPrompt, generateNpcPortraitPrompt, generateLocationImagePrompt, showPortraitPromptPopup, generatePortraitDirect, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, imageGenToast, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from './portraits.js';
+import { scaleImageToLandscape, applyPortraitData, applyLocationImageData, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from "./portraits.js";
 import { fileToDataUrl } from '../../multihog/image-file.js';
-import { buildImmersionSceneState, renderImmersionViewHtml, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey } from './immersion.js';
+import { buildImmersionSceneState, renderImmersionViewHtml, loadLocationEntryByPath, loadNpcEntryByKey } from "./immersion.js";
 import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
 import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
-import { showCharacterRollPanel, showPcImportPanel, handleCharacterCreatorGenerate } from './character-creator.js';
+
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
-import { bindQuickStartEvents } from './quickstart.js';
+
 import { bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
-import { handleCategorySettings, refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from './ui-editors.js';
+import { refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from "./ui-editors.js";
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
-import { isLorebookAgentRuntimeActive, LOCATION_MAPPING_SECTION_TAG } from './src/state/section-enabled.js';
+import { LOCATION_MAPPING_SECTION_TAG } from "./src/state/section-enabled.js";
 import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
 import { createCyoaConfigurationEditor, readCyoaConfiguration, readCyoaVisualConfiguration } from '../../multihog/cyoa-configuration-editor.js';
 import { parseCyoaPresetExport } from '../../multihog/cyoa-configuration-contract.js';
@@ -79,9 +83,9 @@ import {
     importNpcPackages,
     saveNpcToLibrary,
 } from './npc-library.js';
-import { RENDERING_TAGS_LIBRARY, sectionPages, configureRuntimeActions } from './src/app/runtime-bridge.js';
+const RENDERING_TAGS_LIBRARY = [];
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
-import { createDetachedPanel } from './src/ui/panel/detached-panel.js';
+
 import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerThemeToDom, refreshDayNightCycleFromMemo, refreshDayNightCycleFromCurrentMemo, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './src/ui/panel/panel-appearance.js';
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
@@ -110,7 +114,7 @@ import { createCustomModuleEditor } from '../../multihog/custom-module-editor.js
 import { inspectCustomModuleClear } from '../../multihog/custom-module-clear.js';
 import { createPanel as buildPanel } from './src/ui/panel/panel-builder.js';
 import { createChatStateLoader } from './src/features/chat/chat-state-loader.js';
-import { stripDungeonMapSection } from './dungeon-reality.js';
+
 import { branchCampaignChat } from './src/features/chat/branch-campaign.js';
 import {
     initSettingsOverlay,
@@ -122,12 +126,8 @@ import {
 } from './src/ui/settings-overlay.js';
 import { installApiSetupGate, showApiSetupGate, syncApiSetupGate } from './src/ui/api-setup-gate.js';
 import { restoreEscapedCyoaChoiceMarkup } from './src/ui/panel/cyoa-markup.js';
-import { captureXpGainAnimationState, playXpGainAnimation } from './src/ui/panel/xp-gain-animation.js';
-import { captureBarChangeAnimationState, playBarChangeAnimations } from './src/ui/panel/bar-change-animation.js';
-import { buildCombatDisplayMemo } from './src/state/combat-persistence.js';
-import { normalizeActivePersonaIdentity } from './src/state/player-identity.js';
-import { readLorebookEntryMap } from './src/state/lorebook-api.js';
-import { getEntryReference } from './src/state/lorebook-identifiers.js';
+
+
 import { applyMapThemeToRoot } from './src/state/map-themes.js';
 import { bindMapThemeControls, refreshMapThemeControls } from '../../multihog/map-theme-controls.js';
 import { readMapThemePreferences } from '../../multihog/map-theme-editor.js';
@@ -153,39 +153,7 @@ function syncPersistenceSafetyWarning(status = getStateStoreStatus()) {
     }
     warning.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span><b>Multihog changes are not safely stored.</b> Keep this tab open. The framework will keep retrying automatically.</span>';
 }
-/** Rebuilds CAMPAIGN RECORDS; assigned in createPanel when the agent panel is wired. */
-async function refreshAgentManifestIfVisible() {
-    if (!isAgentPanelVisible()) return;
-    if (typeof runtimeState.refreshAgentManifest === 'function') await runtimeState.refreshAgentManifest();
-}
-/** Refreshes the NPC card grid; assigned in createPanel so module-level code can call it. */
-
-// Combined refresh: updates both the tracker panel and the Lorebook Terminal NPC grid.
-// Used as the refresh callback for NPC-aware auto-generation.
-const refreshAll = () => {
-    refreshRenderedView();
-    if (typeof runtimeState.refreshNpcManifest === 'function') {
-        void runtimeState.refreshNpcManifest().catch(() => { });
-    }
-};
-
-/** Compact colored tier badge (e.g. "FRIENDLY") — hint shown as a tooltip. Used in NPC grid cards. */
-/**
- * Resolve ST macros (e.g. {{user}}, {{char}}) for READ-ONLY display purposes only.
- * Storage (currentMemo, lorebook entry content) must keep macros verbatim so that
- * renaming a persona or character does not silently desync from history text —
- * only the rendered view is substituted.
- */
-export function substituteDisplayMacros(text) {
-    if (!text) return text;
-    try {
-        const substituteParams = SillyTavern.getContext()?.substituteParams;
-        return typeof substituteParams === 'function' ? substituteParams(text) : text;
-    } catch (_) {
-        return text;
-    }
-}
-
+/** Compact colored tier badge for NPC grid cards. */
 function renderRelTierBadge(type, value, max) {
     const tier = type === 'friendship' ? getFriendshipTier(value, max) : getAffectionTier(value, max);
     return `<span class="rt-npc-tier-badge ${type}" style="${getRelTierBadgeStyle(type, value, max)}" title="${escapeHtml(tier.hint)}">${escapeHtml(tier.label)}</span>`;
@@ -206,32 +174,6 @@ function renderRelTierDetailed(type, value, max) {
     </div>`;
 }
 
-function isAgentPanelVisible() {
-    const el = document.getElementById('rpg-tracker-agent');
-    if (!el) return false;
-    const isDetached = localStorage.getItem('rpg_tracker_agent_detached') === 'true';
-    if (isDetached) return el.style.display !== 'none';
-    return getPanelContentMode() === 'agent';
-}
-
-function scheduleDeferred(fn) {
-    if (typeof requestIdleCallback === 'function') {
-        requestIdleCallback(() => { void fn(); }, { timeout: 2500 });
-    } else {
-        setTimeout(() => { void fn(); }, 0);
-    }
-}
-
-/** Refresh CAMPAIGN RECORDS only when the Lorebook Agent panel is open (avoids heavy load on F5). */
-function scheduleAgentManifestRefresh(force = false) {
-    if (!force && !isAgentPanelVisible()) return;
-    void runtimeState.refreshAgentManifest().catch(() => { });
-}
-
-/** Reload CAMPAIGN RECORDS / Scene View — safe from settings UI outside createPanel(). */
-export async function refreshAgentManifestNow() {
-    await refreshLorebookAgentViewsNow();
-}
 
 function notifyMapEvolutionPassResult(result) {
     const skipped = result?.skipped;
@@ -245,9 +187,6 @@ function notifyMapEvolutionPassResult(result) {
     else if (result?.ok) toastr['success']('Map Evolution applied.', 'Map Evolution');
     else toastr.error('Could not apply a valid evolution update.', 'Map Evolution');
 }
-
-
-
 
 
 let evolutionSiteEditor = null;
@@ -483,42 +422,9 @@ function sleepMs(ms) {
 }
 
 
-/**
- * Sync portrait-related extension checkboxes, then refresh the open Lorebook Agent view.
- * @param {{ forceLayoutRefresh?: boolean }} [opts] When true, rebuild catalog records from scratch (layout toggles).
- */
-export async function refreshLorebookAgentViewsNow(opts = {}) {
-    refreshNativeAgentConfiguration();
-    if (!isAgentPanelVisible()) {
-        // Still probe the mapped site so Visuals/Map is ready on first open.
-        if (typeof runtimeState.refreshImmersionView === 'function') {
-            await runtimeState.refreshImmersionView().catch(() => {});
-        }
-        runtimeState.syncAgentImmersionUi();
-        return;
-    }
-    const source = opts.forceLayoutRefresh ? 'layout-toggle' : 'auto';
-    await runtimeState.refreshAgentManifest(source);
-    runtimeState.syncAgentImmersionUi();
-}
-
 runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;
 
-// ── Renderer / navigation state ──
-export const _sectionPages = sectionPages;
-
-// ── Lorebook Agent nav state ──
-/** @type {Array<{prePassSnapshot: object, postPassState: object}>} */
-
-
-// ── Chat-Linked State (deferred from state-manager.js — applies acknowledged campaign state to UI) ──
-
-/**
- * Restore a previously saved chat state into the live settings.
- * Returns true if a saved state was found, false if no state existed (clean slate).
- * @param {string} chatId
- * @returns {boolean}
- */
+// The entrypoint mounts controllers after acknowledged campaign state loads.
 let trackerPanel = null;
 const loadChatState = createChatStateLoader({
     isAgentPanelVisible,
@@ -553,18 +459,6 @@ export async function openCommittedChat(identity) {
     void syncActivePersonaDescriptionFromAvatar();
 }
 
-
-
-
-
-
-
-
-/**
- * The State Model pass: Extract state changes from the narrative.
- * @param {string} narrativeOutput The last narrative message to parse.
- * @param {boolean} isFullContext Whether to perform a long-horizon audit of the entire chat.
- */
 
 /**
  * Emergency UI rebuild: clear stuck layout localStorage (detached agent off-screen,
@@ -696,827 +590,10 @@ runtimeState.updateUiMemo = (text) => {
 };
 
 
-/**
- * Resolve the active SillyTavern persona from user_avatar, not the global
- * power_user.persona_description cache (which can stay stale when the avatar
- * is already selected but selectCurrentPersona was never re-run).
- * @returns {Promise<{ name: string, description: string }|null>}
- */
-async function resolveActivePersonaDescription() {
-    try {
-        const [{ user_avatar }, { power_user }] = await Promise.all([
-            import('../../personas.js'),
-            import('../../power-user.js'),
-        ]);
-        if (!user_avatar) return null;
-
-        const descriptor = power_user.persona_descriptions?.[user_avatar];
-        const description = (descriptor?.description ?? power_user.persona_description ?? '').trim();
-        const name = (power_user.personas?.[user_avatar] ?? '').trim();
-        const identity = normalizeActivePersonaIdentity(name, description);
-        if (!identity) return null;
-
-        if (descriptor && power_user.persona_description !== descriptor.description) {
-            power_user.persona_description = descriptor.description ?? '';
-        }
-
-        return identity;
-    } catch (e) {
-        console.warn('[RPG Tracker] Could not resolve active persona:', e);
-        return null;
-    }
-}
-
 /** Re-sync global persona_description from the currently selected avatar. */
 async function syncActivePersonaDescriptionFromAvatar() {
     await resolveActivePersonaDescription();
 }
-
-
-
-
-async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null, options = {}) {
-    const refresh = onRefresh || refreshRenderedView;
-    const s = readVisualState();
-    let imageContext = captureImageContext();
-    const imageViewSignal = getChatViewSignal();
-    const referenceEditor = typeof options.applyPortrait === 'function' ? null : capturePortraitReferenceEditor(entityName,
-        options.entryId ? { kind: 'npc', entryId: options.entryId } : options.actorId ? { kind: 'actor', actorId: options.actorId }
-            : options.kind === 'player' ? { kind: 'player' } : null);
-    const actorRename = options.actorId ? createMemoActorRename(options.actorId) : null;
-    const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName, undefined, options.entryId ?? null, options.actorId ?? null, options.kind) || '');
-    const safeCurrentSrc = escapeHtml(currentSrc);
-    const zoomWrapperId = `rt-portrait-zoom-wrap-${Date.now()}`;
-    const zoomImgId     = `rt-portrait-zoom-img-${Date.now()}`;
-    const zoomBadgeId   = `rt-portrait-zoom-badge-${Date.now()}`;
-    const previewHtml = currentSrc
-        ? `<div id="${zoomWrapperId}" style="position:relative;overflow:hidden;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.4);cursor:zoom-in;user-select:none;margin:0 auto 12px;line-height:0;"><img id="${zoomImgId}" src="${safeCurrentSrc}" style="position:absolute;top:0;left:0;display:block;max-width:none;max-height:none;transform-origin:0 0;will-change:transform;"/><div id="${zoomBadgeId}" style="position:absolute;bottom:8px;right:10px;background:rgba(0,0,0,0.55);color:#fff;font-size:11px;padding:2px 7px;border-radius:10px;pointer-events:none;opacity:0;transition:opacity 0.3s;">100%</div></div>`
-        : `<div style="text-align:center;opacity:0.5;margin-bottom:10px;">No portrait set</div>`;
-    const inputId = `rt-portrait-url-${Date.now()}`;
-    const fileId = `rt-portrait-file-${Date.now()}`;
-    const browseBtnId = `rt-portrait-browse-${Date.now()}`;
-    const popupContent = `<div style="padding:10px;box-sizing:border-box;width:100%;">
-            <b style="display:block;margin-bottom:8px;">Set Portrait — ${escapeHtml(entityName)}</b>
-            ${previewHtml}
-            <label style="display:block;margin-bottom:4px;font-size:0.85em;opacity:0.8;">Image URL (https://…)</label>
-            <div style="display:flex;gap:6px;align-items:center;">
-                <input id="${inputId}" type="text" class="text_pole" placeholder="Paste an image URL…" value="${currentSrc.startsWith('http') ? safeCurrentSrc : ''}" style="flex:1;box-sizing:border-box;"/>
-                <button id="${browseBtnId}" class="menu_button" style="white-space:nowrap;flex-shrink:0;">Browse…</button>
-            </div>
-            <input id="${fileId}" type="file" accept="image/*" style="display:none"/>
-            <div style="font-size:0.78em;opacity:0.55;margin-top:5px;">Or drag &amp; drop onto the portrait box / paste (Ctrl+V) anywhere on this screen.</div>
-        </div>`;
-    const ctx = SillyTavern.getContext();
-    if (!ctx.callGenericPopup) { toastr['warning']('Popup API not available.', 'RPG Tracker'); return; }
-    const popupOpts = {
-        okButton: 'Apply', cancelButton: 'Cancel', wide: !!currentSrc,
-        customButtons: [
-            { text: '🤖 AI Generate', result: 4, classes: ['menu_button'] },
-        ],
-    };
-    if (currentSrc) {
-        popupOpts.customButtons.push({ text: '✂️ Crop Existing', result: 5, classes: ['menu_button'] });
-        popupOpts.customButtons.push({ text: '🗑 Clear Portrait', result: 2, classes: ['menu_button'] });
-    }
-    if (actorRename) popupOpts.customButtons.push({ text: 'Rename actor…', result: 7, classes: ['menu_button'] });
-    if (!currentSrc && referenceEditor?.retainedImages.length) {
-        popupOpts.customButtons.push({ text: 'Attach retained image…', result: 6, classes: ['menu_button'] });
-    }
-
-    const persistPortrait = typeof options.applyPortrait === 'function'
-        ? options.applyPortrait
-        : (src) => referenceEditor.apply(src);
-    const localApply = async (src) => {
-        if (imageViewSignal.aborted || getChatIdentity().chatId !== imageContext.chatId
-            || getChatIdentity().revision !== imageContext.expectedChatRevision) throw new Error('Reopen the original campaign before applying this image.');
-        await persistPortrait(src);
-        refresh();
-        if (typeof options.applyPortrait !== 'function') {
-            void runtimeState.refreshNpcManifest().catch(() => { });
-        }
-    };
-
-    let capturedUrl = currentSrc.startsWith('http') ? currentSrc : '';
-    let capturedRawUrl = '';
-    let cleanupPortraitZoom = () => {};
-
-    const popupPasteHandler = async (ev) => {
-        const file = ev.clipboardData?.files?.[0];
-        if (file && file.type.startsWith('image/')) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            try {
-                capturedRawUrl = await fileToDataUrl(file);
-                capturedUrl = '';
-                const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById(inputId));
-                if (urlInput) urlInput.value = '(image pasted — click Apply to crop ✔)';
-            } catch (err) {
-                console.error(err);
-                toastr['warning']('Could not read image from clipboard.', 'RPG Tracker');
-            }
-        }
-    };
-
-    setTimeout(() => {
-        const fileInput = /** @type {HTMLInputElement|null} */ (document.getElementById(fileId));
-        const browseBtn = document.getElementById(browseBtnId);
-        const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById(inputId));
-
-        if (urlInput) {
-            urlInput.addEventListener('input', () => {
-                capturedUrl = urlInput.value.trim();
-                capturedRawUrl = '';
-            });
-        }
-
-        if (browseBtn && fileInput) {
-            browseBtn.addEventListener('click', (ev) => {
-                ev.preventDefault();
-                ev.stopPropagation();
-                fileInput.click();
-            });
-            fileInput.addEventListener('change', async () => {
-                const file = fileInput.files?.[0];
-                if (!file) return;
-                try {
-                    capturedRawUrl = await fileToDataUrl(file);
-                    capturedUrl = '';
-                    if (urlInput) urlInput.value = '(file selected — click Apply to crop ✔)';
-                } catch (err) {
-                    console.error(err);
-                    toastr['warning']('Could not read image file.', 'RPG Tracker');
-                }
-            });
-        }
-
-        document.addEventListener('paste', popupPasteHandler);
-
-        // ── Zoom & Pan for portrait preview ──────────────────────────────────
-        if (currentSrc) {
-            const wrap  = document.getElementById(zoomWrapperId);
-            const img   = document.getElementById(zoomImgId);
-            const badge = document.getElementById(zoomBadgeId);
-            if (wrap && img && badge) {
-                // panX/panY = image top-left position in wrapper coords.
-                // At scale=1 with no pan, image is at (0,0) and wrapper is sized to match.
-                let scale    = 1;
-                let panX     = 0;
-                let panY     = 0;
-                let natW     = 0;   // image display width at scale=1
-                let natH     = 0;   // image display height at scale=1
-                let isDragging  = false;
-                let didDrag     = false;
-                let dragStartX  = 0, dragStartY  = 0;
-                let dragStartPX = 0, dragStartPY = 0;
-                let badgeTimer  = null;
-                let maxW = 800; // will be set in initView
-                let maxH = 600; // will be set in initView
-                const MIN_SCALE = 1;
-                const MAX_SCALE = 8;
-
-                /** Apply the current transform and cursor style. */
-                function applyTransform(animated) {
-                    img.style.transition = animated ? 'transform 0.22s ease' : 'none';
-                    img.style.transform  = `translate(${panX}px,${panY}px) scale(${scale})`;
-                    wrap.style.cursor    = scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in';
-                }
-
-                function showBadge() {
-                    badge.textContent  = Math.round(scale * 100) + '%';
-                    badge.style.opacity = '1';
-                    clearTimeout(badgeTimer);
-                    badgeTimer = setTimeout(() => { badge.style.opacity = '0'; }, 1400);
-                }
-
-                /**
-                 * Clamp panX/panY so:
-                 * - if the scaled image is wider/taller than the wrapper: keep it filling the wrapper
-                 *   (pan range = 0 .. wrapSize - scaledSize, i.e. the full image is reachable)
-                 * - if smaller: center it
-                 */
-                function clampPan(newPX, newPY, wrapW, wrapH) {
-                    const scaledW = natW * scale;
-                    const scaledH = natH * scale;
-                    wrapW = wrapW ?? wrap.offsetWidth;
-                    wrapH = wrapH ?? wrap.offsetHeight;
-                    let x = newPX, y = newPY;
-                    if (scaledW >= wrapW) {
-                        x = Math.min(0, Math.max(wrapW - scaledW, x));
-                    } else {
-                        x = (wrapW - scaledW) / 2;
-                    }
-                    if (scaledH >= wrapH) {
-                        y = Math.min(0, Math.max(wrapH - scaledH, y));
-                    } else {
-                        y = (wrapH - scaledH) / 2;
-                    }
-                    return [x, y];
-                }
-
-                /**
-                 * Zoom to newScale keeping the wrapper-space point (cx, cy) fixed.
-                 * Also resizes the wrapper to match the zoom up to maxW/maxH, 
-                 * and compensates for the popup re-centering layout shift.
-                 */
-                function zoomAt(cx, cy, newScale) {
-                    const oldW = wrap.offsetWidth;
-                    const oldH = wrap.offsetHeight;
-                    
-                    newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, newScale));
-                    const sf = newScale / scale;
-                    scale    = newScale;
-                    
-                    const newW = Math.min(maxW, Math.round(natW * scale));
-                    const newH = Math.min(maxH, Math.round(natH * scale));
-                    wrap.style.width  = newW + 'px';
-                    wrap.style.height = newH + 'px';
-                    
-                    // The popup is centered, so expanding it shifts its top-left corner
-                    const shiftX = (newW - oldW) / 2;
-                    const shiftY = (newH - oldH) / 2;
-                    
-                    // Compensate the anchor point and current pan for the coordinate system shift
-                    const adjCx = cx + shiftX;
-                    const adjCy = cy + shiftY;
-                    const adjPanX = panX + shiftX;
-                    const adjPanY = panY + shiftY;
-                    
-                    [panX, panY] = clampPan(
-                        adjCx - sf * (adjCx - adjPanX),
-                        adjCy - sf * (adjCy - adjPanY),
-                        newW, newH
-                    );
-                    
-                    if (scale <= MIN_SCALE) { panX = 0; panY = 0; }
-                }
-
-                function resetZoom(animated) {
-                    scale = 1; panX = 0; panY = 0;
-                    wrap.style.width  = natW + 'px';
-                    wrap.style.height = natH + 'px';
-                    applyTransform(animated);
-                    showBadge();
-                }
-
-                /** Size the wrapper and image to the constrained display dimensions, then init pan. */
-                function initView() {
-                    if (!img.naturalWidth) return;
-                    const parentW = wrap.parentElement ? wrap.parentElement.offsetWidth - 20 : window.innerWidth * 0.85;
-                    maxW = Math.min(window.innerWidth * 0.85, parentW);
-                    maxH = window.innerHeight * 0.80;
-                    const ratio   = img.naturalWidth / img.naturalHeight;
-                    let dispW     = img.naturalWidth;
-                    let dispH     = img.naturalHeight;
-                    if (dispW > maxW) { dispW = maxW; dispH = dispW / ratio; }
-                    if (dispH > maxH) { dispH = maxH; dispW = dispH * ratio; }
-                    natW = Math.round(dispW);
-                    natH = Math.round(dispH);
-                    // Lock the image's pixel size so transforms don't fight CSS constraints
-                    img.style.width  = natW + 'px';
-                    img.style.height = natH + 'px';
-                    // Size the wrapper to exactly match — panX=0,panY=0 means image fills wrapper
-                    wrap.style.width  = natW + 'px';
-                    wrap.style.height = natH + 'px';
-                    panX = 0; panY = 0;
-                    applyTransform(false);
-                }
-
-                img.addEventListener('load', initView);
-                if (img.complete && img.naturalWidth) initView();
-
-                // ── Scroll to zoom, cursor-anchored ──
-                wrap.addEventListener('wheel', (ev) => {
-                    ev.preventDefault();
-                    ev.stopPropagation();
-                    const rect = wrap.getBoundingClientRect();
-                    const cx   = ev.clientX - rect.left;
-                    const cy   = ev.clientY - rect.top;
-                    zoomAt(cx, cy, scale * (ev.deltaY > 0 ? 0.88 : 1.12));
-                    applyTransform(false);
-                    showBadge();
-                }, { passive: false });
-
-                // ── Click to zoom in at cursor, or reset if already zoomed ──
-                wrap.addEventListener('click', (ev) => {
-                    if (didDrag) { didDrag = false; return; }
-                    const rect = wrap.getBoundingClientRect();
-                    const cx   = ev.clientX - rect.left;
-                    const cy   = ev.clientY - rect.top;
-                    if (scale <= MIN_SCALE) {
-                        zoomAt(cx, cy, 2.5);
-                        applyTransform(true);
-                    } else {
-                        resetZoom(true);
-                    }
-                    showBadge();
-                });
-
-                // ── Double-click to reset ──
-                wrap.addEventListener('dblclick', (ev) => {
-                    ev.stopPropagation();
-                    resetZoom(true);
-                });
-
-                // ── Drag to pan ──
-                wrap.addEventListener('mousedown', (ev) => {
-                    if (scale <= 1) return;
-                    isDragging   = true;
-                    didDrag      = false;
-                    dragStartX   = ev.clientX;
-                    dragStartY   = ev.clientY;
-                    dragStartPX  = panX;
-                    dragStartPY  = panY;
-                    applyTransform(false);
-                    ev.preventDefault();
-                });
-
-                const onMouseMove = (ev) => {
-                    if (!isDragging) return;
-                    const dx = ev.clientX - dragStartX;
-                    const dy = ev.clientY - dragStartY;
-                    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didDrag = true;
-                    [panX, panY] = clampPan(dragStartPX + dx, dragStartPY + dy);
-                    applyTransform(false);
-                };
-
-                const onMouseUp = () => {
-                    if (!isDragging) return;
-                    isDragging = false;
-                    applyTransform(false);
-                };
-
-                document.addEventListener('mousemove', onMouseMove);
-                document.addEventListener('mouseup',   onMouseUp);
-
-                // ── Pinch-to-zoom (touch) ──
-                let lastPinchDist = null;
-                wrap.addEventListener('touchstart', (ev) => {
-                    if (ev.touches.length === 2) {
-                        const dx = ev.touches[0].clientX - ev.touches[1].clientX;
-                        const dy = ev.touches[0].clientY - ev.touches[1].clientY;
-                        lastPinchDist = Math.hypot(dx, dy);
-                    }
-                }, { passive: true });
-
-                wrap.addEventListener('touchmove', (ev) => {
-                    if (ev.touches.length === 2 && lastPinchDist !== null) {
-                        ev.preventDefault();
-                        const dx   = ev.touches[0].clientX - ev.touches[1].clientX;
-                        const dy   = ev.touches[0].clientY - ev.touches[1].clientY;
-                        const dist = Math.hypot(dx, dy);
-                        const rect  = wrap.getBoundingClientRect();
-                        const midX  = (ev.touches[0].clientX + ev.touches[1].clientX) / 2 - rect.left;
-                        const midY  = (ev.touches[0].clientY + ev.touches[1].clientY) / 2 - rect.top;
-                        zoomAt(midX, midY, scale * (dist / lastPinchDist));
-                        applyTransform(false);
-                        showBadge();
-                        lastPinchDist = dist;
-                    }
-                }, { passive: false });
-
-                wrap.addEventListener('touchend', () => { lastPinchDist = null; }, { passive: true });
-
-                // ── Cleanup when popup is dismissed ──
-                cleanupPortraitZoom = () => {
-                    document.removeEventListener('mousemove', onMouseMove);
-                    document.removeEventListener('mouseup',   onMouseUp);
-                    clearTimeout(badgeTimer);
-                };
-            }
-        }
-        // ─────────────────────────────────────────────────────────────────────
-    }, 0);
-
-    const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
-    cleanupPortraitZoom();
-
-    document.removeEventListener('paste', popupPasteHandler);
-
-    if (result === 7) {
-        try { await showMemoActorRename(actorRename, refresh); }
-        catch (error) { toastr['error'](error.message, 'Multihog'); }
-    } else if (result === 6) {
-        try { await reviewRetainedImage(referenceEditor, ctx, refresh); }
-        catch (error) { toastr['error']('Retained image was not attached: ' + error.message, 'Multihog'); }
-    } else if (result === 2) {
-        await localApply(null);
-    } else if (result === 5) {
-        try {
-            const cropped = await ctx.callGenericPopup(
-                'Set the crop position of the portrait',
-                ctx.POPUP_TYPE?.CROP ?? 4,
-                '',
-                { cropImage: currentSrc, cropAspect: 1 }
-            );
-            if (cropped) {
-                await localApply(cropped);
-            }
-        } catch (err) {
-            console.error(err);
-            toastr['warning']('Could not crop existing image.', 'RPG Tracker');
-        }
-    } else if (result === 4) {
-        try {
-            if (referenceEditor) imageContext = await referenceEditor.inspectContext();
-            if (s.portraitSkipPromptDialog) {
-                imageGenToast('info', `Generating portrait for ${entityName} in background…`, 'RPG Tracker');
-                const aiPrompt = npcContent !== null
-                    ? await generateNpcPortraitPrompt(entityName, imageContext)
-                    : await generatePortraitPrompt(entityName, imageContext);
-                if (!aiPrompt) {
-                    toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
-                    return;
-                }
-                imageGenToast('info', `Generating image for ${entityName}…`, 'RPG Tracker');
-                const dataUrl = await generatePortraitDirect(aiPrompt, entityName, { context: imageContext });
-                if (imageContext.target) {
-                    if (!imageViewSignal.aborted && getChatIdentity().chatId === imageContext.chatId) refresh();
-                } else {
-                    await localApply(dataUrl);
-                }
-                imageGenToast('success', `Portrait auto-generated and applied for ${entityName}!`, 'RPG Tracker');
-            } else {
-                imageGenToast('info', 'Generating portrait prompt…', 'RPG Tracker');
-                const aiPrompt = npcContent !== null
-                    ? await generateNpcPortraitPrompt(entityName, imageContext)
-                    : await generatePortraitPrompt(entityName, imageContext);
-                if (aiPrompt) {
-                    await showPortraitPromptPopup(aiPrompt, entityName, localApply, refresh, imageContext);
-                } else {
-                    toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
-                }
-            }
-        } catch (err) {
-            console.error('[RPG Tracker] AI portrait error:', err);
-            toastr['error']('AI portrait generation failed: ' + (err.message || err), 'RPG Tracker');
-        }
-    } else if (result) {
-        if (capturedRawUrl) {
-            try {
-                const cropped = await ctx.callGenericPopup(
-                    'Set the crop position of the portrait',
-                    ctx.POPUP_TYPE?.CROP ?? 4,
-                    '',
-                    { cropImage: capturedRawUrl, cropAspect: 1 }
-                );
-                if (cropped) {
-                    await localApply(cropped);
-                }
-            } catch (err) {
-                console.error(err);
-                toastr['warning']('Could not crop image.', 'RPG Tracker');
-            }
-        } else if (capturedUrl && (capturedUrl.startsWith('data:image/') || /^https?:\/\//i.test(capturedUrl))) {
-            await localApply(capturedUrl);
-        } else if (capturedUrl) {
-            toastr['warning']('Please enter a valid https:// URL or use the Browse button.', 'RPG Tracker');
-        }
-    }
-}
-
-async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent = '', options = {}) {
-    const refresh = onRefresh || refreshRenderedView;
-    const s = readVisualState();
-    const imageContext = captureImageContext();
-    const imageViewSignal = getChatViewSignal();
-    const normPath = normalizeLocationPath(locationPath);
-    const referenceEditor = captureLocationReferenceEditor(normPath, options.entryId ? { kind: 'location', entryId: options.entryId } : null);
-    const imageMeta = resolveLocationImageWithMeta(normPath, options.entryId ?? null);
-    const currentSrc = imageMeta.src;
-    const previewHtml = currentSrc
-        ? `<img src="${escapeHtml(currentSrc)}" style="max-width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block;margin:0 auto 10px;"/>`
-        : `<div style="text-align:center;opacity:0.5;margin-bottom:10px;">No location image set</div>`;
-    const inputId = `rt-loc-image-url-${Date.now()}`;
-    const fileId = `rt-loc-image-file-${Date.now()}`;
-    const browseBtnId = `rt-loc-image-browse-${Date.now()}`;
-    const popupContent = `<div style="padding:10px;min-width:300px;">
-            <b style="display:block;margin-bottom:8px;">Set Location Image</b>
-            <div style="font-size:0.78em;opacity:0.65;margin-bottom:8px;">${escapeHtml(normPath)}</div>
-            ${previewHtml}
-            <label style="display:block;margin-bottom:4px;font-size:0.85em;opacity:0.8;">Image URL (https://…)</label>
-            <div style="display:flex;gap:6px;align-items:center;">
-                <input id="${inputId}" type="text" class="text_pole" placeholder="Paste an image URL…" value="${currentSrc.startsWith('http') ? escapeHtml(currentSrc) : ''}" style="flex:1;box-sizing:border-box;"/>
-                <button id="${browseBtnId}" class="menu_button" style="white-space:nowrap;flex-shrink:0;">Browse…</button>
-            </div>
-            <input id="${fileId}" type="file" accept="image/*" style="display:none"/>
-            <div style="font-size:0.78em;opacity:0.55;margin-top:5px;">Or drag &amp; drop onto the image / paste (Ctrl+V) on this screen.</div>
-        </div>`;
-    const ctx = SillyTavern.getContext();
-    if (!ctx.callGenericPopup) { toastr['warning']('Popup API not available.', 'RPG Tracker'); return; }
-    const popupOpts = {
-        okButton: 'Apply', cancelButton: 'Cancel', wide: false,
-        customButtons: [
-            { text: '🤖 AI Generate', result: 4, classes: ['menu_button'] },
-        ],
-    };
-    if (currentSrc) {
-        popupOpts.customButtons.push({ text: '✂️ Crop Existing', result: 5, classes: ['menu_button'] });
-        popupOpts.customButtons.push({ text: '🗑 Clear Image', result: 2, classes: ['menu_button'] });
-    }
-    if (!currentSrc && referenceEditor.retainedImages.length) {
-        popupOpts.customButtons.push({ text: 'Attach retained image…', result: 6, classes: ['menu_button'] });
-    }
-
-    const localApply = async (src) => {
-        if (imageViewSignal.aborted || getChatIdentity().chatId !== imageContext.chatId
-            || getChatIdentity().revision !== imageContext.expectedChatRevision) throw new Error('Reopen the original campaign before applying this image.');
-        let finalSrc = src;
-        if (src && typeof src === 'string' && src.startsWith('data:image/')) {
-            finalSrc = await scaleImageToLandscape(src);
-        }
-        await referenceEditor.apply(finalSrc);
-        refresh();
-        void runtimeState.refreshNpcManifest().catch(() => { });
-    };
-
-    let capturedUrl = currentSrc.startsWith('http') ? currentSrc : '';
-    let capturedRawUrl = '';
-
-    const popupPasteHandler = async (ev) => {
-        const file = ev.clipboardData?.files?.[0];
-        if (file && file.type.startsWith('image/')) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            try {
-                capturedRawUrl = await fileToDataUrl(file);
-                capturedUrl = '';
-                const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById(inputId));
-                if (urlInput) urlInput.value = '(image pasted — click Apply to crop ✔)';
-            } catch (err) {
-                console.error(err);
-                toastr['warning']('Could not read image from clipboard.', 'RPG Tracker');
-            }
-        }
-    };
-
-    setTimeout(() => {
-        const fileInput = /** @type {HTMLInputElement|null} */ (document.getElementById(fileId));
-        const browseBtn = document.getElementById(browseBtnId);
-        const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById(inputId));
-
-        if (urlInput) {
-            urlInput.addEventListener('input', () => {
-                capturedUrl = urlInput.value.trim();
-                capturedRawUrl = '';
-            });
-        }
-
-        if (browseBtn && fileInput) {
-            browseBtn.addEventListener('click', (ev) => {
-                ev.preventDefault();
-                ev.stopPropagation();
-                fileInput.click();
-            });
-            fileInput.addEventListener('change', async () => {
-                const file = fileInput.files?.[0];
-                if (!file) return;
-                try {
-                    capturedRawUrl = await fileToDataUrl(file);
-                    capturedUrl = '';
-                    if (urlInput) urlInput.value = '(file selected — click Apply to crop ✔)';
-                } catch (err) {
-                    console.error(err);
-                    toastr['warning']('Could not read image file.', 'RPG Tracker');
-                }
-            });
-        }
-
-        document.addEventListener('paste', popupPasteHandler);
-    }, 0);
-
-    const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
-    document.removeEventListener('paste', popupPasteHandler);
-
-    if (result === 6) {
-        try { await reviewRetainedImage(referenceEditor, ctx, refresh); }
-        catch (error) { toastr['error']('Retained image was not attached: ' + error.message, 'Multihog'); }
-    } else if (result === 2) {
-        await localApply(null);
-    } else if (result === 5) {
-        try {
-            const cropped = await ctx.callGenericPopup(
-                'Set the crop position of the location image',
-                ctx.POPUP_TYPE?.CROP ?? 4,
-                '',
-                { cropImage: currentSrc, cropAspect: 16 / 9 }
-            );
-            if (cropped) {
-                const scaled = await scaleImageToLandscape(cropped);
-                await localApply(scaled);
-            }
-        } catch (err) {
-            console.error(err);
-            toastr['warning']('Could not crop existing image.', 'RPG Tracker');
-        }
-    } else if (result === 4) {
-        try {
-            if (s.portraitSkipPromptDialog) {
-                imageGenToast('info', `Generating location image for ${normPath} in background…`, 'RPG Tracker');
-                const aiPrompt = await generateLocationImagePrompt(normPath, imageContext);
-                if (!aiPrompt) {
-                    toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
-                    return;
-                }
-                const dataUrl = await generatePortraitDirect(aiPrompt, normPath, { context: imageContext });
-                const scaled = await scaleImageToLandscape(dataUrl);
-                await localApply(scaled);
-                imageGenToast('success', `Location image generated for ${normPath}!`, 'RPG Tracker');
-            } else {
-                imageGenToast('info', 'Generating location image prompt…', 'RPG Tracker');
-                const aiPrompt = await generateLocationImagePrompt(normPath, imageContext);
-                if (aiPrompt) {
-                    await showPortraitPromptPopup(aiPrompt, normPath, localApply, refresh, imageContext);
-                } else {
-                    toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
-                }
-            }
-        } catch (err) {
-            console.error('[RPG Tracker] AI location image error:', err);
-            toastr['error']('AI location image generation failed: ' + (err.message || err), 'RPG Tracker');
-        }
-    } else if (result) {
-        if (capturedRawUrl) {
-            try {
-                const cropped = await ctx.callGenericPopup(
-                    'Set the crop position of the location image',
-                    ctx.POPUP_TYPE?.CROP ?? 4,
-                    '',
-                    { cropImage: capturedRawUrl, cropAspect: 16 / 9 }
-                );
-                if (cropped) {
-                    const scaled = await scaleImageToLandscape(cropped);
-                    await localApply(scaled);
-                }
-            } catch (err) {
-                console.error(err);
-                toastr['warning']('Could not crop image.', 'RPG Tracker');
-            }
-        } else if (capturedUrl && (capturedUrl.startsWith('data:image/') || /^https?:\/\//i.test(capturedUrl))) {
-            await localApply(capturedUrl);
-        } else if (capturedUrl) {
-            toastr['warning']('Please enter a valid https:// URL or use the Browse button.', 'RPG Tracker');
-        }
-    }
-}
-
-/**
- * Quests for UI display: active quests from memo; archived from settings.quests when enabled.
- * @param {string} memoText
- * @returns {any[]}
- */
-function getDisplayQuests(memoText, view = readTrackerDisplayState({ layout: true })) {
-    const s = { ...view.tracker, ...view.config };
-    const showArchive = s.syspromptModules?.questsShowArchive !== false;
-    const memoQuests = parseQuestsFromMemo(memoText);
-    const activeFromMemo = memoQuests.filter(q => !isArchivedQuestStatus(q.status));
-
-    if (!showArchive) {
-        return activeFromMemo;
-    }
-
-    const memoIds = new Set(memoQuests.map(q => q.id));
-    const archivedFromSettings = (s.quests || []).filter(q =>
-        isArchivedQuestStatus(q.status) && !memoIds.has(q.id)
-    );
-    // Include archived rows still in memo until the next strip pass
-    const archivedFromMemo = memoQuests.filter(q => isArchivedQuestStatus(q.status));
-
-    const seen = new Set();
-    /** @type {any[]} */
-    const deduped = [];
-    for (const q of [...activeFromMemo, ...archivedFromMemo, ...archivedFromSettings]) {
-        if (!q?.id || seen.has(q.id)) continue;
-        seen.add(q.id);
-        deduped.push(q);
-    }
-
-    if (memoQuests.length > 0 || /\[QUESTS\]/i.test(memoText || '')) {
-        return deduped;
-    }
-    if (getTrackerHistoryIndex() === -1 && s.quests && s.quests.length > 0) {
-        return s.quests;
-    }
-    return activeFromMemo;
-}
-
-export function refreshRenderedView() {
-    if (!readPanelUi('renderedViewActive')) return;
-    const view = readTrackerDisplayState({ layout: true });
-    const s = { ...view.tracker, ...view.config };
-    const historyIndex = getTrackerHistoryIndex(view.history);
-    const memo = historyIndex === -1
-        ? s.currentMemo
-        : view.history.memos[historyIndex];
-    const displayMemo = substituteDisplayMacros(historyIndex === -1
-        ? buildCombatDisplayMemo(memo, s.combatDefeatedUi)
-        : memo);
-    const xpAnimationContext = `${getActiveChatId() || 'global'}::${historyIndex === -1 ? 'live' : `history-${historyIndex}`}`;
-
-    const collapsed = loadCollapsed();
-    const detached = loadDetached();
-
-    // Extract world time from THIS snapshot for frustration computation
-    const timeMatch = (memo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-    const currentTime = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
-
-    const el = document.getElementById('rpg-tracker-render');
-    if (el) {
-        const bottomXp = /** @type {HTMLElement|null} */ (document.getElementById('rt-bottom-xp-bar'));
-        const xpAnimationHost = s.xpBarAtBottom === true ? bottomXp : el;
-        const capturedXp = captureXpGainAnimationState(xpAnimationHost, xpAnimationContext);
-        const capturedBars = captureBarChangeAnimationState(el, xpAnimationContext);
-        const questsEnabled = s.syspromptModules?.quests !== false && !!(memo && memo.trim());
-        let html;
-
-        if (s.panelLayoutMode === 'tabs') {
-            const questsCtx = questsEnabled ? { quests: getDisplayQuests(displayMemo, view), currentTime } : null;
-            html = renderTabModeView(displayMemo, _sectionPages, questsCtx);
-        } else {
-            html = renderMemoAsCards(displayMemo, null, _sectionPages);
-            // Append quest log section if module is enabled and we are not on the onboarding screen
-            if (questsEnabled) {
-                html += renderQuestLog(getDisplayQuests(displayMemo, view), currentTime, collapsed, detached);
-            }
-        }
-
-        el.innerHTML = html;
-        if (bottomXp) {
-            const bottomXpHtml = s.xpBarAtBottom === true ? renderBottomXpBar(displayMemo) : '';
-            bottomXp.innerHTML = bottomXpHtml;
-            bottomXp.style.display = bottomXpHtml ? 'block' : 'none';
-        }
-        playXpGainAnimation(xpAnimationHost, capturedXp, xpAnimationContext);
-        playBarChangeAnimations(el, capturedBars, xpAnimationContext);
-        bindRenderedCardEvents(el, memo, false);
-
-        // Restore Character Creator panel if it was open before the DOM swap (onboarding screen only)
-        if (!memo || !memo.trim()) {
-            const emptyEl = el.querySelector('.rt-empty');
-            if (emptyEl && isCharacterCreatorPanelOpen()) {
-                showCharacterRollPanel(emptyEl);
-            }
-        }
-
-        // Update footer location: try parsing from recent chat status footer first, fallback to memo
-        const ctx = SillyTavern.getContext();
-        const locText = getCurrentLocationText(memo, ctx);
-        const locLabel = locText || 'Unknown Location';
-        const locTitle = locText ? `Location: ${locText}` : 'Unknown Location';
-        document.querySelectorAll('#rt-footer-location, #rt-agent-footer-location').forEach((el) => {
-            el.textContent = locLabel;
-            el.title = locTitle;
-        });
-
-        // In Tab Mode, surface the current in-world time in the footer so it stays
-        // glanceable without needing to open the Time tab.
-        const footerTime = document.getElementById('rt-footer-time');
-        if (footerTime) {
-            if (s.panelLayoutMode === 'tabs' && currentTime) {
-                const { emoji, color } = getTimeOfDayInfo(currentTime);
-                footerTime.style.display = 'inline-flex';
-                footerTime.style.color = color !== 'inherit' ? color : '';
-                footerTime.textContent = emoji ? `${emoji} ${currentTime}` : currentTime;
-                footerTime.title = `Current Time: ${currentTime}`;
-            } else {
-                footerTime.style.display = 'none';
-            }
-        }
-    }
-
-    // Update any detached panels
-    detached.forEach(tag => {
-        const panel = document.getElementById(`rt-detached-panel-${tag}`);
-        if (panel) {
-            const body = panel.querySelector('.rpg-tracker-detached-body');
-            if (body) {
-                const capturedXp = captureXpGainAnimationState(body, xpAnimationContext);
-                const capturedBars = captureBarChangeAnimationState(body, xpAnimationContext);
-                if (tag === 'QUESTS') {
-                    body.innerHTML = renderQuestLog(getDisplayQuests(displayMemo, view), currentTime, collapsed, detached, 'QUESTS');
-                } else {
-                    body.innerHTML = renderMemoAsCards(displayMemo, tag, _sectionPages);
-                }
-                playXpGainAnimation(body, capturedXp, xpAnimationContext);
-                playBarChangeAnimations(body, capturedBars, xpAnimationContext);
-                bindRenderedCardEvents(body, memo, true);
-            }
-        } else {
-            // Panel missing, recreate it
-            createDetachedPanel(tag, { refresh: refreshRenderedView });
-        }
-    });
-
-    if (historyIndex === -1) {
-        scheduleDeferred(() => checkAndTriggerAutoGenerations(refreshAll));
-    }
-
-    void refreshAgentManifestIfVisible().catch(() => { });
-}
-
-
-
-
-
 
 
 /**
@@ -1616,81 +693,6 @@ async function navigateSnapshot(direction) {
         selectTrackerHistoryIndex(view.history, moveTrackerHistoryCursor(view.history, getTrackerHistoryIndex(view.history), direction));
         syncMemoView();
     } catch (error) { if (!signal.aborted) toastr.error(error.message || 'History unavailable.', 'Multihog'); }
-}
-
-/**
- * Compresses a panel backdrop for settings storage (max edge 1280px, JPEG).
- * @param {string} dataUrl
- * @param {number} [maxDim=1280]
- * @returns {Promise<string>}
- */
-
-
-export function syncMemoView() {
-    const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rpg-tracker-memo'));
-    const navLabel = document.getElementById('rpg-tracker-nav-label');
-    const btnBack = /** @type {HTMLButtonElement|null} */ (document.getElementById('rpg-tracker-nav-back'));
-    const btnFwd = /** @type {HTMLButtonElement|null} */ (document.getElementById('rpg-tracker-nav-fwd'));
-    const counter = document.getElementById('rpg-tracker-count');
-    if (!textarea || !navLabel) return;
-
-    const view = readTrackerDisplayState(), history = view.history;
-    const index = getTrackerHistoryIndex(history);
-    const currentPos = index + 1;
-
-    if (getTrackerHistoryIndex() === -1) {
-        // LIVE stone
-        renderCommittedMemo(textarea, view.tracker.currentMemo);
-        textarea.readOnly = !view.chatId;
-        navLabel.classList.remove('clickable');
-        navLabel.title = 'Current Live State';
-
-    } else {
-        // Snapshot stone
-        textarea.value = history.memos[index];
-        textarea.readOnly = true;
-        navLabel.classList.add('clickable');
-        navLabel.title = 'Click to RESTORE this state as LIVE';
-
-    }
-
-    if (currentPos === 0) {
-        navLabel.textContent = '[ LIVE ]';
-    } else {
-        navLabel.textContent = `[ -${currentPos} 🔄 ]`;
-    }
-
-    if (btnBack) btnBack.disabled = !view.chatId || (!history.stale && currentPos >= history.memos.length);
-    if (btnFwd) btnFwd.disabled = currentPos <= 0;
-
-    if (counter) {
-        counter.textContent = `~${Math.round(textarea.value.length / 2.62)} tokens`;
-    }
-
-    // Update delta panel: always show the diff that created the currently-viewed state
-    const deltaPanel = document.getElementById('rpg-tracker-delta-content');
-    if (deltaPanel) {
-        let deltaHtml = '';
-        const activeIdx = index;
-
-        if (activeIdx === -1) {
-            deltaHtml = view.tracker.lastDelta || '<span class="delta-empty">No changes yet.</span>';
-        } else {
-            const current = history.memos[activeIdx];
-            const previous = history.memos[activeIdx + 1] || '';
-            deltaHtml = computeDelta(previous, current);
-        }
-        deltaPanel.innerHTML = deltaHtml;
-    }
-
-    // Day/Night Cycle — tint all tracker panels + header sky badge from [TIME].
-    refreshDayNightCycleFromMemo(textarea.value || '');
-    applyPanelBackgroundToDom();
-
-    refreshRenderedView();
-    if (typeof runtimeState.refreshImmersionView === 'function') {
-        void runtimeState.refreshImmersionView();
-    }
 }
 
 function updateUIMemo(text) {
@@ -1867,22 +869,6 @@ export const multihogReady = (async function init() {
         throw error;
     }
 
-    configureRuntimeActions({
-        refreshRenderedView,
-        refreshAgentManifestNow,
-        syncMemoView,
-        bindRenderedCardEvents,
-        bindQuickStartEvents,
-        openAdventureCompanion,
-        createOrSelectGameMasterCard,
-        handleCategorySettings,
-        handleCharacterCreatorGenerate,
-        refreshNpcManifest: (...args) => runtimeState.refreshNpcManifest(...args),
-        resolveActivePersonaDescription,
-        showCharacterRollPanel,
-        showPcImportPanel,
-        showPortraitSettingsMenu,
-    });
 
     applyMapThemeToRoot(readMapThemePreferences().mapTheme);
     createPanel();
@@ -2060,7 +1046,6 @@ export const multihogReady = (async function init() {
         });
 
 
-
         $('#rpg_tracker_tutorial_help').on('click', function () {
             openAdventureCompanion();
         });
@@ -2128,10 +1113,6 @@ export const multihogReady = (async function init() {
         initializeDebugViewer();
 
         bindPortraitPromptLibrary(document);
-
-
-
-
 
 
         // Theme Select + Wizard
@@ -2457,8 +1438,6 @@ export const multihogReady = (async function init() {
         // ── Game Cartridges (save/load/export/import full configuration) ──
         // Heavy logic lives in game-cartridges.js; this is a thin binding only.
         $('#rpg_tracker_btn_manage_cartridges').on('click', () => openManageGameCartridges());
-
-
 
 
         // ── CYOA Clickable Choice Engine ──────────────────────────────────────────
@@ -3080,7 +2059,6 @@ export const multihogReady = (async function init() {
         }
 
 
-
         /** @param {Record<string, any>} cfg */
         function buildCyoaStylePreviewHtml(cfg) {
             const st = readCyoaStyleSettings(cfg);
@@ -3548,7 +2526,6 @@ export const multihogReady = (async function init() {
         });
 
 
-
         // Quests Help Trigger
 
         // Router Agent Settings
@@ -3732,8 +2709,6 @@ export const multihogReady = (async function init() {
         }
 
 
-
-
         $wpGenerateAtmosphere.on('click', async function () {
             const task = captureWorldTask();
             const lookback = Number($wpSkeletonAtmosphereLookback.val());
@@ -3785,7 +2760,6 @@ export const multihogReady = (async function init() {
         updateSkeletonStatus();
         runtimeState.updateSkeletonStatus = updateSkeletonStatus;
         // ── End World Progression settings ─────────────────────────────────────
-
 
 
         $('#rpg_tracker_btn_update').on('click', async function () {

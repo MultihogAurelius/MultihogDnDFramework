@@ -1,648 +1,5 @@
 {
-  "bridge": [
-    {
-      "id": "bridge-import:game-systems-js:(module):refreshRenderedView:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "(module)",
-      "symbol": "refreshRenderedView",
-      "role": "import",
-      "feature": "Game Systems: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:applysectionoperation:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "applySectionOperation",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Game Systems: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:setgamesystemenabled:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "setGameSystemEnabled",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Game Systems: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:deletegamesystemwithconfirm:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "deleteGameSystemWithConfirm",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Game Systems: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-systems-js:opensystempromptcontrolroom:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-systems.js",
-      "enclosingName": "openSystemPromptControlRoom",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Game Systems: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:character-creator-js:module:refreshAgentManifestNow:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "(module)",
-      "symbol": "refreshAgentManifestNow",
-      "role": "import",
-      "feature": "Character Creator: Refresh lorebook agent manifest now",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "refreshAgentManifestNow",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:character-creator-js:module:refreshRenderedView:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "(module)",
-      "symbol": "refreshRenderedView",
-      "role": "import",
-      "feature": "Character Creator: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:addplayercardtolorebookagent:refreshAgentManifestNow:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "addPlayerCardToLorebookAgent",
-      "symbol": "refreshAgentManifestNow",
-      "role": "reader",
-      "feature": "Character Creator: Refresh lorebook agent manifest now",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "refreshAgentManifestNow()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:importpcfromcard:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "importPcFromCard",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Character Creator: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:character-creator-js:importpcfromcard:refreshRenderedView:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/character-creator.js",
-      "enclosingName": "importPcFromCard",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Character Creator: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-import:game-cartridges-js:module:refreshRenderedView:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "(module)",
-      "symbol": "refreshRenderedView",
-      "role": "import",
-      "feature": "Game cartridges: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:game-cartridges-js:loadcartridge:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "loadCartridge",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Game cartridges: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:index-js:module:configureRuntimeActions:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "configureRuntimeActions",
-      "role": "import",
-      "feature": "Application entry: Install entry-owned runtime actions",
-      "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:index-js:module:RENDERING_TAGS_LIBRARY:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "import",
-      "feature": "Application entry: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:index-js:module:sectionPages:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "sectionPages",
-      "role": "import",
-      "feature": "Application entry: Shared tracker pagination object",
-      "owningController": "tracker-panel",
-      "sourceMatch": "sectionPages",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:index-js:module:RENDERING_TAGS_LIBRARY:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Application entry: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY };",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:index-js:module:RENDERING_TAGS_LIBRARY:writer:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "writer",
-      "feature": "Application entry: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY.push(...getMarkerLibraryKeys().map(key => `((${key})) ${MARKER_TYPE_MAP[key].example}`));",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:index-js:module:sectionPages:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "sectionPages",
-      "role": "reader",
-      "feature": "Application entry: Shared tracker pagination object",
-      "owningController": "tracker-panel",
-      "sourceMatch": "sectionPages;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:index-js:init:configureRuntimeActions:writer:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "configureRuntimeActions",
-      "role": "writer",
-      "feature": "Application entry: Install entry-owned runtime actions",
-      "owningController": "app-entry",
-      "sourceMatch": "configureRuntimeActions({ refreshRenderedView, refreshAgentManifestNow, syncMemoView, bindRenderedCardEvents, bindQuickStartEvents, openAdventureCompanion, createOrSelectGameMasterCard, handleCategorySettings, handleChar…",
-      "occurrenceIndex": 0,
-      "boundSymbols": [
-        "refreshRenderedView",
-        "refreshAgentManifestNow",
-        "syncMemoView",
-        "bindRenderedCardEvents",
-        "bindQuickStartEvents",
-        "openAdventureCompanion",
-        "createOrSelectGameMasterCard",
-        "handleCategorySettings",
-        "handleCharacterCreatorGenerate",
-        "refreshNpcManifest",
-        "resolveActivePersonaDescription",
-        "showCharacterRollPanel",
-        "showPcImportPanel",
-        "showPortraitSettingsMenu"
-      ],
-      "line": 3944
-    },
-    {
-      "id": "bridge-call:index-js:rt-btn-tag-library:RENDERING_TAGS_LIBRARY:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rt_btn_tag_library",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Application entry: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY.length;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:index-js:rt-btn-tag-library:RENDERING_TAGS_LIBRARY:reader:1",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "rt_btn_tag_library",
-      "symbol": "RENDERING_TAGS_LIBRARY",
-      "role": "reader",
-      "feature": "Application entry: Shared rendering-tag hint library",
-      "owningController": "renderer",
-      "sourceMatch": "RENDERING_TAGS_LIBRARY[i];",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "bridge-import:src-ui-panel-card-events-js:module:getRuntimeActions:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "(module)",
-      "symbol": "getRuntimeActions",
-      "role": "import",
-      "feature": "Rendered-card events: Lazy runtime-action proxy",
-      "owningController": "app-entry",
-      "sourceMatch": "getRuntimeActions",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:src-ui-panel-card-events-js:module:sectionPages:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "(module)",
-      "symbol": "sectionPages",
-      "role": "import",
-      "feature": "Rendered-card events: Shared tracker pagination object",
-      "owningController": "tracker-panel",
-      "sourceMatch": "sectionPages",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:getRuntimeActions:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "getRuntimeActions",
-      "role": "reader",
-      "feature": "Rendered-card events: Lazy runtime-action proxy",
-      "owningController": "app-entry",
-      "sourceMatch": "getRuntimeActions()",
-      "occurrenceIndex": 0,
-      "boundSymbols": [
-        "bindQuickStartEvents",
-        "createOrSelectGameMasterCard",
-        "handleCategorySettings",
-        "handleCharacterCreatorGenerate",
-        "openAdventureCompanion",
-        "refreshNpcManifest",
-        "refreshRenderedView",
-        "resolveActivePersonaDescription",
-        "showCharacterRollPanel",
-        "showPcImportPanel",
-        "showPortraitSettingsMenu"
-      ]
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:sectionPages:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "sectionPages",
-      "role": "reader",
-      "feature": "Rendered-card events: Shared tracker pagination object",
-      "owningController": "tracker-panel",
-      "sourceMatch": "sectionPages;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Rendered-card events: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:bindQuickStartEvents:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "bindQuickStartEvents",
-      "role": "reader",
-      "feature": "Rendered-card events: Bind onboarding quickstart events",
-      "owningController": "onboarding",
-      "sourceMatch": "bindQuickStartEvents(el)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:openAdventureCompanion:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "openAdventureCompanion",
-      "role": "reader",
-      "feature": "Rendered-card events: Open Adventure Companion",
-      "owningController": "adventure-companion",
-      "sourceMatch": "openAdventureCompanion()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:nameinput:createOrSelectGameMasterCard:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "nameInput",
-      "symbol": "createOrSelectGameMasterCard",
-      "role": "reader",
-      "feature": "Rendered-card events: Create or select the GM card",
-      "owningController": "game-master-card",
-      "sourceMatch": "createOrSelectGameMasterCard({ name })",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:handleCharacterCreatorGenerate:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "handleCharacterCreatorGenerate",
-      "role": "reader",
-      "feature": "Rendered-card events: Run Character Creator generate",
-      "owningController": "character-creator",
-      "sourceMatch": "handleCharacterCreatorGenerate(emptyEl)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:showCharacterRollPanel:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "showCharacterRollPanel",
-      "role": "reader",
-      "feature": "Rendered-card events: Open character-roll panel",
-      "owningController": "character-creator",
-      "sourceMatch": "showCharacterRollPanel(el)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:showPcImportPanel:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "showPcImportPanel",
-      "role": "reader",
-      "feature": "Rendered-card events: Open PC import panel",
-      "owningController": "character-creator",
-      "sourceMatch": "showPcImportPanel(el)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:target:resolveActivePersonaDescription:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "target",
-      "symbol": "resolveActivePersonaDescription",
-      "role": "reader",
-      "feature": "Rendered-card events: Resolve active persona description",
-      "owningController": "character-creator",
-      "sourceMatch": "resolveActivePersonaDescription()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:handleCategorySettings:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "handleCategorySettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Open category render settings",
-      "owningController": "ui-editors",
-      "sourceMatch": "handleCategorySettings(btn.dataset.tag, btn)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:localapply:refreshNpcManifest:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "localApply",
-      "symbol": "refreshNpcManifest",
-      "role": "reader",
-      "feature": "Rendered-card events: Refresh NPC portrait manifest",
-      "owningController": "portraits",
-      "sourceMatch": "refreshNpcManifest()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:src-ui-panel-card-events-js:bindrenderedcardevents:showPortraitSettingsMenu:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "showPortraitSettingsMenu",
-      "role": "reader",
-      "feature": "Rendered-card events: Show portrait settings menu",
-      "owningController": "portraits",
-      "sourceMatch": "showPortraitSettingsMenu(entityName, refresh, null, { actorId, kind })",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:ui-editors-js:module:bindRenderedCardEvents:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "bindRenderedCardEvents",
-      "role": "import",
-      "feature": "Module and prompt editors: Bind tracker card events",
-      "owningController": "tracker-panel",
-      "sourceMatch": "bindRenderedCardEvents",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:ui-editors-js:module:refreshRenderedView:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "refreshRenderedView",
-      "role": "import",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:ui-editors-js:module:sectionPages:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "sectionPages",
-      "role": "import",
-      "feature": "Module and prompt editors: Shared tracker pagination object",
-      "owningController": "tracker-panel",
-      "sourceMatch": "sectionPages as _sectionPages",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-import:ui-editors-js:module:syncMemoView:import:0",
-      "kind": "bridge-import",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "(module)",
-      "symbol": "syncMemoView",
-      "role": "import",
-      "feature": "Module and prompt editors: Sync memo textarea with tracker state",
-      "owningController": "state-tracker",
-      "sourceMatch": "syncMemoView",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:handlecategorysettings:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "handleCategorySettings",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView, onError: error => reportEditorSaveError('Category appearance', error) });",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:renderpreviewinto:bindRenderedCardEvents:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "renderPreviewInto",
-      "symbol": "bindRenderedCardEvents",
-      "role": "reader",
-      "feature": "Module and prompt editors: Bind tracker card events",
-      "owningController": "tracker-panel",
-      "sourceMatch": "bindRenderedCardEvents(renderView, fakeMemo, true, () => renderPreviewInto(targetEl))",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:schedulepreview:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "schedulePreview",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView, 300);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:opencustomfieldeditor:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "openCustomFieldEditor",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:savehandler:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "saveHandler",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:renderpreview:sectionPages:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "renderPreview",
-      "symbol": "sectionPages",
-      "role": "reader",
-      "feature": "Module and prompt editors: Shared tracker pagination object",
-      "owningController": "tracker-panel",
-      "sourceMatch": "_sectionPages);",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:renderpreview:bindRenderedCardEvents:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "renderPreview",
-      "symbol": "bindRenderedCardEvents",
-      "role": "reader",
-      "feature": "Module and prompt editors: Bind tracker card events",
-      "owningController": "tracker-panel",
-      "sourceMatch": "bindRenderedCardEvents(renderView, previewMemo, true, renderPreview)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:importmodulesfromjson:syncMemoView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "importModulesFromJson",
-      "symbol": "syncMemoView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Sync memo textarea with tracker state",
-      "owningController": "state-tracker",
-      "sourceMatch": "syncMemoView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:rendermoduleorderlist:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "renderModuleOrderList",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:submit:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "submit",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "bridge-call:ui-editors-js:render:refreshRenderedView:reader:0",
-      "kind": "bridge-call",
-      "sourceFile": "public/scripts/extensions/multihog/ui-editors.js",
-      "enclosingName": "render",
-      "symbol": "refreshRenderedView",
-      "role": "reader",
-      "feature": "Module and prompt editors: Refresh tracker card view",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshRenderedView()",
-      "occurrenceIndex": 0
-    }
-  ],
+  "bridge": [],
   "runtimeState": [
     {
       "id": "runtime-state:game-cartridges-js:loadcartridge:syncSettingsUi:reader:0",
@@ -654,7 +11,8 @@
       "feature": "Game cartridges: Sync settings controls from state",
       "owningController": "settings-ui",
       "sourceMatch": "runtimeState.syncSettingsUi()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 211
     },
     {
       "id": "runtime-state:game-cartridges-js:openmanagegamecartridges:syncSettingsUi:reader:0",
@@ -666,67 +24,8 @@
       "feature": "Game cartridges: Sync settings controls from state",
       "owningController": "settings-ui",
       "sourceMatch": "runtimeState.syncSettingsUi()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:refreshagentmanifestifvisible:refreshAgentManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshAgentManifestIfVisible",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest === 'function') await runtimeState.refreshAgentManifest();",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:refreshagentmanifestifvisible:refreshAgentManifest:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshAgentManifestIfVisible",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:refreshall:refreshNpcManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshAll",
-      "symbol": "refreshNpcManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh NPC portrait manifest",
-      "owningController": "portraits",
-      "sourceMatch": "runtimeState.refreshNpcManifest === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:refreshall:refreshNpcManifest:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshAll",
-      "symbol": "refreshNpcManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh NPC portrait manifest",
-      "owningController": "portraits",
-      "sourceMatch": "runtimeState.refreshNpcManifest()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:scheduleagentmanifestrefresh:refreshAgentManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "scheduleAgentManifestRefresh",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 568
     },
     {
       "id": "runtime-state:index-js:module:refreshTrackerViewRef:writer:0",
@@ -738,7 +37,8 @@
       "feature": "Application entry: Refresh tracker cards callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.refreshTrackerViewRef = () => {",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 392
     },
     {
       "id": "runtime-state:index-js:module:isLoreOrMapAgentBusyRef:writer:0",
@@ -750,7 +50,8 @@
       "feature": "Application entry: Busy probe for lore/map agents",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef = () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning();",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 397
     },
     {
       "id": "runtime-state:index-js:confirmandpurgeworldhistory:updateSkeletonStatus:reader:0",
@@ -762,67 +63,8 @@
       "feature": "Application entry: Update world-skeleton status",
       "owningController": "world-progression",
       "sourceMatch": "runtimeState.updateSkeletonStatus()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:refreshlorebookagentviewsnow:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshLorebookAgentViewsNow",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Application entry: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:refreshlorebookagentviewsnow:refreshImmersionView:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshLorebookAgentViewsNow",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Application entry: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 1
-    },
-    {
-      "id": "runtime-state:index-js:refreshlorebookagentviewsnow:syncAgentImmersionUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshLorebookAgentViewsNow",
-      "symbol": "syncAgentImmersionUi",
-      "role": "reader",
-      "feature": "Application entry: Sync agent immersion UI",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:refreshlorebookagentviewsnow:refreshAgentManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshLorebookAgentViewsNow",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest(source)",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:refreshlorebookagentviewsnow:syncAgentImmersionUi:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "refreshLorebookAgentViewsNow",
-      "symbol": "syncAgentImmersionUi",
-      "role": "reader",
-      "feature": "Application entry: Sync agent immersion UI",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 0,
+      "line": 429
     },
     {
       "id": "runtime-state:index-js:module:refreshLorebookAgentViews:writer:0",
@@ -834,7 +76,8 @@
       "feature": "Application entry: Refresh lorebook agent panel views",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 453
     },
     {
       "id": "runtime-state:index-js:opencommittedchat:currentChatId:reader:0",
@@ -846,7 +89,8 @@
       "feature": "Application entry: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 488
     },
     {
       "id": "runtime-state:index-js:opencommittedchat:currentChatId:writer:0",
@@ -858,7 +102,8 @@
       "feature": "Application entry: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId = resolvedId;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 492
     },
     {
       "id": "runtime-state:index-js:opencommittedchat:hasActiveDungeonMap:writer:0",
@@ -870,7 +115,8 @@
       "feature": "Application entry: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 493
     },
     {
       "kind": "runtime-state",
@@ -882,7 +128,8 @@
       "occurrenceIndex": 0,
       "id": "runtime-state:index-js:opencommittedchat:applyServerRunSnapshot:reader:0",
       "feature": "Core chat session: immutable navigation and status reset",
-      "owningController": "chat-session"
+      "owningController": "chat-session",
+      "line": 494
     },
     {
       "id": "runtime-state:index-js:applyservercampaignrefresh:refreshLorebookAgentViews:reader:0",
@@ -894,7 +141,8 @@
       "feature": "Application entry: Refresh lorebook agent panel views",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshLorebookAgentViews()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 558
     },
     {
       "id": "runtime-state:index-js:(module):applyServerRunSnapshot:writer:0",
@@ -906,7 +154,8 @@
       "feature": "Application entry: Server turn progress mirror",
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.applyServerRunSnapshot = createServerRunSync({",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 622
     },
     {
       "id": "runtime-state:index-js:(module):serverAgentRunning:writer:0",
@@ -918,7 +167,8 @@
       "feature": "Application entry: Server-owned agent busy flag",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.serverAgentRunning = busy;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 629
     },
     {
       "id": "runtime-state:index-js:module:resetTrackerUi:writer:0",
@@ -930,7 +180,8 @@
       "feature": "Application entry: Reset tracker UI after chat change",
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.resetTrackerUi = resetTrackerUi;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 633
     },
     {
       "id": "runtime-state:index-js:module:updateUiMemo:writer:0",
@@ -942,31 +193,8 @@
       "feature": "Application entry: Write tracker memo into the UI",
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.updateUiMemo = (text) => {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:syncmemoview:refreshImmersionView:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncMemoView",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Application entry: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:syncmemoview:refreshImmersionView:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "syncMemoView",
-      "symbol": "refreshImmersionView",
-      "role": "reader",
-      "feature": "Application entry: Refresh immersion / scene view",
-      "owningController": "immersion",
-      "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 0,
+      "line": 634
     },
     {
       "id": "runtime-state:index-js:playbtn:serverAgentRunning:reader:0",
@@ -978,19 +206,8 @@
       "feature": "Application entry: Server-owned agent busy flag",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.serverAgentRunning;",
-      "occurrenceIndex": 0
-    },
-    {
-      "id": "runtime-state:index-js:init:refreshNpcManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "refreshNpcManifest",
-      "role": "reader",
-      "feature": "Application entry: Refresh NPC portrait manifest",
-      "owningController": "portraits",
-      "sourceMatch": "runtimeState.refreshNpcManifest(...args)",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 780
     },
     {
       "id": "runtime-state:index-js:init:syncPanelBgSettingsUi:writer:0",
@@ -1002,7 +219,8 @@
       "feature": "Application entry: Sync panel background settings UI",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.syncPanelBgSettingsUi = () => {",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 1087
     },
     {
       "id": "runtime-state:index-js:init:currentChatId:writer:0",
@@ -1014,7 +232,8 @@
       "feature": "Application entry: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "runtimeState.currentChatId = bootChatId;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 1173
     },
     {
       "id": "runtime-state:index-js:init:finalizeCyoaNarratorRender:writer:0",
@@ -1026,7 +245,8 @@
       "feature": "Application entry: CYOA narrator finalize callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.finalizeCyoaNarratorRender = finalizeCyoaNarratorRender;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2047
     },
     {
       "id": "runtime-state:index-js:init:openCyoaSettings:writer:0",
@@ -1038,7 +258,8 @@
       "feature": "Application entry: Open CYOA settings callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openCyoaSettings = showCyoaSettingsPopup;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2578
     },
     {
       "id": "runtime-state:index-js:init:updateSkeletonStatus:writer:0",
@@ -1050,7 +271,8 @@
       "feature": "Application entry: Update world-skeleton status",
       "owningController": "world-progression",
       "sourceMatch": "runtimeState.updateSkeletonStatus = updateSkeletonStatus;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2832
     },
     {
       "id": "runtime-state:index-js:syncsettingsui:syncPanelBgSettingsUi:reader:0",
@@ -1062,7 +284,8 @@
       "feature": "Application entry: Sync panel background settings UI",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.syncPanelBgSettingsUi === 'function') runtimeState.syncPanelBgSettingsUi();",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2896
     },
     {
       "id": "runtime-state:index-js:syncsettingsui:syncPanelBgSettingsUi:reader:1",
@@ -1074,7 +297,8 @@
       "feature": "Application entry: Sync panel background settings UI",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.syncPanelBgSettingsUi()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 2896
     },
     {
       "id": "runtime-state:index-js:init:syncSettingsUi:writer:0",
@@ -1086,7 +310,8 @@
       "feature": "Application entry: Sync settings controls from state",
       "owningController": "settings-ui",
       "sourceMatch": "runtimeState.syncSettingsUi = syncSettingsUi;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2927
     },
     {
       "id": "runtime-state:narrative-hooks-js:synclocationmappingruntime:hasActiveDungeonMap:reader:0",
@@ -1098,7 +323,8 @@
       "feature": "Narrative hooks: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap) {",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 39
     },
     {
       "id": "runtime-state:narrative-hooks-js:synclocationmappingruntime:hasActiveDungeonMap:writer:0",
@@ -1110,7 +336,8 @@
       "feature": "Narrative hooks: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 40
     },
     {
       "id": "runtime-state:narrative-hooks-js:synclocationmappingruntime:syncAgentImmersionUi:reader:0",
@@ -1122,7 +349,8 @@
       "feature": "Narrative hooks: Sync agent immersion UI",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 41
     },
     {
       "id": "runtime-state:narrative-hooks-js:synclocationmappingruntime:refreshImmersionView:reader:0",
@@ -1134,7 +362,8 @@
       "feature": "Narrative hooks: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 42
     },
     {
       "id": "runtime-state:narrative-hooks-js:registerdiceslashcommand:resetTrackerUi:reader:0",
@@ -1146,7 +375,8 @@
       "feature": "Narrative hooks: Reset tracker UI after chat change",
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.resetTrackerUi({ quiet })",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 261
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:serverAgentRunning:writer:0",
@@ -1158,7 +388,8 @@
       "feature": "Runtime state declarations: Server-owned agent busy flag",
       "owningController": "lorebook-agent",
       "sourceMatch": "serverAgentRunning:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 7
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:applyServerRunSnapshot:writer:0",
@@ -1170,7 +401,8 @@
       "feature": "Runtime state declarations: Server turn progress mirror",
       "owningController": "state-tracker",
       "sourceMatch": "applyServerRunSnapshot:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 8
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:currentChatId:writer:0",
@@ -1182,7 +414,8 @@
       "feature": "Runtime state declarations: Loaded chat identity",
       "owningController": "chat-session",
       "sourceMatch": "currentChatId:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 9
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:finalizeCyoaNarratorRender:writer:0",
@@ -1194,7 +427,8 @@
       "feature": "Runtime state declarations: CYOA narrator finalize callback",
       "owningController": "tracker-panel",
       "sourceMatch": "finalizeCyoaNarratorRender:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 10
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:refreshAgentManifest:writer:0",
@@ -1206,7 +440,8 @@
       "feature": "Runtime state declarations: Refresh lorebook agent manifest",
       "owningController": "lorebook-agent",
       "sourceMatch": "refreshAgentManifest:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 11
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:refreshImmersionView:writer:0",
@@ -1218,7 +453,8 @@
       "feature": "Runtime state declarations: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "refreshImmersionView:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 12
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:hasActiveDungeonMap:writer:0",
@@ -1230,7 +466,8 @@
       "feature": "Runtime state declarations: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "hasActiveDungeonMap:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 13
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:refreshNpcManifest:writer:0",
@@ -1242,7 +479,8 @@
       "feature": "Runtime state declarations: Refresh NPC portrait manifest",
       "owningController": "portraits",
       "sourceMatch": "refreshNpcManifest:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 14
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:refreshTrackerViewRef:writer:0",
@@ -1254,7 +492,8 @@
       "feature": "Runtime state declarations: Refresh tracker cards callback",
       "owningController": "tracker-panel",
       "sourceMatch": "refreshTrackerViewRef:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 15
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:isLoreOrMapAgentBusyRef:writer:0",
@@ -1266,7 +505,8 @@
       "feature": "Runtime state declarations: Busy probe for lore/map agents",
       "owningController": "lorebook-agent",
       "sourceMatch": "isLoreOrMapAgentBusyRef:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 16
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:resetTrackerUi:writer:0",
@@ -1278,7 +518,8 @@
       "feature": "Runtime state declarations: Reset tracker UI after chat change",
       "owningController": "state-tracker",
       "sourceMatch": "resetTrackerUi:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 17
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:updateUiMemo:writer:0",
@@ -1290,7 +531,8 @@
       "feature": "Runtime state declarations: Write tracker memo into the UI",
       "owningController": "state-tracker",
       "sourceMatch": "updateUiMemo:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 18
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:syncAgentImmersionUi:writer:0",
@@ -1302,7 +544,8 @@
       "feature": "Runtime state declarations: Sync agent immersion UI",
       "owningController": "immersion",
       "sourceMatch": "syncAgentImmersionUi:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 19
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:refreshLorebookAgentViews:writer:0",
@@ -1314,7 +557,8 @@
       "feature": "Runtime state declarations: Refresh lorebook agent panel views",
       "owningController": "lorebook-agent",
       "sourceMatch": "refreshLorebookAgentViews:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 20
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:syncSettingsUi:writer:0",
@@ -1326,7 +570,8 @@
       "feature": "Runtime state declarations: Sync settings controls from state",
       "owningController": "settings-ui",
       "sourceMatch": "syncSettingsUi:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 21
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:updateSkeletonStatus:writer:0",
@@ -1338,7 +583,8 @@
       "feature": "Runtime state declarations: Update world-skeleton status",
       "owningController": "world-progression",
       "sourceMatch": "updateSkeletonStatus:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 22
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:syncPanelBgSettingsUi:writer:0",
@@ -1350,7 +596,8 @@
       "feature": "Runtime state declarations: Sync panel background settings UI",
       "owningController": "tracker-panel",
       "sourceMatch": "syncPanelBgSettingsUi:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 23
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:openCyoaSettings:writer:0",
@@ -1362,7 +609,8 @@
       "feature": "Runtime state declarations: Open CYOA settings callback",
       "owningController": "tracker-panel",
       "sourceMatch": "openCyoaSettings:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 24
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:openNpcDetail:writer:0",
@@ -1374,7 +622,8 @@
       "feature": "Runtime state declarations: Open NPC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "openNpcDetail:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 25
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:openPcDetail:writer:0",
@@ -1386,7 +635,8 @@
       "feature": "Runtime state declarations: Open PC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "openPcDetail:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 26
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:openLocationDetail:writer:0",
@@ -1398,7 +648,8 @@
       "feature": "Runtime state declarations: Open location detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "openLocationDetail:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 27
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:parseNpcRelationship:writer:0",
@@ -1410,7 +661,8 @@
       "feature": "Runtime state declarations: Parse NPC relationship callback",
       "owningController": "tracker-panel",
       "sourceMatch": "parseNpcRelationship:",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 28
     },
     {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:syncSettingsUi:reader:0",
@@ -1422,7 +674,8 @@
       "feature": "Chat load: Sync settings controls from state",
       "owningController": "settings-ui",
       "sourceMatch": "runtimeState.syncSettingsUi()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 68
     },
     {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:refreshImmersionView:reader:0",
@@ -1434,7 +687,8 @@
       "feature": "Chat load: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 76
     },
     {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:refreshImmersionView:reader:1",
@@ -1446,7 +700,8 @@
       "feature": "Chat load: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 77
     },
     {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:syncAgentImmersionUi:reader:0",
@@ -1458,7 +713,8 @@
       "feature": "Chat load: Sync agent immersion UI",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 79
     },
     {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:refreshLorebookAgentViews:reader:0",
@@ -1470,7 +726,8 @@
       "feature": "Chat load: Refresh lorebook agent panel views",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshLorebookAgentViews()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 80
     },
     {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:updateSkeletonStatus:reader:0",
@@ -1482,7 +739,8 @@
       "feature": "Chat load: Update world-skeleton status",
       "owningController": "world-progression",
       "sourceMatch": "runtimeState.updateSkeletonStatus()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 82
     },
     {
       "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:openCyoaSettings:reader:0",
@@ -1494,7 +752,8 @@
       "feature": "Rendered-card events: Open CYOA settings callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openCyoaSettings()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 112
     },
     {
       "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:hasActiveDungeonMap:writer:0",
@@ -1506,7 +765,8 @@
       "feature": "Rendered-card events: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 455
     },
     {
       "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:syncAgentImmersionUi:reader:0",
@@ -1518,7 +778,8 @@
       "feature": "Rendered-card events: Sync agent immersion UI",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 456
     },
     {
       "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:refreshImmersionView:reader:0",
@@ -1530,7 +791,21 @@
       "feature": "Rendered-card events: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 457
+    },
+    {
+      "feature": "First-party view controller: refreshNpcManifest",
+      "owningController": "tracker-panel",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
+      "enclosingName": "localApply",
+      "symbol": "refreshNpcManifest",
+      "role": "reader",
+      "sourceMatch": "runtimeState.refreshNpcManifest()",
+      "line": 718,
+      "occurrenceIndex": 0,
+      "id": "runtime-state:public/scripts/extensions/multihog/src/ui/panel/card-events.js:localApply:refreshNpcManifest:reader:61"
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:refreshdungeonmapviews:refreshImmersionView:reader:0",
@@ -1542,7 +817,8 @@
       "feature": "Dungeon map panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 55
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:refreshdungeonmapviews:refreshImmersionView:reader:1",
@@ -1554,7 +830,8 @@
       "feature": "Dungeon map panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 56
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:reloadinspectorfromlivemap:refreshTrackerViewRef:reader:0",
@@ -1566,7 +843,8 @@
       "feature": "Dungeon map panel: Refresh tracker cards callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.refreshTrackerViewRef === 'function') {",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 603
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:reloadinspectorfromlivemap:refreshTrackerViewRef:reader:1",
@@ -1578,7 +856,8 @@
       "feature": "Dungeon map panel: Refresh tracker cards callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.refreshTrackerViewRef()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 604
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:opendungeonmapreadablepopup:isLoreOrMapAgentBusyRef:reader:0",
@@ -1590,7 +869,8 @@
       "feature": "Dungeon map panel: Busy probe for lore/map agents",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.isLoreOrMapAgentBusyRef?.()) {",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 671
     },
     {
       "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:detachdungeonmappanel:hasActiveDungeonMap:writer:0",
@@ -1602,7 +882,8 @@
       "feature": "Dungeon map panel: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = !!scene?.dungeonMap;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 836
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:openNpcDetail:reader:0",
@@ -1614,7 +895,8 @@
       "feature": "Tracker panel builder: Open NPC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openNpcDetail === 'function'",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 757
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:parseNpcRelationship:reader:0",
@@ -1626,7 +908,8 @@
       "feature": "Tracker panel builder: Parse NPC relationship callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.parseNpcRelationship === 'function'",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 758
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:openPcDetail:reader:0",
@@ -1638,7 +921,8 @@
       "feature": "Tracker panel builder: Open PC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openPcDetail === 'function');",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 759
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:performmanifestrefresh:refreshImmersionView:reader:0",
@@ -1650,7 +934,8 @@
       "feature": "Tracker panel builder: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 1540
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:performmanifestrefresh:hasActiveDungeonMap:reader:0",
@@ -1662,7 +947,8 @@
       "feature": "Tracker panel builder: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap));",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 1542
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:openPcDetail:writer:0",
@@ -1674,7 +960,8 @@
       "feature": "Tracker panel builder: Open PC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openPcDetail = openPcPopup;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 1800
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:openNpcDetail:writer:0",
@@ -1686,7 +973,8 @@
       "feature": "Tracker panel builder: Open NPC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openNpcDetail = openNpcDetailPopup;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2406
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:parseNpcRelationship:writer:0",
@@ -1698,7 +986,8 @@
       "feature": "Tracker panel builder: Parse NPC relationship callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.parseNpcRelationship = parseRelationship;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2407
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:openLocationDetail:writer:0",
@@ -1710,7 +999,8 @@
       "feature": "Tracker panel builder: Open location detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openLocationDetail = openLocationDetailPopup;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 2551
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:refreshAgentManifest:writer:0",
@@ -1722,7 +1012,8 @@
       "feature": "Tracker panel builder: Refresh lorebook agent manifest",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshAgentManifest = refreshManifest;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 3238
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:refreshNpcManifest:writer:0",
@@ -1734,7 +1025,8 @@
       "feature": "Tracker panel builder: Refresh NPC portrait manifest",
       "owningController": "portraits",
       "sourceMatch": "runtimeState.refreshNpcManifest = refreshManifest;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 3239
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:refreshImmersionView:reader:0",
@@ -1746,7 +1038,8 @@
       "feature": "Tracker panel builder: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 3242
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:hasActiveDungeonMap:reader:0",
@@ -1758,7 +1051,8 @@
       "feature": "Tracker panel builder: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap) return;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 4143
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:applypanelcontentmode:syncAgentImmersionUi:reader:0",
@@ -1770,7 +1064,8 @@
       "feature": "Tracker panel builder: Sync agent immersion UI",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.syncAgentImmersionUi()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 4898
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:openmappedlocation:openLocationDetail:reader:0",
@@ -1782,7 +1077,8 @@
       "feature": "Scene / immersion panel: Open location detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openLocationDetail;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 40
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:maphandlers:refreshImmersionView:reader:0",
@@ -1794,7 +1090,8 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 52
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:maphandlers:refreshImmersionView:reader:1",
@@ -1806,7 +1103,8 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 53
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:activatehero:refreshImmersionView:reader:0",
@@ -1818,7 +1116,8 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 72
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openPcDetail:reader:0",
@@ -1830,7 +1129,8 @@
       "feature": "Scene / immersion panel: Open PC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openPcDetail;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 95
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:refreshAgentManifest:reader:0",
@@ -1842,7 +1142,8 @@
       "feature": "Scene / immersion panel: Refresh lorebook agent manifest",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 97
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openPcDetail:reader:1",
@@ -1854,7 +1155,8 @@
       "feature": "Scene / immersion panel: Open PC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openPcDetail;",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 99
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openNpcDetail:reader:0",
@@ -1866,7 +1168,8 @@
       "feature": "Scene / immersion panel: Open NPC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openNpcDetail;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 110
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:parseNpcRelationship:reader:0",
@@ -1878,7 +1181,8 @@
       "feature": "Scene / immersion panel: Parse NPC relationship callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.parseNpcRelationship;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 111
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:refreshAgentManifest:reader:1",
@@ -1890,7 +1194,8 @@
       "feature": "Scene / immersion panel: Refresh lorebook agent manifest",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 113
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openNpcDetail:reader:1",
@@ -1902,7 +1207,8 @@
       "feature": "Scene / immersion panel: Open NPC detail callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.openNpcDetail;",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 115
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:parseNpcRelationship:reader:1",
@@ -1914,7 +1220,8 @@
       "feature": "Scene / immersion panel: Parse NPC relationship callback",
       "owningController": "tracker-panel",
       "sourceMatch": "runtimeState.parseNpcRelationship;",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 116
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:syncagentimmersionui:hasActiveDungeonMap:reader:0",
@@ -1926,7 +1233,8 @@
       "feature": "Scene / immersion panel: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 136
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:createsceneviewcontroller:syncAgentImmersionUi:writer:0",
@@ -1938,7 +1246,8 @@
       "feature": "Scene / immersion panel: Sync agent immersion UI",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.syncAgentImmersionUi = syncAgentImmersionUi;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 152
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:writer:0",
@@ -1950,7 +1259,8 @@
       "feature": "Scene / immersion panel: Clear the derived map indicator before a campaign loads",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 157
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:writer:1",
@@ -1962,7 +1272,8 @@
       "feature": "Scene / immersion panel: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = !!scene.dungeonMap;",
-      "occurrenceIndex": 1
+      "occurrenceIndex": 1,
+      "line": 166
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:reader:0",
@@ -1974,7 +1285,8 @@
       "feature": "Scene / immersion panel: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap);",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 178
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:refreshImmersionView:reader:0",
@@ -1986,7 +1298,8 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView failed:', err);",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 190
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:performimmersionrefresh:hasActiveDungeonMap:writer:2",
@@ -1998,7 +1311,8 @@
       "feature": "Scene / immersion panel: Whether the live scene has a dungeon map",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.hasActiveDungeonMap = false;",
-      "occurrenceIndex": 2
+      "occurrenceIndex": 2,
+      "line": 191
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:createsceneviewcontroller:refreshImmersionView:writer:0",
@@ -2010,7 +1324,112 @@
       "feature": "Scene / immersion panel: Refresh immersion / scene view",
       "owningController": "immersion",
       "sourceMatch": "runtimeState.refreshImmersionView = refreshImmersionView;",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 200
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshAgentManifestIfVisible:refreshAgentManifest:reader:102",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "refreshAgentManifestIfVisible",
+      "symbol": "refreshAgentManifest",
+      "role": "reader",
+      "feature": "Application entry: Refresh lorebook agent manifest",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.refreshAgentManifest === 'function') await runtimeState.refreshAgentManifest();",
+      "occurrenceIndex": 0,
+      "line": 15
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshAgentManifestIfVisible:refreshAgentManifest:reader:103",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "refreshAgentManifestIfVisible",
+      "symbol": "refreshAgentManifest",
+      "role": "reader",
+      "feature": "Application entry: Refresh lorebook agent manifest",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.refreshAgentManifest()",
+      "occurrenceIndex": 1,
+      "line": 15
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:scheduleAgentManifestRefresh:refreshAgentManifest:reader:104",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "scheduleAgentManifestRefresh",
+      "symbol": "refreshAgentManifest",
+      "role": "reader",
+      "feature": "Application entry: Refresh lorebook agent manifest",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.refreshAgentManifest()",
+      "occurrenceIndex": 0,
+      "line": 20
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshLorebookAgentViewsNow:refreshImmersionView:reader:105",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "refreshLorebookAgentViewsNow",
+      "symbol": "refreshImmersionView",
+      "role": "reader",
+      "feature": "Application entry: Refresh immersion / scene view",
+      "owningController": "immersion",
+      "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
+      "occurrenceIndex": 0,
+      "line": 31
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshLorebookAgentViewsNow:refreshImmersionView:reader:106",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "refreshLorebookAgentViewsNow",
+      "symbol": "refreshImmersionView",
+      "role": "reader",
+      "feature": "Application entry: Refresh immersion / scene view",
+      "owningController": "immersion",
+      "sourceMatch": "runtimeState.refreshImmersionView()",
+      "occurrenceIndex": 1,
+      "line": 32
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshLorebookAgentViewsNow:syncAgentImmersionUi:reader:107",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "refreshLorebookAgentViewsNow",
+      "symbol": "syncAgentImmersionUi",
+      "role": "reader",
+      "feature": "Application entry: Sync agent immersion UI",
+      "owningController": "immersion",
+      "sourceMatch": "runtimeState.syncAgentImmersionUi()",
+      "occurrenceIndex": 0,
+      "line": 34
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshLorebookAgentViewsNow:refreshAgentManifest:reader:108",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "refreshLorebookAgentViewsNow",
+      "symbol": "refreshAgentManifest",
+      "role": "reader",
+      "feature": "Application entry: Refresh lorebook agent manifest",
+      "owningController": "lorebook-agent",
+      "sourceMatch": "runtimeState.refreshAgentManifest(source)",
+      "occurrenceIndex": 0,
+      "line": 38
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshLorebookAgentViewsNow:syncAgentImmersionUi:reader:109",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/agent-view-refresh.js",
+      "enclosingName": "refreshLorebookAgentViewsNow",
+      "symbol": "syncAgentImmersionUi",
+      "role": "reader",
+      "feature": "Application entry: Sync agent immersion UI",
+      "owningController": "immersion",
+      "sourceMatch": "runtimeState.syncAgentImmersionUi()",
+      "occurrenceIndex": 1,
+      "line": 39
     },
     {
       "id": "runtime-state:public-scripts-multihog-runtime-js:syncfirstpartyserverrun:applyServerRunSnapshot:reader:0",
@@ -2022,7 +1441,60 @@
       "feature": "First-party runtime bridge: Server turn progress mirror",
       "owningController": "state-tracker",
       "sourceMatch": "runtimeState.applyServerRunSnapshot?.(run))",
-      "occurrenceIndex": 0
+      "occurrenceIndex": 0,
+      "line": 28
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/tracker-view.js:refreshAll:refreshNpcManifest:reader:111",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/tracker-view.js",
+      "enclosingName": "refreshAll",
+      "symbol": "refreshNpcManifest",
+      "role": "reader",
+      "feature": "Application entry: Refresh NPC portrait manifest",
+      "owningController": "portraits",
+      "sourceMatch": "runtimeState.refreshNpcManifest === 'function') {",
+      "occurrenceIndex": 0,
+      "line": 24
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/tracker-view.js:refreshAll:refreshNpcManifest:reader:112",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/tracker-view.js",
+      "enclosingName": "refreshAll",
+      "symbol": "refreshNpcManifest",
+      "role": "reader",
+      "feature": "Application entry: Refresh NPC portrait manifest",
+      "owningController": "portraits",
+      "sourceMatch": "runtimeState.refreshNpcManifest()",
+      "occurrenceIndex": 1,
+      "line": 25
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/tracker-view.js:syncMemoView:refreshImmersionView:reader:113",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/tracker-view.js",
+      "enclosingName": "syncMemoView",
+      "symbol": "refreshImmersionView",
+      "role": "reader",
+      "feature": "Application entry: Refresh immersion / scene view",
+      "owningController": "immersion",
+      "sourceMatch": "runtimeState.refreshImmersionView === 'function') {",
+      "occurrenceIndex": 0,
+      "line": 258
+    },
+    {
+      "id": "runtime-state:public/scripts/multihog/tracker-view.js:syncMemoView:refreshImmersionView:reader:114",
+      "kind": "runtime-state",
+      "sourceFile": "public/scripts/multihog/tracker-view.js",
+      "enclosingName": "syncMemoView",
+      "symbol": "refreshImmersionView",
+      "role": "reader",
+      "feature": "Application entry: Refresh immersion / scene view",
+      "owningController": "immersion",
+      "sourceMatch": "runtimeState.refreshImmersionView()",
+      "occurrenceIndex": 1,
+      "line": 259
     }
   ]
 }

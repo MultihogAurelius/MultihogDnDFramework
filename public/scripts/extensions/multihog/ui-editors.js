@@ -17,12 +17,9 @@ import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTime
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
 import { readStateComponent, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
-import { 
-    refreshRenderedView, 
-    syncMemoView,
-    bindRenderedCardEvents,
-    sectionPages as _sectionPages,
-} from './src/app/runtime-bridge.js';
+import { refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
+import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
+import { sectionPages as _sectionPages } from '../../multihog/tracker-render-state.js';
 import { renderMemoAsCards } from './renderer.js';
 
 

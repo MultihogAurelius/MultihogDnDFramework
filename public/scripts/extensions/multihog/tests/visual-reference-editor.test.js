@@ -151,7 +151,7 @@ describe('owned manual visual reference writes', () => {
             expect(implementation).not.toMatch(/getSettings|persistVisualState|deletePortraitFile/);
             expect(implementation).toContain('.apply(src)');
         }
-        const index = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const index = fs.readFileSync(new URL('../../../multihog/visual-settings-dialogs.js', import.meta.url), 'utf8');
         expect(index).toContain('capturePortraitReferenceEditor(entityName,');
         expect(index).toContain('captureLocationReferenceEditor(normPath,');
     });

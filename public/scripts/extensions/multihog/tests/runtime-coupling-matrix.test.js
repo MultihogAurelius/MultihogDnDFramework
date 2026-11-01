@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
     declaredRuntimeStateFields,
+    SCAN_ROOTS,
+    productionFiles,
     discoverRuntimeBridgeSites,
     discoverRuntimeStateSites,
     siteKey,
@@ -128,6 +130,11 @@ describe('runtime coupling matrix', () => {
         const rows = inventoryRows(inventory, 'bridge');
         validateRows(rows, new Set(['bridge-import', 'bridge-call']));
         compareSites(withOccurrenceIndex(discoverRuntimeBridgeSites()), rows);
+        expect(rows).toEqual([]);
+        expect(existsSync(new URL('../src/app/runtime-bridge.js', import.meta.url))).toBe(false);
+        for (const file of SCAN_ROOTS.flatMap(productionFiles)) {
+            expect(readFileSync(file, 'utf8'), file).not.toMatch(/runtime-bridge\.js|\b(?:configureRuntimeActions|getRuntimeActions)\s*\(/);
+        }
     });
 
     it('classifies every production runtimeState field read and write', () => {

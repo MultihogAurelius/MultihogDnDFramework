@@ -121,7 +121,7 @@ describe('universal bar change animation', () => {
 
     it('wires the per-bar toggle, refresh capture/playback, and gain/loss styles', () => {
         const themeManager = readFileSync(new URL('../theme-manager.js', import.meta.url), 'utf8');
-        const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const index = readFileSync(new URL('../../../multihog/tracker-view.js', import.meta.url), 'utf8');
         const styles = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
         expect(themeManager).toContain('id="animate-bar-changes"');

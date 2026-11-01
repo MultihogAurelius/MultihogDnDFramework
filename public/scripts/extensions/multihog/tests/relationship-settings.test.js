@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('../../../popup.js', () => ({ callGenericPopup: vi.fn(), POPUP_TYPE: { CONFIRM: 2 } }));
 import { showRelationshipSettings } from '../../../multihog/relationship-settings.js';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 function fixture() {
     let current = true, pending = null;
@@ -48,5 +48,5 @@ it('the entrypoint has no settings reads or snapshot writer and exposes no dead 
     expect(source).toContain('showRelationshipSettings({ onSaved: scheduleAutoApply })');
     expect(source).not.toMatch(/getSettings\(|saveSettingsFields|commitUiFields|queueUiFields|fetchBaseSyspromptRaw|buildSysprompt/);
     expect(source).toContain("fields: ['trackerModuleDatabase']"); expect(source).toContain('exportModules(fields)');
-    const bridge = readFileSync(new URL('../src/app/runtime-bridge.js', import.meta.url), 'utf8'); expect(bridge).not.toContain('fetchBaseSyspromptRaw');
+    expect(existsSync(new URL('../src/app/runtime-bridge.js', import.meta.url))).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 vi.mock('../narrative-hooks.js', () => ({ syncLocationMappingRuntime: vi.fn() }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { createManagedMainRuntime } from '../../../multihog/main-prompt-runtime.js';
@@ -30,8 +30,8 @@ it('does not install a partial resolver when templates fail and allows a later r
 });
 it('retires managed Main from installed runtime actions and never persists its derived text', () => {
     const runtime = readFileSync(new URL('../../../multihog/main-prompt-runtime.js', import.meta.url), 'utf8');
-    const bridge = readFileSync(new URL('../src/app/runtime-bridge.js', import.meta.url), 'utf8');
+    expect(existsSync(new URL('../src/app/runtime-bridge.js', import.meta.url))).toBe(false);
     const entry = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    expect(bridge + entry).not.toContain('autoApplySysprompt');
+    expect(entry).not.toContain('autoApplySysprompt');
     expect(runtime).not.toMatch(/saveSettings|localStorage|textarea|configureRuntimeActions/);
 });

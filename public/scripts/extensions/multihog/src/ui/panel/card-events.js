@@ -1,7 +1,15 @@
 import { refreshManagedMain } from '../../../../../multihog/main-prompt-runtime.js';
 import { fileToDataUrl } from '../../../../../multihog/image-file.js';
 import { showLorebookAgentDocumentation, showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } from '../../../../../multihog/help-dialogs.js';
-import { getRuntimeActions, sectionPages } from '../../app/runtime-bridge.js';
+import { refreshRenderedView } from '../../../../../multihog/tracker-view.js';
+import { sectionPages } from '../../../../../multihog/tracker-render-state.js';
+import { bindQuickStartEvents } from '../../../quickstart.js';
+import { createOrSelectGameMasterCard } from '../game-master-card.js';
+import { handleCategorySettings } from '../../../ui-editors.js';
+import { handleCharacterCreatorGenerate, showCharacterRollPanel, showPcImportPanel } from '../../../character-creator.js';
+import { openAdventureCompanion } from '../../../adventure-companion.js';
+import { resolveActivePersonaDescription } from '../../../../../multihog/active-persona.js';
+import { showPortraitSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
 import { buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint } from '../../../constants.js';
 import { blockToItems, getPageSize, loadBenchedExpanded, loadCollapsed, loadPartyCompact, parseMemoBlocks, saveActiveTab, saveBenchedExpanded, saveCollapsed, savePartyCompact } from '../../../renderer.js';
 import { loadDetached, saveDetached } from '../../../../../multihog/detached-panel-state.js';
@@ -36,8 +44,6 @@ function deselectPills(event) {
 }
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
-    const runtime = getRuntimeActions();
-    const { bindQuickStartEvents, createOrSelectGameMasterCard, handleCategorySettings, handleCharacterCreatorGenerate, openAdventureCompanion, refreshNpcManifest, refreshRenderedView, resolveActivePersonaDescription, showCharacterRollPanel, showPcImportPanel, showPortraitSettingsMenu } = runtime;
     const _sectionPages = sectionPages;
 
     const refresh = onRefresh || refreshRenderedView;
@@ -709,7 +715,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         const localApply = async (editor, src) => {
             await editor.apply(src);
             refresh();
-            void refreshNpcManifest().catch(() => { });
+            void runtimeState.refreshNpcManifest().catch(() => { });
         };
 
         container.addEventListener('dragover', (e) => {

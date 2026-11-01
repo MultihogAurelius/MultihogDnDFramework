@@ -31,9 +31,7 @@ import { flushStateSaves, approveGameSystemValues, manageGameSystemValues, commi
 import { resolvePromptSettings } from '../../multihog/managed-main.js';
 import { loadBasePromptTemplate } from '../../multihog/prompt-template-service.js';
 import { applyControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../multihog/control-room-contract.js';
-import {
-    refreshRenderedView,
-} from './src/app/runtime-bridge.js';
+import { refreshRenderedView } from '../../multihog/tracker-view.js';
 import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled } from './src/state/section-enabled.js';
 import { normalizeGmContent, unwrapManagedSectionContent } from './src/state/sysprompt-content.js';
 import { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent } from '../../multihog/prompt-sections.js';

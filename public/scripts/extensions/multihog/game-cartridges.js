@@ -15,9 +15,7 @@ import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from './src/stat
 import { escapeHtml } from './memo-processor.js';
 import { Popup } from '../../popup.js';
 import { refreshOrderList } from './ui-editors.js';
-import {
-    refreshRenderedView,
-} from './src/app/runtime-bridge.js';
+import { refreshRenderedView } from '../../multihog/tracker-view.js';
 import { readStateComponent } from './src/state/sqlite-state-store.js';
 import { inspectCartridgeOperation } from '../../multihog/cartridge-library-control.js';
 import { getChatViewSignal } from '../../chat-state-client.js';

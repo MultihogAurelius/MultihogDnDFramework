@@ -20,7 +20,7 @@ import { getChatIdentity } from '../../../../../chat-state-client.js';
 import { getTrackerHistoryIndex, resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { readSceneViewState } from '../../../../../multihog/scene-state.js';
-import { readCampaignRecordsView, readNpcRelationshipView, readCardSections, readLocationMappingPreferences } from '../../../../../multihog/campaign-records-view.js';
+import { readCampaignRecordsView, readNpcRelationshipView, readNpcRelationship, readCardSections, readLocationMappingPreferences } from '../../../../../multihog/campaign-records-view.js';
 import { createNpcRelationshipEditor } from '../../../../../multihog/npc-relationship-editor.js';
 import { bindNpcRelationshipControls } from '../../../../../multihog/npc-relationship-controls.js';
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
@@ -754,7 +754,6 @@ export function createPanel(dependencies) {
         const chat = getChatIdentity();
         const needsPcHandler = chat.state === 'loaded' && readStateComponent('tracker', { chatId: chat.chatId, fields: ['playerCharacter'] }).value.playerCharacter;
         return typeof runtimeState.openNpcDetail === 'function'
-            && typeof runtimeState.parseNpcRelationship === 'function'
             && (!needsPcHandler || typeof runtimeState.openPcDetail === 'function');
     };
     let updateAgentBtnUI = () => { };
@@ -2001,14 +2000,7 @@ export function createPanel(dependencies) {
                             if (isNpcBook) {
 
                                 // Helper: parse relationship values — read from code-owned settings, not entry text
-                                parseRelationship = (entryId) => {
-                                    const s = readNpcRelationshipView();
-                                    const rel = (s.npcRelationshipValues || {})[entryId];
-                                    return {
-                                        friendship: rel?.friendship ?? 0,
-                                        affection: rel?.affection ?? 0,
-                                    };
-                                };
+                                parseRelationship = readNpcRelationship;
 
                                 // Helper: render a dual-direction bar (always renders, even at 0)
                                 renderRelBar = (value, type, entryId) => {
@@ -2394,7 +2386,6 @@ export function createPanel(dependencies) {
                                     }
                                 };
                                 runtimeState.openNpcDetail = openNpcDetailPopup;
-                                runtimeState.parseNpcRelationship = parseRelationship;
 
                             }
 

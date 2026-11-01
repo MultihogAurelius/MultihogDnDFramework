@@ -1,3 +1,4 @@
+import { readNpcRelationship } from '../../../../../multihog/campaign-records-view.js';
 import { buildImmersionSceneState, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml } from '../../../immersion.js';
 import { showLocationImageSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
 import { runtimeState } from '../../app/runtime-state.js';
@@ -114,15 +115,13 @@ export function createSceneViewController({
                         const item = await loadNpcEntryByKey(entryId);
                         scene.assertCurrent?.();
                         let opener = runtimeState.openNpcDetail;
-                        let parseRel = runtimeState.parseNpcRelationship;
-                        if (typeof opener !== 'function' || typeof parseRel !== 'function') {
+                        if (typeof opener !== 'function') {
                             await runtimeState.refreshAgentManifest();
                             scene.assertCurrent?.();
                             opener = runtimeState.openNpcDetail;
-                            parseRel = runtimeState.parseNpcRelationship;
                         }
-                        if (item && typeof opener === 'function' && typeof parseRel === 'function') {
-                            await opener(item, parseRel(entryId));
+                        if (item && typeof opener === 'function') {
+                            await opener(item, readNpcRelationship(entryId));
                         }
                     });
                 });

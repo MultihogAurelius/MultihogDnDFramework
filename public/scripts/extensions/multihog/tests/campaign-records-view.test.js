@@ -3,7 +3,16 @@ import { readFileSync } from 'node:fs';
 import { stateAuthorityForKey } from '../../../multihog/schema-registry.js';
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: vi.fn() }));
-import { readCampaignRecordsView, readNpcRelationshipView, readCardSections, readLocationMappingPreferences } from '../../../multihog/campaign-records-view.js';
+import { readCampaignRecordsView, readNpcRelationshipView, readNpcRelationship, readCardSections, readLocationMappingPreferences } from '../../../multihog/campaign-records-view.js';
+
+it('reads immutable compact-ID relationship values without initializing manifest handlers', () => {
+    const read = vi.fn((component, options) => ({ scopeId: options.chatId,
+        value: component === 'tracker' ? { npcRelationshipValues: { 'NPC:3': { friendship: -2 } } } : {} }));
+    const options = { read, identity: () => ({ state: 'loaded', chatId: 'original' }) };
+    expect(readNpcRelationship('NPC:3', options)).toEqual({ friendship: -2, affection: 0 });
+    expect(readNpcRelationship('NPC:4', options)).toEqual({ friendship: 0, affection: 0 });
+    expect(Object.isFrozen(readNpcRelationship('NPC:3', options))).toBe(true);
+});
 it('Campaign Records and relationship rendering use declared acknowledged fields without prompts/maps/scheduler payloads', () => {
     const read = vi.fn((component, options) => ({ scopeId: component === 'global-config' ? 'current' : options.chatId,
         value: Object.fromEntries(options.fields.map(field => [field, field === 'npcRelationshipValues' ? { 'NPC:3': { friendship: 1 } } : null])) }));

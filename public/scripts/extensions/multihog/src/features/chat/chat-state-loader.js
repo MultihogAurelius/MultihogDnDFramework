@@ -1,3 +1,4 @@
+import { updateSkeletonStatus } from '../../../../../multihog/skeleton-status-view.js';
 import { runtimeState } from '../../app/runtime-state.js';
 import { refreshLorebookAgentViewsNow } from '../../../../../multihog/agent-view-refresh.js';
 import { refreshImmersionView, syncAgentImmersionUi } from '../../ui/panel/panel-scene-view.js';
@@ -79,7 +80,7 @@ export function createChatStateLoader({
     syncAgentImmersionUi();
     if (isAgentPanelVisible()) void refreshLorebookAgentViewsNow();
 
-    void runtimeState.updateSkeletonStatus();
+    void updateSkeletonStatus();
 
 
     // Adventure Companion transcript belongs to this campaign document.

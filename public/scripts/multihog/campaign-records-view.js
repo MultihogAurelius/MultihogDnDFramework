@@ -24,6 +24,12 @@ export function readNpcRelationshipView({ read = readStateComponent, identity = 
     return Object.freeze({ ...configuration, ...tracker.value, ...campaign.value });
 }
 
+/** Compact-ID relationship values are readable independently of manifest rendering. */
+export function readNpcRelationship(entryId, options = {}) {
+    const relationship = readNpcRelationshipView(options).npcRelationshipValues?.[entryId];
+    return Object.freeze({ friendship: relationship?.friendship ?? 0, affection: relationship?.affection ?? 0 });
+}
+
 export function readLocationMappingPreferences({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const global = read('global-config', { fields: ['enabled', 'customSyspromptLibrary'] }).value, target = identity();
     if (target.state !== 'loaded' || !target.chatId) return Object.freeze({ ...global, enabled: false, syspromptModules: {} });

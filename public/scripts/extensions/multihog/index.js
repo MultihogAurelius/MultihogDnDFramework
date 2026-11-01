@@ -54,8 +54,7 @@ import { submitUserMessage, submitLorebookTask } from '../../chat-submission-ser
 import { captureWorldTask } from '../../multihog/world-actions.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { captureWorldHistoryPurge } from '../../multihog/world-history-actions.js';
-import { readCampaignLoreCatalog } from '../../multihog/lore-catalog.js';
-import { isSkeletonEntry } from './src/state/lore-entry-role.js';
+import { updateSkeletonStatus } from '../../multihog/skeleton-status-view.js';
 import { bindConnectionControls, refreshConnectionControls } from '../../multihog/connection-controls.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
 import { scaleImageToLandscape, applyPortraitData, applyLocationImageData, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from "./portraits.js";
@@ -404,7 +403,7 @@ async function confirmAndPurgeWorldHistory() {
             return;
         }
         renderWorldScheduleStatus();
-        await runtimeState.updateSkeletonStatus();
+        await updateSkeletonStatus();
         if (!task.isCurrent()) return;
         scheduleAgentManifestRefresh(true);
         const message = `Purged ${result.worldCleared} report(s) and ${result.skeletonCleared} skeleton entries.`;
@@ -1976,29 +1975,9 @@ export const multihogReady = (async function init() {
         const $wpGenerateAtmosphere = $('#rpg_world_progression_btn_generate_atmosphere');
         const $wpGenerateSkeleton = $('#rpg_world_progression_btn_generate_skeleton');
         const $wpAddSkeleton = $('#rpg_world_progression_btn_add_skeleton');
-        const $wpSkeletonStatus = $('#rpg_world_progression_skeleton_status');
 
         const skeletonSources = bindSkeletonSourceControls(document);
         void skeletonSources?.refresh();
-
-        /** Inspect tagged seeds in this immutable scope, without loading any bodies. */
-        async function updateSkeletonStatus() {
-            try {
-                const catalog = await readCampaignLoreCatalog();
-                const entries = catalog.entries.filter(isSkeletonEntry);
-                const locCount = entries.filter(entry => entry.category === 'LOC').length;
-                const facCount = entries.filter(entry => entry.category === 'FAC').length;
-                const conflictCount = entries.filter(entry => entry.category === 'EVENT').length;
-                const count = locCount + facCount + conflictCount;
-                $wpSkeletonStatus.text(count > 0
-                    ? `${count} macro skeleton entries in this campaign (LOC: ${locCount}, FAC: ${facCount}, CONFLICT: ${conflictCount})`
-                    : 'No skeleton generated.');
-            } catch (error) {
-                if (error.code === 'CAMPAIGN_CHANGED') return;
-                $wpSkeletonStatus.text('Skeleton status unavailable.');
-            }
-        }
-
 
         $wpGenerateAtmosphere.on('click', async function () {
             const task = captureWorldTask();
@@ -2049,7 +2028,6 @@ export const multihogReady = (async function init() {
 
         // Populate status on load
         updateSkeletonStatus();
-        runtimeState.updateSkeletonStatus = updateSkeletonStatus;
         // ── End World Progression settings ─────────────────────────────────────
 
 

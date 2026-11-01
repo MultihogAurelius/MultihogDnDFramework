@@ -9,9 +9,7 @@ export const runtimeState = {
     refreshTrackerViewRef: null,
     resetTrackerUi: async () => {},
     syncSettingsUi: () => {},
-    updateSkeletonStatus: async () => {},
     openNpcDetail: null,
     openPcDetail: null,
     openLocationDetail: null,
-    parseNpcRelationship: null,
 };

@@ -41,19 +41,6 @@
       "line": 370
     },
     {
-      "id": "runtime-state:index-js:confirmandpurgeworldhistory:updateSkeletonStatus:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "confirmAndPurgeWorldHistory",
-      "symbol": "updateSkeletonStatus",
-      "role": "reader",
-      "feature": "Application entry: Update world-skeleton status",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateSkeletonStatus()",
-      "occurrenceIndex": 0,
-      "line": 406
-    },
-    {
       "id": "runtime-state:index-js:module:resetTrackerUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -65,19 +52,6 @@
       "sourceMatch": "runtimeState.resetTrackerUi = resetTrackerUi;",
       "occurrenceIndex": 0,
       "line": 573
-    },
-    {
-      "id": "runtime-state:index-js:init:updateSkeletonStatus:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "updateSkeletonStatus",
-      "role": "writer",
-      "feature": "Application entry: Update world-skeleton status",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateSkeletonStatus = updateSkeletonStatus;",
-      "occurrenceIndex": 0,
-      "line": 2736
     },
     {
       "id": "runtime-state:index-js:init:syncSettingsUi:writer:0",
@@ -171,19 +145,6 @@
       "line": 11
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:updateSkeletonStatus:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "updateSkeletonStatus",
-      "role": "writer",
-      "feature": "Runtime state declarations: Update world-skeleton status",
-      "owningController": "world-progression",
-      "sourceMatch": "updateSkeletonStatus:",
-      "occurrenceIndex": 0,
-      "line": 12
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:openNpcDetail:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -223,19 +184,6 @@
       "line": 16
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:parseNpcRelationship:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "parseNpcRelationship",
-      "role": "writer",
-      "feature": "Runtime state declarations: Parse NPC relationship callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "parseNpcRelationship:",
-      "occurrenceIndex": 0,
-      "line": 17
-    },
-    {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:syncSettingsUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
@@ -247,19 +195,6 @@
       "sourceMatch": "runtimeState.syncSettingsUi()",
       "occurrenceIndex": 0,
       "line": 70
-    },
-    {
-      "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:updateSkeletonStatus:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
-      "enclosingName": "loadChatState",
-      "symbol": "updateSkeletonStatus",
-      "role": "reader",
-      "feature": "Chat load: Update world-skeleton status",
-      "owningController": "world-progression",
-      "sourceMatch": "runtimeState.updateSkeletonStatus()",
-      "occurrenceIndex": 0,
-      "line": 82
     },
     {
       "feature": "First-party view controller: refreshNpcManifest",
@@ -314,19 +249,6 @@
       "line": 756
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:parseNpcRelationship:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "areAgentCharacterDetailHandlersReady",
-      "symbol": "parseNpcRelationship",
-      "role": "reader",
-      "feature": "Tracker panel builder: Parse NPC relationship callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.parseNpcRelationship === 'function'",
-      "occurrenceIndex": 0,
-      "line": 757
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:openPcDetail:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -364,19 +286,6 @@
       "sourceMatch": "runtimeState.openNpcDetail = openNpcDetailPopup;",
       "occurrenceIndex": 0,
       "line": 2396
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:parseNpcRelationship:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "lorebookRenderTask",
-      "symbol": "parseNpcRelationship",
-      "role": "writer",
-      "feature": "Tracker panel builder: Parse NPC relationship callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.parseNpcRelationship = parseRelationship;",
-      "occurrenceIndex": 0,
-      "line": 2397
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:openLocationDetail:writer:0",
@@ -483,19 +392,6 @@
       "line": 116
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:parseNpcRelationship:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "parseNpcRelationship",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Parse NPC relationship callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.parseNpcRelationship;",
-      "occurrenceIndex": 0,
-      "line": 117
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:refreshAgentManifest:reader:1",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
@@ -520,19 +416,6 @@
       "sourceMatch": "runtimeState.openNpcDetail;",
       "occurrenceIndex": 1,
       "line": 121
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:parseNpcRelationship:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "parseNpcRelationship",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Parse NPC relationship callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.parseNpcRelationship;",
-      "occurrenceIndex": 1,
-      "line": 122
     },
     {
       "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshAgentManifestIfVisible:refreshAgentManifest:reader:102",

@@ -1,3 +1,4 @@
+vi.mock('../../../multihog/skeleton-status-view.js', () => ({ updateSkeletonStatus: vi.fn() }));
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../adventure-companion.js';

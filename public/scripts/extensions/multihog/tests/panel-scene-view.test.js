@@ -1,20 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/scene-state.js', () => ({ readSceneViewState: vi.fn() }));
+vi.mock('../immersion.js', () => ({ buildImmersionSceneState: vi.fn(), loadLocationEntryByPath: vi.fn(), loadNpcEntryByKey: vi.fn(), renderImmersionViewHtml: vi.fn() }));
+vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showLocationImageSettingsMenu: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import { createSceneViewController } from '../src/ui/panel/panel-scene-view.js';
 import { captureDungeonMapViewport, restoreDungeonMapViewport } from '../src/ui/panel/dungeon-map-panel.js';
-import { runtimeState } from '../src/app/runtime-state.js';
 
-afterEach(() => {
-    delete globalThis._rpgSyncAgentImmersionUi;
-    runtimeState.hasActiveDungeonMap = false;
-    runtimeState.refreshImmersionView = async () => {};
-});
+beforeEach(() => vi.stubGlobal('HTMLElement', class {}));
+afterEach(() => vi.unstubAllGlobals());
 
 function mountController(settings, extra = {}) {
-    const immersion = { style: {} };
+    const immersion = { style: {}, querySelector: () => null, querySelectorAll: () => [] };
     const manifest = { style: {} };
     const records = { classList: { toggle: () => {} }, setAttribute: () => {} };
     const visualization = { classList: { toggle: () => {} }, setAttribute: () => {} };
@@ -28,8 +26,9 @@ function mountController(settings, extra = {}) {
         ['#rt-agent-view-mode-switch', switcher],
         ['#rt-agent-campaign-header-title', title],
     ]);
+    const agentPanel = { querySelector: selector => elements.get(selector) || null, style: {} };
     const controller = createSceneViewController({
-        agentPanel: { querySelector: (selector) => elements.get(selector) || null, style: {} },
+        readPanel: () => agentPanel,
         buildImmersionSceneState: async () => ({}),
         readSceneViewState: () => settings,
         readCampaignId: () => 'chat-a',
@@ -39,31 +38,30 @@ function mountController(settings, extra = {}) {
         showLocationImageSettingsMenu: async () => {},
         ...extra,
     });
-    return { controller, immersion, manifest, switcher, title };
+    return { controller, immersion, manifest, switcher, title, agentPanel };
 }
 
 describe('Scene View controller', () => {
     it('does not request a campaign scene during the global-only startup phase', async () => {
         const build = vi.fn();
-        const { immersion } = mountController({ locationImages: false, agentImmersionMode: true }, {
+        const { controller, immersion } = mountController({ locationImages: false, agentImmersionMode: true }, {
             readCampaignId: () => null, buildImmersionSceneState: build,
         });
-        immersion.innerHTML = 'Old scene'; runtimeState.hasActiveDungeonMap = true;
-        await runtimeState.refreshImmersionView();
+        immersion.innerHTML = 'Old scene';
+        await controller.refreshImmersionView();
         expect(build).not.toHaveBeenCalled(); expect(immersion.innerHTML).toBe('');
-        expect(runtimeState.hasActiveDungeonMap).toBe(false);
+        expect(controller.hasActiveDungeonMap()).toBe(false);
     });
     it('does not erase or redraw the new campaign when a previous scene read finishes after navigation', async () => {
         const render = vi.fn();
-        const { immersion } = mountController({ locationImages: true, agentImmersionMode: true }, {
+        const { controller, immersion } = mountController({ locationImages: true, agentImmersionMode: true }, {
             buildImmersionSceneState: async () => { throw Object.assign(new Error('Navigation'), { code: 'CAMPAIGN_CHANGED' }); },
             renderImmersionViewHtml: render,
         });
         immersion.innerHTML = 'New campaign view';
-        runtimeState.hasActiveDungeonMap = true;
-        await runtimeState.refreshImmersionView();
+        await controller.refreshImmersionView();
         expect(immersion.innerHTML).toBe('New campaign view');
-        expect(runtimeState.hasActiveDungeonMap).toBe(true);
+        expect(controller.hasActiveDungeonMap()).toBe(false);
         expect(render).not.toHaveBeenCalled();
     });
     it('opens location image controls directly from the Visuals/Map hero image', () => {
@@ -105,16 +103,68 @@ describe('Scene View controller', () => {
         expect(title.style.display).toBe('block');
     });
 
-    it('shows Visuals/Map when a mapped site is active even without location images', () => {
-        runtimeState.hasActiveDungeonMap = true;
+    it('shows Visuals/Map when a mapped site is active even without location images', async () => {
         const settings = { locationImages: false, agentImmersionMode: true };
-        const { controller, immersion, manifest, switcher, title } = mountController(settings);
+        const { controller, immersion, manifest, switcher, title } = mountController(settings, { buildImmersionSceneState: async () => ({ dungeonMap: {} }) });
 
-        controller.syncAgentImmersionUi();
+        await controller.refreshImmersionView();
 
         expect(immersion.style.display).toBe('flex');
         expect(manifest.style.display).toBe('none');
         expect(switcher.style.display).toBe('');
         expect(title.style.display).toBe('none');
+    });
+
+    it('owns map availability per campaign and clears the view on unload', async () => {
+        let chatId = 'chat-a';
+        const build = vi.fn(async () => ({ dungeonMap: {} }));
+        const { controller, immersion } = mountController({ locationImages: false, agentImmersionMode: true }, {
+            readCampaignId: () => chatId, buildImmersionSceneState: build,
+        });
+        await controller.refreshImmersionView();
+        expect(controller.hasActiveDungeonMap()).toBe(true);
+        chatId = 'chat-b';
+        expect(controller.hasActiveDungeonMap()).toBe(false);
+        chatId = null; immersion.innerHTML = 'Previous scene';
+        await controller.refreshImmersionView();
+        expect(controller.hasActiveDungeonMap()).toBe(false);
+        expect(immersion.innerHTML).toBe('');
+        expect(build).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps controller instances independent without installing shared runtime methods', async () => {
+        const settings = { locationImages: false, agentImmersionMode: true };
+        const first = mountController(settings, { buildImmersionSceneState: async () => ({ dungeonMap: {} }) }).controller;
+        const second = mountController(settings).controller;
+        expect(Object.isFrozen(first)).toBe(true);
+        await first.refreshImmersionView(); await second.refreshImmersionView();
+        expect(first.hasActiveDungeonMap()).toBe(true);
+        expect(second.hasActiveDungeonMap()).toBe(false);
+        second.resetSceneView();
+        expect(first.hasActiveDungeonMap()).toBe(true);
+        first.resetSceneView();
+        expect(first.hasActiveDungeonMap()).toBe(false);
+    });
+
+    it.each(['campaign', 'panel'])('cannot publish a scene after its %s binding changes during the read', async binding => {
+        let chatId = 'chat-a', panel, release, started;
+        const entered = new Promise(resolve => { started = resolve; });
+        const rendered = vi.fn(() => 'Old rendered scene');
+        const setup = mountController({ locationImages: true, agentImmersionMode: true }, {
+            readPanel: () => panel, readCampaignId: () => chatId,
+            buildImmersionSceneState: async () => { started(); return new Promise(resolve => { release = resolve; }); },
+            renderImmersionViewHtml: rendered,
+        });
+        panel = setup.agentPanel;
+        setup.immersion.innerHTML = 'Current scene';
+        const pending = setup.controller.refreshImmersionView();
+        await entered;
+        if (binding === 'campaign') chatId = 'chat-b';
+        else panel = { querySelector: () => null, style: {} };
+        release({ dungeonMap: {} });
+        await pending;
+        expect(rendered).not.toHaveBeenCalled();
+        expect(setup.immersion.innerHTML).toBe('Current scene');
+        expect(setup.controller.hasActiveDungeonMap()).toBe(false);
     });
 });

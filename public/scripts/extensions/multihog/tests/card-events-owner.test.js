@@ -7,6 +7,7 @@ vi.mock('../character-creator.js', () => ({ handleCharacterCreatorGenerate: vi.f
 vi.mock('../adventure-companion.js', () => ({ openAdventureCompanion: vi.fn() }));
 vi.mock('../ui-editors.js', () => ({ handleCategorySettings: vi.fn() }));
 vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showPortraitSettingsMenu: vi.fn() }));
+vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ resetSceneView: vi.fn(), syncAgentImmersionUi: vi.fn(), refreshImmersionView: vi.fn() }));
 vi.mock('../portraits.js', () => ({ capturePortraitReferenceEditor: portraits.capture }));
 import { sectionPages } from '../../../multihog/tracker-render-state.js';
 import { runtimeState } from '../src/app/runtime-state.js';

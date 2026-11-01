@@ -4,6 +4,8 @@ import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '
 import { createChatStateLoader } from '../src/features/chat/chat-state-loader.js';
 import { runtimeState } from '../src/app/runtime-state.js';
 vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
+const scene = vi.hoisted(() => ({ refresh: vi.fn(async () => {}), sync: vi.fn() }));
+vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ refreshImmersionView: scene.refresh, syncAgentImmersionUi: scene.sync }));
 
 vi.mock('../adventure-companion.js', () => ({
     applyAdventureCompanionSnapshot: vi.fn(),
@@ -31,7 +33,7 @@ describe('chat state loader', () => {
 
     it('re-probes the mapped site after a chat load even if Lorebook Agent is closed', () => {
         const source = readFileSync(new URL('../src/features/chat/chat-state-loader.js', import.meta.url), 'utf8');
-        expect(source).toContain('runtimeState.refreshImmersionView');
+        expect(source).toContain('void refreshImmersionView().catch');
     });
 
     it('does not rebuild campaign projections or clone committed state into itself', () => {
@@ -113,6 +115,8 @@ describe('chat state loader', () => {
         expect(dependencies.scheduleAgentManifestRefresh).toHaveBeenCalledOnce();
         expect(dependencies.renderRouter).toHaveBeenCalledOnce();
         expect(dependencies.syncMemoView).toHaveBeenCalledOnce();
+        expect(scene.refresh).toHaveBeenCalledOnce();
+        expect(scene.sync).toHaveBeenCalledOnce();
         expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'rt_lore_history_changed' }));
         expect(loadAdventureCompanionForChat).toHaveBeenCalledWith('chat-one');
         expect(applyAdventureCompanionSnapshot).not.toHaveBeenCalled();

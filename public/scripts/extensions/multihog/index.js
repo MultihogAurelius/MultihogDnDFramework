@@ -104,6 +104,7 @@ import {
     refreshTrackerHistory,
 } from './src/state/sqlite-state-store.js';
 import { resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
+import { resetSceneView } from './src/ui/panel/panel-scene-view.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
@@ -446,7 +447,7 @@ export async function openCommittedChat(identity) {
     await ensureDatabaseCampaignLoaded(resolvedId);
     if (getActiveDatabaseCampaignId() !== resolvedId) return;
     displayedChatId = resolvedId;
-    runtimeState.hasActiveDungeonMap = false;
+    resetSceneView();
     resetServerGenerationProgress();
     loadChatState(resolvedId);
     if (!resolvedId) updateUIMemo('');

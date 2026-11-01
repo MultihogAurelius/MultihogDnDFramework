@@ -1,6 +1,7 @@
 import { getPanelContentMode } from './panel-content-mode.js';
 import { runtimeState } from '../extensions/multihog/src/app/runtime-state.js';
 import { refreshNativeAgentConfiguration } from './native-agent-configuration.js';
+import { refreshImmersionView, syncAgentImmersionUi } from '../extensions/multihog/src/ui/panel/panel-scene-view.js';
 
 export function isAgentPanelVisible() {
     const el = document.getElementById('rpg-tracker-agent');
@@ -28,13 +29,11 @@ export async function refreshLorebookAgentViewsNow(opts = {}) {
     refreshNativeAgentConfiguration();
     if (!isAgentPanelVisible()) {
         // Still probe the mapped site so Visuals/Map is ready on first open.
-        if (typeof runtimeState.refreshImmersionView === 'function') {
-            await runtimeState.refreshImmersionView().catch(() => {});
-        }
-        runtimeState.syncAgentImmersionUi();
+        await refreshImmersionView().catch(() => {});
+        syncAgentImmersionUi();
         return;
     }
     const source = opts.forceLayoutRefresh ? 'layout-toggle' : 'auto';
     await runtimeState.refreshAgentManifest(source);
-    runtimeState.syncAgentImmersionUi();
+    syncAgentImmersionUi();
 }

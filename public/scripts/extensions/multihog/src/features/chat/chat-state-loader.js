@@ -1,5 +1,6 @@
 import { runtimeState } from '../../app/runtime-state.js';
 import { refreshLorebookAgentViewsNow } from '../../../../../multihog/agent-view-refresh.js';
+import { refreshImmersionView, syncAgentImmersionUi } from '../../ui/panel/panel-scene-view.js';
 import { resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
 import { loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { readAcknowledgedChatLoadState } from '../../../../../multihog/chat-load-state.js';
@@ -74,10 +75,8 @@ export function createChatStateLoader({
     scheduleAgentManifestRefresh();
     document.dispatchEvent(new CustomEvent('rt_lore_history_changed', { detail: { source: 'chat-load' } }));
 
-    if (typeof runtimeState.refreshImmersionView === 'function') {
-        void runtimeState.refreshImmersionView().catch(() => {});
-    }
-    runtimeState.syncAgentImmersionUi();
+    void refreshImmersionView().catch(() => {});
+    syncAgentImmersionUi();
     if (isAgentPanelVisible()) void refreshLorebookAgentViewsNow();
 
     void runtimeState.updateSkeletonStatus();

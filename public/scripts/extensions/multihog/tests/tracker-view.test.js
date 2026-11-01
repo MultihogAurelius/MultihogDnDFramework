@@ -9,6 +9,7 @@ vi.mock('../character-creator.js', () => ({ showCharacterRollPanel: vi.fn() }));
 vi.mock('../portraits.js', () => ({ checkAndTriggerAutoGenerations: vi.fn() }));
 vi.mock('../immersion.js', () => ({ getCurrentLocationText: vi.fn() }));
 vi.mock('../../../multihog/agent-view-refresh.js', () => ({ refreshAgentManifestIfVisible: vi.fn() }));
+vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ refreshImmersionView: vi.fn() }));
 vi.mock('../src/ui/panel/panel-appearance.js', () => ({ refreshDayNightCycleFromMemo: fixture.tint, applyPanelBackgroundToDom: fixture.backdrop }));
 import { syncMemoView, substituteDisplayMacros } from '../../../multihog/tracker-view.js';
 import { runtimeState } from '../src/app/runtime-state.js';
@@ -22,7 +23,6 @@ beforeEach(() => {
         'rpg-tracker-nav-label': { classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) } },
         'rpg-tracker-nav-back': {}, 'rpg-tracker-nav-fwd': {}, 'rpg-tracker-count': {}, 'rpg-tracker-delta-content': {} };
     fixture.committed.mockImplementation((textarea, text) => { textarea.value = text; });
-    runtimeState.refreshImmersionView = vi.fn(async () => {});
     vi.stubGlobal('document', { getElementById: key => nodes[key] });
 });
 afterEach(() => vi.unstubAllGlobals());

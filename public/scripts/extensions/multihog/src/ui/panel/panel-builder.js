@@ -41,7 +41,7 @@ import {
     resolveTerminalSource,
 } from './agent-terminal.js';
 import { wireAgentTerminalDirectPrompts } from './agent-terminal-direct.js';
-import { createSceneViewController } from './panel-scene-view.js';
+import { refreshImmersionView, syncAgentImmersionUi, hasActiveDungeonMap, initializeSceneView } from './panel-scene-view.js';
 import { createCoalescedRefresh } from './refresh-coalescer.js';
 import { getCardAppearanceSynopsis as buildCardAppearanceSynopsis, getCardLibraryBlurb } from './card-synopsis.js';
 import { bindAdventureCompanion, closeAdventureCompanion, refreshAdventureCompanionLayout } from '../../../adventure-companion.js';
@@ -731,7 +731,6 @@ export function createPanel(dependencies) {
     agentPanel.style.setProperty('--rt-base-size', (layout.agentFontSize || 13) + 'px');
     const agentCloseBtn = /** @type {HTMLElement} */ (document.getElementById('rpg-tracker-agent-close'));
 
-    let refreshRouterScene = async () => {};
     const renderRouter = createRouterViewRenderer({
         agentPanel,
         escapeHtml,
@@ -739,7 +738,7 @@ export function createPanel(dependencies) {
         formatInWorldTime,
         parseInWorldTime,
         refreshManifest: source => refreshManifest(source),
-        refreshScene: () => refreshRouterScene(),
+        refreshScene: refreshImmersionView,
     });
 
     const toggleManifestPin = createManifestPinAction({ refreshManifest: source => refreshManifest(source), renderRouter });
@@ -1213,16 +1212,7 @@ export function createPanel(dependencies) {
             return body;
         };
 
-        const sceneView = createSceneViewController({
-            agentPanel,
-            buildImmersionSceneState,
-            loadLocationEntryByPath,
-            loadNpcEntryByKey,
-            renderImmersionViewHtml,
-            showLocationImageSettingsMenu,
-        });
-        const syncAgentImmersionUi = sceneView.syncAgentImmersionUi;
-        refreshRouterScene = sceneView.refreshImmersionView;
+        initializeSceneView();
 
         /**
          * Copy a campaign NPC or Player Card (CORE + portrait) into the global library.
@@ -1537,9 +1527,9 @@ export function createPanel(dependencies) {
             const s = readSceneViewState();
             const dungeonRealityEnabled = isLocationMappingEnabled(s);
             if (!_manifestBypassImmersion && (dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode)) {
-                await runtimeState.refreshImmersionView();
+                await refreshImmersionView();
             }
-            const visualsOpen = !!(s.agentImmersionMode && (s.locationImages || runtimeState.hasActiveDungeonMap));
+            const visualsOpen = !!(s.agentImmersionMode && (s.locationImages || hasActiveDungeonMap()));
             if (visualsOpen && !_manifestBypassImmersion) {
                 if (!areAgentCharacterDetailHandlersReady()) {
                     _manifestBypassImmersion = true;
@@ -3239,7 +3229,7 @@ export function createPanel(dependencies) {
         runtimeState.refreshNpcManifest = refreshManifest;
         // Probe the mapped site even while the tracker tab is showing, so
         // Visuals/Map can appear on first open without a settings toggle.
-        void runtimeState.refreshImmersionView();
+        void refreshImmersionView();
 
         // ════════════════════════════════════════════════════════════════════
         //  NPC Creator Dialog — Card Import, Freeform, Archetype Generator
@@ -4140,7 +4130,7 @@ export function createPanel(dependencies) {
                 if (!btn || btn.classList.contains('rt-agent-view-mode-btn-active')) return;
                 e.stopPropagation();
                 const s = readSceneViewState();
-                if (btn.id === 'rt-agent-view-mode-visualization' && !s.locationImages && !runtimeState.hasActiveDungeonMap) return;
+                if (btn.id === 'rt-agent-view-mode-visualization' && !s.locationImages && !hasActiveDungeonMap()) return;
                 const chatId = getChatIdentity().chatId || '';
                 try {
                     await commitNativeConfigurationValues('global-config', { agentImmersionMode: btn.id === 'rt-agent-view-mode-visualization' }, { chatId });
@@ -4895,7 +4885,7 @@ export function createPanel(dependencies) {
         if (isAgent) {
             void renderRouter();
             void Promise.resolve(refreshManifest()).then(() => {
-                runtimeState.syncAgentImmersionUi();
+                syncAgentImmersionUi();
             });
         } else {
             applyViewState();

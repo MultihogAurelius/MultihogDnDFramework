@@ -2,6 +2,7 @@ import { bindMapDirectControls } from '../../../../../multihog/map-direct-contro
 import { readMapPanelMemo, readMapPanelBacklog, readMapPanelTheme, isMapPanelMappingEnabled } from '../../../../../multihog/map-panel-state.js';
 import { createMapRevealEditor, readMapRevealValue } from '../../../../../multihog/map-reveal-control.js';
 import { runtimeState } from '../../app/runtime-state.js';
+import { refreshImmersionView } from './panel-scene-view.js';
 import { canResizePanels, makeDraggable, makeResizableBR, resolveViewportClampedGeometry } from '../../../ui-geometry.js';
 import { buildDungeonMapGraph, renderDungeonMapGraphSvg, renderDungeonMapReadableHtml } from '../../../dungeon-map-graph.js';
 import { renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml, ensureDungeonMapKindArtStyles } from '../../../dungeon-map-icons.js';
@@ -52,9 +53,7 @@ export function isDungeonMapRevealAll(settings) {
 }
 
 async function refreshDungeonMapViews() {
-    if (typeof runtimeState.refreshImmersionView === 'function') {
-        await runtimeState.refreshImmersionView();
-    }
+    await refreshImmersionView();
     const panel = document.getElementById(PANEL_ID);
     if (panel?._dungeonMapScene) {
         updateDetachedDungeonMapPanel(panel._dungeonMapScene, panel._dungeonMapHandlers || {});
@@ -833,7 +832,6 @@ export function updateDetachedDungeonMapPanel(scene, handlers = {}) {
 export function detachDungeonMapPanel(scene, handlers = {}) {
     if (!isMapPanelMappingEnabled()) return;
     setDungeonMapDetached(true);
-    runtimeState.hasActiveDungeonMap = !!scene?.dungeonMap;
     updateDetachedDungeonMapPanel(scene, handlers);
 }
 

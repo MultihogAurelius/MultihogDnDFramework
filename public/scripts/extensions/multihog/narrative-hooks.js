@@ -17,6 +17,7 @@ import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { stopMapEvolutionPass } from './map-evolution.js';
 import { runtimeState } from './src/app/runtime-state.js';
+import { hasActiveDungeonMap, resetSceneView, syncAgentImmersionUi, refreshImmersionView } from './src/ui/panel/panel-scene-view.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { isPercentFormula, resolveDiceCompare } from './src/state/dice-compare.js';
 import { isLorebookAgentRuntimeActive, isLocationMappingEnabled } from './src/state/section-enabled.js';
@@ -36,10 +37,10 @@ export function syncLocationMappingRuntime() {
     if (isLocationMappingEnabled(readLocationMappingPreferences())) return;
     stopMapUpdaterPass();
     stopMapEvolutionPass();
-    if (runtimeState.hasActiveDungeonMap) {
-        runtimeState.hasActiveDungeonMap = false;
-        runtimeState.syncAgentImmersionUi();
-        void runtimeState.refreshImmersionView();
+    if (hasActiveDungeonMap()) {
+        resetSceneView();
+        syncAgentImmersionUi();
+        void refreshImmersionView();
     }
 }
 

@@ -18,6 +18,7 @@ import { handleRecolor } from '../../../theme-manager.js';
 import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-control.js';
 import { bindCalendarConfiguration } from '../../../../../multihog/calendar-configuration.js';
 import { runtimeState } from '../../app/runtime-state.js';
+import { resetSceneView, syncAgentImmersionUi, refreshImmersionView } from './panel-scene-view.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
 import { bindNpcRelationshipBars, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
@@ -452,9 +453,9 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
 
     bindNarratorOptions(el, { onSaved: async (key, _result, isCurrent) => {
         if (key === LOCATION_MAPPING_SECTION_TAG) {
-            runtimeState.hasActiveDungeonMap = false;
-            runtimeState.syncAgentImmersionUi();
-            await runtimeState.refreshImmersionView();
+            resetSceneView();
+            syncAgentImmersionUi();
+            await refreshImmersionView();
             if (!isCurrent()) return;
         }
         refresh();

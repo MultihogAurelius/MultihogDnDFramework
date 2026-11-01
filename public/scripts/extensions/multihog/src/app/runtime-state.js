@@ -5,12 +5,9 @@
  */
 export const runtimeState = {
     refreshAgentManifest: async () => {},
-    refreshImmersionView: async () => {},
-    hasActiveDungeonMap: false,
     refreshNpcManifest: async () => {},
     refreshTrackerViewRef: null,
     resetTrackerUi: async () => {},
-    syncAgentImmersionUi: () => {},
     syncSettingsUi: () => {},
     updateSkeletonStatus: async () => {},
     openCyoaSettings: () => {},

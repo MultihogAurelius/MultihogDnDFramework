@@ -6,6 +6,8 @@ vi.mock('../../../multihog/npc-entry-editor.js', () => ({ createNpcEntryEditor: 
 vi.mock('../../../multihog/npc-creation-client.js', () => ({ createNpcCreator: vi.fn() }));
 vi.mock('../../../multihog/location-display-settings.js', () => ({ showLocationDisplaySettings: vi.fn() }));
 vi.mock('../../../multihog/npc-card-settings.js', () => ({ showNpcCardSettings: vi.fn() }));
+vi.mock('../immersion.js', () => ({ buildImmersionSceneState: vi.fn(), loadLocationEntryByPath: vi.fn(), loadNpcEntryByKey: vi.fn(), renderImmersionViewHtml: vi.fn() }));
+vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showLocationImageSettingsMenu: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import {
     createPanel,
@@ -247,7 +249,7 @@ describe('panel builder', () => {
     it('probes the mapped site on first panel build so Visuals/Map does not wait for a settings toggle', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         expect(source).toContain('dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode');
-        expect(source).toContain('void runtimeState.refreshImmersionView()');
+        expect(source).toContain('void refreshImmersionView()');
         expect(source).toContain('void Promise.resolve(refreshManifest()).then(() => {');
         const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const agentView = readFileSync(new URL('../../../multihog/agent-view-refresh.js', import.meta.url), 'utf8');

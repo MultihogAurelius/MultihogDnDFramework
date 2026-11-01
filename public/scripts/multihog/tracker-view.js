@@ -18,6 +18,7 @@ import { renderCommittedMemo } from './raw-memo-editor.js';
 import { refreshDayNightCycleFromMemo, applyPanelBackgroundToDom } from '../extensions/multihog/src/ui/panel/panel-appearance.js';
 import { sectionPages as _sectionPages } from './tracker-render-state.js';
 import { refreshAgentManifestIfVisible } from './agent-view-refresh.js';
+import { refreshImmersionView } from '../extensions/multihog/src/ui/panel/panel-scene-view.js';
 
 export const refreshAll = () => {
     refreshRenderedView();
@@ -260,7 +261,5 @@ export function syncMemoView() {
     applyPanelBackgroundToDom();
 
     refreshRenderedView();
-    if (typeof runtimeState.refreshImmersionView === 'function') {
-        void runtimeState.refreshImmersionView();
-    }
+    void refreshImmersionView();
 }

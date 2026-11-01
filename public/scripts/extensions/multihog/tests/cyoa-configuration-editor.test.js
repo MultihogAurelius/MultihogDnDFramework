@@ -62,8 +62,7 @@ it('preset imports preserve extension metadata and resolve collisions without re
     expect(() => validateCyoaIntent({ type: 'settings', values: { presets: {} } })).toThrow('Unknown CYOA');
 });
 it('the CYOA dialog uses captured intents, awaits Apply, and has no settings facade or snapshot save', () => {
-    const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    const dialog = source.slice(source.indexOf('// ── CYOA Settings Popup'), source.indexOf('// Native settings and onboarding'));
+    const dialog = readFileSync(new URL('../../../multihog/cyoa-settings-dialog.js', import.meta.url), 'utf8');
     expect(dialog).not.toMatch(/getSettings\(|commitUiFields|queueUiFields|scheduleAutoApply/);
     expect(dialog).toContain('popup.onClosing = async closing'); expect(dialog).toContain("saveOperation({ type: 'settings', values })");
     expect(dialog).toContain('...original, type'); expect(dialog).toContain('${escapeHtml(initialPrompt)}');

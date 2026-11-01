@@ -1,3 +1,4 @@
+vi.mock('../../../multihog/cyoa-settings-dialog.js', () => ({ showCyoaSettingsPopup: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const portraits = vi.hoisted(() => ({ capture: vi.fn(), refresh: vi.fn(), quickStart: vi.fn() }));
 vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: portraits.refresh, syncMemoView: vi.fn() }));

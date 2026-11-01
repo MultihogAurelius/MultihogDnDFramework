@@ -10,7 +10,6 @@ export const runtimeState = {
     resetTrackerUi: async () => {},
     syncSettingsUi: () => {},
     updateSkeletonStatus: async () => {},
-    openCyoaSettings: () => {},
     openNpcDetail: null,
     openPcDetail: null,
     openLocationDetail: null,

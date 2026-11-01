@@ -91,7 +91,7 @@ describe('CYOA prompt history filtering', () => {
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 
         expect(defaults).toContain('stripOldChoicesFromPrompt: true');
-        expect(index).toContain('id="cyoa-strip-old-prompt"');
+        expect(readFileSync(new URL('../../../multihog/cyoa-settings-dialog.js', import.meta.url), 'utf8')).toContain('id="cyoa-strip-old-prompt"');
         expect(index).not.toContain('event_types.CHAT_COMPLETION_PROMPT_READY');
         expect(index).not.toContain('event_types.GENERATE_BEFORE_COMBINE_PROMPTS');
         const composer = readFileSync(new URL('../../../multihog/prompt-snapshot.js', import.meta.url), 'utf8');

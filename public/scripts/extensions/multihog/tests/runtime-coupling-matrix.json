@@ -67,19 +67,6 @@
       "line": 573
     },
     {
-      "id": "runtime-state:index-js:init:openCyoaSettings:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "openCyoaSettings",
-      "role": "writer",
-      "feature": "Application entry: Open CYOA settings callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openCyoaSettings = showCyoaSettingsPopup;",
-      "occurrenceIndex": 0,
-      "line": 2482
-    },
-    {
       "id": "runtime-state:index-js:init:updateSkeletonStatus:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -197,19 +184,6 @@
       "line": 12
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:openCyoaSettings:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "openCyoaSettings",
-      "role": "writer",
-      "feature": "Runtime state declarations: Open CYOA settings callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "openCyoaSettings:",
-      "occurrenceIndex": 0,
-      "line": 13
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:openNpcDetail:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -286,19 +260,6 @@
       "sourceMatch": "runtimeState.updateSkeletonStatus()",
       "occurrenceIndex": 0,
       "line": 82
-    },
-    {
-      "id": "runtime-state:src-ui-panel-card-events-js:bindrenderedcardevents:openCyoaSettings:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/card-events.js",
-      "enclosingName": "bindRenderedCardEvents",
-      "symbol": "openCyoaSettings",
-      "role": "reader",
-      "feature": "Rendered-card events: Open CYOA settings callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openCyoaSettings()",
-      "occurrenceIndex": 0,
-      "line": 113
     },
     {
       "feature": "First-party view controller: refreshNpcManifest",

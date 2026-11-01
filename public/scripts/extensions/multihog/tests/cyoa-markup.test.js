@@ -25,7 +25,7 @@ describe('restoreEscapedCyoaChoiceMarkup', () => {
 
     it('allows long mechanics text to wrap inside CYOA buttons', () => {
         const styles = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
-        const dynamicStyles = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const dynamicStyles = readFileSync(new URL('../../../multihog/cyoa-style.js', import.meta.url), 'utf8');
 
         expect(styles).toMatch(/\.rt-cyoa-mech[\s\S]*?white-space:\s*normal;/);
         expect(styles).toMatch(/\.rt-cyoa-mech[\s\S]*?overflow-wrap:\s*anywhere;/);

@@ -1,3 +1,4 @@
+import { showCyoaSettingsPopup } from '../../../../../multihog/cyoa-settings-dialog.js';
 import { refreshManagedMain } from '../../../../../multihog/main-prompt-runtime.js';
 import { fileToDataUrl } from '../../../../../multihog/image-file.js';
 import { showLorebookAgentDocumentation, showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } from '../../../../../multihog/help-dialogs.js';
@@ -110,7 +111,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         onboardingCyoaSettingsBtn.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            runtimeState.openCyoaSettings();
+            showCyoaSettingsPopup();
         });
     }
 

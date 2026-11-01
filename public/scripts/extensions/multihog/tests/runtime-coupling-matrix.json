@@ -41,19 +41,6 @@
       "line": 370
     },
     {
-      "id": "runtime-state:index-js:module:resetTrackerUi:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "resetTrackerUi",
-      "role": "writer",
-      "feature": "Application entry: Reset tracker UI after chat change",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.resetTrackerUi = resetTrackerUi;",
-      "occurrenceIndex": 0,
-      "line": 573
-    },
-    {
       "id": "runtime-state:index-js:init:syncSettingsUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -65,19 +52,6 @@
       "sourceMatch": "runtimeState.syncSettingsUi = syncSettingsUi;",
       "occurrenceIndex": 0,
       "line": 2830
-    },
-    {
-      "id": "runtime-state:narrative-hooks-js:registerdiceslashcommand:resetTrackerUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/narrative-hooks.js",
-      "enclosingName": "registerDiceSlashCommand",
-      "symbol": "resetTrackerUi",
-      "role": "reader",
-      "feature": "Narrative hooks: Reset tracker UI after chat change",
-      "owningController": "state-tracker",
-      "sourceMatch": "runtimeState.resetTrackerUi({ quiet })",
-      "occurrenceIndex": 0,
-      "line": 262
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:refreshAgentManifest:writer:0",
@@ -117,19 +91,6 @@
       "sourceMatch": "refreshTrackerViewRef:",
       "occurrenceIndex": 0,
       "line": 9
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:resetTrackerUi:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "resetTrackerUi",
-      "role": "writer",
-      "feature": "Runtime state declarations: Reset tracker UI after chat change",
-      "owningController": "state-tracker",
-      "sourceMatch": "resetTrackerUi:",
-      "occurrenceIndex": 0,
-      "line": 10
     },
     {
       "id": "runtime-state:src-app-runtime-state-js:declaration:syncSettingsUi:writer:0",

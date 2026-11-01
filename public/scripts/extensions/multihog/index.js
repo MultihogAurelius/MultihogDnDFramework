@@ -1,3 +1,4 @@
+import { registerLayoutResetCommand } from '../../multihog/layout-reset-command.js';
 import { refreshAll, refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
 import { isAgentPanelVisible, scheduleAgentManifestRefresh, refreshAgentManifestNow, refreshLorebookAgentViewsNow } from "../../multihog/agent-view-refresh.js";
 import { resolveActivePersonaDescription } from '../../multihog/active-persona.js';
@@ -570,7 +571,6 @@ function startCommittedLifecycleFeed(syncSettingsUi) {
     feed.start();
 }
 
-runtimeState.resetTrackerUi = resetTrackerUi;
 
 
 /** Re-sync global persona_description from the currently selected avatar. */
@@ -1085,6 +1085,7 @@ export const multihogReady = (async function init() {
         // ─── Dice System ───
         syncLocationMappingRuntime();
         registerDiceSlashCommand();
+        registerLayoutResetCommand(resetTrackerUi);
 
         initializeDebugViewer();
 

@@ -16,7 +16,6 @@ import { saveSceneToLorebook, isRouterRunning } from './router.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { stopMapEvolutionPass } from './map-evolution.js';
-import { runtimeState } from './src/app/runtime-state.js';
 import { hasActiveDungeonMap, resetSceneView, syncAgentImmersionUi, refreshImmersionView } from './src/ui/panel/panel-scene-view.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { isPercentFormula, resolveDiceCompare } from './src/state/dice-compare.js';
@@ -254,25 +253,7 @@ export function registerDiceSlashCommand() {
         ],
     }));
 
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'multihogresetui',
-        aliases: ['rpgresetui', 'rtresetui'],
-        callback: async (args) => {
-            const quiet = String(args.quiet) === 'true';
-            return runtimeState.resetTrackerUi({ quiet });
-        },
-        helpString: 'Emergency Multihog UI reset — rebuilds the State Tracker / Lorebook Agent panels and clears stuck layout (detached agent off-screen, missing tabs, hidden panel). Aliases: /rpgresetui, /rtresetui.',
-        returns: 'status message',
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'quiet',
-                description: 'Suppress the toast notification',
-                isRequired: false,
-                typeList: [ARGUMENT_TYPE.BOOLEAN],
-                defaultValue: 'false',
-            }),
-        ],
-    }));
+
 }
 
 

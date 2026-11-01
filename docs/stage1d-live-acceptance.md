@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-01: direct Location dialog and repeated writes
+
+3d9ab8e37 local/unpushed. Browser317files2026tests/session56683 passed; prior Core138suites2037tests/session19878 retained backend baseline. IAB2/tab4 fresh startup10messages/no toast or sampled warnings/errors. ParentLOC:16 detail/edit/Cancel/reopen retained7745characters and MAP with images disabled. Native branchb3818add-dc68-4e96-a64c-b8bb7e68db1e clonedLOC:103 revision1; two acknowledged saves in the same dialog advanced to revision3, retained both markers and unchanged MAP checksum. Parent10messages/collapsed Tracker restored; branch recycled(deleted_at1793570120245). All39original component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. No paid call or backend restart. Conflict drafts, stale targets and failed reinspection are automated fault coverage, not induced live conflicts. Remaining callbacks26sites/5fields.
+
 ## 2026-11-01: direct Player Card dialog
 
 f65f1a9ba local/unpushed; full Browser315files2011tests/session48997 passed. Core138suites2037tests/session19878 retained backend baseline. IAB2/tab4 existing44message campaign8ea90652-a8c8-4d9d-9224-6e7730b0f462: Cormac Full PC Card rendered; Edit Text local marker Cancel/Close/reopen retained2378character original bio. No original data changed. Test branche37ab609-868e-4db2-8b69-49a425b3728c had no Player Card and was recycled(deleted_at1793569200100), no global library writes. Parentd11d1a20-1bc7-43ca-b830-8fdbb22c54f8/10messages/collapsed Tracker restored; no toast or sampled warnings/errors. All39original component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. Failed-save Close draft retention and stale-editor/AI-pane races are automated coverage; no live conflict induced or paid request. Remaining callbacks29sites/6fields.

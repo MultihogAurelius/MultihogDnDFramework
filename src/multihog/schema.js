@@ -258,6 +258,22 @@ export function ensureMultihogSchema(database) {
         CREATE INDEX IF NOT EXISTS multihog_effect_pruning
             ON multihog_variant_effect_sets(selected, created_at);
         CREATE INDEX IF NOT EXISTS multihog_effect_checksum ON multihog_variant_effect_sets(checksum);
+        CREATE TABLE IF NOT EXISTS multihog_provider_accounting (
+            id TEXT PRIMARY KEY,
+            run_id TEXT REFERENCES multihog_generation_runs(id) ON DELETE CASCADE,
+            utility_run_id TEXT REFERENCES multihog_utility_runs(id) ON DELETE CASCADE,
+            job_id TEXT REFERENCES multihog_generation_jobs(id) ON DELETE CASCADE,
+            footprint_json TEXT NOT NULL CHECK (json_valid(footprint_json)),
+            usage_json TEXT CHECK (usage_json IS NULL OR json_valid(usage_json)),
+            status TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed', 'cancelled')),
+            usage_status TEXT NOT NULL CHECK (usage_status IN ('pending', 'reported', 'missing', 'invalid')),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            CHECK ((run_id IS NOT NULL AND job_id IS NOT NULL AND utility_run_id IS NULL)
+                OR (run_id IS NULL AND job_id IS NULL AND utility_run_id IS NOT NULL))
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_provider_accounting_run ON multihog_provider_accounting(run_id, created_at);
+        CREATE INDEX IF NOT EXISTS multihog_provider_accounting_utility ON multihog_provider_accounting(utility_run_id, created_at);
         CREATE TABLE IF NOT EXISTS multihog_stale_waivers (
             id TEXT PRIMARY KEY,
             run_id TEXT NOT NULL REFERENCES multihog_generation_runs(id) ON DELETE CASCADE,

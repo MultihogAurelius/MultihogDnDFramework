@@ -81,6 +81,7 @@ describe('durable generation event streams', () => {
             error: null,
             jobs: [],
             inputRevisions: {},
+            providerAccounting: [],
             profile: { id: 'p1', provider: 'openrouter', config: { model: 'test/model' } },
         });
     });

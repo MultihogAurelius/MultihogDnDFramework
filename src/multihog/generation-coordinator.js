@@ -215,6 +215,9 @@ export class GenerationCoordinator {
 
     async #runModeledAgent(job, execute, label, fallbackCode, controller) {
         const upstream = this.provider;
+        const recordAccounting = event => this.repository.recordProviderAccounting({
+            kind: 'generation', runId: job.runId, jobId: job.id, leaseToken: job.leaseToken,
+        }, event);
         const signal = controller.signal;
         const renewLease = () => this.repository.renewJobLease({
             jobId: job.id, leaseToken: job.leaseToken, leaseMs: NARRATOR_LEASE_MS,
@@ -235,7 +238,7 @@ export class GenerationCoordinator {
             signal.throwIfAborted();
             renewLease();
             const requestSignal = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
-            for await (const event of upstream.dispatch({ ...request, signal: requestSignal })) {
+            for await (const event of upstream.dispatch({ ...request, signal: requestSignal, onAccounting: recordAccounting })) {
                 signal.throwIfAborted();
                 yield event;
             }
@@ -287,11 +290,14 @@ export class GenerationCoordinator {
         }, JOB_HEARTBEAT_MS);
         heartbeat.unref?.();
         const upstream = this.provider;
+        const recordAccounting = event => this.repository.recordProviderAccounting({
+            kind: 'utility', runId: run.id, leaseToken: run.leaseToken,
+        }, event);
         const provider = { async *dispatch(request) {
             signal.throwIfAborted();
             renewLease();
             const requestSignal = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
-            for await (const event of upstream.dispatch({ ...request, signal: requestSignal })) {
+            for await (const event of upstream.dispatch({ ...request, signal: requestSignal, onAccounting: recordAccounting })) {
                 signal.throwIfAborted();
                 yield event;
             }

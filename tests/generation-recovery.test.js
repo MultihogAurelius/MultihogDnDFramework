@@ -12,6 +12,8 @@ import { executePostTurnJob } from '../src/multihog/post-turn-executor.js';
 import { MultihogMutationReuseError } from '../src/multihog/errors.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import crypto from 'node:crypto';
+import { measureProviderRequest } from '../src/multihog/provider-accounting.js';
 
 describe('durable generation bookkeeping', () => {
     let directories;
@@ -54,6 +56,55 @@ describe('durable generation bookkeeping', () => {
         return chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'queue-turn', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
+
+    function accountingFixture() {
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const job = multihog.claimNextJob({ kinds: ['narrator'] });
+        const context = { kind: 'generation', runId: queued.runId, jobId: job.id, leaseToken: job.leaseToken };
+        const start = { phase: 'start', requestId: crypto.randomUUID(), footprint: measureProviderRequest({ model: 'test', messages: [{ role: 'user', content: 'Hello.' }] }) };
+        return { queued, job, context, start };
+    }
+
+    test('provider accounting is leased, idempotent, bounded, and cascades with its owning run', () => {
+        const { context, start, queued } = accountingFixture();
+        expect(() => multihog.recordProviderAccounting({ ...context, leaseToken: 'wrong' }, start))
+            .toThrow(expect.objectContaining({ code: 'GENERATION_JOB_LEASE_CONFLICT' }));
+        const first = multihog.recordProviderAccounting(context, start);
+        expect(multihog.recordProviderAccounting(context, start)).toEqual(first);
+        expect(() => multihog.recordProviderAccounting(context, { ...start, footprint: { ...start.footprint, wireBytes: 1 } }))
+            .toThrow(expect.objectContaining({ code: 'MUTATION_ID_REUSED' }));
+        const seed = multihog.database.prepare(`INSERT INTO multihog_provider_accounting VALUES (?, ?, NULL, ?, ?, NULL, 'completed', 'missing', 1, 1)`);
+        multihog.database.exec('BEGIN IMMEDIATE');
+        for (let index = 0; index < 4096; index++) seed.run(`old-${index}`, queued.runId, context.jobId, JSON.stringify(start.footprint));
+        multihog.database.exec('COMMIT');
+        multihog.recordProviderAccounting(context, { ...start, requestId: crypto.randomUUID() });
+        expect(multihog.database.prepare('SELECT COUNT(*) AS count FROM multihog_provider_accounting').get().count).toBe(4096);
+        expect(multihog.database.prepare("SELECT id FROM multihog_provider_accounting WHERE id='old-0'").get()).toBeUndefined();
+        multihog.database.prepare('DELETE FROM multihog_generation_runs WHERE id=?').run(queued.runId);
+        expect(multihog.database.prepare('SELECT COUNT(*) AS count FROM multihog_provider_accounting').get().count).toBe(0);
+    });
+
+    test('request metrics and late reported usage survive corruption replay without changing frozen prompts', async () => {
+        const { context, start, queued } = accountingFixture();
+        await maintainRecoveryBases(chats);
+        const snapshot = multihog.getGenerationRun(queued.runId).promptSnapshot;
+        multihog.recordProviderAccounting(context, start);
+        // Trailers may arrive after the execution lease was released.
+        multihog.database.prepare("UPDATE multihog_generation_jobs SET status='succeeded', lease_token=NULL WHERE id=?").run(context.jobId);
+        const finish = { phase: 'finish', requestId: start.requestId, outcome: 'completed', usageStatus: 'reported',
+            usage: { promptTokens: 12, completionTokens: 3, totalTokens: 15, inputDetails: {}, outputDetails: { reasoning_tokens: 2 } } };
+        const result = multihog.recordProviderAccounting(context, finish);
+        expect(multihog.recordProviderAccounting(context, finish)).toEqual(result);
+        const expected = multihog.getGenerationRun(queued.runId).providerAccounting;
+        expect(expected[0]).toMatchObject({ status: 'completed', usage: { totalTokens: 15 } });
+        close();
+        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable accounting DB');
+        recoverUserStateDatabase(directories); open();
+        expect(multihog.getGenerationRun(queued.runId).providerAccounting).toEqual(expected);
+        expect(multihog.getGenerationRun(queued.runId).promptSnapshot).toEqual(snapshot);
+        expect(multihog.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
 
     test('atomic lore completion recovers new books, keywords, scope, undo and scheduler after primary corruption', async () => {
         const queued = queue();

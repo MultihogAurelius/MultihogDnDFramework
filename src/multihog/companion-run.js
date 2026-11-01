@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
+import { publicProviderAccounting } from './provider-accounting.js';
 
 export const COMPANION_CONTRACT = 'companion-v1';
 
@@ -10,6 +11,7 @@ export function companionRunStatus(run) {
     return { id: run.id, chatId: run.chatId, callerId: run.callerId, status: run.status,
         attempts: run.attempts, nextAttemptAt: run.nextAttemptAt, error: run.error,
         createdAt: run.createdAt, updatedAt: run.updatedAt, completedAt: run.completedAt,
+        providerAccounting: publicProviderAccounting(run.providerAccounting),
         output: ['succeeded', 'cancelled'].includes(run.status) ? run.output : null };
 }
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');

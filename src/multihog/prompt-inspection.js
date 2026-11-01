@@ -3,6 +3,7 @@ import { composeNarratorMessages, redactSecrets } from './provider-dispatch.js';
 import { publicPromptAccounting } from './prompt-accounting.js';
 import { readNarratorToolResults } from './narrator-tool-store.js';
 import { MultihogStateError } from './errors.js';
+import { readProviderAccounting } from './provider-accounting-store.js';
 
 const parse = value => JSON.parse(value || '{}');
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -46,9 +47,10 @@ export function readPromptInspection(repository, chats, input, { readSecret, dir
         inherited: row.source_chat_id !== chatId, createdAt: Number(row.created_at),
         provider: String(profile.provider || ''), model: String(profile.config?.model || ''),
         accounting: publicPromptAccounting(snapshot.accounting),
+        providerAccounting: readProviderAccounting(repository.database, 'generation', row.source_run_id),
         messages: composeNarratorMessages(snapshot),
         contributions: snapshot.contributions.map(({ kind, content }) => ({ kind, content })),
         toolTranscript: readNarratorToolResults(repository.database, row.source_run_id),
-        scope: 'Initial composed Narrator prompt and committed tool transcript. Provider framing and later tool-round requests are not reconstructed.',
+        scope: 'Initial composed Narrator prompt and committed tool transcript. Request metrics cover retained provider rounds; reference text counts are estimates. Reported usage includes provider framing/media when available. Request bodies for later rounds are not retained.',
     }, secrets);
 }

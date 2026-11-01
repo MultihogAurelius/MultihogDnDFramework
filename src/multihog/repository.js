@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { recordProviderAccounting, readProviderAccounting } from './provider-accounting-store.js';
 import { readNativeGenerationProfile } from './native-profile-capture.js';
 import { reconcileMemoActorBindings, memoHistoryValue, memoHistoryText, decodeMemoHistory, prepareMemoActorRename, validateMemoActorBindings } from './memo-actors.js';
 import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, saveCompanionProgress } from './companion-run.js';
@@ -1941,7 +1942,11 @@ export class MultihogRepository {
         const row = this.database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?')
             .get(String(runId || ''));
         if (!row) throw new MultihogStateError('Utility generation run not found.', 'UTILITY_RUN_NOT_FOUND', 404);
-        return utilityRow(row);
+        return { ...utilityRow(row), providerAccounting: readProviderAccounting(this.database, 'utility', row.id) };
+    }
+
+    recordProviderAccounting(context, event) {
+        return recordProviderAccounting(this, context, event);
     }
 
     advanceCompanionRun({ runId, leaseToken, progress, delay = 0 }) {
@@ -2157,6 +2162,7 @@ export class MultihogRepository {
         }));
         return {
             id: run.id, chatId: run.chat_id, userMessageId: run.user_message_id,
+            providerAccounting: readProviderAccounting(this.database, 'generation', run.id),
             mode: parse(run.prompt_snapshot_json, {}).mode || 'append',
             assistantMessageId: run.assistant_message_id, selectedVariantId: run.selected_variant_id,
             status: run.status, profile: parse(run.profile_snapshot_json, {}),

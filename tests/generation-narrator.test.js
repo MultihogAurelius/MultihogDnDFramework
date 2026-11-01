@@ -111,6 +111,23 @@ describe('server-owned Narrator execution', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
+    test('coordinator records each actual Narrator provider request and its usage under the owning job', async () => {
+        const queued = queue({ profileConfig: { stream: false } });
+        const provider = createProviderDispatcher({ fetchImpl: async () => Response.json({ choices: [
+            { message: { content: 'The market opens.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } }) });
+        await coordinator(provider).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.assistantMessage.payload.mes).toBe('The market opens.');
+        const narratorId = run.jobs.find(job => job.kind === 'narrator').id;
+        const narratorRequests = run.providerAccounting.filter(row => row.jobId === narratorId);
+        expect(narratorRequests).toHaveLength(1);
+        expect(narratorRequests[0]).toMatchObject({ jobId: narratorId,
+            status: 'completed', usageStatus: 'reported', usage: { totalTokens: 24 }, footprint: { messageCount: expect.any(Number) } });
+        expect(run.providerAccounting.every(row => run.jobs.some(job => job.id === row.jobId))).toBe(true);
+        expect(JSON.stringify(run.providerAccounting)).not.toContain(SECRET);
+    });
+
     test('composes snapshot-backed messages and redacts resolved secrets', () => {
         const messages = composeNarratorMessages({
             profile: { config: { systemPrompt: 'Stay in character.' } },

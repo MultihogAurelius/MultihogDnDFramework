@@ -35,6 +35,7 @@ export async function showPromptInspection(messageId, { previousMessageId = null
         section(content, 'Initial composed messages', rawPrompt(view)).open = true;
         for (const contribution of view.contributions) section(content, 'Contribution: ' + contribution.kind, String(contribution.content || ''));
         section(content, 'Committed tool transcript (' + view.toolTranscript.length + ')', JSON.stringify(view.toolTranscript, null, 2));
+        if (view.providerAccounting?.length) section(content, 'Provider requests and reported usage', JSON.stringify(view.providerAccounting, null, 2));
         if (previousMessageId) {
             const compare = textNode('button', 'Compare previous message prompt', content); compare.type = 'button'; compare.className = 'menu_button';
             compare.addEventListener('click', async () => {

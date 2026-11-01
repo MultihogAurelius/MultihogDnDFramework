@@ -72,6 +72,19 @@ describe('server-owned utility generation', () => {
             mutationId: 'theme-start', ...overrides };
     }
 
+    test('utility dispatch records final request metrics and provider usage through its durable lease', async () => {
+        const queued = multihog.queueUtilityRun(request({ policy: { providerStreaming: false } }));
+        const provider = createProviderDispatcher({ fetchImpl: async () => Response.json({ choices: [{ message: { content: 'Result.' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } }) });
+        const worker = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value' });
+        await worker.waitForIdle();
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.status).toBe('succeeded');
+        expect(run.providerAccounting).toHaveLength(1);
+        expect(run.providerAccounting[0]).toMatchObject({ jobId: null, status: 'completed', usageStatus: 'reported', usage: { totalTokens: 24 } });
+        expect(JSON.stringify(run.providerAccounting)).not.toContain('secret-value');
+    });
+
     function moduleRequest(overrides = {}) {
         return { ...themeRequest(), callerId: 'ui-stock-module-ai', purpose: 'Stock Module Editor', scope: 'campaign',
             chatId: chat.chatId, expectedChatRevision: chat.revision, expectedCampaignRevision: 0,

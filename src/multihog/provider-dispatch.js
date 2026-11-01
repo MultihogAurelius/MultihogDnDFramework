@@ -2,6 +2,9 @@ import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-sn
 import { OPENROUTER_HEADERS } from '../constants.js';
 import { getConfigValue } from '../util.js';
 import { MultihogStateError } from './errors.js';
+import crypto from 'node:crypto';
+import { measureProviderRequest, normalizeProviderUsage } from './provider-accounting.js';
+import { observeProviderUsage } from './provider-usage-observer.js';
 
 const PROVIDER_CHAT_URLS = Object.freeze({
     openai: 'https://api.openai.com/v1/chat/completions',
@@ -147,6 +150,7 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [], s
     }
     const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);
     if (requestTools.length) body.tools = requestTools;
+    if (body.stream && String(snapshot.provider || '').toLowerCase() === 'openai') body.stream_options = { include_usage: true };
     return {
         url,
         headers,
@@ -230,21 +234,27 @@ async function* readSse(response) {
     // chunks so a network boundary cannot corrupt a multibyte character.
     const decoder = new TextDecoder();
     let buffer = '';
-    for await (const chunk of stream) {
-        buffer += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
-        const parts = buffer.split(/\r?\n\r?\n/);
-        buffer = parts.pop() ?? '';
-        for (const part of parts) {
-            const payload = parseSseFrame(part);
-            if (payload != null) yield payload;
-            if (payload === SSE_DONE) return;
+    // Do not await ReadableStream tee cancellation: the telemetry branch may
+    // still be reading a usage trailer after foreground completion.
+    try {
+        for await (const chunk of (stream.values?.({ preventCancel: true }) || stream)) {
+            buffer += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+            const parts = buffer.split(/\r?\n\r?\n/);
+            buffer = parts.pop() ?? '';
+            for (const part of parts) {
+                const payload = parseSseFrame(part);
+                if (payload != null) yield payload;
+                if (payload === SSE_DONE) return;
+            }
         }
+        // Some compatible endpoints omit the last blank line. Do not drop a valid
+        // terminal frame, but never infer completion from transport EOF alone.
+        buffer += decoder.decode();
+        const payload = parseSseFrame(buffer);
+        if (payload != null) yield payload;
+    } finally {
+        if (stream.cancel && !stream.locked) void stream.cancel().catch(() => {});
     }
-    // Some compatible endpoints omit the last blank line. Do not drop a valid
-    // terminal frame, but never infer completion from transport EOF alone.
-    buffer += decoder.decode();
-    const payload = parseSseFrame(buffer);
-    if (payload != null) yield payload;
 }
 
 function publicHeaders(headers) {
@@ -312,78 +322,101 @@ export function createProviderDispatcher({
             });
             request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
             logProviderRequest(request, prepared, secrets);
-            let response;
+            const requestId = crypto.randomUUID();
+            const sink = typeof request.onAccounting === 'function' ? request.onAccounting : null;
+            if (sink) await sink({ phase: 'start', requestId, footprint: measureProviderRequest(prepared.body) });
+            const record = result => {
+                if (!sink) return;
+                try {
+                    Promise.resolve(sink({ phase: 'finish', requestId, ...result }))
+                        .catch(() => console.warn('[Multihog] Provider accounting could not be recorded.'));
+                } catch { console.warn('[Multihog] Provider accounting could not be recorded.'); }
+            };
+            let observation, usage = null, invalidUsage = false, completed = false;
             try {
-                const timeout = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
-                const signal = request.signal
-                    ? AbortSignal.any([request.signal, timeout])
-                    : timeout;
-                response = await fetchImpl(prepared.url, {
-                    method: 'POST',
-                    headers: prepared.headers,
-                    body: JSON.stringify(prepared.body),
-                    signal,
-                });
-            } catch (error) {
-                throw new MultihogStateError(redactSecrets(error.message, secrets), 'PROVIDER_DISPATCH_FAILED', 502);
-            }
-            if (!response?.ok) {
-                const detail = redactSecrets(await response.text().catch(() => response.statusText), secrets);
-                throw new MultihogStateError(detail || `Provider returned HTTP ${response.status}.`,
-                    'PROVIDER_DISPATCH_FAILED', 502, { status: response.status });
-            }
-            if (prepared.body.stream === false) {
-                const payload = await response.json();
-                verifyCompletionPayload(payload, secrets);
-                if (!payload?.choices?.[0]?.message) {
-                    throw new MultihogStateError('Provider response has no assistant message.', 'PROVIDER_RESPONSE_INVALID', 502);
+                let response;
+                try {
+                    const timeout = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
+                    const signal = request.signal
+                        ? AbortSignal.any([request.signal, timeout])
+                        : timeout;
+                    response = await fetchImpl(prepared.url, {
+                        method: 'POST',
+                        headers: prepared.headers,
+                        body: JSON.stringify(prepared.body),
+                        signal,
+                    });
+                } catch (error) {
+                    throw new MultihogStateError(redactSecrets(error.message, secrets), 'PROVIDER_DISPATCH_FAILED', 502);
                 }
-                const message = payload?.choices?.[0]?.message || {};
-                for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield event;
-                return;
-            }
-            let toolCalls = [];
-            let streamedText = false;
-            for await (const payload of readSse(response)) {
-                if (payload === SSE_DONE) {
-                    for (const call of toolCalls.filter(item => item.name)) {
-                        yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
+                if (!response?.ok) {
+                    const detail = redactSecrets(await response.text().catch(() => response.statusText), secrets);
+                    throw new MultihogStateError(detail || `Provider returned HTTP ${response.status}.`,
+                        'PROVIDER_DISPATCH_FAILED', 502, { status: response.status });
+                }
+                if (prepared.body.stream === false) {
+                    const payload = await response.json();
+                    verifyCompletionPayload(payload, secrets);
+                    usage = normalizeProviderUsage(payload.usage);
+                    invalidUsage = payload.usage != null && !usage;
+                    if (!payload?.choices?.[0]?.message) {
+                        throw new MultihogStateError('Provider response has no assistant message.', 'PROVIDER_RESPONSE_INVALID', 502);
                     }
-                    yield { type: 'done', finishReason: 'stop' };
+                    const message = payload?.choices?.[0]?.message || {};
+                    completed = true;
+                    for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield event;
                     return;
                 }
-                verifyCompletionPayload(payload, secrets);
-                const delta = payload?.choices?.[0]?.delta || {};
-                const deltaText = extractCompletionText(delta.content);
-                if (deltaText) {
-                    streamedText = true;
-                    yield { type: 'delta', text: deltaText };
-                }
-                const nextReasoning = delta.reasoning_content || delta.reasoning;
-                if (nextReasoning) {
-                    yield { type: 'reasoning', text: nextReasoning };
-                }
-                if (delta.tool_calls?.length) {
-                    const previous = toolCalls.length;
-                    toolCalls = collectToolCalls(toolCalls, delta.tool_calls);
-                    for (const call of toolCalls.slice(previous)) {
-                        if (call.name) yield { type: 'tool_call_delta', ...call };
+                let toolCalls = [];
+                let streamedText = false;
+                if (sink && response.body) observation = observeProviderUsage(response.body, record);
+                for await (const payload of readSse(observation || response)) {
+                    if (payload === SSE_DONE) {
+                        completed = true;
+                        for (const call of toolCalls.filter(item => item.name)) {
+                            yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
+                        }
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
+                    verifyCompletionPayload(payload, secrets);
+                    const delta = payload?.choices?.[0]?.delta || {};
+                    const deltaText = extractCompletionText(delta.content);
+                    if (deltaText) {
+                        streamedText = true;
+                        yield { type: 'delta', text: deltaText };
+                    }
+                    const nextReasoning = delta.reasoning_content || delta.reasoning;
+                    if (nextReasoning) {
+                        yield { type: 'reasoning', text: nextReasoning };
+                    }
+                    if (delta.tool_calls?.length) {
+                        const previous = toolCalls.length;
+                        toolCalls = collectToolCalls(toolCalls, delta.tool_calls);
+                        for (const call of toolCalls.slice(previous)) {
+                            if (call.name) yield { type: 'tool_call_delta', ...call };
+                        }
+                    }
+                    const finishReason = payload?.choices?.[0]?.finish_reason;
+                    if (finishReason) {
+                        completed = true;
+                        if (!streamedText) {
+                            const messageText = extractCompletionText(payload?.choices?.[0]?.message?.content);
+                            if (messageText) yield { type: 'delta', text: messageText };
+                        }
+                        for (const call of toolCalls.filter(item => item.name)) {
+                            yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
+                        }
+                        yield { type: 'done', finishReason };
+                        return;
                     }
                 }
-                const finishReason = payload?.choices?.[0]?.finish_reason;
-                if (finishReason) {
-                    if (!streamedText) {
-                        const messageText = extractCompletionText(payload?.choices?.[0]?.message?.content);
-                        if (messageText) yield { type: 'delta', text: messageText };
-                    }
-                    for (const call of toolCalls.filter(item => item.name)) {
-                        yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
-                    }
-                    yield { type: 'done', finishReason };
-                    return;
-                }
+                throw new MultihogStateError('Provider disconnected before completing the reply.', 'PROVIDER_STREAM_INCOMPLETE', 502);
+            } finally {
+                const outcome = completed ? 'completed' : request.signal?.aborted ? 'cancelled' : 'failed';
+                if (observation) observation.finish(outcome);
+                else record({ outcome, usage, usageStatus: usage ? 'reported' : invalidUsage ? 'invalid' : 'missing' });
             }
-            throw new MultihogStateError('Provider disconnected before completing the reply.', 'PROVIDER_STREAM_INCOMPLETE', 502);
         },
     };
 }

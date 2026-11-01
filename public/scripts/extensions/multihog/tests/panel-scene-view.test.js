@@ -1,3 +1,4 @@
+vi.mock('../../../multihog/player-card-dialog.js', () => ({ showPlayerCardDetail: vi.fn() }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));

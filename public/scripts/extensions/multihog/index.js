@@ -82,7 +82,6 @@ import {
     exportNpcToFile,
     fetchSrcAsDataUrl,
     importNpcPackages,
-    saveNpcToLibrary,
 } from './npc-library.js';
 const RENDERING_TAGS_LIBRARY = [];
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
@@ -649,7 +648,6 @@ function createPanel() {
         runMapEvolutionPass,
         listMappedEvolutionSites,
         sanitizeLorebookRecordContent,
-        saveNpcToLibrary,
         scaleImageToLandscape,
         setupDeltaResize,
         setupResizeObserver,

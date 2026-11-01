@@ -1,3 +1,6 @@
+vi.mock('../../../multihog/card-sections-view.js', () => ({ renderSectionsHtml: vi.fn() }));
+vi.mock('../../../multihog/campaign-card-library.js', () => ({ saveCampaignNpcToLibrary: vi.fn() }));
+vi.mock('../../../multihog/player-card-dialog.js', () => ({ showPlayerCardDetail: vi.fn() }));
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
@@ -55,13 +58,17 @@ describe('panel builder', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         const pcFlow = source.slice(source.indexOf('// ── Player Character Rendering'), source.indexOf('const forceFullRefresh'));
         expect(pcFlow).toContain('createPlayerCardEditor()');
-        expect(pcFlow).toContain('pcEditor.generate(instructions)');
+        expect(pcFlow).toContain('showPlayerCardDetail(false, { editor: pcEditor })');
+        const dialog = readFileSync(new URL('../../../multihog/player-card-dialog.js', import.meta.url), 'utf8');
+        expect(dialog).toContain('pcEditor.generate(instructions)');
         expect(pcFlow).toContain('pcEditor.unlink()');
         expect(pcFlow).not.toContain('sendStateRequest');
         expect(pcFlow).not.toContain('pc.bio =');
         expect(pcFlow).not.toContain('delete s.playerCharacter');
-        expect(pcFlow).toContain('paneEpoch !== epoch');
-        expect(pcFlow).toContain('aiPreviewText.value !== previousPreview');
+        expect(dialog).toContain('paneEpoch !== epoch');
+        expect(dialog).toContain('aiPreviewText.value !== previousPreview');
+        expect(dialog).toContain('popup.onClosing = async');
+        expect(dialog).not.toContain('SillyTavern.getContext');
     });
     it('never offers the retired tag-based mode and exposes only a one-way disable action for old configuration', () => {
         const settings = { enabled: true, currentMemo: '', routerBasicMode: true, routerBasicSystemPromptTemplate: 'Custom old prompt.' };

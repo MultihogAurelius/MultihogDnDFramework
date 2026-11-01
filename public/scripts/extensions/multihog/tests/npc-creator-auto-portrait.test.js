@@ -48,8 +48,11 @@ describe('NPC Manager portrait generation', () => {
         expect(source).toContain("viewBtn.innerHTML = '<i class=\"fa-solid fa-address-card\"></i> Full Card'");
         expect(source).toContain('openLibraryNpcCard(rec)');
         expect(source).toContain("item.className = 'rt-charpicker-item rt-npc-library-item'");
-        expect(source.split('const parseNpcSections = ').length - 1).toBe(1);
-        expect(source.split('const renderSectionsHtml = ').length - 1).toBe(1);
+        const sections = readFileSync(new URL('../../../multihog/card-sections-view.js', import.meta.url), 'utf8');
+        expect(sections.split('const parseNpcSections = ').length - 1).toBe(1);
+        expect(source).not.toContain('const parseNpcSections = ');
+        expect(source).toContain('import { renderSectionsHtml }');
+        expect(sections.split('const renderSectionsHtml = ').length - 1).toBe(1);
     });
 
     it('adds a library NPC to [PARTY] via a State Tracker Direct Prompt', () => {

@@ -9,6 +9,5 @@ export const runtimeState = {
     refreshTrackerViewRef: null,
     syncSettingsUi: () => {},
     openNpcDetail: null,
-    openPcDetail: null,
     openLocationDetail: null,
 };

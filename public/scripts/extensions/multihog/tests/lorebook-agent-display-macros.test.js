@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const indexSource = readFileSync(new URL('../../../multihog/tracker-view.js', import.meta.url), 'utf8');
 const panelBuilderSource = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+const cardSectionsSource = readFileSync(new URL('../../../multihog/card-sections-view.js', import.meta.url), 'utf8');
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 
 describe('display-time macro substitution ({{user}} etc.)', () => {
@@ -20,8 +21,8 @@ describe('display-time macro substitution ({{user}} etc.)', () => {
 
     it('Lorebook Agent panel substitutes macros for read-only summaries/sections', () => {
         expect(panelBuilderSource).toContain('function substituteDisplayMacros(text)');
-        expect(panelBuilderSource).toContain('lines.map(l => escapeHtmlWithColor(substituteDisplayMacros(l)))');
-        expect(panelBuilderSource).toContain('escapeHtmlWithColor(substituteDisplayMacros(match[2]))');
+        expect(cardSectionsSource).toContain('lines.map(l => escapeHtmlWithColor(substituteDisplayMacros(l)))');
+        expect(cardSectionsSource).toContain('escapeHtmlWithColor(substituteDisplayMacros(match[2]))');
     });
 
     it('Lorebook Agent tree-view expanded entry (Permanent + campaign history) substitutes macros', () => {

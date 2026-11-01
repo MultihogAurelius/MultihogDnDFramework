@@ -1,3 +1,4 @@
+import { showPlayerCardDetail } from '../../../../../multihog/player-card-dialog.js';
 import { readNpcRelationship } from '../../../../../multihog/campaign-records-view.js';
 import { buildImmersionSceneState, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml } from '../../../immersion.js';
 import { showLocationImageSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
@@ -99,15 +100,7 @@ export function createSceneViewController({
                     void runSceneAction(async () => {
                         scene.assertCurrent?.();
                         if (tile.getAttribute('data-is-pc') === '1') {
-                            let opener = runtimeState.openPcDetail;
-                            if (typeof opener !== 'function') {
-                                await runtimeState.refreshAgentManifest();
-                                scene.assertCurrent?.();
-                                opener = runtimeState.openPcDetail;
-                            }
-                            if (typeof opener === 'function') {
-                                await opener(false);
-                            }
+                            await showPlayerCardDetail(false);
                             return;
                         }
                         const entryId = tile.getAttribute('data-npc-entry-id');

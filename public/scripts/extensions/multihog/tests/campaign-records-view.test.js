@@ -40,6 +40,6 @@ it('panel literal component reads request registered fields and relationship ren
     expect(source).not.toMatch(/getNpcRelationshipMax\(\)/);
     expect(source).not.toMatch(/persistOwnedFields\(\['npcRelationship(?:Values|Log)'\]/);
     expect(source).toContain('bindNpcRelationshipControls(popupDom, relationshipEditor');
-    expect(source).toContain("const needsPcHandler = chat.state === 'loaded'");
+    expect(source).toContain("showPlayerCardDetail(false, { editor: pcEditor })");
     expect(source).toContain('s.paused ?'); expect(source).not.toContain('trackerPaused');
 });

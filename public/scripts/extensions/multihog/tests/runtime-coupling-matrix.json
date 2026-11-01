@@ -119,19 +119,6 @@
       "line": 14
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:openPcDetail:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "openPcDetail",
-      "role": "writer",
-      "feature": "Runtime state declarations: Open PC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "openPcDetail:",
-      "occurrenceIndex": 0,
-      "line": 15
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:openLocationDetail:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -205,35 +192,9 @@
       "role": "reader",
       "feature": "Tracker panel builder: Open NPC detail callback",
       "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openNpcDetail === 'function'",
+      "sourceMatch": "runtimeState.openNpcDetail === 'function';",
       "occurrenceIndex": 0,
       "line": 756
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:openPcDetail:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "areAgentCharacterDetailHandlersReady",
-      "symbol": "openPcDetail",
-      "role": "reader",
-      "feature": "Tracker panel builder: Open PC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openPcDetail === 'function');",
-      "occurrenceIndex": 0,
-      "line": 758
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:prefix:openPcDetail:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "prefix",
-      "symbol": "openPcDetail",
-      "role": "writer",
-      "feature": "Tracker panel builder: Open PC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openPcDetail = openPcPopup;",
-      "occurrenceIndex": 0,
-      "line": 1790
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:openNpcDetail:writer:0",
@@ -301,45 +262,6 @@
       "line": 46
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openPcDetail:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "openPcDetail",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Open PC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openPcDetail;",
-      "occurrenceIndex": 0,
-      "line": 101
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:refreshAgentManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 0,
-      "line": 103
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openPcDetail:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "openPcDetail",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Open PC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openPcDetail;",
-      "occurrenceIndex": 1,
-      "line": 105
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openNpcDetail:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
@@ -353,7 +275,7 @@
       "line": 116
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:refreshAgentManifest:reader:1",
+      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:refreshAgentManifest:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
       "enclosingName": "bindImmersionViewEvents",
@@ -362,8 +284,8 @@
       "feature": "Scene / immersion panel: Refresh lorebook agent manifest",
       "owningController": "lorebook-agent",
       "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 1,
-      "line": 119
+      "occurrenceIndex": 0,
+      "line": 103
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openNpcDetail:reader:1",

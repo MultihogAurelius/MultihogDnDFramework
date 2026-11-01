@@ -1,3 +1,4 @@
+vi.mock('../../../multihog/location-detail-dialog.js', () => ({ showLocationDetail: vi.fn(), getLocationDescription: vi.fn() }));
 vi.mock('../../../multihog/player-card-dialog.js', () => ({ showPlayerCardDetail: vi.fn() }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));

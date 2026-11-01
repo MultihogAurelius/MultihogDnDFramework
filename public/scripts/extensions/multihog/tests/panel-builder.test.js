@@ -1,3 +1,5 @@
+vi.mock('../../../multihog/active-lore-view.js', () => ({ renderActiveLoreView: vi.fn() }));
+vi.mock('../../../multihog/location-detail-dialog.js', () => ({ showLocationDetail: vi.fn(), getLocationDescription: vi.fn() }));
 vi.mock('../../../multihog/card-sections-view.js', () => ({ renderSectionsHtml: vi.fn() }));
 vi.mock('../../../multihog/campaign-card-library.js', () => ({ saveCampaignNpcToLibrary: vi.fn() }));
 vi.mock('../../../multihog/player-card-dialog.js', () => ({ showPlayerCardDetail: vi.fn() }));

@@ -29,7 +29,8 @@ import { bindNpcRelationshipControls } from '../../../../../multihog/npc-relatio
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
 import { showNpcCardSettings } from '../../../../../multihog/npc-card-settings.js';
 import { stopTrackerTask } from '../../../../../chat-submission-service.js';
-import { createRouterViewRenderer } from './panel-router-view.js';
+import { renderActiveLoreView as renderRouter } from '../../../../../multihog/active-lore-view.js';
+import { showLocationDetail, getLocationDescription } from '../../../../../multihog/location-detail-dialog.js';
 import { wireAgentWorldProgression } from './panel-world-progression.js';
 import { wireAgentMapEvolution } from './panel-map-evolution.js';
 import { wireAgentActivity } from './panel-agent-activity.js';
@@ -733,15 +734,7 @@ export function createPanel(dependencies) {
     agentPanel.style.setProperty('--rt-base-size', (layout.agentFontSize || 13) + 'px');
     const agentCloseBtn = /** @type {HTMLElement} */ (document.getElementById('rpg-tracker-agent-close'));
 
-    const renderRouter = createRouterViewRenderer({
-        agentPanel,
-        escapeHtml,
-        extractCurrentTimeStr,
-        formatInWorldTime,
-        parseInWorldTime,
-        refreshManifest: source => refreshManifest(source),
-        refreshScene: refreshImmersionView,
-    });
+
 
     const toggleManifestPin = createManifestPinAction({ refreshManifest: source => refreshManifest(source), renderRouter });
     const entryActions = createManifestEntryActions({ refreshManifest: source => refreshManifest(source), renderRouter });
@@ -2061,10 +2054,6 @@ export function createPanel(dependencies) {
                             // ════════════════════════════════════════════════════════════
                             /** @type {((node: any) => string)|null} */
                             let getLocationPathFromNode = null;
-                            /** @type {((content: string) => string)|null} */
-                            let getLocationDescription = null;
-                            /** @type {((item: any, fullPath: string) => Promise<void>)|null} */
-                            let openLocationDetailPopup = null;
 
                             if (isLocBook) {
                                 getLocationPathFromNode = (node) => {
@@ -2076,127 +2065,6 @@ export function createPanel(dependencies) {
                                     }
                                     return buildLocationPath(parts);
                                 };
-
-                                getLocationDescription = (content) => {
-                                    if (!content) return '';
-                                    const cleanContent = stripDungeonMapSection(content).replace(/\[\/?CORE\]/gi, '');
-                                    const coreMatch = cleanContent.match(/(?:^|\n)\s*(?:\[CORE\])?\s*([\s\S]*?)(?=\n\s*(?:Atmosphere|Notable Features|History|Connections|Dangers|Resources):|$)/i);
-                                    if (coreMatch?.[1]?.trim()) {
-                                        return substituteDisplayMacros(coreMatch[1].trim().substring(0, 260));
-                                    }
-                                    const lines = cleanContent.split('\n').map(l => l.trim())
-                                        .filter(l => l && !/^\[ID:/i.test(l));
-                                    return substituteDisplayMacros(lines.slice(0, 2).join(' ').substring(0, 260));
-                                };
-
-                                openLocationDetailPopup = async (item, fullPath) => {
-                                    const ctx = SillyTavern.getContext();
-                                    if (!ctx.callGenericPopup) return;
-
-                                    const normPath = normalizeLocationPath(fullPath || item.label);
-                                    const imageMeta = resolveLocationImageWithMeta(normPath, item.id);
-                                    const portraitSrc = imageMeta.src;
-                                    const hideImage = !s.locationImages;
-
-                                    const renderLocPopupHeroInner = (src) => {
-                                        const imgOrPlaceholder = src
-                                            ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(normPath)}">`
-                                            : `<div class="rt-loc-hero-placeholder">🗺️</div>`;
-                                        return `${imgOrPlaceholder}<div class="rt-loc-image-gen-overlay" title="${src ? 'Manage image' : 'Generate image'}" style="font-size:28px;">${src ? '⚙️' : '🎨'}</div>`;
-                                    };
-
-                                    const breadcrumb = normPath.split(' :: ').map(seg => escapeHtml(seg)).join(' <span style="opacity:0.45;">›</span> ');
-                                    const desc = getLocationDescription ? getLocationDescription(item.content) : '';
-                                    const sectionsInitialHtml = renderSectionsHtml(item.content)
-                                        || `<div style="font-size:13px;color:var(--SmartThemeBodyColor, inherit);opacity:0.55;font-style:italic;">${escapeHtml(desc) || 'No structured sections found.'}</div>`;
-
-                                    const activeStyle = item.is_active
-                                        ? 'background:rgba(0,255,170,0.12);color:#00ffaa;border:1px solid rgba(0,255,170,0.25);'
-                                        : 'background:var(--SmartThemeBorderColor, rgba(128,128,128,0.1));color:var(--SmartThemeBodyColor, inherit);opacity:0.65;border:1px solid var(--SmartThemeBorderColor, rgba(128,128,128,0.2));';
-                                    const activeLabel = item.is_active ? '● Active' : '○ Inactive';
-
-                                    const popupDom = document.createElement('div');
-                                    popupDom.className = 'rt-loc-popup-root';
-                                    popupDom.innerHTML = `
-                                ${hideImage ? '' : `<div class="rt-loc-popup-hero-wrap">${renderLocPopupHeroInner(portraitSrc)}</div>`}
-                                <div class="rt-loc-popup-header">
-                                    <div class="rt-loc-popup-breadcrumb">${breadcrumb}</div>
-                                    <div class="rt-loc-popup-title-row">
-                                        <div class="rt-loc-popup-title">${escapeHtml(normPath.split(' :: ').pop() || normPath)}</div>
-                                        <div class="rt-loc-popup-actions">
-                                            <button class="rt-loc-popup-edit-btn menu_button" style="font-size:12px;padding:4px 12px;">✏️ Edit Text</button>
-                                        </div>
-                                    </div>
-                                    <span class="rt-loc-popup-status" style="${activeStyle}">${activeLabel}</span>
-                                </div>
-                                <div class="rt-loc-popup-body">
-                                    <div class="rt-loc-popup-view">
-                                        <div class="rt-loc-popup-sections">${sectionsInitialHtml}</div>
-                                    </div>
-                                    <div class="rt-loc-popup-edit" style="display:none;flex-direction:column;gap:10px;">
-                                        <textarea class="rt-loc-popup-textarea" spellcheck="false" style="width:100%;min-height:360px;box-sizing:border-box;background:var(--SmartThemeBlurTintColor, rgba(0,0,0,0.3));color:var(--SmartThemeBodyColor, inherit);border:1px solid rgba(94,184,212,0.35);border-radius:8px;padding:12px;font-family:monospace;font-size:13px;line-height:1.6;resize:vertical;"></textarea>
-                                        <div style="display:flex;gap:8px;justify-content:flex-end;">
-                                            <button class="rt-loc-popup-cancel-btn menu_button" style="font-size:12px;padding:5px 14px;">Cancel</button>
-                                            <button class="rt-loc-popup-save-btn menu_button" style="font-size:12px;padding:5px 18px;background:rgba(94,184,212,0.2);border-color:rgba(94,184,212,0.5);color:#5eb8d4;font-weight:bold;">💾 Save</button>
-                                        </div>
-                                    </div>
-                                </div>`;
-
-                                    const heroWrap = popupDom.querySelector('.rt-loc-popup-hero-wrap');
-                                    const viewPane = popupDom.querySelector('.rt-loc-popup-view');
-                                    const editPane = popupDom.querySelector('.rt-loc-popup-edit');
-                                    const textarea = /** @type {HTMLTextAreaElement} */ (popupDom.querySelector('.rt-loc-popup-textarea'));
-                                    const editBtn = popupDom.querySelector('.rt-loc-popup-edit-btn');
-                                    const cancelBtn = popupDom.querySelector('.rt-loc-popup-cancel-btn');
-                                    const saveBtn = /** @type {HTMLButtonElement} */ (popupDom.querySelector('.rt-loc-popup-save-btn'));
-
-                                    if (heroWrap) {
-                                        heroWrap.addEventListener('click', async (e) => {
-                                            e.stopPropagation();
-                                            const refreshPopupHero = () => {
-                                                const meta = resolveLocationImageWithMeta(normPath, item.id);
-                                                heroWrap.innerHTML = renderLocPopupHeroInner(meta.src);
-                                                if (typeof refreshManifest === 'function') refreshManifest();
-                                            };
-                                            await showLocationImageSettingsMenu(normPath, refreshPopupHero, stripDungeonMapSection(item.content || ''), { entryId: item.id });
-                                        });
-                                    }
-
-                                    if (editBtn && viewPane && editPane && textarea) {
-                                        editBtn.addEventListener('click', () => {
-                                            textarea.value = item.content || '';
-                                            viewPane.style.display = 'none';
-                                            editPane.style.display = 'flex';
-                                        });
-                                        cancelBtn?.addEventListener('click', () => {
-                                            editPane.style.display = 'none';
-                                            viewPane.style.display = 'block';
-                                        });
-                                        saveBtn?.addEventListener('click', async () => {
-                                            if (isRouterRunning()) {
-                                                toastr.warning('Agent is running — wait for it to finish before saving.', 'Lorebook Agent');
-                                                return;
-                                            }
-                                            const content = textarea.value;
-                                            await entryActions.edit(saveBtn, item, { content }, { controls: [textarea, cancelBtn],
-                                                message: 'Location entry saved.', onCommitted: () => {
-                                                item.content = content;
-                                                editPane.style.display = 'none';
-                                                viewPane.style.display = 'block';
-                                                const sectionsDiv = popupDom.querySelector('.rt-loc-popup-sections');
-                                                if (sectionsDiv) {
-                                                    sectionsDiv.innerHTML = renderSectionsHtml(item.content)
-                                                        || `<div style="font-size:13px;opacity:0.55;font-style:italic;">${escapeHtml(getLocationDescription(item.content))}</div>`;
-                                                }
-                                            } });
-                                        });
-                                    }
-
-                                    await ctx.callGenericPopup(popupDom, ctx.POPUP_TYPE?.TEXT ?? 1, '', {
-                                        okButton: 'Close', cancelButton: false, wide: true, large: true,
-                                    });
-                                };
-                                runtimeState.openLocationDetail = openLocationDetailPopup;
                             }
 
                             // ════════════════════════════════════════════════════════════
@@ -2628,13 +2496,15 @@ export function createPanel(dependencies) {
                                                 relStatsHtml = renderCompactRelStats(node.item.id);
                                             }
                                         }
-                                        if (useLocImageView && getLocationPathFromNode) {
+                                        if (getLocationPathFromNode) {
                                             locFullPath = getLocationPathFromNode(node);
-                                            const imageMeta = resolveLocationImageWithMeta(locFullPath, node.item.id);
-                                            const thumbInner = imageMeta.src
-                                                ? `<img src="${escapeHtml(imageMeta.src)}" alt="">`
-                                                : `<span class="rt-loc-thumb-placeholder">🗺️</span>`;
-                                            locThumbHtml = `<div class="rt-loc-thumb-wrap" title="${imageMeta.src ? 'Manage location image' : 'Set location image'}">${thumbInner}</div>`;
+                                            if (useLocImageView) {
+                                                const imageMeta = resolveLocationImageWithMeta(locFullPath, node.item.id);
+                                                const thumbInner = imageMeta.src
+                                                    ? `<img src="${escapeHtml(imageMeta.src)}" alt="">`
+                                                    : `<span class="rt-loc-thumb-placeholder">🗺️</span>`;
+                                                locThumbHtml = `<div class="rt-loc-thumb-wrap" title="${imageMeta.src ? 'Manage location image' : 'Set location image'}">${thumbInner}</div>`;
+                                            }
                                             viewLocHtml = `<button class="rt-agent-entry-view-loc" data-id="${node.item.id}" style="background:rgba(94,184,212,0.12); border:1px solid rgba(94,184,212,0.35); border-radius:3px; color:#5eb8d4; cursor:pointer; font-size:10px; padding:1px 5px; flex-shrink:0; line-height:1.2;" title="View location detail"><i class="fa-solid fa-map"></i></button>`;
                                         }
                                         cleanHtml = !isWorldBook ? `<button class="rt-agent-entry-clean" data-id="${node.item.id}" style="background:none; border:none; color:#e67e22; cursor:pointer; font-size:9px; padding:1px 3px; flex-shrink:0;" title="Run targeted cleanup for this entry"><i class="fa-solid fa-broom"></i></button>` : '';
@@ -2686,10 +2556,10 @@ export function createPanel(dependencies) {
                                     }
 
                                     const viewLocBtn = entryHdr.querySelector('.rt-agent-entry-view-loc');
-                                    if (viewLocBtn && node.item && openLocationDetailPopup && locFullPath) {
+                                    if (viewLocBtn && node.item && showLocationDetail && locFullPath) {
                                         viewLocBtn.addEventListener('click', (e) => {
                                             e.stopPropagation();
-                                            openLocationDetailPopup(node.item, locFullPath);
+                                            showLocationDetail(node.item, locFullPath);
                                         });
                                     }
 

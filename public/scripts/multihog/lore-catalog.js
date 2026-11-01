@@ -78,6 +78,15 @@ export async function readCampaignLoreSelection(selectIds, options = {}) {
 
 /** Inspect membership before reading a single body; display names never select ownership. */
 export async function readCampaignLoreEntry(id, category, options = {}) {
+    return readScopedLoreEntry(id, category, options, false);
+}
+
+/** An editor inspects one current row and its book/scope revisions, never a catalog callback. */
+export async function readCampaignLoreEditEntry(id, category, options = {}) {
+    return readScopedLoreEntry(id, category, options, true);
+}
+
+async function readScopedLoreEntry(id, category, options, inspectEdit) {
     if (typeof id !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(id)) {
         throw new TypeError('A compact lore identity is required.');
     }
@@ -89,14 +98,28 @@ export async function readCampaignLoreEntry(id, category, options = {}) {
     if (matches.length > 1) throw new Error('Duplicate lore catalog IDs.');
     const selected = matches[0];
     if (!selected || selected.category !== category || selected.isSkeleton) return null;
-    const result = await reader.post('/api/worldinfo/entries/read', { ids: [id] });
+    const result = await reader.post('/api/worldinfo/entries/read', { ids: [id],
+        ...(inspectEdit ? { scopeId: reader.scopeId, includeEditTargets: true } : {}) });
     if (!Array.isArray(result.entries) || result.entries.length !== 1 || result.entries[0].id !== id
         || result.entries[0].category !== category || !result.entries[0].entry
         || isSkeletonEntry(result.entries[0].entry)) throw new Error('Lore entry changed while reading its catalog.');
     const row = result.entries[0];
     const state = catalog.scopeState.value;
+    let target;
+    if (inspectEdit) {
+        const inspected = result.targets?.[0];
+        if (!Number.isSafeInteger(catalog.scopeState.revision) || catalog.scopeState.revision < 0
+            || !Array.isArray(result.targets) || result.targets.length !== 1 || inspected?.id !== id
+            || inspected.revision !== row.revision
+            || !['revision', 'bookId', 'bookRevision'].every(key => Number.isSafeInteger(inspected[key]) && inspected[key] > 0)) {
+            throw new Error('Lore entry has no valid inspected revisions. Reopen before editing.');
+        }
+        target = Object.freeze({ ...reader.context, id, revision: catalog.scopeState.revision,
+            entryRevision: inspected.revision, bookId: inspected.bookId, bookRevision: inspected.bookRevision });
+    }
     return { id, book: row.book, label: row.entry.comment || selected.label || id,
         content: row.entry.content || '', keys: row.entry.key || [],
+        ...(inspectEdit ? { [MANIFEST_TARGET]: target } : {}),
         is_active: [...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []),
             ...(state.pinnedRouterKeys || [])].includes(id) };
 }

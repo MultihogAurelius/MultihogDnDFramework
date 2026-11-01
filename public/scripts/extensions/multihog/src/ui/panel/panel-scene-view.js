@@ -1,3 +1,4 @@
+import { showLocationDetail } from '../../../../../multihog/location-detail-dialog.js';
 import { showPlayerCardDetail } from '../../../../../multihog/player-card-dialog.js';
 import { readNpcRelationship } from '../../../../../multihog/campaign-records-view.js';
 import { buildImmersionSceneState, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml } from '../../../immersion.js';
@@ -45,9 +46,8 @@ export function createSceneViewController({
             scene.assertCurrent?.();
             const item = await loadLocationEntryByPath(path);
             scene.assertCurrent?.();
-            const opener = runtimeState.openLocationDetail;
-            if (item && typeof opener === 'function') {
-                await opener(item, path);
+            if (item) {
+                await showLocationDetail(item, path);
                 return;
             }
             if (path) {

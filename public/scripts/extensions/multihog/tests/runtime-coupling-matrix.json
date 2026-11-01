@@ -119,19 +119,6 @@
       "line": 14
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:openLocationDetail:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "openLocationDetail",
-      "role": "writer",
-      "feature": "Runtime state declarations: Open location detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "openLocationDetail:",
-      "occurrenceIndex": 0,
-      "line": 16
-    },
-    {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:syncSettingsUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
@@ -210,19 +197,6 @@
       "line": 2396
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:openLocationDetail:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "lorebookRenderTask",
-      "symbol": "openLocationDetail",
-      "role": "writer",
-      "feature": "Tracker panel builder: Open location detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openLocationDetail = openLocationDetailPopup;",
-      "occurrenceIndex": 0,
-      "line": 2541
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:refreshAgentManifest:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -247,19 +221,6 @@
       "sourceMatch": "runtimeState.refreshNpcManifest = refreshManifest;",
       "occurrenceIndex": 0,
       "line": 3229
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:openmappedlocation:openLocationDetail:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "openMappedLocation",
-      "symbol": "openLocationDetail",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Open location detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openLocationDetail;",
-      "occurrenceIndex": 0,
-      "line": 46
     },
     {
       "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openNpcDetail:reader:0",

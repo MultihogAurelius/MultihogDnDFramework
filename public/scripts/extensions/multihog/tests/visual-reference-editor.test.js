@@ -160,6 +160,8 @@ describe('owned manual visual reference writes', () => {
         expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:7' });
         const panel = fs.readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
         expect(panel).toContain("{ kind: 'player' }");
-        expect(panel.match(/\{ entryId: (?:node\.)?item\.id \}/g)).toHaveLength(4);
+        const location = fs.readFileSync(new URL('../../../multihog/location-detail-dialog.js', import.meta.url), 'utf8');
+        expect(location).toContain('{ entryId: item.id }');
+        expect((panel + location).match(/\{ entryId: (?:node\.)?item\.id \}/g)).toHaveLength(4);
     });
 });

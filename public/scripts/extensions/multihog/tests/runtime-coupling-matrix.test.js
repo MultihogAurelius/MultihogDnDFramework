@@ -146,7 +146,7 @@ describe('runtime coupling matrix', () => {
     it('keeps progress, navigation and dead callbacks out of the shared runtime registry', () => {
         const retired = new Set(['serverAgentRunning', 'applyServerRunSnapshot', 'currentChatId',
             'finalizeCyoaNarratorRender', 'isLoreOrMapAgentBusyRef', 'updateUiMemo', 'refreshLorebookAgentViews', 'syncPanelBgSettingsUi',
-            'refreshImmersionView', 'hasActiveDungeonMap', 'syncAgentImmersionUi', 'openCyoaSettings', 'updateSkeletonStatus', 'parseNpcRelationship', 'resetTrackerUi', 'openPcDetail']);
+            'refreshImmersionView', 'hasActiveDungeonMap', 'syncAgentImmersionUi', 'openCyoaSettings', 'updateSkeletonStatus', 'parseNpcRelationship', 'resetTrackerUi', 'openPcDetail', 'openLocationDetail']);
         expect(declaredRuntimeStateFields().filter(name => retired.has(name))).toEqual([]);
         expect(discoverRuntimeStateSites().filter(site => retired.has(site.symbol))).toEqual([]);
     });

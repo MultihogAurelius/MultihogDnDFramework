@@ -6,7 +6,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: vi.fn(), getC
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
 import { getChatIdentity, getChatViewSignal } from '../../../chat-state-client.js';
 import { readStateComponent } from '../src/state/sqlite-state-store.js';
-import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog, readCampaignLoreEntry, readCampaignLoreSelection, readManifestPinTarget } from '../../../multihog/lore-catalog.js';
+import { readCampaignLoreContext, readCampaignLoreManifest, readCampaignLoreCatalog, readCampaignLoreEntry, readCampaignLoreEditEntry, readCampaignLoreSelection, readManifestPinTarget } from '../../../multihog/lore-catalog.js';
 
 function fixture() {
     let context = { chatId: 'chat-a', scopeId: 'scope-a', signal: new AbortController().signal };
@@ -42,6 +42,41 @@ describe('read-only immutable campaign lore catalog', () => {
         expect(JSON.parse(f.request.mock.calls[1][1].body)).toEqual({ ids: ['NPC:1'] });
         f.state.activeRouterKeys = []; f.state.pinnedRouterKeys = ['NPC:1'];
         expect((await readCampaignLoreEntry('NPC:1', 'NPC', f.options)).is_active).toBe(true);
+    });
+
+    function editEntryFixture() {
+        const f = singleEntryFixture(), original = f.request.getMockImplementation();
+        f.request.mockImplementation(async (endpoint, init) => {
+            const response = await original(endpoint, init), result = await response.json();
+            if (endpoint.endsWith('/catalog')) result.scopeState.revision = 8;
+            else result.targets = result.entries.map(row => ({ id: row.id, revision: row.revision, bookId: 10, bookRevision: 7 }));
+            return { ok: true, json: async () => result };
+        });
+        return f;
+    }
+
+    it('single-entry editor inspection carries the exact immutable scoped revision target', async () => {
+        const f = editEntryFixture();
+        const entry = await readCampaignLoreEditEntry('LOC:2', 'LOC', f.options), target = readManifestPinTarget(entry);
+        expect(JSON.parse(f.request.mock.calls[1][1].body)).toEqual({ ids: ['LOC:2'], scopeId: 'scope-a', includeEditTargets: true });
+        expect(target).toMatchObject({ id: 'LOC:2', chatId: 'chat-a', scopeId: 'scope-a', revision: 8, entryRevision: 2, bookId: 10, bookRevision: 7 });
+        expect(Object.isFrozen(target)).toBe(true);
+    });
+
+    it.each(['missing', 'duplicate', 'substituted', 'stale', 'scope'])('rejects %s single-entry edit targets', async failure => {
+        const f = editEntryFixture(), original = f.request.getMockImplementation();
+        f.request.mockImplementation(async (endpoint, init) => {
+            const response = await original(endpoint, init), result = await response.json();
+            if (failure === 'scope' && endpoint.endsWith('/catalog')) delete result.scopeState.revision;
+            if (endpoint.endsWith('/read')) {
+                if (failure === 'missing') delete result.targets;
+                if (failure === 'duplicate') result.targets.push({ ...result.targets[0] });
+                if (failure === 'substituted') result.targets[0].id = 'LOC:999';
+                if (failure === 'stale') result.targets[0].revision++;
+            }
+            return { ok: true, json: async () => result };
+        });
+        await expect(readCampaignLoreEditEntry('LOC:2', 'LOC', f.options)).rejects.toThrow('inspected revisions');
     });
 
     it('never fetches foreign, wrong-category or seed bodies, or reads before bootstrap', async () => {

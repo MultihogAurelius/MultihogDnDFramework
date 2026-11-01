@@ -29,7 +29,7 @@ export function createSceneViewController({
         if (typeof readPanel !== 'function') throw new TypeError('A scene panel reader is required.');
         let activeMap = null;
         const resetSceneView = () => { activeMap = null; };
-        const hasActiveDungeonMap = () => Boolean(activeMap && readPanel() && activeMap.chatId === readCampaignId() && activeMap.available);
+        const hasActiveDungeonMap = () => Boolean(activeMap && activeMap.panel === readPanel() && activeMap.chatId === readCampaignId() && activeMap.available);
         const runSceneAction = async (action) => {
             try {
                 await action();
@@ -174,7 +174,7 @@ export function createSceneViewController({
                 const scene = await buildImmersionSceneState();
                 scene.assertCurrent?.();
                 if (campaignId !== readCampaignId() || agentPanel !== readPanel()) return;
-                activeMap = { chatId: campaignId, available: Boolean(scene.dungeonMap) };
+                activeMap = { chatId: campaignId, panel: agentPanel, available: Boolean(scene.dungeonMap) };
                 syncAgentImmersionUi();
                 if (isDungeonMapDetached()) {
                     if (scene.dungeonMap) {

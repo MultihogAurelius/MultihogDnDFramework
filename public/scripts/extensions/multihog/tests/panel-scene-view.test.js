@@ -42,6 +42,17 @@ function mountController(settings, extra = {}) {
 }
 
 describe('Scene View controller', () => {
+    it('does not lend the previous mounted panel map availability to a replacement', async () => {
+        let panel;
+        const setup = mountController({ locationImages: false, agentImmersionMode: true }, {
+            readPanel: () => panel, buildImmersionSceneState: async () => ({ dungeonMap: {} }),
+        });
+        panel = setup.agentPanel;
+        await setup.controller.refreshImmersionView();
+        expect(setup.controller.hasActiveDungeonMap()).toBe(true);
+        panel = { querySelector: () => null, style: {} };
+        expect(setup.controller.hasActiveDungeonMap()).toBe(false);
+    });
     it('does not request a campaign scene during the global-only startup phase', async () => {
         const build = vi.fn();
         const { controller, immersion } = mountController({ locationImages: false, agentImmersionMode: true }, {

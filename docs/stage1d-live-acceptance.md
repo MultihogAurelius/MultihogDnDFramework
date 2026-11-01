@@ -2,6 +2,14 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-01: native layout-reset registration
+
+9647c533b/5ac0b89fa local/unpushed. Full Browser313files2003tests/session41445 passed; retained Core138suites2037tests/session19878 backend baseline. Fresh supported IAB2/tab4 startup10messages/no toast or sampled warning/error. Native /multihogresetui help and /rpgresetui,/rtresetui aliases appeared on typing plus Space. Did not execute layout reset; composer cleared. Mounted-panel map-availability rejection is covered by focused scene11tests. Shared runtime callbacks35sites/7fields remain; wider gates open.
+
+## 2026-11-01: direct CYOA and scoped skeleton owners
+
+542174296 and072ca9234 are local/unpushed. Browser311files1993tests/session62496 then312files1999tests/session13528 passed. Core138suites2037tests/session19878 retained backend baseline. Supported IAB2/tab4 fresh startup10messages/no toast. CYOA dialog local prompt draft Cancel/reopen discarded the marker and retained3534character prompt. World Progression skeleton status displayed No skeleton generated; folded and closed settings afterwards. No sampled warnings/errors. Original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. PID33204/session36172 unchanged; no paid call, backend restart, migration or push. Shared runtime callbacks38sites/8fields remain.
+
 ## 2026-11-01: direct scene ownership
 
 c6ba75bbf is local/unpushed. Browser310files1989tests/session56800 passed; Core138suites2037tests/session19878 retained backend baseline. Scene Visuals/Map, detach/reattach, inspector and independent branch navigation passed before interruption. Resumed server PID33204/session36172 after former listener disappeared; fresh IAB2/tab4 startup clean. Test branch aff414b1-6913-4cd2-b948-91486fa90272 is recoverably recycled(deleted_at1793568051402), parent retained, quick_check ok. Callback inventory50sites/11fields remains; no paid call, migration or push.

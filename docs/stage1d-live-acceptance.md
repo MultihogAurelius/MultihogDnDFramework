@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-01: direct Player Card dialog
+
+f65f1a9ba local/unpushed; full Browser315files2011tests/session48997 passed. Core138suites2037tests/session19878 retained backend baseline. IAB2/tab4 existing44message campaign8ea90652-a8c8-4d9d-9224-6e7730b0f462: Cormac Full PC Card rendered; Edit Text local marker Cancel/Close/reopen retained2378character original bio. No original data changed. Test branche37ab609-868e-4db2-8b69-49a425b3728c had no Player Card and was recycled(deleted_at1793569200100), no global library writes. Parentd11d1a20-1bc7-43ca-b830-8fdbb22c54f8/10messages/collapsed Tracker restored; no toast or sampled warnings/errors. All39original component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. Failed-save Close draft retention and stale-editor/AI-pane races are automated coverage; no live conflict induced or paid request. Remaining callbacks29sites/6fields.
+
 ## 2026-11-01: native layout-reset registration
 
 9647c533b/5ac0b89fa local/unpushed. Full Browser313files2003tests/session41445 passed; retained Core138suites2037tests/session19878 backend baseline. Fresh supported IAB2/tab4 startup10messages/no toast or sampled warning/error. Native /multihogresetui help and /rpgresetui,/rtresetui aliases appeared on typing plus Space. Did not execute layout reset; composer cleared. Mounted-panel map-availability rejection is covered by focused scene11tests. Shared runtime callbacks35sites/7fields remain; wider gates open.

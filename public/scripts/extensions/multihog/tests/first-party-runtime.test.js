@@ -159,7 +159,8 @@ describe('first-party runtime', () => {
             '_rpgOnChatChangedForAdventureCompanion',
         ]) expect(sources).not.toContain(name);
         expect(sources).not.toContain('runtimeState.runStateModelPass');
-        expect(sources).toContain('runtimeState.currentChatId');
+        expect(sources).not.toContain('runtimeState.currentChatId');
+        expect(sources).toContain('let displayedChatId = null');
         expect(sources).not.toContain('export async function onGenerationEnded');
     });
 

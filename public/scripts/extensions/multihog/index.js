@@ -4,7 +4,7 @@ import { resolveActivePersonaDescription } from '../../multihog/active-persona.j
 import { showPortraitSettingsMenu, showLocationImageSettingsMenu } from '../../multihog/visual-settings-dialogs.js';
 import { showRelationshipSettings } from '../../multihog/relationship-settings.js';
 import { bindSettingsHelpIcons, showComponentsExplanation, showLorebookAgentDocumentation, showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation } from '../../multihog/help-dialogs.js';
-import { renderRuntimeStatus, setTrackerBusy } from '../../multihog/runtime-status.js';
+import { renderRuntimeStatus } from '../../multihog/runtime-status.js';
 import { bindRuntimePower } from '../../multihog/runtime-power.js';
 import { setPanelContentMode } from "../../multihog/panel-content-mode.js";
 
@@ -103,8 +103,7 @@ import {
     clearTrackerDocument,
     refreshTrackerHistory,
 } from './src/state/sqlite-state-store.js';
-import { createServerRunSync } from './src/features/generation/server-run-sync.js';
-import { broadcastStateTrackerStep } from './src/ui/panel/agent-terminal.js';
+import { resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { runtimeState } from './src/app/runtime-state.js';
 import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
@@ -372,7 +371,6 @@ runtimeState.refreshTrackerViewRef = () => {
     refreshRenderedView();
     updateMapEvolutionScheduleDisplay();
 };
-runtimeState.isLoreOrMapAgentBusyRef = () => isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning();
 
 /** Confirm the inspected immutable campaign targets, then await one atomic commit. */
 async function confirmAndPurgeWorldHistory() {
@@ -422,10 +420,10 @@ function sleepMs(ms) {
 }
 
 
-runtimeState.refreshLorebookAgentViews = refreshLorebookAgentViewsNow;
 
 // The entrypoint mounts controllers after acknowledged campaign state loads.
 let trackerPanel = null;
+let displayedChatId = null;
 const loadChatState = createChatStateLoader({
     isAgentPanelVisible,
     normalizeStockPromptOverrides,
@@ -443,13 +441,13 @@ const loadChatState = createChatStateLoader({
 export async function openCommittedChat(identity) {
     if (identity?.state !== 'loaded' && identity?.state !== 'unloaded') return;
     const resolvedId = String(identity.chatId || '');
-    const oldChatId = runtimeState.currentChatId;
+    const oldChatId = displayedChatId;
     if (oldChatId === resolvedId) { refreshNativeAgentConfiguration(); bindNativeNarratorOptions(); return; }
     await ensureDatabaseCampaignLoaded(resolvedId);
     if (getActiveDatabaseCampaignId() !== resolvedId) return;
-    runtimeState.currentChatId = resolvedId;
+    displayedChatId = resolvedId;
     runtimeState.hasActiveDungeonMap = false;
-    runtimeState.applyServerRunSnapshot.reset();
+    resetServerGenerationProgress();
     loadChatState(resolvedId);
     if (!resolvedId) updateUIMemo('');
     syncAllNarratorTogglesForUnlockState();
@@ -507,7 +505,7 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
     }
     if (loreScopeChanged || components.some(component => component !== 'tracker')) {
         void trackerPanel?.renderRouter();
-        if (isAgentPanelVisible()) void runtimeState.refreshLorebookAgentViews();
+        if (isAgentPanelVisible()) void refreshLorebookAgentViewsNow();
         scheduleAgentManifestRefresh();
     }
     if (loreScopeChanged) {
@@ -571,23 +569,7 @@ function startCommittedLifecycleFeed(syncSettingsUi) {
     feed.start();
 }
 
-runtimeState.applyServerRunSnapshot = createServerRunSync({
-    getActiveChatId: getActiveDatabaseCampaignId,
-    onTrackerProgress: broadcastStateTrackerStep,
-    setTrackerBusy: (busy) => {
-        setTrackerBusy(busy);
-    },
-    setAgentBusy: (busy) => {
-        runtimeState.serverAgentRunning = busy;
-        updateAgentStatusIndicator(isRouterRunning());
-    },
-});
 runtimeState.resetTrackerUi = resetTrackerUi;
-runtimeState.updateUiMemo = (text) => {
-    if (typeof updateUIMemo === 'function') updateUIMemo(text);
-    if (typeof syncMemoView === 'function') syncMemoView();
-    if (typeof refreshRenderedView === 'function') refreshRenderedView();
-};
 
 
 /** Re-sync global persona_description from the currently selected avatar. */
@@ -703,13 +685,6 @@ function updateUIMemo(text) {
     if (counter) counter.textContent = `~${Math.round(text.length / 2.62)} tokens`;
 }
 
-function updateAgentStatusIndicator(running) {
-    const stopBtn = /** @type {HTMLElement} */ (document.getElementById('rt-agent-stop-btn'));
-    const playBtn = /** @type {HTMLElement} */ (document.getElementById('rt-agent-router-manual-run'));
-    const busy = !!running || isMapUpdaterRunning() || isMapEvolutionRunning() || runtimeState.serverAgentRunning;
-    if (stopBtn) stopBtn.style.display = busy ? 'flex' : 'none';
-    if (playBtn) playBtn.style.opacity = busy ? '0.3' : '';
-}
 
 const RENDER_HINTS = {
     CHARACTER: {
@@ -1013,7 +988,7 @@ export const multihogReady = (async function init() {
             idPrefix: 'rpg_agent_panel_bg', keys: PANEL_BG_AGENT_KEYS, readFile: fileToDataUrl,
             dayToast: 'Lorebook Agent background set.', nightToast: 'Lorebook Agent night background set.',
         });
-        runtimeState.syncPanelBgSettingsUi = () => {
+        const syncPanelBgSettingsUi = () => {
             syncTrackerPanelBgUi();
             syncAgentPanelBgUi();
         };
@@ -1099,7 +1074,7 @@ export const multihogReady = (async function init() {
 
         // Core navigation and committed SQLite events are the first-party lifecycle.
         const bootChatId = getActiveDatabaseCampaignId();
-        runtimeState.currentChatId = bootChatId;
+        displayedChatId = bootChatId;
         if (bootChatId && readStateComponent('global-config', { fields: ['chatLinkEnabled'] }).value.chatLinkEnabled) {
             loadChatState(bootChatId);
             syncSettingsUi();
@@ -1973,7 +1948,6 @@ export const multihogReady = (async function init() {
             const latest = document.querySelector('#chat .mes:last-child');
             if (latest) cyoaBindChoiceButtons({ root: latest, allowFlatten: true });
         }
-        runtimeState.finalizeCyoaNarratorRender = finalizeCyoaNarratorRender;
 
         registerMessageRenderHandler(({ messageElement, streaming, generationUpdate }) => {
             if (generationUpdate) setCyoaGenerating(Boolean(streaming));
@@ -2822,8 +2796,7 @@ export const multihogReady = (async function init() {
 
 
             // General toggles
-            if (typeof runtimeState.syncPanelBgSettingsUi === 'function') runtimeState.syncPanelBgSettingsUi();
-            else applyPanelBackgroundToDom();
+            syncPanelBgSettingsUi();
             refreshNativeAgentConfiguration();
             $('#rpg_tracker_pollinations_key').val('').attr('placeholder', hasPollinationsKey() ? 'Stored securely' : 'sk_… or pk_…');
 

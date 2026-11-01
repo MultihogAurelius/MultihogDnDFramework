@@ -149,9 +149,7 @@ describe('panel builder', () => {
 
     it('loads independently from the application entry point', () => {
         expect(typeof createPanel).toBe('function');
-        expect(runtimeState).toMatchObject({
-            currentChatId: null,
-        });
+        expect(runtimeState).not.toHaveProperty('currentChatId');
         expect(runtimeState).not.toHaveProperty('historyViewIndex');
         expect(runtimeState).not.toHaveProperty('dungeonMapHistoryOverlay');
         expect(runtimeState).not.toHaveProperty('renderedViewActive');
@@ -377,8 +375,9 @@ describe('panel builder', () => {
         expect(source).toContain('checkAndTriggerAutoGenerations(refreshAll)');
         expect(source).toContain('rt-agent-terminal-tabs');
         expect(source).toContain('resolveTerminalSource');
-        expect(indexSource).toContain("stopBtn.style.display = busy ? 'flex' : 'none'");
-        expect(indexSource).toContain('const busy = !!running || isMapUpdaterRunning() || isMapEvolutionRunning()');
+        const progress = readFileSync(new URL('../../../multihog/generation-progress-view.js', import.meta.url), 'utf8');
+        expect(progress).toContain("stop.style.display = busy ? 'flex' : 'none'");
+        expect(progress).toContain('running || isUpdaterTaskRunning() || isMapEvolutionRunning() || serverAgentBusy');
         expect(indexSource).toContain('stopMapUpdaterPass');
         expect(indexSource).toContain('stopMapEvolutionPass');
     });

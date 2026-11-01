@@ -4,23 +4,15 @@
  * of chat, history, and callback state.
  */
 export const runtimeState = {
-    serverAgentRunning: false,
-    applyServerRunSnapshot: null,
-    currentChatId: null,
-    finalizeCyoaNarratorRender: () => {},
     refreshAgentManifest: async () => {},
     refreshImmersionView: async () => {},
     hasActiveDungeonMap: false,
     refreshNpcManifest: async () => {},
     refreshTrackerViewRef: null,
-    isLoreOrMapAgentBusyRef: null,
     resetTrackerUi: async () => {},
-    updateUiMemo: () => {},
     syncAgentImmersionUi: () => {},
-    refreshLorebookAgentViews: async () => {},
     syncSettingsUi: () => {},
     updateSkeletonStatus: async () => {},
-    syncPanelBgSettingsUi: null,
     openCyoaSettings: () => {},
     openNpcDetail: null,
     openPcDetail: null,

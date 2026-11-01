@@ -668,7 +668,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         }
     });
     runButton?.addEventListener('click', async () => {
-        if (runtimeState.isLoreOrMapAgentBusyRef?.()) {
+        if (isLorebookTaskRunning() || isUpdaterTaskRunning() || isMapEvolutionRunning()) {
             if (runStatus) runStatus.textContent = 'Another lore or map agent is already running.';
             return;
         }

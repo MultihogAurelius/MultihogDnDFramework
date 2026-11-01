@@ -1,4 +1,5 @@
 import { runtimeState } from '../../app/runtime-state.js';
+import { refreshLorebookAgentViewsNow } from '../../../../../multihog/agent-view-refresh.js';
 import { resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
 import { loadAdventureCompanionForChat } from '../../../adventure-companion.js';
 import { readAcknowledgedChatLoadState } from '../../../../../multihog/chat-load-state.js';
@@ -77,7 +78,7 @@ export function createChatStateLoader({
         void runtimeState.refreshImmersionView().catch(() => {});
     }
     runtimeState.syncAgentImmersionUi();
-    if (isAgentPanelVisible()) void runtimeState.refreshLorebookAgentViews();
+    if (isAgentPanelVisible()) void refreshLorebookAgentViewsNow();
 
     void runtimeState.updateSkeletonStatus();
 

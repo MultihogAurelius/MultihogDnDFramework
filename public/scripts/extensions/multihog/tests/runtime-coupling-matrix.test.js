@@ -143,6 +143,13 @@ describe('runtime coupling matrix', () => {
         compareSites(withOccurrenceIndex(discoverRuntimeStateSites()), rows);
     });
 
+    it('keeps progress, navigation and dead callbacks out of the shared runtime registry', () => {
+        const retired = new Set(['serverAgentRunning', 'applyServerRunSnapshot', 'currentChatId',
+            'finalizeCyoaNarratorRender', 'isLoreOrMapAgentBusyRef', 'updateUiMemo', 'refreshLorebookAgentViews', 'syncPanelBgSettingsUi']);
+        expect(declaredRuntimeStateFields().filter(name => retired.has(name))).toEqual([]);
+        expect(discoverRuntimeStateSites().filter(site => retired.has(site.symbol))).toEqual([]);
+    });
+
     it('classifies every declared runtimeState field and every accessed field', () => {
         const rows = inventoryRows(inventory, 'runtimeState');
         const declared = declaredRuntimeStateFields();

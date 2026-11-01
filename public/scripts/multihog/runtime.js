@@ -24,8 +24,8 @@ export function initFirstPartyMultihog() {
 export function syncFirstPartyServerRun(run) {
     if (!initialization) return;
     void initialization
-        .then(() => import('../extensions/multihog/src/app/runtime-state.js'))
-        .then(({ runtimeState }) => runtimeState.applyServerRunSnapshot?.(run))
+        .then(() => import('./generation-progress-view.js'))
+        .then(({ syncServerGenerationProgress }) => syncServerGenerationProgress(run))
         .catch(error => console.warn('[Multihog] Server turn progress could not be applied:', error));
 }
 

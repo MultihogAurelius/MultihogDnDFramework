@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-01 record: component-only store, Oct31 live verification
+
+0b4238cdf commits the exact Oct31-tested projection retirement after the usage-limit approval failure prevented the original Git command from executing. Full Browser307files1970tests/session69279 passed; Core137suites2016tests/session36419 predates the browser-only store change. Oct31 IAB2/tab2 reload loaded original10messages/no toast, Tracker CHARACTER/TIME/QUESTS, and scoped Lorebook Locations/NPCs with existing active entities. Restored collapsed Tracker; sampled warnings/errors empty. All39 original component hashes/campaign revisions and36lore revisions/body hashes unchanged; quick_check ok/FK0. Backend then remained d427bcdd8/PID18380/session27136, no restart or paid call. These observations are retained as dated evidence, not claimed as a fresh Nov1 provider run. Atomic visual-refresh rejection, late scope arrival, blank campaign defaults and immutable component reads are automated tests.
+
 ## 2026-10-31: snapshot API retirement and retained memo writer
 
 dfdffd012 is local/unpushed. Browser307files1968tests/session49317 and Core137suites2016tests/session36419 passed. Rebound stale IAB2/tab2, reloaded browser-only cleanup and verified original10messages/no toast. Native branch e1ef2913-8ae2-4d66-98df-1f007b84f351 received a raw memo acceptance marker through the600ms writer: Tracker1→2; five other component revisions/checksums unchanged. SQLite and reload both retained the marker. Restored rendered/collapsed UI and parent d11d1a20-1bc7-43ca-b830-8fdbb22c54f8, then recycled only the test branch(deleted_at1793471046474). Final original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0, sampled warnings/errors empty. No paid call or backend restart. [Coverage mapping](stage1d-snapshot-api-retirement.md) explains replacement of obsolete API fixtures; the remaining internal flat compatibility projection is still open.

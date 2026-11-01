@@ -63,4 +63,6 @@ The old test cases below are either rewritten against the explicit writer in mem
 
 ## Runtime enforcement
 
+Follow-up0b4238cdf also removes the internal flat projection and its getRuntimeSettings/applyCampaignState accessors. Pure rendering test data is independent of the store; persistence/history/catalog tests inspect their actual owning component views. The old mapper-only blank-campaign test is now a real bootstrap/navigation test in campaign-refresh.test.js, and getter-stability coverage is replaced by immutable component reads with no browser storage in renderer-state.test.js. The server's prompt normalization/hydration remains in use and is not part of this browser projection retirement.
+
 [snapshot-api-retirement.test.js](../public/scripts/extensions/multihog/tests/snapshot-api-retirement.test.js) scans all first-party browser/server roots for retired API declarations or callers. Tests of direct component writes retain server-conflict blocking until explicit bootstrap and exact lost-acknowledgement mutation replay. Production data is not rewritten by this retirement.

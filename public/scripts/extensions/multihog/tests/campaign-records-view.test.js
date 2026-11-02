@@ -39,7 +39,7 @@ it('panel literal component reads request registered fields and relationship ren
     }
     expect(source).not.toMatch(/getNpcRelationshipMax\(\)/);
     expect(source).not.toMatch(/persistOwnedFields\(\['npcRelationship(?:Values|Log)'\]/);
-    expect(source).toContain('bindNpcRelationshipControls(popupDom, relationshipEditor');
+    expect(readFileSync(new URL('../../../multihog/npc-detail-dialog.js', import.meta.url), 'utf8')).toContain('bindNpcRelationshipControls(popupDom, relationshipEditor');
     expect(source).toContain("showPlayerCardDetail(false, { editor: pcEditor })");
     expect(source).toContain('s.paused ?'); expect(source).not.toContain('trackerPaused');
 });

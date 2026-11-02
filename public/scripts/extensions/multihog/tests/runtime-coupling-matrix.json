@@ -106,19 +106,6 @@
       "line": 11
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:openNpcDetail:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "openNpcDetail",
-      "role": "writer",
-      "feature": "Runtime state declarations: Open NPC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "openNpcDetail:",
-      "occurrenceIndex": 0,
-      "line": 14
-    },
-    {
       "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:syncSettingsUi:reader:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
@@ -171,32 +158,6 @@
       "line": 603
     },
     {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:areagentcharacterdetailhandlersready:openNpcDetail:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "areAgentCharacterDetailHandlersReady",
-      "symbol": "openNpcDetail",
-      "role": "reader",
-      "feature": "Tracker panel builder: Open NPC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openNpcDetail === 'function';",
-      "occurrenceIndex": 0,
-      "line": 756
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-builder-js:lorebookrendertask:openNpcDetail:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
-      "enclosingName": "lorebookRenderTask",
-      "symbol": "openNpcDetail",
-      "role": "writer",
-      "feature": "Tracker panel builder: Open NPC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openNpcDetail = openNpcDetailPopup;",
-      "occurrenceIndex": 0,
-      "line": 2396
-    },
-    {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:refreshAgentManifest:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-builder.js",
@@ -221,45 +182,6 @@
       "sourceMatch": "runtimeState.refreshNpcManifest = refreshManifest;",
       "occurrenceIndex": 0,
       "line": 3229
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openNpcDetail:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "openNpcDetail",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Open NPC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openNpcDetail;",
-      "occurrenceIndex": 0,
-      "line": 116
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:refreshAgentManifest:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "refreshAgentManifest",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Refresh lorebook agent manifest",
-      "owningController": "lorebook-agent",
-      "sourceMatch": "runtimeState.refreshAgentManifest()",
-      "occurrenceIndex": 0,
-      "line": 103
-    },
-    {
-      "id": "runtime-state:src-ui-panel-panel-scene-view-js:bindimmersionviewevents:openNpcDetail:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/panel-scene-view.js",
-      "enclosingName": "bindImmersionViewEvents",
-      "symbol": "openNpcDetail",
-      "role": "reader",
-      "feature": "Scene / immersion panel: Open NPC detail callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.openNpcDetail;",
-      "occurrenceIndex": 1,
-      "line": 121
     },
     {
       "id": "runtime-state:public/scripts/multihog/agent-view-refresh.js:refreshAgentManifestIfVisible:refreshAgentManifest:reader:102",

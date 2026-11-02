@@ -1,3 +1,4 @@
+vi.mock('../../../multihog/npc-detail-dialog.js', () => ({ showNpcDetail: vi.fn() }));
 vi.mock('../../../multihog/active-lore-view.js', () => ({ renderActiveLoreView: vi.fn() }));
 vi.mock('../../../multihog/location-detail-dialog.js', () => ({ showLocationDetail: vi.fn(), getLocationDescription: vi.fn() }));
 vi.mock('../../../multihog/card-sections-view.js', () => ({ renderSectionsHtml: vi.fn() }));
@@ -47,8 +48,8 @@ describe('panel builder', () => {
     });
     it('NPC dialog writes and AI previews use an inspected compact entry, not whole-book browser snapshots', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
-        const start = source.indexOf('openNpcDetailPopup = async');
-        const flow = source.slice(start, source.indexOf('runtimeState.openNpcDetail =', start));
+        expect(source).toContain('showNpcDetail(item, parseRelationship(item.id))');
+        const flow = readFileSync(new URL('../../../multihog/npc-detail-dialog.js', import.meta.url), 'utf8');
         expect(flow).toContain('await createNpcEntryEditor(item.id)');
         expect(flow).toContain('npcEditor.saveContent(content)');
         expect(flow).toContain('npcEditor.generate(instructions)');

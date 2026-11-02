@@ -35,7 +35,9 @@ describe('display-time macro substitution ({{user}} etc.)', () => {
     it('Lorebook Agent edit textareas still load the raw, unsubstituted content', () => {
         // Editing must always start from the literal stored text so macros round-trip on save.
         expect(panelBuilderSource).toContain("contentArea.value = item.content || '';");
-        expect(panelBuilderSource).toContain("textarea.value = item.content || '';");
+        for (const owner of ['npc-detail-dialog.js', 'location-detail-dialog.js']) {
+            expect(readFileSync(new URL('../../../multihog/' + owner, import.meta.url), 'utf8')).toContain("textarea.value = item.content || '';");
+        }
     });
 });
 

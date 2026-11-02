@@ -162,6 +162,8 @@ describe('owned manual visual reference writes', () => {
         expect(panel).toContain("{ kind: 'player' }");
         const location = fs.readFileSync(new URL('../../../multihog/location-detail-dialog.js', import.meta.url), 'utf8');
         expect(location).toContain('{ entryId: item.id }');
-        expect((panel + location).match(/\{ entryId: (?:node\.)?item\.id \}/g)).toHaveLength(4);
+        const npc = fs.readFileSync(new URL('../../../multihog/npc-detail-dialog.js', import.meta.url), 'utf8');
+        expect(npc).toContain('{ entryId: item.id }');
+        expect((panel + location + npc).match(/\{ entryId: (?:node\.)?item\.id \}/g)).toHaveLength(4);
     });
 });

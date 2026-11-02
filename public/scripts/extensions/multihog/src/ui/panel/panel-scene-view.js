@@ -1,9 +1,9 @@
+import { showNpcDetail } from '../../../../../multihog/npc-detail-dialog.js';
 import { showLocationDetail } from '../../../../../multihog/location-detail-dialog.js';
 import { showPlayerCardDetail } from '../../../../../multihog/player-card-dialog.js';
 import { readNpcRelationship } from '../../../../../multihog/campaign-records-view.js';
 import { buildImmersionSceneState, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml } from '../../../immersion.js';
 import { showLocationImageSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
-import { runtimeState } from '../../app/runtime-state.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import {
     bindDungeonMapEmbedEvents,
@@ -107,15 +107,7 @@ export function createSceneViewController({
                         if (!entryId) return;
                         const item = await loadNpcEntryByKey(entryId);
                         scene.assertCurrent?.();
-                        let opener = runtimeState.openNpcDetail;
-                        if (typeof opener !== 'function') {
-                            await runtimeState.refreshAgentManifest();
-                            scene.assertCurrent?.();
-                            opener = runtimeState.openNpcDetail;
-                        }
-                        if (item && typeof opener === 'function') {
-                            await opener(item, readNpcRelationship(entryId));
-                        }
+                        if (item) await showNpcDetail(item, readNpcRelationship(entryId));
                     });
                 });
             });

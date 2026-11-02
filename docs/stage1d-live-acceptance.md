@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: direct NPC dialog, scoped drafts and relationship controls
+
+a1bd1435d local/unpushed. Browser319files2036tests/session15807 passed; Core138suites2037tests/session19878 retained backend baseline. New serverPID32344/session72939 after old handle/listener absent; all five database/runtime stages ready, webpack7007ms/listening8000. IAB2/tab4 clean startup10messages/no toast or sampled warnings/errors. Native branch25efc11c-3666-499f-a537-be330b7c808e/NPC:112: inline draft survived catalog refresh and stayed out of committed dialog text. Save and second-edit Close persisted both markers/revision1→3; stale inline draft cleared after acknowledgement. Branch-only relationship enable rendered tiers/sliders; keyboard friendship4 committed in SQLite and retained on reopen. Returned to parent10messages/collapsed Tracker, branch recycled(deleted_at1793663635511). Original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. No paid call, migration or push. Failed-write/late-preview/refresh-only errors are automated fault coverage. Callback inventory20sites/4fields remains.
+
 ## 2026-11-01: direct Location dialog and repeated writes
 
 3d9ab8e37 local/unpushed. Browser317files2026tests/session56683 passed; prior Core138suites2037tests/session19878 retained backend baseline. IAB2/tab4 fresh startup10messages/no toast or sampled warnings/errors. ParentLOC:16 detail/edit/Cancel/reopen retained7745characters and MAP with images disabled. Native branchb3818add-dc68-4e96-a64c-b8bb7e68db1e clonedLOC:103 revision1; two acknowledged saves in the same dialog advanced to revision3, retained both markers and unchanged MAP checksum. Parent10messages/collapsed Tracker restored; branch recycled(deleted_at1793570120245). All39original component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. No paid call or backend restart. Conflict drafts, stale targets and failed reinspection are automated fault coverage, not induced live conflicts. Remaining callbacks26sites/5fields.

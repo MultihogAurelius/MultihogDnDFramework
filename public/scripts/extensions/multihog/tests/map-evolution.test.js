@@ -1168,7 +1168,11 @@ describe('Map Evolution', () => {
         expect(indexSource).toContain('rpg_map_evolution_testing_ground');
         expect(indexSource).toContain('listMappedEvolutionSites');
         expect(nativeScheduleSource).toContain('mapEvolutionTickScope');
-        expect(indexSource).toContain('refreshTrackerViewRef');
+        expect(indexSource).not.toContain('refreshTrackerViewRef');
+        const inspector = readFileSync(new URL('../src/ui/panel/dungeon-map-panel.js', import.meta.url), 'utf8');
+        expect(inspector).toContain('syncMemoView();');
+        expect(inspector).toContain('refreshRenderedView();');
+        expect(inspector).toContain('renderEvolutionScheduleStatus();');
 
         const debug = readFileSync(new URL('../map-evolution-debug.js', import.meta.url), 'utf8');
         const debugUi = readFileSync(new URL('../src/ui/panel/panel-map-evolution-debug.js', import.meta.url), 'utf8');

@@ -28,19 +28,6 @@
       "line": 568
     },
     {
-      "id": "runtime-state:index-js:module:refreshTrackerViewRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "(module)",
-      "symbol": "refreshTrackerViewRef",
-      "role": "writer",
-      "feature": "Application entry: Refresh tracker cards callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.refreshTrackerViewRef = () => {",
-      "occurrenceIndex": 0,
-      "line": 370
-    },
-    {
       "id": "runtime-state:index-js:init:syncSettingsUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/index.js",
@@ -80,19 +67,6 @@
       "line": 8
     },
     {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:refreshTrackerViewRef:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "refreshTrackerViewRef",
-      "role": "writer",
-      "feature": "Runtime state declarations: Refresh tracker cards callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "refreshTrackerViewRef:",
-      "occurrenceIndex": 0,
-      "line": 9
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:syncSettingsUi:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -130,32 +104,6 @@
       "line": 719,
       "occurrenceIndex": 0,
       "id": "runtime-state:public/scripts/extensions/multihog/src/ui/panel/card-events.js:localApply:refreshNpcManifest:reader:61"
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:reloadinspectorfromlivemap:refreshTrackerViewRef:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "reloadInspectorFromLiveMap",
-      "symbol": "refreshTrackerViewRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Refresh tracker cards callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.refreshTrackerViewRef === 'function') {",
-      "occurrenceIndex": 0,
-      "line": 602
-    },
-    {
-      "id": "runtime-state:src-ui-panel-dungeon-map-panel-js:reloadinspectorfromlivemap:refreshTrackerViewRef:reader:1",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/ui/panel/dungeon-map-panel.js",
-      "enclosingName": "reloadInspectorFromLiveMap",
-      "symbol": "refreshTrackerViewRef",
-      "role": "reader",
-      "feature": "Dungeon map panel: Refresh tracker cards callback",
-      "owningController": "tracker-panel",
-      "sourceMatch": "runtimeState.refreshTrackerViewRef()",
-      "occurrenceIndex": 1,
-      "line": 603
     },
     {
       "id": "runtime-state:src-ui-panel-panel-builder-js:createpanel:refreshAgentManifest:writer:0",

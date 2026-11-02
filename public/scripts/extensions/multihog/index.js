@@ -355,11 +355,6 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
     }
 }
 
-runtimeState.refreshTrackerViewRef = () => {
-    updateUIMemo(readTrackerDisplayState().tracker.currentMemo);
-    refreshRenderedView();
-    updateMapEvolutionScheduleDisplay();
-};
 
 /** Confirm the inspected immutable campaign targets, then await one atomic commit. */
 async function confirmAndPurgeWorldHistory() {

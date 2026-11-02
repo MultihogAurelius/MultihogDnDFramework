@@ -1,7 +1,8 @@
 import { bindMapDirectControls } from '../../../../../multihog/map-direct-controls.js';
 import { readMapPanelMemo, readMapPanelBacklog, readMapPanelTheme, isMapPanelMappingEnabled } from '../../../../../multihog/map-panel-state.js';
 import { createMapRevealEditor, readMapRevealValue } from '../../../../../multihog/map-reveal-control.js';
-import { runtimeState } from '../../app/runtime-state.js';
+import { syncMemoView, refreshRenderedView } from '../../../../../multihog/tracker-view.js';
+import { renderEvolutionScheduleStatus } from '../../../../../multihog/schedule-status.js';
 import { refreshImmersionView } from './panel-scene-view.js';
 import { canResizePanels, makeDraggable, makeResizableBR, resolveViewportClampedGeometry } from '../../../ui-geometry.js';
 import { buildDungeonMapGraph, renderDungeonMapGraphSvg, renderDungeonMapReadableHtml } from '../../../dungeon-map-graph.js';
@@ -599,9 +600,9 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         if (resetRaw) rawDirty = false;
         paint();
         await refreshDungeonMapViews();
-        if (typeof runtimeState.refreshTrackerViewRef === 'function') {
-            runtimeState.refreshTrackerViewRef();
-        }
+        syncMemoView();
+        refreshRenderedView();
+        renderEvolutionScheduleStatus();
     };
     paint();
     const revealEditor = createMapRevealEditor();

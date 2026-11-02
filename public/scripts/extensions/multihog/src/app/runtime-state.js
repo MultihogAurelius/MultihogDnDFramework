@@ -6,6 +6,5 @@
 export const runtimeState = {
     refreshAgentManifest: async () => {},
     refreshNpcManifest: async () => {},
-    refreshTrackerViewRef: null,
     syncSettingsUi: () => {},
 };

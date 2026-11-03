@@ -114,8 +114,13 @@ export async function executeNarratorJob({
         if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
         throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
     }
-    let payload = { name: speakerName(run), is_user: false, is_system: false,
-        send_date: run.createdAt, gen_started: Date.now(), mes: '', extra: {} };
+    const continuation = run.mode === 'continue'
+        ? run.promptSnapshot.chat.messages.find(message => message.id === run.promptSnapshot.targetMessageId)?.payload : null;
+    if (run.mode === 'continue' && !continuation) {
+        throw new MultihogStateError('The frozen continuation target is missing.', 'INVALID_GENERATION_TARGET', 409);
+    }
+    let payload = { ...asObject(continuation), name: speakerName(run), is_user: false, is_system: false,
+        send_date: run.createdAt, gen_started: Date.now(), mes: continuation ? String(continuation.mes || '') : '', extra: { ...asObject(continuation?.extra) } };
     let streamed = false;
     let emittedStreamingEvent = false;
     let pendingBytes = 0;
@@ -235,7 +240,7 @@ export async function executeNarratorJob({
         }
     }
 
-    if (!streamed && !String(payload.mes || '').trim()) {
+    if (!streamed) {
         throw new MultihogStateError('The Narrator provider returned no assistant text.', 'NARRATOR_EMPTY_RESPONSE', 502);
     }
     if (Number(draft.revision) === 1 && !Object.keys(asObject(draft.payload)).length) {

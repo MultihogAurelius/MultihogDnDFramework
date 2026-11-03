@@ -216,6 +216,68 @@ describe('server-owned Narrator execution', () => {
             send_date: run.createdAt });
     });
 
+    test.each(['continue', 'reply'])('%s targets a committed tail without duplicating user rows', async mode => {
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'seed-target', operations: [
+                { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Open the gate.' } },
+                ...(mode === 'continue' ? [{ type: 'message.append', payload: { name: 'Narrator', mes: 'The gate is',
+                    unknown: { retained: true }, extra: { custom: 'keep' } } }] : []),
+            ] });
+        const before = chats.getChat(chat.chatId).messages;
+        const target = before.at(-1);
+        const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'target-profile' });
+        const request = { chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
+            mutationId: 'target-queue', mode, targetMessageId: target.message_id, profileId: profile.id };
+        const queued = chats.queueGeneration(request);
+        expect(chats.queueGeneration(request).runId).toBe(queued.runId);
+        expect(chats.getChat(chat.chatId).messages).toEqual(before);
+        const capture = {};
+        await coordinator(scriptedProvider([{ type: 'delta', text: ' open.' }], capture)).waitForIdle();
+        const after = chats.getChat(chat.chatId).messages;
+        expect(after.filter(message => message.is_user)).toHaveLength(1);
+        expect(after).toHaveLength(mode === 'continue' ? before.length : before.length + 1);
+        expect(after.at(-1).mes).toBe(mode === 'continue' ? 'The gate is open.' : ' open.');
+        expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
+        if (mode === 'continue') {
+            expect(after.at(-1)).toMatchObject({ message_id: target.message_id, swipe_id: 1,
+                swipes: ['The gate is', 'The gate is open.'], unknown: { retained: true }, extra: { custom: 'keep' } });
+            expect(capture.requests[0].messages).toContainEqual(expect.objectContaining({ role: 'assistant', content: 'The gate is' }));
+            expect(capture.requests[0].messages.at(-1)).toEqual({ role: 'user',
+                content: expect.stringContaining('Output only the new continuation') });
+        }
+    });
+
+    test('an aborted continuation preserves the selected variant and rejects wrong-role targets', () => {
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'seed-continue-abort', operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Keep me.' } }] });
+        const before = chats.getChat(chat.chatId).messages;
+        const request = { chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
+            mutationId: 'continue-abort', mode: 'continue', targetMessageId: before[0].message_id };
+        expect(() => chats.queueGeneration({ ...request, mode: 'reply', mutationId: 'bad-reply' }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_GENERATION_TARGET' }));
+        const queued = chats.queueGeneration(request);
+        multihog.abortGeneration(queued.runId);
+        expect(chats.getChat(chat.chatId).messages).toEqual(before);
+        expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
+    });
+
+    test('an empty continuation response cannot acknowledge the original text as a new reply', async () => {
+        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'seed-empty-continue', operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Keep me.' } }] });
+        const before = chats.getChat(chat.chatId).messages;
+        const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'empty-continue-profile' });
+        const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
+            mutationId: 'empty-continue', mode: 'continue', targetMessageId: before[0].message_id, profileId: profile.id });
+        await coordinator(scriptedProvider([])).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({ status: 'waiting_retry',
+            error: expect.objectContaining({ code: 'NARRATOR_EMPTY_RESPONSE' }) });
+        expect(run.selectedVariantId).toBeFalsy();
+        expect(chats.getChat(chat.chatId).messages).toEqual(before);
+    });
+
     test('a swipe run keeps the committed reply until its draft is finalized as a new variant', async () => {
         const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'seed-swipe-context', operations: [
@@ -270,7 +332,7 @@ describe('server-owned Narrator execution', () => {
         expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
     });
 
-    test('a swipe checkpoint failure retries without losing or duplicating the committed reply', async () => {
+    test.each(['swipe', 'continue'])('a %s checkpoint failure retries without losing or duplicating the committed reply', async mode => {
         const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'seed-retry-swipe', operations: [
                 { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Wait.' } },
@@ -281,7 +343,7 @@ describe('server-owned Narrator execution', () => {
             config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' },
             expectedRevision: 0, mutationId: 'retry-swipe-profile' });
         const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: seeded.revision,
-            loadToken: seeded.loadToken, mutationId: 'queue-retry-swipe', mode: 'swipe',
+            loadToken: seeded.loadToken, mutationId: 'queue-retry-swipe', mode,
             targetMessageId: original.message_id, profileId: profile.id });
         let failOnce = true;
         const worker = coordinator(scriptedProvider([{ type: 'delta', text: 'Replacement.' }]), {
@@ -291,14 +353,14 @@ describe('server-owned Narrator execution', () => {
         });
         await worker.waitForIdle();
         expect(chats.getChat(chat.chatId).messages.at(-1)).toEqual(original);
-        expect(multihog.getGenerationRun(queued.runId).draft.payload.mes).toBe('Replacement.');
+        expect(multihog.getGenerationRun(queued.runId).draft.payload.mes).toBe(mode === 'continue' ? 'Original.Replacement.' : 'Replacement.');
         const narrator = multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator');
         multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(narrator.id);
         await worker.waitForIdle();
         const messages = chats.getChat(chat.chatId).messages;
         expect(messages).toHaveLength(2);
         expect(messages.at(-1)).toMatchObject({ message_id: original.message_id, swipe_id: 1,
-            swipes: ['Original.', 'Replacement.'] });
+            swipes: ['Original.', mode === 'continue' ? 'Original.Replacement.' : 'Replacement.'] });
     });
 
     test('a client can delete the generated message with the published post-finalization identity', async () => {

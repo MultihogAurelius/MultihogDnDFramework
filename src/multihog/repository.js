@@ -2788,12 +2788,18 @@ export class MultihogRepository {
         }
         const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(run.chat_id);
         const draftId = crypto.randomUUID();
-        const mode = parse(run.prompt_snapshot_json, {}).mode === 'swipe' ? 'swipe' : 'append';
+        const snapshot = parse(run.prompt_snapshot_json, {});
+        const requestedMode = snapshot.mode;
+        const mode = ['swipe', 'continue'].includes(requestedMode) ? requestedMode : 'append';
+        const original = mode === 'continue'
+            ? snapshot.chat?.messages?.find(message => message.id === snapshot.targetMessageId)?.payload : null;
+        const payload = original ? { ...original, extra: { ...original.extra, streaming: true } }
+            : { name: 'Narrator', mes: '', extra: { streaming: true } };
         this.database.prepare(`INSERT INTO chat_stream_drafts(
             draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
         ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`).run(
             draftId, run.chat_id, run.assistant_message_id, mode,
-            serialize({ name: 'Narrator', mes: '', extra: { streaming: true } }), Number(chat?.revision || 1), now);
+            serialize(payload), Number(chat?.revision || 1), now);
         this.database.prepare('UPDATE multihog_generation_runs SET draft_id = ?, updated_at = ? WHERE id = ?')
             .run(draftId, now, runId);
         return draftId;

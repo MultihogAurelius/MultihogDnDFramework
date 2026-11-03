@@ -1875,7 +1875,7 @@ const generationSession = createGenerationSession({
             renderGenerationStatus(document.getElementById('generation-session-status'), status, actOnGenerationSession);
         },
         onQueued(queued, options) {
-            if (options.mode === 'swipe') return;
+            if (options.mode && options.mode !== 'append') return;
             if (options.source === 'send') clearSendTextarea();
             if (!chat.some(message => message.message_id === queued.userMessageId)) {
                 const userMessage = {
@@ -1894,7 +1894,7 @@ const generationSession = createGenerationSession({
             const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
             if (index < 0) return;
             if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId) {
-                if (run.mode === 'swipe' && run.assistantMessage?.payload) {
+                if (['swipe', 'continue'].includes(run.mode) && run.assistantMessage?.payload) {
                     Object.assign(chat[index], run.assistantMessage.payload);
                     chat[index].extra = { ...chat[index].extra, streaming: false };
                 } else if (!run.assistantMessage) {
@@ -4595,8 +4595,8 @@ function removeLastMessage() {
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
 export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, userInput } = {}, dryRun = false) {
-    if (!dryRun && !depth && type === 'regenerate') {
-        return regenerateCommittedReply({ messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
+    if (!dryRun && !depth && ['regenerate', 'continue'].includes(type)) {
+        return regenerateCommittedReply({ mode: type, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
             options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema, userInput } });
     }
     console.log('Generate entered');
@@ -12012,8 +12012,7 @@ jQuery(async function () {
             }
 
             if (is_send_press == false || fromSlashCommand) {
-                is_send_press = true;
-                Generate('continue', buildOrFillAdditionalArgs());
+                await Generate('continue', buildOrFillAdditionalArgs());
             }
         } else if (id == 'option_delete_mes') {
             setTimeout(() => openMessageDelete(fromSlashCommand, deleteToolCalls), animation_duration);

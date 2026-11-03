@@ -9,8 +9,21 @@ test('regeneration submits a captured immutable target as a server swipe without
     expect(messages).toEqual(before);messages[0]={message_id:'foreign',mes:'Other chat'};
     expect(await pending).toEqual({source:'regenerate',mode:'swipe',targetMessageId:'message-a'});expect(submit).toHaveBeenCalledTimes(1);
 });
-test.each([{messages:[]},{messages:[{message_id:'user-a',is_user:true}]},{messages:[{message_id:'system-a',is_system:true}]},{messages:[{mes:'Uncommitted'}]}])('invalid regeneration target cannot dispatch: %j', ({messages}) => {
+test.each([{messages:[]},{messages:[{message_id:'system-a',is_system:true}]},{messages:[{mes:'Uncommitted'}]}])('invalid regeneration target cannot dispatch: %j', ({messages}) => {
     const submit=jest.fn();expect(() => regenerateCommittedReply({messages,identity,submit})).toThrow(expect.objectContaining({code:'GENERATION_TARGET_REQUIRED'}));expect(submit).not.toHaveBeenCalled();
+});
+test('user-tail regeneration replies without appending a duplicate user message', async () => {
+    const submit=jest.fn(async request=>request);
+    await expect(regenerateCommittedReply({messages:[{message_id:'user-a',is_user:true}],identity,submit}))
+        .resolves.toEqual({source:'regenerate',mode:'reply',targetMessageId:'user-a'});
+});
+test('Continue captures the assistant UUID without editing committed text', async () => {
+    const messages=[{message_id:'assistant-a',mes:'Existing.'}],submit=jest.fn(async request=>request);
+    await expect(regenerateCommittedReply({mode:'continue',messages,identity,submit}))
+        .resolves.toEqual({source:'continue',mode:'continue',targetMessageId:'assistant-a'});
+    expect(messages[0].mes).toBe('Existing.');
+    expect(()=>regenerateCommittedReply({mode:'continue',messages:[{message_id:'u',is_user:true}],identity,submit}))
+        .toThrow(expect.objectContaining({code:'GENERATION_TARGET_REQUIRED'}));
 });
 test('failed load and unsupported prompt overrides fail closed without a browser fallback', () => {
     const submit=jest.fn(),messages=[{message_id:'a'}];

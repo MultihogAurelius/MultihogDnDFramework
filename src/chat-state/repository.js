@@ -1558,9 +1558,9 @@ export class ChatStateRepository {
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
         profileId = null, agentProfileIds = {} }, companion = null) {
         const id = String(chatId || '');
-        if (!Number.isInteger(expectedRevision) || !['append', 'swipe'].includes(mode)
+        if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
-            || (mode === 'swipe' && !UUID_PATTERN.test(String(targetMessageId || '')))) {
+            || (mode !== 'append' && !UUID_PATTERN.test(String(targetMessageId || '')))) {
             throw new ChatStateError('A revision and valid generation target are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         if (!agentProfileIds || typeof agentProfileIds !== 'object' || Array.isArray(agentProfileIds)
@@ -1601,18 +1601,20 @@ export class ChatStateRepository {
             const narratorJobId = crypto.randomUUID();
             let userMessageId = UUID_PATTERN.test(requestedUserMessageId) ? requestedUserMessageId : crypto.randomUUID();
             let assistantMessageId = crypto.randomUUID();
-            if (mode === 'swipe') {
+            let targetPayload = null;
+            if (mode !== 'append') {
                 const target = this.database.prepare(`SELECT message_id, ordinal, payload_json FROM chat_messages
                     WHERE chat_id = ? AND message_id = ?`).get(id, targetMessageId);
                 const tail = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC LIMIT 1')
                     .get(id)?.message_id;
-                const targetPayload = parse(target?.payload_json, {});
-                if (!target || target.message_id !== tail || targetPayload.is_user || targetPayload.is_system) {
-                    throw new ChatStateError('Only the latest assistant message can receive a new swipe.',
-                        'INVALID_SWIPE_TARGET', 409);
+                targetPayload = parse(target?.payload_json, {});
+                if (!target || target.message_id !== tail || targetPayload.is_system
+                    || (mode === 'reply' ? !targetPayload.is_user : targetPayload.is_user)) {
+                    throw new ChatStateError('Generation requires the latest committed message of the appropriate role.',
+                        mode === 'swipe' ? 'INVALID_SWIPE_TARGET' : 'INVALID_GENERATION_TARGET', 409);
                 }
-                assistantMessageId = target.message_id;
-                userMessageId = this.database.prepare(`SELECT message_id FROM chat_messages
+                if (mode !== 'reply') assistantMessageId = target.message_id;
+                userMessageId = mode === 'reply' ? target.message_id : this.database.prepare(`SELECT message_id FROM chat_messages
                     WHERE chat_id = ? AND ordinal < ? AND json_extract(payload_json, '$.is_user') = 1
                     ORDER BY ordinal DESC LIMIT 1`).get(id, target.ordinal)?.message_id || null;
             }
@@ -1649,17 +1651,20 @@ export class ChatStateRepository {
                     { ...userMessage, send_date: userMessage.send_date ?? now }, now);
             }
             const nextRevision = expectedRevision + 1;
+            const draftPayload = mode === 'continue'
+                ? { ...targetPayload, extra: { ...targetPayload.extra, streaming: true } }
+                : { name: 'Narrator', mes: '', extra: { streaming: true } };
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
             this.database.prepare(`INSERT INTO chat_stream_drafts(
                 draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
             ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`)
-                .run(draftId, id, assistantMessageId, mode, json({ name: 'Narrator', mes: '', extra: { streaming: true } }), nextRevision, now);
+                .run(draftId, id, assistantMessageId, mode === 'reply' ? 'append' : mode, json(draftPayload), nextRevision, now);
             if (companion) finishCompanionRun(this.database, { runId: companion.runId, leaseToken: companion.leaseToken,
                 content: companion.content, progress: companion.progress, generationRunId: runId, mutationId });
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
-                mode, targetMessageId: mode === 'swipe' ? targetMessageId : null, inputRevisions };
+                mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at
@@ -1906,12 +1911,12 @@ export class ChatStateRepository {
                 const now = Date.now();
                 const existingAssistant = this.database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE message_id = ? AND chat_id = ?')
                     .get(run.assistant_message_id, chat.id);
-                if (draft.mode === 'swipe' && !existingAssistant) {
+                if (['swipe', 'continue'].includes(draft.mode) && !existingAssistant) {
                     throw new ChatStateError('The original assistant message is missing.', 'INVALID_SWIPE_TARGET', 409);
                 }
                 if (existingAssistant) {
                     let committedPayload = assistantPayload;
-                    if (draft.mode === 'swipe') {
+                    if (['swipe', 'continue'].includes(draft.mode)) {
                         const previous = parse(existingAssistant.payload_json, {});
                         const swipes = Array.isArray(previous.swipes) && previous.swipes.length
                             ? previous.swipes.slice() : [String(previous.mes || '')];

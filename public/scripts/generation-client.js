@@ -284,11 +284,11 @@ export function applyRunSnapshotToMessages(messages, run) {
     const assistantId = run.assistantMessageId;
     const canonicalPayload = run.assistantMessage?.payload;
     const visiblePayload = canonicalPayload || run.draft?.payload;
-    if (run.mode === 'swipe' && assistantId) {
+    if (['swipe', 'continue'].includes(run.mode) && assistantId) {
         const assistant = messages.find(message => message.message_id === assistantId);
         const swipePayload = run.selectedVariantId ? canonicalPayload : run.draft?.payload;
         if (!assistant || !swipePayload) return messages;
-        if (canonicalPayload && run.selectedVariantId) {
+        if (canonicalPayload && (run.selectedVariantId || isTerminalGenerationStatus(run.status))) {
             Object.assign(assistant, canonicalPayload, { message_id: assistantId });
             assistant.extra = { ...assistant.extra, streaming: false };
             return messages;
@@ -689,7 +689,7 @@ export async function startServerGeneration({
         mutationId,
         profileId,
         ...(Object.keys(asObject(agentProfileIds)).length ? { agentProfileIds: structuredClone(agentProfileIds) } : {}),
-        ...(mode === 'swipe' ? { mode, targetMessageId } : {
+        ...(mode !== 'append' ? { mode, targetMessageId } : {
             userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
         }),
     };

@@ -390,5 +390,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     }
     messages.push(...history.filter(message => text(message.content)));
     if (postHistory.length) messages.push({ role: 'system', content: joinContents(postHistory) });
+    if (snapshot.mode === 'continue') messages.push({ role: 'user',
+        content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });
     return messages;
 }

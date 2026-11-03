@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: real Narrator→Architect→Narrator tool round
+
+Branchfc9777ad-6e2e-4f67-8f8e-176eb6e83528/runffa115ac-8b91-4436-bd37-cf6e20e59cdf: one committed CreateAreaMap call created four-roomINTERIOR LOC:140 and parentLOC:133 SUBINTERIOR gateway. Player remainedMarketSquare/Day1,12:05PM. All13jobs succeeded attempt1. Six completed/reported OpenRouter/google/gemini-3.5-flash-lite requests; Narrator12→14messages proves resumed round, with Architect dispatches measured separately. Native Prompt inspector displayed committed transcript(1)/all6accounting records before and after reload. Parent10messages/collapsed Tracker restored; branch recycled(deleted_at1793691247364). Original39components/36lore unchanged; quick_check ok/FK0/no sampled warning/error. No code change, test rerun, restart, migration or push. Other-provider/media and remaining fault/restart/swipe/storage/growth gates remain open.
+
 ## 2026-11-03: scheduled World/Evolution and native schedule inputs
 
 8b2a4b79d fixes browser prompt() failure using native input dialogs; Browser324files2057tests/session95528 passed. Branchde2a0090-b69b-42f7-9172-31696fd273da clock+1day/native World due override generated two Narrator turns7a930429-2280-472b-a5be-1186be7400a7/61ba9679-30de-4f7a-ace7-00d6081bf408, each13jobs succeeded attempt1. First scheduled World report and both interval maps changed; second due Lorebook Agent completed(no content change). Eleven completed/reported OpenRouter/google/gemini-3.5-flash-lite requests. UI processing barrier observed; ledger proves next run creation followed first finalization, not forced overlap while still pending. GlobalOFF/original payload restored(revision325); parent10messages/collapsed Tracker restored, branch recycled(deleted_at1793666016973). Original39components/36lore unchanged; quick_check ok/FK0/no sampled warning/error. No restart, migration or push. Forced-overlap/failure/restart, other-provider/media/tool-round, historical-pruned-swipe/storage/growth gates remain open.

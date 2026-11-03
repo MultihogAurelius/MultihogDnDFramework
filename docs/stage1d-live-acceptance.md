@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: real-provider World/Evolution and saved Undo/Redo
+
+Branchc15c7aeb-c5e6-4a11-aff0-dc918a5b7c86: Worldruna54b45e1-defe-4c9e-9c26-c90b300b8761 createdWORLD:124; Evolution3492a84e-7c56-42a8-a2ec-b6a023361644 valid zero-time noop; after native sandbox+2h, Evolutiondc0c31e3-17ad-446c-8b03-3b71b770dd4d changedLOC:117. All OpenRouter/google/gemini-3.5-flash-lite, finalized/succeeded attempt1 with reported usage. Native Undo restored exact pre-pass body checksum; Redo restored exact completed checksum with requestcount still3. Reload retained02:05PM and result. Parent10messages/collapsed Tracker restored; branch recycled(deleted_at1793665517803). Original39components/36lore unchanged; quick_check ok/FK0; no sampled warning/error. No source changes, test rerun, restart, migration or push. Scheduled due/barrier, other providers/media/tools and wider fault/growth/swipe/storage gates remain open.
+
 ## 2026-11-03: mounted Campaign Records owner
 
 5b0c23fd7 local/unpushed. Browser323files2050tests/session59249 passed; Core138suites2037tests/session19878 retained backend baseline. IAB2/tab3 fresh startup10messages/no toast or sampled warning/error. Native Records/Refresh retained Locations/NPCs, three NPC cards and Sera detail with display macros expanded. Manager/empty Library opened/closed. Inline raw-macro draft survived refresh, then Cancel discarded it. Collapsed Tracker restored. Original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. Runtime callbacks0sites/0fields, shared module removed. No paid call, restart, migration or push. Final acceptance gates remain open.

@@ -6,7 +6,7 @@ import { power_user } from './power-user.js';
 import { isMobile } from './RossAscends-mods.js';
 import { getTokenCountAsync } from './tokenizers.js';
 import { addLongPressEvent, clamp, copyText, timestampToMoment } from './utils.js';
-import { chat, deleteSwipe, ensureSwipes, isMessageSwipeable, isSwipingAllowed, swipe, syncMesToSwipe } from '/script.js';
+import { chat, deleteSwipe, isMessageSwipeable, isSwipingAllowed, swipe } from '/script.js';
 
 /**
  * Returns whether a swipe picker can be opened for the message.
@@ -19,10 +19,6 @@ export function canOpenSwipePickerForMessage(messageId) {
 
     if (!message) {
         return false;
-    }
-
-    if (ensureSwipes(message)) {
-        syncMesToSwipe(messageId);
     }
 
     return Boolean(

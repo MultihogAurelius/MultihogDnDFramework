@@ -1560,7 +1560,8 @@ export class ChatStateRepository {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
-            || (mode !== 'append' && !UUID_PATTERN.test(String(targetMessageId || '')))) {
+            || (mode !== 'append' && !(mode === 'reply' && targetMessageId === null)
+                && !UUID_PATTERN.test(String(targetMessageId || '')))) {
             throw new ChatStateError('A revision and valid generation target are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         if (!agentProfileIds || typeof agentProfileIds !== 'object' || Array.isArray(agentProfileIds)
@@ -1608,13 +1609,14 @@ export class ChatStateRepository {
                 const tail = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC LIMIT 1')
                     .get(id)?.message_id;
                 targetPayload = parse(target?.payload_json, {});
-                if (!target || target.message_id !== tail || targetPayload.is_system
-                    || (mode === 'reply' ? !targetPayload.is_user : targetPayload.is_user)) {
+                const emptyReply = mode === 'reply' && targetMessageId === null && !tail;
+                if (!emptyReply && (!target || target.message_id !== tail || targetPayload.is_system
+                    || (mode !== 'reply' && targetPayload.is_user))) {
                     throw new ChatStateError('Generation requires the latest committed message of the appropriate role.',
                         mode === 'swipe' ? 'INVALID_SWIPE_TARGET' : 'INVALID_GENERATION_TARGET', 409);
                 }
                 if (mode !== 'reply') assistantMessageId = target.message_id;
-                userMessageId = mode === 'reply' ? target.message_id : this.database.prepare(`SELECT message_id FROM chat_messages
+                userMessageId = emptyReply ? null : mode === 'reply' && targetPayload.is_user ? target.message_id : this.database.prepare(`SELECT message_id FROM chat_messages
                     WHERE chat_id = ? AND ordinal < ? AND json_extract(payload_json, '$.is_user') = 1
                     ORDER BY ordinal DESC LIMIT 1`).get(id, target.ordinal)?.message_id || null;
             }

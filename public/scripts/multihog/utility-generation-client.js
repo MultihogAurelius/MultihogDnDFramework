@@ -139,6 +139,8 @@ export async function runUtilityGeneration(options = {}) {
         }).catch(() => {});
     };
     options.signal?.addEventListener('abort', abort, { once: true });
+    // Cancellation can arrive while the queue acknowledgement is in flight.
+    if (options.signal?.aborted) abort();
     try {
         const run = await waitForUtilityGeneration(started.runId, options);
         if (run.status === 'cancelled') throw new DOMException('Utility generation was aborted.', 'AbortError');

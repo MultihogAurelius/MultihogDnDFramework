@@ -1,5 +1,7 @@
 import { canSwipeMessage } from './scripts/message-swipe-policy.js';
 import { regenerateCommittedReply } from './scripts/multihog/regenerate-chat.js';
+import { submitNormalGeneration } from './scripts/multihog/normal-generation.js';
+import { generateImpersonation } from './scripts/multihog/impersonation-generation-client.js';
 import {
     showdown,
     moment,
@@ -649,6 +651,7 @@ export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
 let activeServerRunId = null;
+let activeImpersonation = null;
 export const isGenerating = () => (is_send_press || is_group_generating);
 
 let this_del_mes = -1;
@@ -1983,6 +1986,40 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         // Required failures have persistent, actionable controls; no recurring recovery popups.
         if (error.code !== 'TURN_BARRIER_FAILED') reportServerGenerationFailure(error);
         throw error;
+    }
+}
+
+async function submitServerImpersonation(options) {
+    if (is_send_press || activeImpersonation) throw new Error('This chat is already generating.');
+    const view = getChatViewSignal();
+    const controller = new AbortController();
+    const signal = AbortSignal.any([view, controller.signal]);
+    const prefix = String($('#send_textarea').val() || '');
+    activeImpersonation = controller;
+    is_send_press = true;
+    deactivateSendButtons();
+    try {
+        await flushNativeSettings();
+        await flushFirstPartyMultihogState();
+        signal.throwIfAborted();
+        const content = await generateImpersonation({ prefix, options, signal, headers: getRequestHeaders(),
+            resolveProfile: () => resolveUtilityGenerationProfile({ profileKey: 'native-impersonation', headers: getRequestHeaders(),
+                context: { mainApi: main_api, chatCompletionSettings: oai_settings, getChatCompletionModel, getPresetManager } }) });
+        signal.throwIfAborted();
+        if (String($('#send_textarea').val() || '') !== prefix) {
+            throw Object.assign(new Error('The composer changed while its draft was generated. Your text was kept.'), { code: 'REVISION_CONFLICT' });
+        }
+        $('#send_textarea').val(content).trigger('input');
+        return content;
+    } catch (error) {
+        if (signal.aborted) return;
+        reportServerGenerationFailure(error);
+        throw error;
+    } finally {
+        if (activeImpersonation === controller) {
+            activeImpersonation = null;
+            if (!view.aborted) activateSendButtons();
+        }
     }
 }
 
@@ -4594,9 +4631,23 @@ function removeLastMessage() {
  * @param {boolean} dryRun Whether to actually generate a message or just assemble the prompt
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, userInput } = {}, dryRun = false) {
-    if (!dryRun && !depth && ['regenerate', 'continue'].includes(type)) {
-        return regenerateCommittedReply({ mode: type, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
+export async function Generate(type = 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, userInput } = {}, dryRun = false) {
+    if (!dryRun && depth && ['normal', 'regenerate', 'swipe', 'continue', 'impersonate'].includes(type)) {
+        throw Object.assign(new Error('Browser-owned foreground generation recursion is retired.'), { code: 'GENERATION_OPTIONS_UNSUPPORTED' });
+    }
+    if (!dryRun && !depth && type === 'impersonate') {
+        return submitServerImpersonation({ automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN,
+            force_chid, signal, quietImage, quietName, jsonSchema, userInput });
+    }
+    if (!dryRun && !depth && type === 'normal') {
+        const text = userInput === undefined ? String($('#send_textarea').val() || '') : userInput;
+        if (typeof text === 'string' && await processCommands(text)) return;
+        return submitNormalGeneration({ messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration, text,
+            source: userInput === undefined ? 'send' : 'generate:normal',
+            options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema } });
+    }
+    if (!dryRun && !depth && ['regenerate', 'continue', 'swipe'].includes(type)) {
+        return regenerateCommittedReply({ mode: type === 'swipe' ? 'regenerate' : type, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
             options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema, userInput } });
     }
     console.log('Generate entered');
@@ -5870,6 +5921,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
  */
 export function stopGeneration() {
     let stopped = false;
+    if (activeImpersonation) {
+        activeImpersonation.abort();
+        return true;
+    }
     if (activeServerRunId) {
         // Stop remains visible until the server acknowledges cancellation. Never abort another view's run.
         void generationSession.act('stop');
@@ -9440,12 +9495,8 @@ export async function updateSwipeCounter(mesId, { message = undefined, messageEl
     message ??= chat[mesId];
     messageElement ??= chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
 
-    //If the message does not have swipes, create them.
-    if (ensureSwipes(message)) {
-        syncMesToSwipe(mesId);
-    }
-
-    const swipeCounterText = formatSwipeCounter((message?.swipe_id + 1), message?.swipes?.length);
+    // Rendering must not turn old messages into unacknowledged transcript edits.
+    const swipeCounterText = formatSwipeCounter((message?.swipe_id ?? 0) + 1, message?.swipes?.length ?? 1);
     const swipeCounter = messageElement.find('.swipes-counter');
     const swipePickerButton = messageElement.find('.mes_swipe_picker');
     const canOpenSwipePicker = canOpenSwipePickerForMessage(mesId);
@@ -9492,7 +9543,6 @@ export function isSwipingAllowed() {
  */
 export function isMessageSwipeable(messageId, message = undefined, { allowHistorical = false } = {}) {
     message ??= chat[messageId];
-    if (ensureSwipes(message)) syncMesToSwipe(messageId);
     return canSwipeMessage({ position: messageId, lastPosition: chat.length - 1, editPosition: this_edit_mes_id ?? -1,
         editing: swipeState === SWIPE_STATE.EDITING, message, allowHistorical });
 }
@@ -10279,6 +10329,8 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
     // Cancel pending save to prevent accidental swipe_id overwrites.
     cancelDebouncedChatSave();
+    // Normalize only this explicit mutation target, never from rendering/eligibility checks.
+    if (ensureSwipes(chat[mesId])) syncMesToSwipe(mesId);
 
     swipeState = SWIPE_STATE.SWIPING;
     let generation;
@@ -11998,8 +12050,7 @@ jQuery(async function () {
             }
         } else if (id == 'option_impersonate') {
             if (is_send_press == false || fromSlashCommand) {
-                is_send_press = true;
-                Generate('impersonate', buildOrFillAdditionalArgs());
+                await Generate('impersonate', buildOrFillAdditionalArgs());
             }
         } else if (id == 'option_continue') {
             if (swipeState == SWIPE_STATE.EDITING) {

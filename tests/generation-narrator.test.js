@@ -248,18 +248,42 @@ describe('server-owned Narrator execution', () => {
         }
     });
 
-    test('an aborted continuation preserves the selected variant and rejects wrong-role targets', () => {
+    test('an aborted continuation preserves the selected variant and rejects missing targets', () => {
         const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'seed-continue-abort', operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Keep me.' } }] });
         const before = chats.getChat(chat.chatId).messages;
         const request = { chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
             mutationId: 'continue-abort', mode: 'continue', targetMessageId: before[0].message_id };
-        expect(() => chats.queueGeneration({ ...request, mode: 'reply', mutationId: 'bad-reply' }))
+        expect(() => chats.queueGeneration({ ...request, mode: 'reply', targetMessageId: crypto.randomUUID(), mutationId: 'bad-reply' }))
             .toThrow(expect.objectContaining({ code: 'INVALID_GENERATION_TARGET' }));
         const queued = chats.queueGeneration(request);
         multihog.abortGeneration(queued.runId);
         expect(chats.getChat(chat.chatId).messages).toEqual(before);
         expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
+    });
+
+    test.each([false, true])('explicit empty send after assistant=%s creates no synthetic user row', async hasAssistant => {
+        const identity = hasAssistant ? chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'seed-empty-send', operations: [
+                { type: 'message.append', payload: { name: 'Narrator', mes: 'A quiet square.' } },
+            ] }) : chat;
+        const before = chats.getChat(chat.chatId).messages;
+        const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'empty-send-profile' });
+        const request = { chatId: chat.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
+            mutationId: 'empty-send', mode: 'reply', targetMessageId: before.at(-1)?.message_id ?? null, profileId: profile.id };
+        if (hasAssistant) expect(() => chats.queueGeneration({ ...request, mutationId: 'wrong-empty', targetMessageId: null }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_GENERATION_TARGET' }));
+        const queued = chats.queueGeneration(request);
+        const capture = {};
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'The bell rings.' }], capture)).waitForIdle();
+        const after = chats.getChat(chat.chatId).messages;
+        expect(after).toHaveLength(before.length + 1);
+        expect(after.filter(message => message.is_user)).toHaveLength(0);
+        expect(after.slice(0, before.length)).toEqual(before);
+        expect(after.at(-1).mes).toBe('The bell rings.');
+        expect(capture.requests[0].messages.at(-1).role).toBe('user');
+        expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
     });
 
     test('an empty continuation response cannot acknowledge the original text as a new reply', async () => {

@@ -392,5 +392,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     if (postHistory.length) messages.push({ role: 'system', content: joinContents(postHistory) });
     if (snapshot.mode === 'continue') messages.push({ role: 'user',
         content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });
+    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user') messages.push({ role: 'user',
+        content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
     return messages;
 }

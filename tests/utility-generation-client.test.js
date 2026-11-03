@@ -13,6 +13,18 @@ describe('utility generation browser client', () => {
     beforeEach(() => { releaseNative = registerNativeSettingsFlusher(async () => 1); });
     afterEach(() => { releaseNative(); clearChatIdentity(); });
 
+    test('cancellation during queue acknowledgement still cancels the acknowledged server job', async () => {
+        const controller = new AbortController(), urls = [];
+        await expect(runUtilityGeneration({ callerId: 'native-impersonation', purpose: 'Player Message Draft',
+            profileId: 'profile-1', expectedProfileRevision: 1, signal: controller.signal,
+            fetchImpl: async url => {
+                urls.push(url);
+                if (url.endsWith('/start')) { controller.abort(); return response(202, { runId: 'late-run' }); }
+                return response(200, { status: 'cancelled' });
+            } })).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+        expect(urls).toContain('/api/multihog/utility/late-run/abort');
+    });
+
     test('forwards Companion component revision without sending a client prompt', async () => {
         let body;
         await startUtilityGeneration({ callerId: 'companion-turn', purpose: 'Adventure Companion', scope: 'campaign',

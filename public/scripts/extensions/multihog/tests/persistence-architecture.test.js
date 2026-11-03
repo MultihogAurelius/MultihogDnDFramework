@@ -250,10 +250,7 @@ describe('SQLite-only persistence architecture', () => {
 
     it('persists map-agent controls by owning field and awaits manual-run selections', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        const mapControls = source.slice(
-            source.indexOf("$('#rpg_map_evolution_selected_refresh').on"),
-            source.indexOf('// --- Revisioned Prompt Defaults release review ---'),
-        );
+        const mapControls = readFileSync(new URL('../../../multihog/evolution-site-controls.js', import.meta.url), 'utf8');
         expect(mapControls).not.toContain('saveSettings(');
         expect(mapControls).not.toContain('saveChatState(');
         expect(source).not.toContain("persistMapAgentFields(['mapUpdaterEnabled'])");
@@ -268,7 +265,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(mapControls).not.toContain("persistMapAgentFields(['mapEvolutionSystemPrompt']");
         expect(mapControls).toContain('const roots = await persistMapEvolutionSelectedRootsFromUi(editor)');
         expect(mapControls).toContain('await editor.selectMode(mode)');
-        const siteControls = source.slice(source.indexOf('let evolutionSiteEditor ='), source.indexOf('function updateMapEvolutionScheduleDisplay('));
+        const siteControls = mapControls.slice(mapControls.indexOf('let evolutionSiteEditor ='), mapControls.indexOf('function updateMapEvolutionScheduleDisplay('));
         expect(siteControls).toContain('await openEvolutionSiteEditor()');
         expect(siteControls).toContain('await editor.interval(siteId, hours)');
         expect(siteControls).not.toContain('getSettings(');
@@ -329,7 +326,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(timeline).toContain("bindWorldNextDueControl(document.getElementById('rpg_world_progression_btn_override_next'))");
         expect(source).not.toContain('persistWorldProgressionFields');
         expect(source).not.toContain('persistMapAgentFields');
-        expect(source).toContain("bindEvolutionNextDueControl(document.getElementById('rpg_map_evolution_btn_override_next'))");
+        expect(readFileSync(new URL('../../../multihog/evolution-site-controls.js', import.meta.url), 'utf8')).toContain("bindEvolutionNextDueControl(document.getElementById('rpg_map_evolution_btn_override_next'))");
         const controller = readFileSync(new URL('../../../multihog/world-next-due-control.js', import.meta.url), 'utf8');
         expect(controller).not.toContain('getSettings');
         expect(controller).not.toContain('intervalMinutes');

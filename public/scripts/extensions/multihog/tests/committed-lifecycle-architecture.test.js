@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 describe('first-party committed lifecycle boundary', () => {
-    it('injects the initialized settings renderer into global-event refreshes', () => {
+    it('uses the direct settings renderer for committed global refreshes', () => {
         const source = read('../index.js');
-        expect(source).toContain('function startCommittedLifecycleFeed(syncSettingsUi)');
-        expect(source).toContain("if (typeof syncSettingsUi !== 'function') throw");
-        expect(source).toContain('syncCommittedSettingsUi = syncSettingsUi;');
-        expect(source).toContain('startCommittedLifecycleFeed(syncCommittedSettingsUi);');
-        expect(source).not.toContain('startCommittedLifecycleFeed();');
+        expect(source).toContain("import { refreshSettingsView } from '../../multihog/settings-view.js'");
+        expect(source).toContain('function startCommittedLifecycleFeed()');
+        expect(source).toContain('if (result.globalChanged) refreshSettingsView()');
+        expect(source).toContain('startCommittedLifecycleFeed();');
+        expect(source).not.toMatch(/syncCommittedSettingsUi|runtimeState\.syncSettingsUi/);
     });
     it('does not subscribe Multihog to ambiguous extension chat/generation/prompt events', () => {
         const entry = read('../index.js');

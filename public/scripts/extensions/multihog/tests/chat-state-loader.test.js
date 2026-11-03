@@ -1,9 +1,9 @@
+vi.mock('../../../multihog/settings-view.js', () => ({ refreshSettingsView: vi.fn() }));
 vi.mock('../../../multihog/skeleton-status-view.js', () => ({ updateSkeletonStatus: vi.fn() }));
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { applyAdventureCompanionSnapshot, loadAdventureCompanionForChat } from '../adventure-companion.js';
 import { createChatStateLoader } from '../src/features/chat/chat-state-loader.js';
-import { runtimeState } from '../src/app/runtime-state.js';
 vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
 const scene = vi.hoisted(() => ({ refresh: vi.fn(async () => {}), sync: vi.fn() }));
 vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ refreshImmersionView: scene.refresh, syncAgentImmersionUi: scene.sync }));
@@ -67,7 +67,6 @@ describe('chat state loader', () => {
             scheduleAgentManifestRefresh: vi.fn(), scheduleAutoApply: vi.fn(), scheduleDeferred: vi.fn(),
             syncLocationImageDependentUi: vi.fn(), syncMemoView: vi.fn(), syncNpcPortraitDependentUi: vi.fn(),
         });
-        runtimeState.syncSettingsUi = vi.fn();
 
         expect(load('chat-one')).toBe(true);
         expect(settings.diceFunctionTool).toBe(true);

@@ -1164,8 +1164,10 @@ describe('Map Evolution', () => {
         expect(evolution).not.toContain('mapRuntimeConnectionSource');
         expect(evolution).not.toContain('mapArchitectConnectionSource');
         expect(panelMarkup).toContain('id="rt-research-map-evolution"');
-        expect(indexSource).toContain('rpg_map_evolution_evolve_now');
-        expect(indexSource).toContain('rpg_map_evolution_testing_ground');
+        const siteControls = readFileSync(new URL('../../../multihog/evolution-site-controls.js', import.meta.url), 'utf8');
+        expect(indexSource).toContain('bindEvolutionSiteControls()');
+        expect(siteControls).toContain('rpg_map_evolution_evolve_now');
+        expect(siteControls).toContain('rpg_map_evolution_testing_ground');
         expect(indexSource).toContain('listMappedEvolutionSites');
         expect(nativeScheduleSource).toContain('mapEvolutionTickScope');
         expect(indexSource).not.toContain('refreshTrackerViewRef');

@@ -1,5 +1,26 @@
 import { createPanelBackgroundController } from '../../features/panel-background-controller.js';
-import { applyPanelBackgroundToDom, getPanelBgConfig } from './panel-appearance.js';
+import { applyPanelBackgroundToDom, getPanelBgConfig, readPanelAppearance, PANEL_BG_TRACKER_KEYS, PANEL_BG_AGENT_KEYS } from './panel-appearance.js';
+
+function renderPanelBackgroundControls(idPrefix, keys, value, root) {
+    const field = suffix => root.getElementById(`${idPrefix}_${suffix}`);
+    const cfg = getPanelBgConfig(value, keys);
+    for (const [suffix, src] of [['preview', cfg.daySrc], ['night_preview', cfg.nightSrc]]) {
+        const preview = field(suffix);
+        if (preview) preview.style.backgroundImage = src ? `url(${JSON.stringify(src)})` : 'none';
+    }
+    const overlay = field('overlay'), label = field('overlay_val'), url = field('url');
+    if (overlay) overlay.value = String(Math.round(cfg.strength * 100));
+    if (label) label.textContent = `${Math.round(cfg.strength * 100)}%`;
+    if (url) url.value = /^https?:\/\//i.test(cfg.daySrc) ? cfg.daySrc : '';
+}
+
+/** Read-only refresh of both owned field groups, independent of event binding. */
+export function refreshPanelBackgroundControls(root = document) {
+    if (!root.getElementById('rpg_tracker_panel_bg_overlay') && !root.getElementById('rpg_agent_panel_bg_overlay')) return;
+    const { value } = readPanelAppearance();
+    renderPanelBackgroundControls('rpg_tracker_panel_bg', PANEL_BG_TRACKER_KEYS, value, root);
+    renderPanelBackgroundControls('rpg_agent_panel_bg', PANEL_BG_AGENT_KEYS, value, root);
+}
 
 /** Background controls own only their panel's three fields, never a flat settings snapshot. */
 export function bindPanelBackgroundControls({ idPrefix, keys, dayToast, nightToast, readFile }) {
@@ -7,17 +28,7 @@ export function bindPanelBackgroundControls({ idPrefix, keys, dayToast, nightToa
     const field = suffix => document.getElementById(`${idPrefix}_${suffix}`);
     let busy = false;
     let strengthView = null;
-    const syncUi = () => {
-        const cfg = getPanelBgConfig(controller.read().value, keys);
-        for (const [suffix, src] of [['preview', cfg.daySrc], ['night_preview', cfg.nightSrc]]) {
-            const preview = field(suffix);
-            if (preview) preview.style.backgroundImage = src ? `url(${JSON.stringify(src)})` : 'none';
-        }
-        const overlay = field('overlay'), label = field('overlay_val'), url = field('url');
-        if (overlay) overlay.value = String(Math.round(cfg.strength * 100));
-        if (label) label.textContent = `${Math.round(cfg.strength * 100)}%`;
-        if (url) url.value = /^https?:\/\//i.test(cfg.daySrc) ? cfg.daySrc : '';
-    };
+    const syncUi = () => renderPanelBackgroundControls(idPrefix, keys, controller.read().value, document);
     const save = async (operation, successMessage) => {
         if (busy) return;
         busy = true;

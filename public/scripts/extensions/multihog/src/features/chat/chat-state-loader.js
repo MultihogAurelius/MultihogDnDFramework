@@ -1,5 +1,5 @@
+import { refreshSettingsView } from '../../../../../multihog/settings-view.js';
 import { updateSkeletonStatus } from '../../../../../multihog/skeleton-status-view.js';
-import { runtimeState } from '../../app/runtime-state.js';
 import { refreshLorebookAgentViewsNow } from '../../../../../multihog/agent-view-refresh.js';
 import { refreshImmersionView, syncAgentImmersionUi } from '../../ui/panel/panel-scene-view.js';
 import { resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
@@ -68,7 +68,7 @@ export function createChatStateLoader({
 
     refreshOrderList();
     syncMemoView();
-    runtimeState.syncSettingsUi();
+    refreshSettingsView();
     scheduleAutoApply();
 
     // Refresh Lorebook Agent UI

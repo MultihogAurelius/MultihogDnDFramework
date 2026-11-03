@@ -2,45 +2,6 @@
   "bridge": [],
   "runtimeState": [
     {
-      "id": "runtime-state:game-cartridges-js:loadcartridge:syncSettingsUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "loadCartridge",
-      "symbol": "syncSettingsUi",
-      "role": "reader",
-      "feature": "Game cartridges: Sync settings controls from state",
-      "owningController": "settings-ui",
-      "sourceMatch": "runtimeState.syncSettingsUi()",
-      "occurrenceIndex": 0,
-      "line": 211
-    },
-    {
-      "id": "runtime-state:game-cartridges-js:openmanagegamecartridges:syncSettingsUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/game-cartridges.js",
-      "enclosingName": "openManageGameCartridges",
-      "symbol": "syncSettingsUi",
-      "role": "reader",
-      "feature": "Game cartridges: Sync settings controls from state",
-      "owningController": "settings-ui",
-      "sourceMatch": "runtimeState.syncSettingsUi()",
-      "occurrenceIndex": 0,
-      "line": 568
-    },
-    {
-      "id": "runtime-state:index-js:init:syncSettingsUi:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/index.js",
-      "enclosingName": "init",
-      "symbol": "syncSettingsUi",
-      "role": "writer",
-      "feature": "Application entry: Sync settings controls from state",
-      "owningController": "settings-ui",
-      "sourceMatch": "runtimeState.syncSettingsUi = syncSettingsUi;",
-      "occurrenceIndex": 0,
-      "line": 2830
-    },
-    {
       "id": "runtime-state:src-app-runtime-state-js:declaration:refreshAgentManifest:writer:0",
       "kind": "runtime-state",
       "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
@@ -65,32 +26,6 @@
       "sourceMatch": "refreshNpcManifest:",
       "occurrenceIndex": 0,
       "line": 8
-    },
-    {
-      "id": "runtime-state:src-app-runtime-state-js:declaration:syncSettingsUi:writer:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/app/runtime-state.js",
-      "enclosingName": "(declaration)",
-      "symbol": "syncSettingsUi",
-      "role": "writer",
-      "feature": "Runtime state declarations: Sync settings controls from state",
-      "owningController": "settings-ui",
-      "sourceMatch": "syncSettingsUi:",
-      "occurrenceIndex": 0,
-      "line": 11
-    },
-    {
-      "id": "runtime-state:src-features-chat-chat-state-loader-js:loadchatstate:syncSettingsUi:reader:0",
-      "kind": "runtime-state",
-      "sourceFile": "public/scripts/extensions/multihog/src/features/chat/chat-state-loader.js",
-      "enclosingName": "loadChatState",
-      "symbol": "syncSettingsUi",
-      "role": "reader",
-      "feature": "Chat load: Sync settings controls from state",
-      "owningController": "settings-ui",
-      "sourceMatch": "runtimeState.syncSettingsUi()",
-      "occurrenceIndex": 0,
-      "line": 70
     },
     {
       "feature": "First-party view controller: refreshNpcManifest",

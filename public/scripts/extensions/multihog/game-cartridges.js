@@ -1,3 +1,4 @@
+import { refreshSettingsView } from '../../multihog/settings-view.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 // ─────────────────────────────────────────────────────────────────────────
 // Game Cartridges — save/load/export/import the entire "configuration
@@ -21,7 +22,6 @@ import { inspectCartridgeOperation } from '../../multihog/cartridge-library-cont
 import { getChatViewSignal } from '../../chat-state-client.js';
 import { inspectCartridgeLoad } from '../../multihog/cartridge-load-control.js';
 import { syncAllNarratorTogglesForUnlockState } from './game-systems.js';
-import { runtimeState } from './src/app/runtime-state.js';
 import { credentialConfigPaths, stripRetiredConnections } from '../../multihog/configuration-policy.js';
 
 const CARTRIDGE_FORMAT = 'multihog-game-cartridge';
@@ -208,7 +208,7 @@ export async function loadCartridge(cartridge) {
     syncAllNarratorTogglesForUnlockState();
     refreshRenderedView();
     await refreshManagedMain();
-    runtimeState.syncSettingsUi();
+    refreshSettingsView();
     toastr['success'](`Cartridge "${cartridge.name}" loaded! 🎮`, 'Game Cartridges');
     return true;
 }
@@ -565,5 +565,5 @@ export async function openManageGameCartridges() {
         }
     });
     await Popup.show.confirm('🎮 Manage Game Cartridges', dialog, { okButton: 'Close', cancelButton: false, ...GC_POPUP_LARGE });
-    if (!signal?.aborted) runtimeState.syncSettingsUi();
+    if (!signal?.aborted) refreshSettingsView();
 }

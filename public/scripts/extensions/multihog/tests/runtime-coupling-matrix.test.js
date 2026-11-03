@@ -137,6 +137,14 @@ describe('runtime coupling matrix', () => {
         }
     });
 
+    it('has removed the shared runtime-state module entirely', () => {
+        expect(existsSync(new URL('../src/app/runtime-state.js', import.meta.url))).toBe(false);
+        expect(discoverRuntimeStateSites()).toEqual([]);
+        for (const file of SCAN_ROOTS.flatMap(root => productionFiles(root))) {
+            expect(readFileSync(file, 'utf8'), file).not.toMatch(/(?:import|export)[^;]*['"][^'"]*runtime-state\.js['"]/);
+        }
+    });
+
     it('classifies every production runtimeState field read and write', () => {
         const rows = inventoryRows(inventory, 'runtimeState');
         validateRows(rows, new Set(['runtime-state']));
@@ -146,7 +154,7 @@ describe('runtime coupling matrix', () => {
     it('keeps progress, navigation and dead callbacks out of the shared runtime registry', () => {
         const retired = new Set(['serverAgentRunning', 'applyServerRunSnapshot', 'currentChatId',
             'finalizeCyoaNarratorRender', 'isLoreOrMapAgentBusyRef', 'updateUiMemo', 'refreshLorebookAgentViews', 'syncPanelBgSettingsUi',
-            'refreshImmersionView', 'hasActiveDungeonMap', 'syncAgentImmersionUi', 'openCyoaSettings', 'updateSkeletonStatus', 'parseNpcRelationship', 'resetTrackerUi', 'openPcDetail', 'openLocationDetail', 'openNpcDetail', 'refreshTrackerViewRef', 'syncSettingsUi']);
+            'refreshImmersionView', 'hasActiveDungeonMap', 'syncAgentImmersionUi', 'openCyoaSettings', 'updateSkeletonStatus', 'parseNpcRelationship', 'resetTrackerUi', 'openPcDetail', 'openLocationDetail', 'openNpcDetail', 'refreshTrackerViewRef', 'syncSettingsUi', 'refreshAgentManifest', 'refreshNpcManifest']);
         expect(declaredRuntimeStateFields().filter(name => retired.has(name))).toEqual([]);
         expect(discoverRuntimeStateSites().filter(site => retired.has(site.symbol))).toEqual([]);
     });

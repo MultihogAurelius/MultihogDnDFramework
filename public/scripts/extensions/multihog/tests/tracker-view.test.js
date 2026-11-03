@@ -1,3 +1,4 @@
+vi.mock('../src/ui/panel/campaign-records-controller.js', () => ({ refreshCampaignRecordsView: vi.fn(async () => {}) }));
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({ view: null, committed: vi.fn(), tint: vi.fn(), backdrop: vi.fn() }));
 vi.mock('../../../multihog/tracker-display-state.js', () => ({ readTrackerDisplayState: () => fixture.view }));
@@ -12,7 +13,6 @@ vi.mock('../../../multihog/agent-view-refresh.js', () => ({ refreshAgentManifest
 vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ refreshImmersionView: vi.fn() }));
 vi.mock('../src/ui/panel/panel-appearance.js', () => ({ refreshDayNightCycleFromMemo: fixture.tint, applyPanelBackgroundToDom: fixture.backdrop }));
 import { syncMemoView, substituteDisplayMacros } from '../../../multihog/tracker-view.js';
-import { runtimeState } from '../src/app/runtime-state.js';
 
 let nodes;
 beforeEach(() => {

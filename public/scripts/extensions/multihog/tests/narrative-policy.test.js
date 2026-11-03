@@ -37,9 +37,8 @@ it('preserves zero direct lookback and rejects a mismatched campaign view', () =
 it('retires browser scheduler state and the narrative settings facade', () => {
     const hooks = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
     const entry = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    const runtime = readFileSync(new URL('../src/app/runtime-state.js', import.meta.url), 'utf8');
     expect(hooks).not.toMatch(/getSettings\(|resetRouterTick|_routerAutoTick|_pendingKeywordTriggered|routerLastRunChatLength\s*=/);
-    expect(entry + runtime).not.toMatch(/resetRouterAutoTick|resetRouterTick|installSwipeSchedulerDebug|getRouterSchedulerInternals/);
+    expect(entry).not.toMatch(/resetRouterAutoTick|resetRouterTick|installSwipeSchedulerDebug|getRouterSchedulerInternals/);
     expect(existsSync(new URL('../swipe-scheduler-debug.js', import.meta.url))).toBe(false);
     expect(existsSync(new URL('../src/state/settings-ref.js', import.meta.url))).toBe(false);
 });

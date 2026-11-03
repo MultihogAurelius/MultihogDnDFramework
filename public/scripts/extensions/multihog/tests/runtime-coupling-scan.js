@@ -267,7 +267,7 @@ function skipFactory(ranges) {
     return index => inRanges(index, ranges);
 }
 
-export function declaredRuntimeStateFields(source = readFileSync(new URL('../src/app/runtime-state.js', import.meta.url), 'utf8')) {
+export function declaredRuntimeStateFields(source = existsSync(new URL('../src/app/runtime-state.js', import.meta.url)) ? readFileSync(new URL('../src/app/runtime-state.js', import.meta.url), 'utf8') : '') {
     const stripped = stripComments(source);
     const start = stripped.indexOf('export const runtimeState = {');
     if (start === -1) return [];
@@ -406,7 +406,7 @@ export function discoverRuntimeBridgeSites() {
 export function discoverRuntimeStateSites() {
     const sites = [];
     const declared = declaredRuntimeStateFields();
-    const declarationSource = stripComments(readFileSync(new URL('../src/app/runtime-state.js', import.meta.url), 'utf8'));
+    const declarationSource = declared.length ? stripComments(readFileSync(new URL('../src/app/runtime-state.js', import.meta.url), 'utf8')) : '';
     for (const field of declared) {
         const match = declarationSource.match(new RegExp(`\\b${field}\\s*:`));
         const index = match ? declarationSource.search(new RegExp(`\\n\\s*${field}\\s*:`)) : -1;

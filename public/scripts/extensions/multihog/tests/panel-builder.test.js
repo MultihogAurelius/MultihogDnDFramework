@@ -1,3 +1,4 @@
+vi.mock('../src/ui/panel/campaign-records-controller.js', () => ({ mountCampaignRecordsView: vi.fn(), refreshCampaignRecordsView: vi.fn(async () => {}) }));
 vi.mock('../../../multihog/tracker-view.js', () => ({ syncMemoView: vi.fn(), refreshRenderedView: vi.fn() }));
 vi.mock('../../../multihog/schedule-status.js', () => ({ renderEvolutionScheduleStatus: vi.fn() }));
 vi.mock('../../../multihog/npc-detail-dialog.js', () => ({ showNpcDetail: vi.fn() }));
@@ -22,18 +23,17 @@ import {
     resolveModeAfterAgentAttach,
 } from '../src/ui/panel/panel-builder.js';
 import { renderMapEvolutionHistoryHtml } from '../src/ui/panel/dungeon-map-panel.js';
-import { runtimeState } from '../src/app/runtime-state.js';
 import { buildPanelMarkup } from '../src/ui/panel/panel-markup.js';
 
 describe('panel builder', () => {
     it('uses the captured first-party location preferences controller without delayed input binding or a settings snapshot', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         const block = source.slice(source.indexOf("const locSettingsBtn = folderHdr.querySelector('.rt-loc-settings-btn')"), source.indexOf('//  NPC HELPERS'));
         expect(block).toContain('await showLocationDisplaySettings(');
         expect(block).not.toMatch(/getSettings|persistOwnedFieldsNow|applyLocationImageSetting|setTimeout/);
     });
     it('NPC approval uses a captured atomic creator rather than full-book writes and split activation saves', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         const start = source.indexOf('const createNpcFromCharCard');
         const flow = source.slice(start, source.indexOf('const NPC_CREATOR_OVERLAY_ID', start));
         expect(flow).toContain('await creator.add({ name, content, keywords: keys })');
@@ -49,7 +49,7 @@ describe('panel builder', () => {
         expect(source).toContain('const nameInput = field(\'Name\', npc.name)');
     });
     it('NPC dialog writes and AI previews use an inspected compact entry, not whole-book browser snapshots', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).toContain('showNpcDetail(item, parseRelationship(item.id))');
         const flow = readFileSync(new URL('../../../multihog/npc-detail-dialog.js', import.meta.url), 'utf8');
         expect(flow).toContain('await createNpcEntryEditor(item.id)');
@@ -60,7 +60,7 @@ describe('panel builder', () => {
         expect(flow).toContain('npcPaneEpoch !== epoch');
     });
     it('routes Player Card editing through the revisioned store and server-owned intent controller', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         const pcFlow = source.slice(source.indexOf('// ── Player Character Rendering'), source.indexOf('const forceFullRefresh'));
         expect(pcFlow).toContain('createPlayerCardEditor()');
         expect(pcFlow).toContain('showPlayerCardDetail(false, { editor: pcEditor })');
@@ -93,7 +93,7 @@ describe('panel builder', () => {
     });
 
     it('sends typed Lorebook intents instead of invoking the browser router loop', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).not.toContain('runRouterPass');
         expect(source).not.toContain('__CLEANUP__');
         expect(source).toContain("captureLorebookTask().run({ mode: 'update' })");
@@ -106,7 +106,7 @@ describe('panel builder', () => {
         expect(source).toContain("popup.content.querySelector('#rt-global-clean-instructions')");
     });
     it('commits Lorebook Agent module definitions without a whole-settings save', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         const editor = readFileSync(new URL('../../../multihog/lore-definition-controls.js', import.meta.url), 'utf8');
         expect(source).toContain('mountLoreDefinitionControls(agentPanel, { buildSlotBar })');
         expect(source).not.toContain('persistRouterDefinition');
@@ -116,7 +116,7 @@ describe('panel builder', () => {
     });
 
     it('saves panel changes by owning field, including debounced inputs and cross-field edits', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         for (const call of [
             'await showNpcCardSettings(',
             'await showLocationDisplaySettings(',
@@ -163,10 +163,6 @@ describe('panel builder', () => {
 
     it('loads independently from the application entry point', () => {
         expect(typeof createPanel).toBe('function');
-        expect(runtimeState).not.toHaveProperty('currentChatId');
-        expect(runtimeState).not.toHaveProperty('historyViewIndex');
-        expect(runtimeState).not.toHaveProperty('dungeonMapHistoryOverlay');
-        expect(runtimeState).not.toHaveProperty('renderedViewActive');
     });
 
     it('restores the tracker pane when the agent is attached during CHAT', () => {
@@ -176,14 +172,14 @@ describe('panel builder', () => {
     });
 
     it('always opens a rebuilt UI on State Tracker regardless of the saved tab', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).toContain('const initialContentMode = resetPanelContentMode()');
         expect(source).not.toContain('trackerContentMode');
         expect(source).not.toContain("localStorage.setItem('rpg_tracker_content_mode'");
     });
 
     it('shows a private-map viewer button on mapped Lorebook Agent locations', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).toContain('node.item?.has_dungeon_map');
         expect(source).toContain('rt-dungeon-map-badge');
         expect(source).toContain('View private dungeon map (alpha) attached to this root Location');
@@ -259,7 +255,7 @@ describe('panel builder', () => {
     });
 
     it('probes the mapped site on first panel build so Visuals/Map does not wait for a settings toggle', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).toContain('dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode');
         expect(source).toContain('void refreshImmersionView()');
         expect(source).toContain('void Promise.resolve(refreshManifest()).then(() => {');
@@ -364,7 +360,7 @@ describe('panel builder', () => {
     });
 
     it('expands Run Research Now into Lorebook Agent and Map Updater', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).toContain('task.run({ lookback: Math.min(100, s.routerLookback || 4) })');
         expect(source).toContain('rt-research-lorebook');
         expect(source).toContain('rt-research-map-updater');
@@ -378,7 +374,7 @@ describe('panel builder', () => {
     });
 
     it('shares Stop and tabbed Agent Console with Map Updater without NPC auto-portraits', () => {
-        const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         expect(source).toContain('stopRouterPass()');
         expect(source).toContain('stopMapUpdaterPass()');

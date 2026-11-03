@@ -158,7 +158,7 @@ describe('owned manual visual reference writes', () => {
     it('known lore and player cards resolve their explicit identity instead of ambiguous names', async () => {
         await createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera', selector: { kind: 'npc', entryId: 'NPC:7' } }).apply(null);
         expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:7' });
-        const panel = fs.readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+        const panel = (fs.readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(panel).toContain("{ kind: 'player' }");
         const location = fs.readFileSync(new URL('../../../multihog/location-detail-dialog.js', import.meta.url), 'utf8');
         expect(location).toContain('{ entryId: item.id }');

@@ -33,7 +33,7 @@ it('reads only the requested identity sections and rejects a foreign campaign sc
     expect(() => readNpcRelationshipView({ read, identity: () => ({ state: 'loaded', chatId: 'chat' }) })).toThrow('scope changed');
 });
 it('panel literal component reads request registered fields and relationship rendering has no implicit settings fallback', () => {
-    const source = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+    const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
     for (const match of source.matchAll(/readStateComponent\('([^']+)',\s*\{[^}]*fields:\s*\[([^\]]*)\]/g)) {
         for (const [, field] of match[2].matchAll(/'([^']+)'/g)) expect(stateAuthorityForKey(field), field).toBe(match[1]);
     }

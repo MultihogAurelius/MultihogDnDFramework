@@ -1,4 +1,4 @@
-import { runtimeState } from '../extensions/multihog/src/app/runtime-state.js';
+import { refreshCampaignRecordsView } from '../extensions/multihog/src/ui/panel/campaign-records-controller.js';
 import { readTrackerDisplayState } from './tracker-display-state.js';
 import { parseQuestsFromMemo, isArchivedQuestStatus, extractCurrentTimeStr, computeDelta } from '../extensions/multihog/memo-processor.js';
 import { getTrackerHistoryIndex } from './tracker-history-selection.js';
@@ -22,9 +22,7 @@ import { refreshImmersionView } from '../extensions/multihog/src/ui/panel/panel-
 
 export const refreshAll = () => {
     refreshRenderedView();
-    if (typeof runtimeState.refreshNpcManifest === 'function') {
-        void runtimeState.refreshNpcManifest().catch(() => { });
-    }
+    void refreshCampaignRecordsView().catch(() => { });
 };
 
 export function substituteDisplayMacros(text) {

@@ -1,3 +1,4 @@
+vi.mock('../src/ui/panel/campaign-records-controller.js', () => ({ mountCampaignRecordsView: vi.fn(), refreshCampaignRecordsView: vi.fn(async () => {}) }));
 vi.mock('../../../multihog/settings-view.js', () => ({ refreshSettingsView: vi.fn() }));
 vi.mock('../../../multihog/skeleton-status-view.js', () => ({ updateSkeletonStatus: vi.fn() }));
 import { afterEach, describe, expect, it, vi } from 'vitest';

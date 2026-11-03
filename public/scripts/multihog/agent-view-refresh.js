@@ -1,5 +1,5 @@
 import { getPanelContentMode } from './panel-content-mode.js';
-import { runtimeState } from '../extensions/multihog/src/app/runtime-state.js';
+import { refreshCampaignRecordsView } from '../extensions/multihog/src/ui/panel/campaign-records-controller.js';
 import { refreshNativeAgentConfiguration } from './native-agent-configuration.js';
 import { refreshImmersionView, syncAgentImmersionUi } from '../extensions/multihog/src/ui/panel/panel-scene-view.js';
 
@@ -13,12 +13,12 @@ export function isAgentPanelVisible() {
 
 export async function refreshAgentManifestIfVisible() {
     if (!isAgentPanelVisible()) return;
-    if (typeof runtimeState.refreshAgentManifest === 'function') await runtimeState.refreshAgentManifest();
+    await refreshCampaignRecordsView();
 }
 
 export function scheduleAgentManifestRefresh(force = false) {
     if (!force && !isAgentPanelVisible()) return;
-    void runtimeState.refreshAgentManifest().catch(() => { });
+    void refreshCampaignRecordsView().catch(() => { });
 }
 
 export async function refreshAgentManifestNow() {
@@ -34,6 +34,6 @@ export async function refreshLorebookAgentViewsNow(opts = {}) {
         return;
     }
     const source = opts.forceLayoutRefresh ? 'layout-toggle' : 'auto';
-    await runtimeState.refreshAgentManifest(source);
+    await refreshCampaignRecordsView(source);
     syncAgentImmersionUi();
 }

@@ -18,7 +18,7 @@ import { getCharacterCreationConnectionSettings } from '../../../character-creat
 import { handleRecolor } from '../../../theme-manager.js';
 import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-control.js';
 import { bindCalendarConfiguration } from '../../../../../multihog/calendar-configuration.js';
-import { runtimeState } from '../../app/runtime-state.js';
+import { refreshCampaignRecordsView } from './campaign-records-controller.js';
 import { resetSceneView, syncAgentImmersionUi, refreshImmersionView } from './panel-scene-view.js';
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
@@ -717,7 +717,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         const localApply = async (editor, src) => {
             await editor.apply(src);
             refresh();
-            void runtimeState.refreshNpcManifest().catch(() => { });
+            void refreshCampaignRecordsView().catch(() => { });
         };
 
         container.addEventListener('dragover', (e) => {

@@ -1,3 +1,4 @@
+vi.mock('../src/ui/panel/campaign-records-controller.js', () => ({ refreshCampaignRecordsView: vi.fn(async () => {}) }));
 vi.mock('../../../multihog/cyoa-settings-dialog.js', () => ({ showCyoaSettingsPopup: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const portraits = vi.hoisted(() => ({ capture: vi.fn(), refresh: vi.fn(), quickStart: vi.fn() }));
@@ -11,13 +12,12 @@ vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showPortraitSet
 vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ resetSceneView: vi.fn(), syncAgentImmersionUi: vi.fn(), refreshImmersionView: vi.fn() }));
 vi.mock('../portraits.js', () => ({ capturePortraitReferenceEditor: portraits.capture }));
 import { sectionPages } from '../../../multihog/tracker-render-state.js';
-import { runtimeState } from '../src/app/runtime-state.js';
 import { readFileSync } from 'node:fs';
 import { bindRenderedCardEvents } from '../src/ui/panel/card-events.js';
 import { createDetachedPanel } from '../src/ui/panel/detached-panel.js';
 
 describe('card event feature owners', () => {
-    beforeEach(() => { vi.clearAllMocks(); runtimeState.refreshNpcManifest = async () => {}; });
+    beforeEach(() => { vi.clearAllMocks(); });
     it('captures the immutable actor before reading a dropped file and awaits approval', async () => {
         const events = {}, order = [];
         const editor = { apply: vi.fn(async () => { order.push('saved'); }) };

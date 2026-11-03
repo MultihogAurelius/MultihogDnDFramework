@@ -61,7 +61,7 @@ describe('committed schedule status rendering', () => {
     });
     it('removes installed schedule callback slots from every former production owner', () => {
         const names = ['updateAgentWorldStatusRef', 'updateAgentMapEvolutionStatusRef', 'updateWorldProgressionLastFiredDisplayRef', 'updateMapEvolutionScheduleDisplayRef'];
-        for (const path of ['../index.js', '../src/app/runtime-state.js', '../src/features/chat/chat-state-loader.js',
+        for (const path of ['../index.js', '../src/features/chat/chat-state-loader.js',
             '../src/ui/panel/panel-world-progression.js', '../src/ui/panel/panel-map-evolution.js']) {
             const source = readFileSync(new URL(path, import.meta.url), 'utf8');
             for (const name of names) expect(source).not.toContain(name);

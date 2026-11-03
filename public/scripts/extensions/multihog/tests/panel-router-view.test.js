@@ -34,9 +34,7 @@ describe('panel router view', () => {
         const builder = read('../src/ui/panel/panel-builder.js');
         const loader = read('../src/features/chat/chat-state-loader.js');
         const entry = read('../index.js');
-        const runtime = read('../src/app/runtime-state.js');
-        for (const source of [builder, loader, entry, runtime]) expect(source).not.toContain('runtimeState.renderRouterUI');
-        expect(runtime).not.toContain('renderRouterUI:');
+        for (const source of [builder, loader, entry]) expect(source).not.toContain('runtimeState.renderRouterUI');
         expect(builder).toContain('return Object.freeze({ renderRouter, refreshSchedules()');
         expect(builder).not.toContain('runtimeState.refreshSchedules');
         expect(loader).toContain('void renderRouter();');

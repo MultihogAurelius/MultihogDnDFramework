@@ -4,7 +4,7 @@ import { getChatViewSignal, getChatIdentity } from '../chat-state-client.js';
 import { createMemoActorRename, showMemoActorRename } from './memo-actor-rename.js';
 import { lookupCustomPortraitSrc } from '../extensions/multihog/portrait-storage.js';
 import { escapeHtml } from '../extensions/multihog/memo-processor.js';
-import { runtimeState } from '../extensions/multihog/src/app/runtime-state.js';
+import { refreshCampaignRecordsView } from '../extensions/multihog/src/ui/panel/campaign-records-controller.js';
 import { fileToDataUrl } from './image-file.js';
 import { reviewRetainedImage } from './retained-image-review.js';
 import { refreshRenderedView } from './tracker-view.js';
@@ -66,7 +66,7 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
         await persistPortrait(src);
         refresh();
         if (typeof options.applyPortrait !== 'function') {
-            void runtimeState.refreshNpcManifest().catch(() => { });
+            void refreshCampaignRecordsView().catch(() => { });
         }
     };
 
@@ -500,7 +500,7 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
         }
         await referenceEditor.apply(finalSrc);
         refresh();
-        void runtimeState.refreshNpcManifest().catch(() => { });
+        void refreshCampaignRecordsView().catch(() => { });
     };
 
     let capturedUrl = currentSrc.startsWith('http') ? currentSrc : '';

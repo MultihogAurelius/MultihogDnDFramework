@@ -4,11 +4,10 @@ import { readFileSync } from 'node:fs';
 const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 const narrativeSource = readFileSync(new URL('../narrative-hooks.js', import.meta.url), 'utf8');
 const panelSource = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
-const runtimeSource = readFileSync(new URL('../src/app/runtime-state.js', import.meta.url), 'utf8');
 
 describe('server-owned State Tracker navigation affinity', () => {
     it('has no browser pass owner, cancellation controller or swipe memo authority', () => {
-        const sources = [indexSource, narrativeSource, panelSource, runtimeSource].join('\n');
+        const sources = [indexSource, narrativeSource, panelSource].join('\n');
         for (const symbol of ['runStateModelPass', 'stateController', 'canCommitPassForChat',
             'rpgMemoRollback', 'rpgMemoResult', 'applyStateTrackerRelationshipCommands']) {
             expect(sources).not.toContain(symbol);

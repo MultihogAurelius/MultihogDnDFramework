@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { sanitizeRouterState, computeUnpinnedActiveCount } from '../src/state/router-utils.js';
 
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
-const panelBuilderSource = readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8');
+const panelBuilderSource = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
 const panelRouterSource = readFileSync(new URL('../src/ui/panel/panel-router-view.js', import.meta.url), 'utf8');
 const defaultsSource = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
 

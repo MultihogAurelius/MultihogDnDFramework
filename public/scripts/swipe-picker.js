@@ -35,13 +35,13 @@ export function canOpenSwipePickerForMessage(messageId) {
 
 /**
  * Returns whether the picker can actively jump to a different swipe.
- * Historical AI messages can open the picker, but only the currently swipeable message may jump.
+ * Historical AI messages may select an existing variant; SQLite queues any required forward rebuild.
  * @param {number} messageId
  * @returns {boolean}
  */
 export function canJumpToSwipeForMessage(messageId) {
     const message = chat[messageId];
-    return canOpenSwipePickerForMessage(messageId) && isSwipingAllowed() && isMessageSwipeable(messageId, message);
+    return canOpenSwipePickerForMessage(messageId) && isSwipingAllowed() && isMessageSwipeable(messageId, message, { allowHistorical: true });
 }
 
 /**

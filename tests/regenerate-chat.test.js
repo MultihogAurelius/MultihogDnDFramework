@@ -1,0 +1,27 @@
+import { expect, jest, test } from '@jest/globals';
+import fs from 'node:fs';
+import { regenerateCommittedReply } from '../public/scripts/multihog/regenerate-chat.js';
+const identity={state:'loaded',chatId:'chat-a'};
+test('regeneration submits a captured immutable target as a server swipe without changing the transcript', async () => {
+    const messages=[{message_id:'message-a',mes:'Committed reply',is_user:false}];const before=structuredClone(messages);
+    const submit=jest.fn(async request => request);
+    const pending=regenerateCommittedReply({messages,identity,submit});
+    expect(messages).toEqual(before);messages[0]={message_id:'foreign',mes:'Other chat'};
+    expect(await pending).toEqual({source:'regenerate',mode:'swipe',targetMessageId:'message-a'});expect(submit).toHaveBeenCalledTimes(1);
+});
+test.each([{messages:[]},{messages:[{message_id:'user-a',is_user:true}]},{messages:[{message_id:'system-a',is_system:true}]},{messages:[{mes:'Uncommitted'}]}])('invalid regeneration target cannot dispatch: %j', ({messages}) => {
+    const submit=jest.fn();expect(() => regenerateCommittedReply({messages,identity,submit})).toThrow(expect.objectContaining({code:'GENERATION_TARGET_REQUIRED'}));expect(submit).not.toHaveBeenCalled();
+});
+test('failed load and unsupported prompt overrides fail closed without a browser fallback', () => {
+    const submit=jest.fn(),messages=[{message_id:'a'}];
+    expect(() => regenerateCommittedReply({messages,identity:{state:'failed'},submit})).toThrow(expect.objectContaining({code:'LOAD_TOKEN_REQUIRED'}));
+    expect(() => regenerateCommittedReply({messages,identity,submit,options:{quiet_prompt:'Do not silently drop this'}})).toThrow(expect.objectContaining({code:'GENERATION_OPTIONS_UNSUPPORTED'}));
+    expect(submit).not.toHaveBeenCalled();
+});
+test('the public Generate entry dispatches regeneration before browser prompt composition or mutation', () => {
+    const source=fs.readFileSync(new URL('../public/script.js',import.meta.url),'utf8');
+    const start=source.indexOf('export async function Generate('),branch=source.indexOf('return regenerateCommittedReply(',start);
+    expect(branch).toBeGreaterThan(start);expect(branch).toBeLessThan(source.indexOf("console.log('Generate entered')",start));
+    const menu=source.slice(source.indexOf("id == 'option_regenerate'"),source.indexOf("id == 'option_impersonate'"));
+    expect(menu).not.toContain('regenerateGroup');expect(menu).not.toContain('is_send_press = true');expect(menu).toContain("await Generate('regenerate'");
+});

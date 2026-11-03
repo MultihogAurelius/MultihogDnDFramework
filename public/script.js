@@ -1,3 +1,5 @@
+import { canSwipeMessage } from './scripts/message-swipe-policy.js';
+import { regenerateCommittedReply } from './scripts/multihog/regenerate-chat.js';
 import {
     showdown,
     moment,
@@ -1908,6 +1910,7 @@ const generationSession = createGenerationSession({
             }
             if (displayed) updateMessageBlock(index, chat[index]);
             else addOneMessage(chat[index]);
+            if (run.selectedVariantId) void updateSwipeCounter(index, { message: chat[index] });
         },
         onActionError(error) { reportServerGenerationFailure(error); },
         onReload() { return reloadCurrentChat(); },
@@ -4592,6 +4595,10 @@ function removeLastMessage() {
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
 export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, userInput } = {}, dryRun = false) {
+    if (!dryRun && !depth && type === 'regenerate') {
+        return regenerateCommittedReply({ messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
+            options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema, userInput } });
+    }
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();
@@ -9483,35 +9490,11 @@ export function isSwipingAllowed() {
  * @param {ChatMessage} [message=undefined] If undefined, then the message checks will be skipped.
  * @returns {boolean}
  */
-export function isMessageSwipeable(messageId, message = undefined) {
+export function isMessageSwipeable(messageId, message = undefined, { allowHistorical = false } = {}) {
     message ??= chat[messageId];
-
-    //If the message does not have swipes, create them.
-    if (ensureSwipes(message)) {
-        syncMesToSwipe(messageId);
-    }
-
-    if (
-        //Only messages below the currently edited message can be swiped, if it's not mid-swipe edit.
-        ((messageId > (this_edit_mes_id ?? -1)) && (swipeState != SWIPE_STATE.EDITING)) &&
-
-        //If the message is the last message, and it exists.
-        (messageId == chat.length - 1) &&
-        (message &&
-            //Small system messages cannot be swiped.
-            !(message?.extra?.isSmallSys) &&
-            //Some messages, like the welcome screen, are not swipeable.
-            !(message?.extra?.swipeable === false) &&
-            //User messages are not swipeable.
-            !message.is_user
-        )
-    ) {
-        // The message is swipeable.
-        return true;
-    } else {
-        // The message is not swipeable.
-        return false;
-    }
+    if (ensureSwipes(message)) syncMesToSwipe(messageId);
+    return canSwipeMessage({ position: messageId, lastPosition: chat.length - 1, editPosition: this_edit_mes_id ?? -1,
+        editing: swipeState === SWIPE_STATE.EDITING, message, allowHistorical });
 }
 
 /**
@@ -12011,12 +11994,7 @@ jQuery(async function () {
                 return;
             }
             if (is_send_press == false) {
-                if (selected_group) {
-                    regenerateGroup();
-                } else {
-                    is_send_press = true;
-                    Generate('regenerate', buildOrFillAdditionalArgs());
-                }
+                await Generate('regenerate', buildOrFillAdditionalArgs());
             }
         } else if (id == 'option_impersonate') {
             if (is_send_press == false || fromSlashCommand) {

@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: scheduled World/Evolution and native schedule inputs
+
+8b2a4b79d fixes browser prompt() failure using native input dialogs; Browser324files2057tests/session95528 passed. Branchde2a0090-b69b-42f7-9172-31696fd273da clock+1day/native World due override generated two Narrator turns7a930429-2280-472b-a5be-1186be7400a7/61ba9679-30de-4f7a-ace7-00d6081bf408, each13jobs succeeded attempt1. First scheduled World report and both interval maps changed; second due Lorebook Agent completed(no content change). Eleven completed/reported OpenRouter/google/gemini-3.5-flash-lite requests. UI processing barrier observed; ledger proves next run creation followed first finalization, not forced overlap while still pending. GlobalOFF/original payload restored(revision325); parent10messages/collapsed Tracker restored, branch recycled(deleted_at1793666016973). Original39components/36lore unchanged; quick_check ok/FK0/no sampled warning/error. No restart, migration or push. Forced-overlap/failure/restart, other-provider/media/tool-round, historical-pruned-swipe/storage/growth gates remain open.
+
 ## 2026-11-03: real-provider World/Evolution and saved Undo/Redo
 
 Branchc15c7aeb-c5e6-4a11-aff0-dc918a5b7c86: Worldruna54b45e1-defe-4c9e-9c26-c90b300b8761 createdWORLD:124; Evolution3492a84e-7c56-42a8-a2ec-b6a023361644 valid zero-time noop; after native sandbox+2h, Evolutiondc0c31e3-17ad-446c-8b03-3b71b770dd4d changedLOC:117. All OpenRouter/google/gemini-3.5-flash-lite, finalized/succeeded attempt1 with reported usage. Native Undo restored exact pre-pass body checksum; Redo restored exact completed checksum with requestcount still3. Reload retained02:05PM and result. Parent10messages/collapsed Tracker restored; branch recycled(deleted_at1793665517803). Original39components/36lore unchanged; quick_check ok/FK0; no sampled warning/error. No source changes, test rerun, restart, migration or push. Scheduled due/barrier, other providers/media/tools and wider fault/growth/swipe/storage gates remain open.

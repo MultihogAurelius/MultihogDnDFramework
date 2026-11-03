@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: native empty-send, Impersonate and user-tail reply
+
+7daf6c06d: isolated branch88657f7c-ecc7-477b-997a-ca04d6a2feb6, Impersonate6ebf7962-d46d-4dbe-ab83-e8ea02e09b7c filled composer only/10messages unchanged. Empty-sendb4372894-a77c-4961-b882-7b9c28d2c533 added one assistant/no user. Freshappend5e7af82d-b279-4b9f-9726-62d4ab4553c1 and user-tail Regenerate28f6d607-ad92-4a2f-bffb-d16647bc5cc5 retained the same user UUID; each turn completed13jobs. Rendering-only swipe defaults had incorrectly invalidated old messages during deletion; predicates/counters now read-only, fresh deletion passed. Genuine inherited keyword hand-edit mismatch still fails closed. Final13messages/6users persisted on reload/no toasts. Parent restored, testbranch recycled(deleted_at1793694957731/revision9), originals39components/36lore unchanged, quick_check ok/FK0. Core142/2076 and Browser324/2057 passed. Backend PID36560/session96998 runs7daf6c06d. Advanced native options and broader acceptance matrix remain open.
+
 ## 2026-11-03: native Continue with retry across server restart
 
 55a6b07ab adds durable Continue/user-tail reply. Branchb761c08f-d6be-4149-a994-c0526809b7c4 runf112c4a2-cee0-4ac9-82ad-b70235c36cb4: first3attempts exposed Gemini model-tail rejection; explicit user-role continuation policy fixed it. Restart during waiting_retry resumed attempt4; all13jobs succeeded. Original selected-prefix preserved exactly,10messages retained,3/3 persisted after reload. Parent restored and only testbranch recycled(deleted_at1793693465569/revision4). All39original components and36lore unchanged; quick_check ok/FK0. Full Core140/2060 passed before final one-test refinement; final focused Core2/69 passed. Browser324/2057 passed. User-tail reply live acceptance remains open. Final backend PID48076/session9375 loads committed55a6b07ab.

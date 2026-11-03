@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: durable native Regenerate and historical picker
+
+d2c6e8d10 fixes native Regenerate browser bypass and enables existing historical variants in the picker. Core140suites2054tests/session22808; Browser324files2057tests/session49540 passed. Branchba25c11a-9697-40b2-b946-0525fcad565a: corrected Regenerate94d87e84-4304-4a11-9a8c-02ae94cfb28b retained original variant/message ID. Historical Go selected0e812b6d-1c56-4b2a-9df5-795923455ec1 and queued090906fa-e6fd-4423-ace3-ee11399b195f: two-turn rebuild22jobs all succeeded attempt1; selection retained on reload, invalid selected effects0. Latest Regenerate493c3d7b-eb36-44fb-bb7e-4f8f2d5beeaa displayed2/2 immediately. Parent10messages/collapsed Tracker restored; branch recycled(deleted_at1793692615571). Original39components/36lore unchanged; quick_check ok/FK0/no new sampled warnings/errors after fix. Earlier native fallback conflict preserved committed reply and is recorded in archive. Continue/other foreground routing and pruned-effect UI remain open.
+
 ## 2026-11-03: real Narrator→Architect→Narrator tool round
 
 Branchfc9777ad-6e2e-4f67-8f8e-176eb6e83528/runffa115ac-8b91-4436-bd37-cf6e20e59cdf: one committed CreateAreaMap call created four-roomINTERIOR LOC:140 and parentLOC:133 SUBINTERIOR gateway. Player remainedMarketSquare/Day1,12:05PM. All13jobs succeeded attempt1. Six completed/reported OpenRouter/google/gemini-3.5-flash-lite requests; Narrator12→14messages proves resumed round, with Architect dispatches measured separately. Native Prompt inspector displayed committed transcript(1)/all6accounting records before and after reload. Parent10messages/collapsed Tracker restored; branch recycled(deleted_at1793691247364). Original39components/36lore unchanged; quick_check ok/FK0/no sampled warning/error. No code change, test rerun, restart, migration or push. Other-provider/media and remaining fault/restart/swipe/storage/growth gates remain open.

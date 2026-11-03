@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: mounted Campaign Records owner
+
+5b0c23fd7 local/unpushed. Browser323files2050tests/session59249 passed; Core138suites2037tests/session19878 retained backend baseline. IAB2/tab3 fresh startup10messages/no toast or sampled warning/error. Native Records/Refresh retained Locations/NPCs, three NPC cards and Sera detail with display macros expanded. Manager/empty Library opened/closed. Inline raw-macro draft survived refresh, then Cancel discarded it. Collapsed Tracker restored. Original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. Runtime callbacks0sites/0fields, shared module removed. No paid call, restart, migration or push. Final acceptance gates remain open.
+
 ## 2026-11-03: direct settings and Evolution controls
 
 65b5fe81a local/unpushed. Browser322files2045tests/session73013 passed; Core138suites2037tests/session19878 retained backend baseline. IAB2/tab3 fresh reload10messages/no toast. Settings/Persistent Maps/Evolution opened; native Refresh retained two mapped sites and their1h/8h automatic cadence. Connections rendered feature slots/saved-profile control; closed without writes. No new sampled warnings/errors; one historical lifecycle fetch error predates reload. Original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. Runtime callbacks11sites/2fields remain. No paid call, restart, migration or push; chat-switch mutation/fault/provider acceptance remains open.

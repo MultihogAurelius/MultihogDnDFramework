@@ -2,6 +2,10 @@
 
 These are observed checkpoints, not a claim that Stage 1D is complete.
 
+## 2026-11-03: direct settings and Evolution controls
+
+65b5fe81a local/unpushed. Browser322files2045tests/session73013 passed; Core138suites2037tests/session19878 retained backend baseline. IAB2/tab3 fresh reload10messages/no toast. Settings/Persistent Maps/Evolution opened; native Refresh retained two mapped sites and their1h/8h automatic cadence. Connections rendered feature slots/saved-profile control; closed without writes. No new sampled warnings/errors; one historical lifecycle fetch error predates reload. Original39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0. Runtime callbacks11sites/2fields remain. No paid call, restart, migration or push; chat-switch mutation/fault/provider acceptance remains open.
+
 ## 2026-11-03: direct map-inspector dependent refresh
 
 b79b4d08e local/unpushed. Focused4files73tests and full Browser319files2036tests/session37049 passed; Core138suites2037tests/session19878 retained backend baseline. IAB2/tab4 fresh reload10messages/no toast or sampled warning/error. Testford Visuals/Map and native map inspector opened/read/closed; restored Records/Tracker/collapsed layout. No map mutation or paid request; post-write refresh branch was not exercised live by this smoke. Runtime callbacks16sites/3fields remain; backendPID32344/session72939 unchanged.

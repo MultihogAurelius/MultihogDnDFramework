@@ -1,3 +1,4 @@
+vi.mock('../../../popup.js', () => ({ callGenericPopup: vi.fn(), POPUP_TYPE: { INPUT: 2 } }));
 import { describe, it, expect, vi } from 'vitest';
 import { bindEvolutionNextDueControl } from '../../../multihog/evolution-next-due-control.js';
 

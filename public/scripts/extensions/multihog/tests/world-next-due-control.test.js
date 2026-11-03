@@ -1,3 +1,4 @@
+vi.mock('../../../popup.js', () => ({ callGenericPopup: vi.fn(), POPUP_TYPE: { INPUT: 2 } }));
 import { describe, expect, it, vi } from 'vitest';
 import { bindWorldNextDueControl } from '../../../multihog/world-next-due-control.js';
 import { createOwnedPreferenceEditor } from '../../../multihog/owned-preference-editor.js';
@@ -44,6 +45,11 @@ describe('captured World next-due control', () => {
         const f = fixture(); f.prompt.mockReturnValueOnce(null); f.click(); await vi.waitFor(() => expect(f.button.disabled).toBe(false));
         expect(f.write).not.toHaveBeenCalled(); expect(f.notify).not.toHaveBeenCalled();
         f.prompt.mockReturnValueOnce('invalid'); f.click(); await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce()); expect(f.write).not.toHaveBeenCalled();
+    });
+    it('does not write after navigation while the native input is open', async () => {
+        const f=fixture();let finish;f.prompt.mockImplementationOnce(() => new Promise(resolve => { finish=resolve; }));
+        f.click();await vi.waitFor(() => expect(f.prompt).toHaveBeenCalledOnce());f.navigate();finish('Day 1, 00:30');
+        await vi.waitFor(() => expect(f.button.disabled).toBe(false));expect(f.write).not.toHaveBeenCalled();expect(f.notify).not.toHaveBeenCalled();
     });
     it('keeps an uncertain request and retries it before opening another dialog', async () => {
         const f = fixture(); f.write.mockRejectedValueOnce(new Error('lost override response'));

@@ -1,3 +1,4 @@
+import { promptScheduleTime } from './schedule-time-dialog.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
@@ -12,7 +13,7 @@ const bindings = new WeakMap();
 /** An override edits a future trigger only. The factual report watermark is never backdated. */
 export function bindWorldNextDueControl(button, { identity = getChatIdentity, signal = getChatViewSignal,
     read = readStateComponent, flush = flushStateSaves, createEditor = options => createOwnedPreferenceEditor('scheduler', schema, options),
-    prompt = (message, initial) => globalThis.prompt(message, initial), parse = parseInWorldTime,
+    prompt = promptScheduleTime, parse = parseInWorldTime,
     render = renderWorldScheduleStatus,
     notify = message => globalThis.toastr?.success(message, 'World Progression'),
     report = error => globalThis.toastr?.error(error.message, 'World schedule was not changed'),
@@ -39,7 +40,7 @@ export function bindWorldNextDueControl(button, { identity = getChatIdentity, si
                 const tracker = read('tracker', { chatId: target.chatId, fields: ['currentMemo'] });
                 if (config.scopeId !== 'current' || tracker.scopeId !== target.chatId) throw new Error('The World schedule inputs are not loaded.');
                 const state = { ...scheduler.value, ...config.value, ...tracker.value }, hint = worldScheduleStatus(state).next;
-                const input = prompt('Enter the in-world time for the NEXT World report.\nUse Day N, HH:MM or a calendar date/time. Leave blank to use automatic scheduling without changing Last Generated.', hint === '—' ? '' : hint);
+                const input = await prompt('Enter the in-world time for the NEXT World report.\nUse Day N, HH:MM or a calendar date/time. Leave blank to use automatic scheduling without changing Last Generated.', hint === '—' ? '' : hint);
                 if (input === null || !isCurrent()) return;
                 const minutes = input.trim() ? parse(input.trim()) : -1;
                 if (!Number.isSafeInteger(minutes) || minutes < -1 || (input.trim() && minutes < 0)) throw new Error('Enter a valid in-world time, or leave blank to clear the override.');

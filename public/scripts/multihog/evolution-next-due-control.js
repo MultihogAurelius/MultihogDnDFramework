@@ -1,3 +1,4 @@
+import { promptScheduleTime } from './schedule-time-dialog.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { openEvolutionSiteEditor } from './evolution-site-editor.js';
@@ -8,7 +9,7 @@ const bindings = new WeakMap();
 /** Captured scoped intent; an uncertain acknowledgement retries the original envelope. */
 export function bindEvolutionNextDueControl(button, { identity = getChatIdentity, signal = getChatViewSignal,
     flush = flushStateSaves, open = openEvolutionSiteEditor, parse = parseInWorldTime,
-    prompt = message => globalThis.prompt(message, ''), render = renderEvolutionScheduleStatus,
+    prompt = promptScheduleTime, render = renderEvolutionScheduleStatus,
     notify = () => globalThis.toastr?.success('Evolution next-tick override saved; Last Evolved is unchanged.', 'Map Evolution'),
     report = error => globalThis.toastr?.error(error.message, 'Evolution schedule was not changed'),
 } = {}) {
@@ -25,7 +26,7 @@ export function bindEvolutionNextDueControl(button, { identity = getChatIdentity
             if (!owner?.editor.isCurrent() || !owner.editor.pending) {
                 await flush(); if (!current()) return;
                 const editor = await open(); if (!current() || !editor.isCurrent()) return;
-                const input = prompt('Enter the in-world time for the NEXT Evolution interval tick for eligible mapped sites.\nUse Day N, HH:MM or a calendar date/time. Leave blank to clear overrides without changing Last Evolved.');
+                const input = await prompt('Enter the in-world time for the NEXT Evolution interval tick for eligible mapped sites.\nUse Day N, HH:MM or a calendar date/time. Leave blank to clear overrides without changing Last Evolved.');
                 if (input === null || !current()) return;
                 const minutes = input.trim() ? parse(input.trim()) : -1;
                 if (!Number.isSafeInteger(minutes) || minutes < -1 || (input.trim() && minutes < 0)) throw new Error('Enter a valid in-world time, or leave blank to clear.');

@@ -216,7 +216,7 @@ describe('server-owned Narrator execution', () => {
             send_date: run.createdAt });
     });
 
-    test.each(['continue', 'reply'])('%s targets a committed tail without duplicating user rows', async mode => {
+    test.each([['continue', undefined], ['continue', 'The door is'], ['reply', undefined]])('%s targets a committed tail with prefix %s', async (mode, continuationPrefix) => {
         const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'seed-target', operations: [
                 { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Open the gate.' } },
@@ -228,7 +228,7 @@ describe('server-owned Narrator execution', () => {
         const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'target-profile' });
         const request = { chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
-            mutationId: 'target-queue', mode, targetMessageId: target.message_id, profileId: profile.id, instruction: 'Keep the reply brief.' };
+            mutationId: 'target-queue', mode, targetMessageId: target.message_id, profileId: profile.id, instruction: 'Keep the reply brief.', continuationPrefix };
         const queued = chats.queueGeneration(request);
         expect(chats.queueGeneration(request).runId).toBe(queued.runId);
         expect(() => chats.queueGeneration({ ...request, instruction: 'Different instruction.' })).toThrow();
@@ -239,12 +239,13 @@ describe('server-owned Narrator execution', () => {
         const after = chats.getChat(chat.chatId).messages;
         expect(after.filter(message => message.is_user)).toHaveLength(1);
         expect(after).toHaveLength(mode === 'continue' ? before.length : before.length + 1);
-        expect(after.at(-1).mes).toBe(mode === 'continue' ? 'The gate is open.' : ' open.');
+        const prefix = continuationPrefix ?? 'The gate is';
+        expect(after.at(-1).mes).toBe(mode === 'continue' ? prefix + ' open.' : ' open.');
         expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
         if (mode === 'continue') {
             expect(after.at(-1)).toMatchObject({ message_id: target.message_id, swipe_id: 1,
-                swipes: ['The gate is', 'The gate is open.'], unknown: { retained: true }, extra: { custom: 'keep' } });
-            expect(capture.requests[0].messages).toContainEqual(expect.objectContaining({ role: 'assistant', content: 'The gate is' }));
+                swipes: ['The gate is', prefix + ' open.'], unknown: { retained: true }, extra: { custom: 'keep' } });
+            expect(capture.requests[0].messages).toContainEqual(expect.objectContaining({ role: 'assistant', content: prefix }));
             expect(capture.requests[0].messages.at(-2)).toEqual({ role: 'user',
                 content: expect.stringContaining('Output only the new continuation') });
         }

@@ -1939,7 +1939,7 @@ export async function openChatView(identity) {
     if (!signal.aborted && getChatIdentity().chatId === identity.chatId) await generationSession.open();
 }
 
-async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal }) {
+async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix }) {
     if (!canStartServerGeneration()) {
         const error = Object.assign(new Error('The chat does not have a valid SQLite load token. Reload it before generating.'),
             { code: 'LOAD_TOKEN_REQUIRED' });
@@ -1980,7 +1980,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         });
         if (signal.aborted) return { detached: true };
         return await generationSession.submit({
-            text, source, mode, targetMessageId, instruction, callerSignal, name: name1, profileId, agentProfileIds,
+            text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, name: name1, profileId, agentProfileIds,
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };
@@ -1988,6 +1988,18 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         if (error.code !== 'TURN_BARRIER_FAILED') reportServerGenerationFailure(error);
         throw error;
     }
+}
+
+/** Continue a token-selected prefix as a new server-owned variant. */
+export function regenerateFromTokenPrefix(continuationPrefix) {
+    const target = chat.at(-1);
+    if (!target?.message_id || target.is_user || target.is_system) {
+        throw new Error('A committed assistant reply is required for token reroll.');
+    }
+    return submitThroughServerGeneration({
+        source: 'token-reroll', mode: continuationPrefix ? 'continue' : 'swipe',
+        targetMessageId: target.message_id, continuationPrefix: continuationPrefix || undefined,
+    });
 }
 
 async function submitServerImpersonation(options) {

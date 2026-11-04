@@ -2352,6 +2352,7 @@ export class MultihogRepository {
                     mode: queuedPrompt.mode || 'append',
                     targetMessageId: queuedPrompt.targetMessageId || null,
                     ...(queuedPrompt.instruction ? { instruction: queuedPrompt.instruction } : {}),
+                    ...(queuedPrompt.continuationPrefix !== undefined ? { continuationPrefix: queuedPrompt.continuationPrefix } : {}),
                     capturedAt: now,
                     inputRevisions: parse(run.input_revisions_json, {}),
                     profile: parse(run.profile_snapshot_json, {}),
@@ -2794,7 +2795,7 @@ export class MultihogRepository {
         const mode = ['swipe', 'continue'].includes(requestedMode) ? requestedMode : 'append';
         const original = mode === 'continue'
             ? snapshot.chat?.messages?.find(message => message.id === snapshot.targetMessageId)?.payload : null;
-        const payload = original ? { ...original, extra: { ...original.extra, streaming: true } }
+        const payload = original ? { ...original, mes: snapshot.continuationPrefix ?? original.mes, extra: { ...original.extra, streaming: true } }
             : { name: 'Narrator', mes: '', extra: { streaming: true } };
         this.database.prepare(`INSERT INTO chat_stream_drafts(
             draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at

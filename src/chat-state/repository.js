@@ -1557,7 +1557,7 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {}, instruction }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction, continuationPrefix }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1572,10 +1572,15 @@ export class ChatStateRepository {
         if (instruction !== undefined && !validForegroundInstruction(instruction)) {
             throw new ChatStateError('Invalid foreground instruction.', 'INVALID_GENERATION_INSTRUCTION', 400);
         }
+        if (continuationPrefix !== undefined && (mode !== 'continue' || !validForegroundInstruction(continuationPrefix))) {
+            throw new ChatStateError('Invalid continuation prefix.', 'INVALID_GENERATION_TARGET', 400);
+        }
+        const prefixOption = continuationPrefix === undefined ? {} : { continuationPrefix };
         instruction = instruction?.trim();
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
             userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
+            ...prefixOption,
             ...(instruction ? { instruction } : {}),
             ...(companion ? { companionRunId: companion.runId } : {}) };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
@@ -1660,7 +1665,7 @@ export class ChatStateRepository {
             }
             const nextRevision = expectedRevision + 1;
             const draftPayload = mode === 'continue'
-                ? { ...targetPayload, extra: { ...targetPayload.extra, streaming: true } }
+                ? { ...targetPayload, mes: continuationPrefix ?? targetPayload.mes, extra: { ...targetPayload.extra, streaming: true } }
                 : { name: 'Narrator', mes: '', extra: { streaming: true } };
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
@@ -1673,7 +1678,7 @@ export class ChatStateRepository {
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
                 mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions,
-                ...(instruction ? { instruction } : {}) };
+                ...prefixOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at

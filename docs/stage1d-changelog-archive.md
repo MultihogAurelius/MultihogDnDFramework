@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Token reroll now submits a durable continuation against the committed assistant UUID. The chosen text prefix is frozen separately from the original message and is used for the provider prompt, draft and retry. Finalization retains the original swipe. The client no longer manufactures an intermediate swipe or triggers the swipe button. Core generation and swipe checks passed 7 suites / 111 tests. Live token-provider coverage and reasoning-token reroll compatibility remain open.
+
 Foreground caller cancellation now targets the acknowledged run using its server revision, including cancellation during the queue POST. Cancellation while waiting on a preceding turn prevents submission. Navigation detaches the viewer. A committed reply retains its required post-turn jobs. Focused Core client and session checks passed 8 suites / 104 tests. Live cancellation acceptance remains open.
 
 Native foreground additional instructions now pass through the server queue and are frozen into the prompt snapshot. Impersonation carries the instruction in its utility intent. Continue and reply repository tests verify provider framing and mutation ID reuse. Caller cancellation and live acceptance of additional instructions remain open.

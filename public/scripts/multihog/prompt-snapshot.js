@@ -345,7 +345,13 @@ function lastUserIndex(messages) {
 }
 
 function chatMessages(snapshot) {
-    return chatPayloads(snapshot)
+    return (snapshot.chat?.messages || []).map(message => {
+        const payload = asObject(message.payload || message);
+        if (snapshot.mode === 'continue' && message.id === snapshot.targetMessageId && typeof snapshot.continuationPrefix === 'string') {
+            return { ...payload, mes: snapshot.continuationPrefix };
+        }
+        return payload;
+    })
         .filter(payload => text(payload.mes) || payload.is_user)
         .map(payload => ({
             role: payload.is_user ? 'user' : (payload.is_system ? 'system' : 'assistant'),

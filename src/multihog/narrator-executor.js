@@ -120,7 +120,7 @@ export async function executeNarratorJob({
         throw new MultihogStateError('The frozen continuation target is missing.', 'INVALID_GENERATION_TARGET', 409);
     }
     let payload = { ...asObject(continuation), name: speakerName(run), is_user: false, is_system: false,
-        send_date: run.createdAt, gen_started: Date.now(), mes: continuation ? String(continuation.mes || '') : '', extra: { ...asObject(continuation?.extra) } };
+        send_date: run.createdAt, gen_started: Date.now(), mes: continuation ? String(run.promptSnapshot.continuationPrefix ?? continuation.mes ?? '') : '', extra: { ...asObject(continuation?.extra) } };
     let streamed = false;
     let emittedStreamingEvent = false;
     let pendingBytes = 0;

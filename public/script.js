@@ -1894,25 +1894,22 @@ const generationSession = createGenerationSession({
             applyRunSnapshotToMessages(chat, run);
             const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
             if (index < 0) return;
-            if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId) {
-                if (['swipe', 'continue'].includes(run.mode) && run.assistantMessage?.payload) {
-                    Object.assign(chat[index], run.assistantMessage.payload);
-                    chat[index].extra = { ...chat[index].extra, streaming: false };
-                } else if (!run.assistantMessage) {
-                    // This is only a discarded display draft, never a chat delete/save request.
-                    chat.splice(index, 1);
-                    chatElement.find(`.mes[mesid="${index}"]`).remove();
-                    chatElement.find('.mes').each(function () {
-                        const oldIndex = Number($(this).attr('mesid'));
-                        if (oldIndex > index) $(this).attr('mesid', oldIndex - 1);
-                    });
-                    return;
-                }
+            if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId && !run.assistantMessage) {
+                // Discard the display draft locally. SQLite already owns the outcome.
+                chat.splice(index, 1);
+                chatElement.find(`.mes[mesid="${index}"]`).remove();
+                chatElement.find('.mes').each(function () {
+                    const oldIndex = Number($(this).attr('mesid'));
+                    if (oldIndex > index) $(this).attr('mesid', oldIndex - 1);
+                });
+                return;
             }
             if (displayed) updateMessageBlock(index, chat[index]);
             else addOneMessage(chat[index]);
-            if (run.selectedVariantId) {
+            if (run.selectedVariantId || (isTerminalGenerationStatus(run.status) && ['swipe', 'continue'].includes(run.mode))) {
                 void updateSwipeCounter(index, { message: chat[index] });
+            }
+            if (run.selectedVariantId) {
                 const view = getChatViewSignal();
                 const type = ['swipe', 'continue'].includes(run.mode) ? run.mode : 'normal';
                 const ownsMessage = () => !view.aborted && chat[index]?.message_id === run.assistantMessageId;

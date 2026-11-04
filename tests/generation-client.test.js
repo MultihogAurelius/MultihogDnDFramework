@@ -307,6 +307,16 @@ describe('browser generation subscriber', () => {
         started.close();
     });
 
+    test.each(['swipe', 'continue'])('aborted %s drops draft-only swipe fields from a single committed reply', mode => {
+        const original = { message_id: 'asst-1', mes: 'Original.', extra: { retained: true } };
+        const messages = [structuredClone(original)];
+        const run = { mode, assistantMessageId: original.message_id, assistantMessage: { payload: original } };
+        applyRunSnapshotToMessages(messages, { ...run, status: 'streaming', draft: { payload: { mes: 'Discarded', extra: { draftOnly: true } } } });
+        expect(messages[0].swipes).toEqual(['Original.', 'Discarded']);
+        applyRunSnapshotToMessages(messages, { ...run, status: 'aborted', draft: null });
+        expect(messages).toEqual([{ ...original, extra: { retained: true, streaming: false } }]);
+    });
+
     test('a late queue acknowledgement cannot replace the identity of a newly opened chat', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'First', revision: 2, loadToken: 'first-token' });
         const started = await startServerGeneration({ text: 'Wait.', fetchImpl: async () => {

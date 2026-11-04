@@ -287,13 +287,17 @@ export function applyRunSnapshotToMessages(messages, run) {
     const visiblePayload = canonicalPayload || run.draft?.payload;
     if (['swipe', 'continue'].includes(run.mode) && assistantId) {
         const assistant = messages.find(message => message.message_id === assistantId);
-        const swipePayload = run.selectedVariantId ? canonicalPayload : run.draft?.payload;
-        if (!assistant || !swipePayload) return messages;
+        if (!assistant) return messages;
         if (canonicalPayload && (run.selectedVariantId || isTerminalGenerationStatus(run.status))) {
+            for (const key of ['swipes', 'swipe_info', 'swipe_id']) {
+                if (!Object.hasOwn(canonicalPayload, key)) delete assistant[key];
+            }
             Object.assign(assistant, canonicalPayload, { message_id: assistantId });
-            assistant.extra = { ...assistant.extra, streaming: false };
+            assistant.extra = { ...canonicalPayload.extra, streaming: false };
             return messages;
         }
+        const swipePayload = run.draft?.payload;
+        if (run.selectedVariantId || isTerminalGenerationStatus(run.status) || !swipePayload) return messages;
         assistant.swipes ||= [String(assistant.mes || '')];
         assistant.swipe_info ||= assistant.swipes.map(() => ({ extra: {} }));
         const draftIndex = assistant.extra?.streaming && Number(assistant.swipe_id) === assistant.swipes.length - 1

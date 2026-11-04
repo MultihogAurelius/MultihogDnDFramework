@@ -87,7 +87,7 @@ export function createGenerationSession({
     }
     function result(run) {
         return { runId: run?.id, chatId: run?.chatId, userMessageId: run?.userMessageId,
-            assistantMessageId: run?.assistantMessageId, ...(run?.mode === 'manual' ? {
+            assistantMessageId: run?.assistantMessageId, selectedVariantId: run?.selectedVariantId, ...(run?.mode === 'manual' ? {
                 status: run.status, changed: (run.jobs || []).some(job => job.output?.changed),
                 jobs: structuredClone(run.jobs || []),
                 levelUp: (run.jobs || []).some(job => job.output?.levelUp),

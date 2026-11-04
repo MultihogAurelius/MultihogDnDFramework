@@ -180,20 +180,27 @@ describe('server-owned Narrator execution', () => {
         const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
         const card = path.join(characters, 'mira.png');
         fs.writeFileSync(card, writeCharacterCard(png, JSON.stringify({ data: { name: 'Mira', description: 'Ferry keeper.' } })));
-        fs.writeFileSync(path.join(directories.groups, 'party.json'), JSON.stringify({ members: ['mira.png'] }));
+        fs.writeFileSync(path.join(characters, 'ren.png'), writeCharacterCard(png, JSON.stringify({ data: { name: 'Ren' } })));
+        fs.writeFileSync(path.join(directories.groups, 'party.json'), JSON.stringify({ members: ['mira.png', 'ren.png'] }));
         const group = chats.createChat({ kind: 'group', ownerKey: 'party', name: 'Party', mutationId: 'create-party' });
         const profile = multihog.saveGenerationProfile({ name: 'Group', provider: 'openrouter', config: { model: 'test/model', characterName: 'Default' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'group-profile' });
         const request = { chatId: group.chatId, expectedRevision: group.revision, loadToken: group.loadToken,
             profileId: profile.id, mode: 'reply', mutationId: 'group-speaker' };
         expect(() => chats.queueGeneration({ ...request, speakerAvatar: '../mira.png' })).toThrow();
-        const queued = chats.queueGeneration({ ...request, speakerAvatar: 'mira.png' });
+        const queued = chats.queueGeneration({ ...request, speakerAvatar: 'mira.png', mode: 'append',
+            userMessage: { name: 'Player', is_user: true, mes: 'Can we cross?' } });
         fs.writeFileSync(card, writeCharacterCard(png, JSON.stringify({ data: { name: 'Changed' } })));
         const capture = {};
         await coordinator(scriptedProvider([{ type: 'delta', text: 'Welcome aboard.' }], capture)).waitForIdle();
         expect(capture.requests[0].messages[0].content).toContain('Ferry keeper.');
         expect(chats.getChat(group.chatId).messages.at(-1)).toMatchObject({ name: 'Mira', original_avatar: 'mira.png' });
         expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
+        const head = chats.getChat(group.chatId);
+        chats.queueGeneration({ ...request, expectedRevision: head.revision, loadToken: head.loadToken,
+            targetMessageId: head.messages.at(-1).message_id, speakerAvatar: 'ren.png', mutationId: 'group-second-speaker' });
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'I will untie the ferry.' }])).waitForIdle();
+        expect(chats.getChat(group.chatId).messages.map(message => message.name)).toEqual(['Player', 'Mira', 'Ren']);
     });
 
     test('committed message names and timestamps survive reload instead of depending on UI placeholders', async () => {

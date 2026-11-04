@@ -1800,7 +1800,7 @@ export async function sendTextareaMessage({ inputText } = {}) {
         return;
     }
     if (swipeState !== SWIPE_STATE.NONE) return; // don't proceed if mid-swipe.
-    if (is_send_press) return;
+    if (isGenerating()) return;
     if (isExecutingCommandsFromChatInput) return;
 
     hideSwipeButtons(); //Swipe buttons must be hidden now, otherwise concurrent generations are possible.
@@ -1815,6 +1815,7 @@ export async function sendTextareaMessage({ inputText } = {}) {
     // profile resolution or queuing so failures cannot append command text as a turn.
     if (generateType === 'normal' && await processCommands(textareaText)) return;
     if (sourceView.aborted) return { detached: true };
+    if (selected_group) return generateGroupWrapper(false, 'normal', { userInput: textareaText, fromComposer: !hasProgrammaticInput });
     const lastMessage = chat[chat.length - 1];
     if (power_user.continue_on_send &&
         !hasPendingFileAttachment() &&
@@ -1991,6 +1992,12 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         if (error.code !== 'TURN_BARRIER_FAILED') reportServerGenerationFailure(error);
         throw error;
     }
+}
+
+export function submitGroupMemberTurn({ speakerAvatar, text, fromComposer, options }) {
+    if (!speakerAvatar) throw Object.assign(new Error('The requested group speaker is unavailable.'), { code: 'INVALID_GROUP_SPEAKER' });
+    return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
+        text, source: fromComposer ? 'send' : 'group-turn', options });
 }
 
 /** Continue a token-selected prefix as a new server-owned variant. */
@@ -4664,6 +4671,10 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         const text = userInput === undefined ? String($('#send_textarea').val() || '') : userInput;
         if (typeof text === 'string' && await processCommands(text)) return;
         if (sourceView.aborted) return { detached: true };
+        if (selected_group && !speakerAvatar) {
+            return generateGroupWrapper(Boolean(automatic_trigger), 'normal', { userInput: text, fromComposer: userInput === undefined,
+                force_name2, quiet_prompt, quietToLoud, skipWIAN, signal, quietImage, quietName, jsonSchema });
+        }
         return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration, text,
             source: userInput === undefined ? 'send' : 'generate:normal',
             options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid: speakerAvatar ? undefined : force_chid, signal, quietImage, quietName, jsonSchema } });

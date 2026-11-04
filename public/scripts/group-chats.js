@@ -33,6 +33,7 @@ import {
     clearChat,
     openChatView,
     Generate,
+    submitGroupMemberTurn,
     select_rm_info,
     setCharacterId,
     setCharacterName,
@@ -92,6 +93,7 @@ import {
     ensureStableMessageIds,
     failChatLoad,
     getChatIdentity,
+    getChatViewSignal,
     saveSqliteChatSnapshot,
     selectSqliteChat,
     setLoadedChatIdentity,
@@ -928,7 +930,10 @@ function getGroupChatNames(groupId) {
  * @returns {Promise<string|void>} Generated text or nothing if no generation occurred
  */
 async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
+    const sourceView = getChatViewSignal();
+    const durableNormal = !['swipe', 'impersonate', 'quiet', 'continue'].includes(type);
     function throwIfAborted() {
+        sourceView.throwIfAborted();
         if (params.signal instanceof AbortSignal && params.signal.aborted) {
             throw new Error('AbortSignal was fired. Group generation stopped');
         }
@@ -968,7 +973,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         setCharacterName('');
         setCharacterId(undefined);
         const hasProgrammaticInput = typeof params.userInput === 'string';
-        const userInput = hasProgrammaticInput ? params.userInput : String($('#send_textarea').val());
+        const userInput = byAutoMode && durableNormal ? '' : hasProgrammaticInput ? params.userInput : String($('#send_textarea').val());
 
         // id of this specific batch for regeneration purposes
         group_generation_id = Date.now();
@@ -1016,14 +1021,14 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             activatedMembers = shuffle(enabledMembers).slice(0, 1).map(x => characters.findIndex(y => y.avatar === x)).filter(x => x !== -1);
         }
 
-        if (activatedMembers.length === 0) {
+        if (activatedMembers.length === 0 && userInput && !byAutoMode) {
             //toastr.warning('All group members are disabled. Enable at least one to get a reply.');
 
             // Send user message as is
             const bias = getBiasStrings(userInput, type);
             await sendMessageAsUser(userInput, bias.messageBias);
             await saveChatConditional();
-            if (!hasProgrammaticInput) {
+            if (!hasProgrammaticInput || params.fromComposer) {
                 $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
             }
         }
@@ -1036,7 +1041,9 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
         await eventSource.emit(event_types.GROUP_WRAPPER_STARTED, { selected_group, type });
         // now the real generation begins: cycle through every activated character
+        const memberAvatars = activatedMembers.map(chId => characters[chId]?.avatar);
         let firstMember = true;
+        let memberIndex = 0;
         for (const chId of activatedMembers) {
             throwIfAborted();
             deactivateSendButtons();
@@ -1046,12 +1053,22 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
                 printGroupMembers();
             }
             await eventSource.emit(event_types.GROUP_MEMBER_DRAFTED, chId);
+            throwIfAborted();
 
             // Wait for generation to finish
             const generateType = ['swipe', 'impersonate', 'quiet', 'continue'].includes(type) ? type : 'normal';
             const generationParams = { automatic_trigger: byAutoMode, ...(params || {}) };
             if (!firstMember) delete generationParams.userInput;
-            textResult = await Generate(generateType, generationParams);
+            if (durableNormal) {
+                const { userInput: _input, fromComposer, force_chid: _forced, automatic_trigger: _automatic, ...options } = generationParams;
+                textResult = await submitGroupMemberTurn({ speakerAvatar: memberAvatars[memberIndex],
+                    text: firstMember ? userInput : '', fromComposer: !byAutoMode && firstMember && (fromComposer ?? !hasProgrammaticInput), options });
+                if (!textResult?.selectedVariantId) break;
+                throwIfAborted();
+            } else {
+                textResult = await Generate(generateType, generationParams);
+            }
+            memberIndex++;
             firstMember = false;
             let messageChunk = textResult?.messageChunk;
 
@@ -1070,16 +1087,16 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
     } finally {
         is_group_generating = false;
-        setSendButtonState(false);
-        setCharacterId(undefined);
-        if (power_user.show_group_chat_queue) {
-            groupChatQueueOrder = new Map();
-            printGroupMembers();
+        groupChatQueueOrder = new Map();
+        if (!sourceView.aborted) {
+            setSendButtonState(false);
+            setCharacterId(undefined);
+            if (power_user.show_group_chat_queue) printGroupMembers();
+            setCharacterName('');
+            activateSendButtons();
+            showSwipeButtons();
+            await eventSource.emit(event_types.GROUP_WRAPPER_FINISHED, { selected_group, type });
         }
-        setCharacterName('');
-        activateSendButtons();
-        showSwipeButtons();
-        await eventSource.emit(event_types.GROUP_WRAPPER_FINISHED, { selected_group, type });
     }
 
     return Promise.resolve(textResult);

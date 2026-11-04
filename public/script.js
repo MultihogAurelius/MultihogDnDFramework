@@ -1929,15 +1929,10 @@ const generationSession = createGenerationSession({
 });
 
 async function actOnGenerationSession(action) {
-    const runId = generationSession.run?.id;
-    const signal = getChatViewSignal();
-    if (action === 'continue-stale') {
-        const confirmed = await Popup.show.confirm(t`Continue with stale state?`,
-            t`The named failed agents will be waived for this turn only. Memo, lore, or maps may be out of date. This choice is recorded.`);
-        if (confirmed !== POPUP_RESULT.AFFIRMATIVE) return;
-    }
-    if (signal.aborted || generationSession.run?.id !== runId) return;
-    await generationSession.act(action);
+    await generationSession.act(action, {
+        confirm: async () => await Popup.show.confirm(t`Continue with stale state?`,
+            t`The named failed agents will be waived for this turn only. Memo, lore, or maps may be out of date. This choice is recorded.`) === POPUP_RESULT.AFFIRMATIVE,
+    });
 }
 
 /** Core chat navigation connects both first-party state and its server-owned foreground viewer. */

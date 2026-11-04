@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Continue-with-stale-state confirmation now captures the inspected revision and failed job IDs inside the session action lock. Retry cannot race an open confirmation. A changed snapshot or detached chat invalidates consent. The navigation and concurrent action regression passed with the focused client/session run of 7 suites / 97 tests. Live browser acceptance remains open.
+
 Isolated HTTP Continue-with-stale-state at cfbb94d2f exercised real routes on port 18081 with a loopback fixture provider. After four State Tracker failures, run 4c9f0ef9-6590-45db-a271-96491f18dfc1 rejected stale input revisions with 409 and retained its blocked state. A valid request waived only the named failed job and kept the committed variant. The duplicate returned waiver b5b3454f-5abf-452a-ae8a-2032cccb2f25. Following run 25d15652-c9c0-4bc3-80b0-cd8eba9b495d finalized. Browser control acceptance remains open. The isolated server was stopped.
 
 Isolated HTTP barrier acceptance at aa15ad5f3 used port 18081 and the disposable fixture root. A held required job on run 2c4d3dfb-5b77-4ab1-9108-90e968dc0cc2 yielded TURN_BARRIER_PENDING for the next submission. Releasing the job allowed the same request to queue once as 06691292-4cce-4980-a72b-73ea2c392841. Four fixture-provider failures on ed07efb4-8992-4273-9104-b44b41c205df left its committed reply intact and blocked the next turn with TURN_BARRIER_FAILED. Explicit Retry finalized that run and the following turn 1a0fc718-c89c-4509-9bfe-bfb6f2f0c2b8. Browser Retry and Continue-with-stale-state acceptance remain open. The isolated server was stopped.

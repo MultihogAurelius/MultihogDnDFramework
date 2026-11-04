@@ -207,7 +207,7 @@ export function createGenerationSession({
             })().catch(error => failed(session, error));
         });
     }
-    async function act(action) {
+    async function act(action, { confirm } = {}) {
         const session = active;
         if (!session || !owns(session) || session.acting) return false;
         if (action === 'reconnect') {
@@ -221,8 +221,14 @@ export function createGenerationSession({
             const options = { ...requestOptions(), expectedRevision: run.chatRevision, mutationId: crypto.randomUUID() };
             if (action === 'stop') await abort(run.id, options);
             else if (action === 'retry') await retry(run.id, options);
-            else if (action === 'continue-stale') await waive(run.id, { ...options,
-                jobIds: REQUIRED_FAILURES(run).map(job => job.id), inputRevisions: run.inputRevisions || {} });
+            else if (action === 'continue-stale') {
+                const jobIds = REQUIRED_FAILURES(run).map(job => job.id);
+                const inputRevisions = structuredClone(run.inputRevisions || {});
+                if (!jobIds.length) return false;
+                if (confirm && !await confirm()) return false;
+                if (!owns(session) || session.run !== run) return false;
+                await waive(run.id, { ...options, jobIds, inputRevisions });
+            }
             else return false;
             const updated = await read(run.id, options);
             if (owns(session)) attach(session, updated);

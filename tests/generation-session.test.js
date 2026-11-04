@@ -140,6 +140,19 @@ describe('foreground generation session', () => {
         f.session.detach();
     });
 
+    test('waiver confirmation holds the action lock and cannot survive a chat switch', async () => {
+        const f = fixture({ discover: jest.fn(async () => blocked()) });
+        const confirmation = deferred();
+        await f.session.open();
+        const pending = f.session.act('continue-stale', { confirm: () => confirmation.promise });
+        expect(await f.session.act('retry')).toBe(false);
+        expect(f.transport.retry).not.toHaveBeenCalled();
+        f.navigate('B');
+        confirmation.resolve(true);
+        expect(await pending).toBe(false);
+        expect(f.transport.waive).not.toHaveBeenCalled();
+    });
+
     test('an abort rejection does not hide Stop or pretend the server accepted it', async () => {
         const error = new Error('Already committed');
         const f = fixture({ discover: jest.fn(async () => running()), abort: jest.fn(async () => { throw error; }) });

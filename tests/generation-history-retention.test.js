@@ -93,6 +93,25 @@ describe('bounded terminal generation history', () => {
         expect(retained.bytes).toBeLessThanOrEqual(16 * 1024 * 1024);
     });
 
+    test('counts retained job results and tool transcripts toward the same byte budget', () => {
+        const now = Date.now();
+        const largeResult = JSON.stringify('世'.repeat(1024 * 1024));
+        for (let index = 0; index < 3; index++) {
+            const id = `tools-${index}`;
+            insertRun(id, { updatedAt: now - 100 + index, payload: '' });
+            chats.database.prepare('UPDATE multihog_generation_jobs SET output_json=? WHERE run_id=?').run(largeResult, id);
+            chats.database.prepare(`INSERT INTO multihog_narrator_tools(
+                run_id, call_id, ordinal, call_json, call_checksum, result_json, result_checksum, committed_at
+            ) VALUES (?, 'tool', 0, '{}', 'checksum', ?, 'checksum', ?)`).run(id, largeResult, now);
+        }
+        insertRun('run-active', { status: 'queued', updatedAt: now, payload: '' });
+        multihog.abortGeneration('run-active');
+        expect(multihog.getGenerationRun('tools-0').jobs[0].output).toBeNull();
+        expect(multihog.getGenerationRun('tools-2').jobs[0].output).not.toBeNull();
+        expect(chats.database.prepare('SELECT run_id FROM multihog_narrator_tools ORDER BY run_id').all().map(row => row.run_id))
+            .toEqual(['tools-1', 'tools-2']);
+    });
+
     test('replays removal of an expired run and its variant provenance after corruption', async () => {
         const oldRunId = 'expired-run';
         insertRun(oldRunId, { updatedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });

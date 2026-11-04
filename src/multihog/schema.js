@@ -136,6 +136,8 @@ export function ensureMultihogSchema(database) {
             ON multihog_generation_jobs(status, next_attempt_at, created_at);
         CREATE INDEX IF NOT EXISTS multihog_jobs_chat
             ON multihog_generation_jobs(chat_id, required, status, created_at);
+        CREATE INDEX IF NOT EXISTS multihog_jobs_run
+            ON multihog_generation_jobs(run_id, status);
         CREATE TABLE IF NOT EXISTS multihog_narrator_tools (
             run_id TEXT NOT NULL REFERENCES multihog_generation_runs(id) ON DELETE CASCADE,
             call_id TEXT NOT NULL,

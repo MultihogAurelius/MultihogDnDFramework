@@ -83,7 +83,7 @@ const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 const EVENT_LIMIT = 2_000;
 const MAX_COMPONENT_BYTES = 16 * 1024 * 1024;
 const FULL_GENERATION_RUN_LIMIT = 128;
-const FULL_GENERATION_SNAPSHOT_BYTES = 16 * 1024 * 1024;
+const FULL_GENERATION_HISTORY_BYTES = 16 * 1024 * 1024;
 const GENERATION_RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const GENERATION_MAINTENANCE_BATCH = 64;
 const MAX_UTILITY_REQUEST_BYTES = 2 * 1024 * 1024;
@@ -1654,21 +1654,31 @@ export class MultihogRepository {
             .all(preserveRunId, now - GENERATION_RUN_RETENTION_MS, GENERATION_MAINTENANCE_BATCH);
         const remove = this.database.prepare('DELETE FROM multihog_generation_runs WHERE id = ?');
         for (const row of removable) remove.run(row.id);
-        const compactable = this.database.prepare(`WITH retained AS (
+        const compactable = this.database.prepare(`WITH sized AS MATERIALIZED (
             SELECT r.id, r.updated_at,
-                (r.profile_snapshot_json <> '{}' OR r.prompt_snapshot_json <> '{}'
-                    OR r.input_revisions_json <> '{}') AS has_snapshot,
-                row_number() OVER newest AS position,
-                sum(length(CAST(r.profile_snapshot_json AS BLOB))
-                    + length(CAST(r.prompt_snapshot_json AS BLOB))
-                    + length(CAST(r.input_revisions_json AS BLOB))) OVER newest AS bytes
+                length(CAST(r.profile_snapshot_json AS BLOB)) - 2
+                + length(CAST(r.prompt_snapshot_json AS BLOB)) - 2
+                + length(CAST(r.input_revisions_json AS BLOB)) - 2
+                + coalesce(length(CAST(r.error_json AS BLOB)), 0)
+                + coalesce((SELECT sum(length(CAST(j.dependencies_json AS BLOB)) - 2
+                    + length(CAST(j.input_revisions_json AS BLOB)) - 2
+                    + length(CAST(j.payload_json AS BLOB)) - 2
+                    + coalesce(length(CAST(j.output_json AS BLOB)), 0)
+                    + coalesce(length(CAST(j.error_json AS BLOB)), 0))
+                    FROM multihog_generation_jobs j WHERE j.run_id = r.id), 0)
+                + coalesce((SELECT sum(length(CAST(t.call_json AS BLOB))
+                    + length(CAST(t.result_json AS BLOB)) + coalesce(length(t.effects), 0))
+                    FROM multihog_narrator_tools t WHERE t.run_id = r.id), 0) AS payload_bytes
             FROM multihog_generation_runs r
             WHERE ${terminal}
-            WINDOW newest AS (ORDER BY r.updated_at DESC, r.id DESC ROWS UNBOUNDED PRECEDING)
+        ), retained AS (
+            SELECT id, updated_at, payload_bytes, row_number() OVER newest AS position,
+                sum(payload_bytes) OVER newest AS bytes FROM sized
+            WINDOW newest AS (ORDER BY updated_at DESC, id DESC ROWS UNBOUNDED PRECEDING)
         )
-        SELECT id FROM retained WHERE id <> ? AND has_snapshot AND (position > ? OR bytes > ?)
+        SELECT id FROM retained WHERE id <> ? AND payload_bytes > 0 AND (position > ? OR bytes > ?)
             ORDER BY updated_at, id LIMIT ?`)
-            .all(preserveRunId, FULL_GENERATION_RUN_LIMIT, FULL_GENERATION_SNAPSHOT_BYTES, GENERATION_MAINTENANCE_BATCH);
+            .all(preserveRunId, FULL_GENERATION_RUN_LIMIT, FULL_GENERATION_HISTORY_BYTES, GENERATION_MAINTENANCE_BATCH);
         const compactRun = this.database.prepare(`UPDATE multihog_generation_runs SET
             profile_snapshot_json = '{}', prompt_snapshot_json = '{}', input_revisions_json = '{}',
             error_json = NULL WHERE id = ?`);
@@ -3026,8 +3036,8 @@ export class MultihogRepository {
             eventRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events').get().count),
             generationRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count),
             generationRunBytes: Number(this.database.prepare(`SELECT coalesce(sum(
-                length(profile_snapshot_json) + length(prompt_snapshot_json) + length(input_revisions_json)
-                + coalesce(length(error_json), 0)
+                length(CAST(profile_snapshot_json AS BLOB)) + length(CAST(prompt_snapshot_json AS BLOB))
+                + length(CAST(input_revisions_json AS BLOB)) + coalesce(length(CAST(error_json AS BLOB)), 0)
             ), 0) AS bytes FROM multihog_generation_runs`).get().bytes),
             generationJobs: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_generation_jobs').get().count),
             narratorToolRows: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_narrator_tools').get().count),
@@ -3036,8 +3046,8 @@ export class MultihogRepository {
                 FROM multihog_narrator_tools`).get().bytes),
             pendingNarratorEffectBytes: Number(this.database.prepare('SELECT coalesce(sum(effects_bytes), 0) AS bytes FROM multihog_narrator_tools').get().bytes),
             generationJobBytes: Number(this.database.prepare(`SELECT coalesce(sum(
-                length(dependencies_json) + length(input_revisions_json) + length(payload_json)
-                + coalesce(length(output_json), 0) + coalesce(length(error_json), 0)
+                length(CAST(dependencies_json AS BLOB)) + length(CAST(input_revisions_json AS BLOB)) + length(CAST(payload_json AS BLOB))
+                + coalesce(length(CAST(output_json AS BLOB)), 0) + coalesce(length(CAST(error_json AS BLOB)), 0)
             ), 0) AS bytes FROM multihog_generation_jobs`).get().bytes),
             utilityRuns: Number(this.database.prepare('SELECT count(*) AS count FROM multihog_utility_runs').get().count),
             images: this.images.status(),

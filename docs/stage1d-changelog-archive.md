@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Explicit group Speak now carries the selected avatar into the revision-bound generation request. The server checks the group member list and captures the character card before queueing. The prompt and committed message use the frozen speaker, including avatar metadata. The regression exercises a rejected traversal target and a card edit after queueing. Focused Core checks passed 6 suites / 104 tests. Browser group acceptance and automatic turn sequencing remain open.
+
 Isolated HTTP acceptance on e1885a237 used loopback port 18081, disposable data root data/stage1d-http-smoke-20261104 and a local fixture provider. Run e4889af2-e356-4ed8-9d15-b8f39bb05d63 delivered the selected prefix and custom instruction to the provider. A duplicate queue request returned the same run ID, and the variants endpoint retained two swipes with 96577bdb-9a76-4ac0-a8db-9e72a35b4a44 selected. Abort of in-flight run 536534e2-3319-4435-822b-d04df91f58a3 left one original variant and committed no new reply. This checks the real HTTP routes with a fixture provider. Browser caller abort, external provider behavior and live lore exclusion with populated lore remain open.
 
 Native skipWIAN is validated and captured in the durable queue receipt and prompt snapshot. The Narrator omits the lore and World Progression prompt blocks while retaining the rest of its context and pipeline. Focused Core checks passed 8 suites / 118 tests. Live verification remains open.

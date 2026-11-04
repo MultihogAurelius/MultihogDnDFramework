@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { captureGroupSpeaker } from '../multihog/prompt-sources.js';
 import { validForegroundInstruction } from '../../public/scripts/multihog/foreground-instruction.js';
 import { assertNoCompanionRun, finishCompanionRun, owningCompanionRun, saveCompanionProgress } from '../multihog/companion-run.js';
 import { formatPlayerTurnCommentary } from '../../public/scripts/multihog/companion-contract.js';
@@ -1557,7 +1558,7 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, speakerAvatar }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1578,6 +1579,9 @@ export class ChatStateRepository {
         if (skipWIAN !== undefined && typeof skipWIAN !== 'boolean') {
             throw new ChatStateError('Invalid World Info exclusion option.', 'INVALID_GENERATION_OPTIONS', 400);
         }
+        if (speakerAvatar !== undefined && (typeof speakerAvatar !== 'string' || !['append', 'reply'].includes(mode))) {
+            throw new ChatStateError('Invalid group speaker request.', 'INVALID_GROUP_SPEAKER', 400);
+        }
         const worldInfoOption = skipWIAN ? { skipWIAN } : {};
         const prefixOption = continuationPrefix === undefined ? {} : { continuationPrefix };
         instruction = instruction?.trim();
@@ -1585,6 +1589,7 @@ export class ChatStateRepository {
             userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
             ...prefixOption, ...worldInfoOption,
+            ...(speakerAvatar !== undefined ? { speakerAvatar } : {}),
             ...(instruction ? { instruction } : {}),
             ...(companion ? { companionRunId: companion.runId } : {}) };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
@@ -1611,6 +1616,7 @@ export class ChatStateRepository {
             if (pending.length) {
                 throw new ChatStateError('Required post-turn work is still running.', 'TURN_BARRIER_PENDING', 409, { jobs: pending });
             }
+            const groupSpeaker = speakerAvatar === undefined ? null : captureGroupSpeaker(this.userRoot, chat, speakerAvatar);
             const runId = crypto.randomUUID();
             const prePromptJobId = crypto.randomUUID();
             const promptSnapshotJobId = crypto.randomUUID();
@@ -1682,6 +1688,7 @@ export class ChatStateRepository {
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
                 mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions,
+                ...(groupSpeaker ? { groupSpeaker } : {}),
                 ...prefixOption, ...worldInfoOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,

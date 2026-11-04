@@ -2381,6 +2381,7 @@ export class MultihogRepository {
                         activeEntries: activeLore,
                     },
                     ...sources,
+                    ...(queuedPrompt.groupSpeaker ? { groupSpeaker: queuedPrompt.groupSpeaker, character: queuedPrompt.groupSpeaker.character } : {}),
                 };
                 const composed = composePromptContributions(snapshotDraft, { now });
                 snapshotDraft.contributions = composed.contributions;

@@ -1941,7 +1941,7 @@ export async function openChatView(identity) {
     if (!signal.aborted && getChatIdentity().chatId === identity.chatId) await generationSession.open();
 }
 
-async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix, skipWIAN }) {
+async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar }) {
     const identity = getChatIdentity();
     if (!canStartServerGeneration(identity)) {
         const error = Object.assign(new Error('The chat does not have a valid SQLite load token. Reload it before generating.'),
@@ -1983,7 +1983,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         });
         if (signal.aborted) return { detached: true };
         return await generationSession.submit({
-            identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, name: name1, profileId, agentProfileIds,
+            identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar, name: name1, profileId, agentProfileIds,
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };
@@ -4657,12 +4657,16 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     }
     if (!dryRun && !depth && type === 'normal') {
         const sourceView = getChatViewSignal();
+        const speakerAvatar = selected_group && Number.isInteger(force_chid) ? characters[force_chid]?.avatar : undefined;
+        if (force_chid != null && !speakerAvatar) {
+            throw Object.assign(new Error('The requested group speaker is unavailable.'), { code: 'INVALID_GROUP_SPEAKER' });
+        }
         const text = userInput === undefined ? String($('#send_textarea').val() || '') : userInput;
         if (typeof text === 'string' && await processCommands(text)) return;
         if (sourceView.aborted) return { detached: true };
-        return submitNormalGeneration({ messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration, text,
+        return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration, text,
             source: userInput === undefined ? 'send' : 'generate:normal',
-            options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema } });
+            options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid: speakerAvatar ? undefined : force_chid, signal, quietImage, quietName, jsonSchema } });
     }
     if (!dryRun && !depth && ['regenerate', 'continue', 'swipe'].includes(type)) {
         return regenerateCommittedReply({ mode: type === 'swipe' ? 'regenerate' : type, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,

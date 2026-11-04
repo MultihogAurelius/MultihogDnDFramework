@@ -19,6 +19,7 @@ function asObject(value) {
 
 function speakerName(run) {
     const config = asObject(run.profile?.config);
+    if (run.promptSnapshot?.groupSpeaker) return run.promptSnapshot.groupSpeaker.character.name;
     return String(config.characterName || config.name || run.promptSnapshot?.character?.name || 'Narrator');
 }
 
@@ -119,7 +120,10 @@ export async function executeNarratorJob({
     if (run.mode === 'continue' && !continuation) {
         throw new MultihogStateError('The frozen continuation target is missing.', 'INVALID_GENERATION_TARGET', 409);
     }
-    let payload = { ...asObject(continuation), name: speakerName(run), is_user: false, is_system: false,
+    const avatar = run.promptSnapshot.groupSpeaker?.avatar;
+    let payload = { ...asObject(continuation),
+        ...(avatar ? { original_avatar: avatar, force_avatar: '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar) } : {}),
+        name: speakerName(run), is_user: false, is_system: false,
         send_date: run.createdAt, gen_started: Date.now(), mes: continuation ? String(run.promptSnapshot.continuationPrefix ?? continuation.mes ?? '') : '', extra: { ...asObject(continuation?.extra) } };
     let streamed = false;
     let emittedStreamingEvent = false;

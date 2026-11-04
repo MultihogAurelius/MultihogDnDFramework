@@ -174,6 +174,28 @@ describe('server-owned Narrator execution', () => {
         expect(serializedAuthority()).not.toContain(SECRET);
     });
 
+    test('an explicit group speaker is authorized and frozen before the Narrator runs', async () => {
+        const characters = path.join(directories.root, 'characters');
+        fs.mkdirSync(characters, { recursive: true });
+        const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+        const card = path.join(characters, 'mira.png');
+        fs.writeFileSync(card, writeCharacterCard(png, JSON.stringify({ data: { name: 'Mira', description: 'Ferry keeper.' } })));
+        fs.writeFileSync(path.join(directories.groups, 'party.json'), JSON.stringify({ members: ['mira.png'] }));
+        const group = chats.createChat({ kind: 'group', ownerKey: 'party', name: 'Party', mutationId: 'create-party' });
+        const profile = multihog.saveGenerationProfile({ name: 'Group', provider: 'openrouter', config: { model: 'test/model', characterName: 'Default' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'group-profile' });
+        const request = { chatId: group.chatId, expectedRevision: group.revision, loadToken: group.loadToken,
+            profileId: profile.id, mode: 'reply', mutationId: 'group-speaker' };
+        expect(() => chats.queueGeneration({ ...request, speakerAvatar: '../mira.png' })).toThrow();
+        const queued = chats.queueGeneration({ ...request, speakerAvatar: 'mira.png' });
+        fs.writeFileSync(card, writeCharacterCard(png, JSON.stringify({ data: { name: 'Changed' } })));
+        const capture = {};
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'Welcome aboard.' }], capture)).waitForIdle();
+        expect(capture.requests[0].messages[0].content).toContain('Ferry keeper.');
+        expect(chats.getChat(group.chatId).messages.at(-1)).toMatchObject({ name: 'Mira', original_avatar: 'mira.png' });
+        expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
+    });
+
     test('committed message names and timestamps survive reload instead of depending on UI placeholders', async () => {
         const characters = path.join(directories.root, 'characters');
         fs.mkdirSync(characters);

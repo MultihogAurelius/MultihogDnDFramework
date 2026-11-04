@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { MultihogStateError } from './errors.js';
 import { read as readCharacterCard } from '../character-card-parser.js';
 import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
@@ -77,6 +78,23 @@ function loadCharacter(userRoot, ownerKind, ownerKey) {
         }
     }
     return null;
+}
+
+export function captureGroupSpeaker(userRoot, chat, avatar) {
+    const safeName = value => typeof value === 'string' && value.length > 0 && value.length <= 255
+        && !/[\\/:]/.test(value) && value !== '.' && value !== '..';
+    let group;
+    if (chat.owner_kind === 'group' && safeName(chat.owner_key) && safeName(avatar) && avatar.endsWith('.png')) {
+        try {
+            group = JSON.parse(fs.readFileSync(path.join(userRoot, 'groups', chat.owner_key + '.json'), 'utf8'));
+        } catch {
+            // A missing or unreadable group cannot authorize a speaker.
+        }
+    }
+    const character = Array.isArray(group?.members) && group.members.includes(avatar)
+        ? loadCharacter(userRoot, 'character', avatar) : null;
+    if (!character?.name) throw new MultihogStateError('The requested group speaker is unavailable.', 'INVALID_GROUP_SPEAKER', 409);
+    return { avatar, character };
 }
 
 /** Character, persona, and Prompt Manager text. Never copies secret values. */

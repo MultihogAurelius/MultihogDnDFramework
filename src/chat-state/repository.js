@@ -1557,7 +1557,7 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {}, instruction, continuationPrefix }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1575,12 +1575,16 @@ export class ChatStateRepository {
         if (continuationPrefix !== undefined && (mode !== 'continue' || !validForegroundInstruction(continuationPrefix))) {
             throw new ChatStateError('Invalid continuation prefix.', 'INVALID_GENERATION_TARGET', 400);
         }
+        if (skipWIAN !== undefined && typeof skipWIAN !== 'boolean') {
+            throw new ChatStateError('Invalid World Info exclusion option.', 'INVALID_GENERATION_OPTIONS', 400);
+        }
+        const worldInfoOption = skipWIAN ? { skipWIAN } : {};
         const prefixOption = continuationPrefix === undefined ? {} : { continuationPrefix };
         instruction = instruction?.trim();
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
             userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
-            ...prefixOption,
+            ...prefixOption, ...worldInfoOption,
             ...(instruction ? { instruction } : {}),
             ...(companion ? { companionRunId: companion.runId } : {}) };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
@@ -1678,7 +1682,7 @@ export class ChatStateRepository {
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
                 mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions,
-                ...prefixOption, ...(instruction ? { instruction } : {}) };
+                ...prefixOption, ...worldInfoOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at

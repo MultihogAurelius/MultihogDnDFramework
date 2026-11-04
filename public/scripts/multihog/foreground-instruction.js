@@ -3,9 +3,10 @@ export function validForegroundInstruction(value) {
 }
 
 export function foregroundInstruction(options) {
-    const { quiet_prompt: instruction, quietToLoud, signal, ...other } = options;
+    const { quiet_prompt: instruction, quietToLoud, signal, skipWIAN, ...other } = options;
     if ((instruction != null && !validForegroundInstruction(instruction))
         || (signal != null && !(signal instanceof AbortSignal))
+        || (skipWIAN != null && typeof skipWIAN !== 'boolean')
         || (quietToLoud != null && typeof quietToLoud !== 'boolean')
         || Object.values(other).some(value => value != null && value !== false && value !== 0)) {
         throw Object.assign(new Error('These generation options are unsupported or exceed the instruction limit.'),

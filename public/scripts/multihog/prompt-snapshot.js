@@ -321,7 +321,7 @@ export function composePromptContributions(snapshot, options = {}) {
         add('footer-reminder', footerReminder(settings, source));
     }
     add('maps', formatMaps(source, settings));
-    if (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length) {
+    if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {
         const loreText = formatLore(source, settings);
         const worldMatch = loreText.match(/## WORLD PROGRESSION REPORTS\n([\s\S]*)$/);
         if (worldMatch && loreText.startsWith('## WORLD PROGRESSION REPORTS')) {

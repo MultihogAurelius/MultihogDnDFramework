@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Native skipWIAN is validated and captured in the durable queue receipt and prompt snapshot. The Narrator omits the lore and World Progression prompt blocks while retaining the rest of its context and pipeline. Focused Core checks passed 8 suites / 118 tests. Live verification remains open.
+
 Foreground generation now keeps its original chat revision and load token during profile preparation. A regression test verifies that a stale token-prefix request never reaches the queue. Composer command processing also checks its original chat view before proceeding. Core client and session checks passed 8 suites / 105 tests. Live verification remains open.
 
 Token reroll now submits a durable continuation against the committed assistant UUID. The chosen text prefix is frozen separately from the original message and is used for the provider prompt, draft and retry. Finalization retains the original swipe. The client no longer manufactures an intermediate swipe or triggers the swipe button. Core generation and swipe checks passed 7 suites / 111 tests. Live token-provider coverage and reasoning-token reroll compatibility remain open.

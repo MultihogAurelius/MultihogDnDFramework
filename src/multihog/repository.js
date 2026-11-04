@@ -2351,6 +2351,7 @@ export class MultihogRepository {
                     runId: run.id,
                     mode: queuedPrompt.mode || 'append',
                     targetMessageId: queuedPrompt.targetMessageId || null,
+                    ...(queuedPrompt.skipWIAN ? { skipWIAN: true } : {}),
                     ...(queuedPrompt.instruction ? { instruction: queuedPrompt.instruction } : {}),
                     ...(queuedPrompt.continuationPrefix !== undefined ? { continuationPrefix: queuedPrompt.continuationPrefix } : {}),
                     capturedAt: now,

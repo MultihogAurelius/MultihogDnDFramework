@@ -87,6 +87,11 @@ describe('first-party prompt composer', () => {
         expect(messages[2].content).toContain('## ACTIVE LORE (AGENT)');
         expect(messages[2].content).toContain('### CURRENT USER INPUT\nI look upstream.');
         expect(messages.at(-1)).toEqual({ role: 'system', content: 'Stay in the scene.' });
+
+        const skipped = composeNarratorMessages({ ...snapshot, skipWIAN: true }, { random: sequentialRandom(), now: 1 });
+        expect(skipped[2].content).not.toContain('Ferry keeper.');
+        expect(skipped[2].content).not.toContain('Shallow crossing.');
+        expect(skipped[2].content).toContain('TRACKER STATE 0');
     });
 
     test('freezes RNG queues so a retry replays the same dice', () => {

@@ -6,7 +6,7 @@ export function submitNormalGeneration({ messages, identity, submit, text = '', 
     }
     const instruction = foregroundInstruction(options);
     if (typeof text !== 'string') throw new TypeError('Generation input must be text.');
-    const request = { source, ...(instruction ? { instruction } : {}), ...(options.signal ? { callerSignal: options.signal } : {}) };
+    const request = { source, ...(instruction ? { instruction } : {}), ...(options.signal ? { callerSignal: options.signal } : {}), ...(options.skipWIAN ? { skipWIAN: true } : {}) };
     if (text) return submit({ ...request, text });
     const target = messages.at(-1);
     if (target && (target.is_system || typeof target.message_id !== 'string')) {

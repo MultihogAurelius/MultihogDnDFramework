@@ -669,6 +669,7 @@ export async function startServerGeneration({
     instruction,
     callerSignal,
     continuationPrefix,
+    skipWIAN,
     name = 'Player',
     profileId = null,
     agentProfileIds = {},
@@ -695,6 +696,7 @@ export async function startServerGeneration({
         ...(Object.keys(asObject(agentProfileIds)).length ? { agentProfileIds: structuredClone(agentProfileIds) } : {}),
         ...(instruction !== undefined ? { instruction } : {}),
         ...(continuationPrefix !== undefined ? { continuationPrefix } : {}),
+        ...(skipWIAN !== undefined ? { skipWIAN } : {}),
         ...(mode !== 'append' ? { mode, targetMessageId } : {
             userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
         }),

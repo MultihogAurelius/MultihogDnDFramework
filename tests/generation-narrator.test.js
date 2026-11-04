@@ -129,6 +129,31 @@ describe('server-owned Narrator execution', () => {
             : undefined);
     });
 
+    test('freezes authorized text uploads into an attachment-only Narrator turn', async () => {
+        const files = path.join(directories.root, 'user', 'files');
+        fs.mkdirSync(files, { recursive: true });
+        fs.writeFileSync(path.join(files, 'notes.txt'), 'The gate opens at dawn.');
+        fs.writeFileSync(path.join(directories.root, 'private.txt'), 'outside the upload directory');
+        const queued = queue({ queue: { userMessage: { is_user: true, mes: '', extra: { files: [
+            { name: 'Notes', url: '/user/files/notes.txt' },
+            { name: 'Forbidden', url: '/user/files/../../private.txt' },
+        ] } } } });
+        const provider = { async *dispatch({ purpose, messages }) {
+            if (purpose === 'narrator') {
+                expect(messages.at(-1).content).toContain('[Attachment: Notes]\nThe gate opens at dawn.\n[/Attachment]');
+                expect(JSON.stringify(messages)).not.toContain('outside the upload directory');
+                fs.unlinkSync(path.join(files, 'notes.txt'));
+            }
+            yield { type: 'delta', text: 'Narrated.' };
+        } };
+        await coordinator(provider).waitForIdle();
+        close();
+        open();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.assistantMessage.payload.mes).toBe('Narrated.');
+        expect(composeNarratorMessages(run.promptSnapshot).at(-1).content).toContain('The gate opens at dawn.');
+    });
+
     test('coordinator records each actual Narrator provider request and its usage under the owning job', async () => {
         const queued = queue({ profileConfig: { stream: false } });
         const provider = createProviderDispatcher({ fetchImpl: async () => Response.json({ choices: [

@@ -350,6 +350,7 @@ function chatMessages(snapshot) {
         if (snapshot.mode === 'continue' && message.id === snapshot.targetMessageId && typeof snapshot.continuationPrefix === 'string') {
             return { ...payload, mes: snapshot.continuationPrefix };
         }
+        if (message.attachmentText) return { ...payload, mes: [payload.mes, message.attachmentText].filter(Boolean).join('\n\n') };
         return payload;
     })
         .filter(payload => text(payload.mes) || payload.is_user)

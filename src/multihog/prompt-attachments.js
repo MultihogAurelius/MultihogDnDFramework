@@ -35,45 +35,59 @@ function readAttachment(directory, url, maxBytes) {
     }
 }
 
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const MAX_IMAGES = 4;
-const imageDigest = bytes => createHash('sha256').update(bytes).digest('hex');
+const MAX_MEDIA_BYTES = 2 * 1024 * 1024;
+const MAX_MEDIA = 4;
+const mediaDigest = bytes => createHash('sha256').update(bytes).digest('hex');
+const MEDIA_CONFIG = { image: 'inlineImages', audio: 'inlineAudio', video: 'inlineVideo' };
 
-function readImage(userRoot, url) {
-    if (typeof url !== 'string' || !/^\/user\/images\/(?:[^/\\:%?#[\]<>|*"\x00-\x1f]+\/)?[\w.-]+\.(png|jpe?g|webp)$/i.test(url)) return null;
+function readMedia(userRoot, url, type) {
+    if (typeof url !== 'string' || !/^\/user\/images\/(?:[^/\\:%?#[\]<>|*"\x00-\x1f]+\/)?[\w.-]+\.(png|jpe?g|webp|wav|mp3|mp4|webm)$/i.test(url)) return null;
     if (url.split('/').some(segment => segment === '.' || segment === '..')) return null;
-    const bytes = readUpload(path.join(userRoot, url.slice(1)), MAX_IMAGE_BYTES);
+    const bytes = readUpload(path.join(userRoot, url.slice(1)), MAX_MEDIA_BYTES);
     if (!bytes) return null;
-    const mime = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ? 'image/png'
+    let mime;
+    if (type === 'image') mime = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ? 'image/png'
         : bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex')) ? 'image/jpeg'
             : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : null;
+    if (type === 'audio') {
+        if (/\.wav$/i.test(url) && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE') mime = 'audio/wav';
+        if (/\.mp3$/i.test(url) && (bytes.toString('ascii', 0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0))) mime = 'audio/mpeg';
+    }
+    if (type === 'video') {
+        if (/\.mp4$/i.test(url) && bytes.toString('ascii', 4, 8) === 'ftyp') mime = 'video/mp4';
+        if (/\.webm$/i.test(url) && bytes.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex'))) mime = 'video/webm';
+    }
     return mime ? { bytes, mime } : null;
 }
 
-export function capturePromptImages(userRoot, messages) {
+export function capturePromptMedia(userRoot, messages, config) {
     const root = fs.realpathSync(userRoot);
-    let remaining = MAX_IMAGES;
+    let remaining = MAX_MEDIA;
     for (const message of messages.slice().reverse()) {
         if (!message.payload?.is_user || !Array.isArray(message.payload.extra?.media)) continue;
         for (const media of message.payload.extra.media.slice(0, MAX_REFERENCES)) {
-            if (media?.type !== 'image') continue;
-            const image = readImage(root, media.url);
-            if (!image) continue;
-            (message.promptImages ||= []).push({ url: media.url, checksum: imageDigest(image.bytes) });
+            if (config?.[MEDIA_CONFIG[media?.type]] !== true) continue;
+            const upload = readMedia(root, media.url, media.type);
+            if (!upload) continue;
+            (message.promptMedia ||= []).push({ type: media.type, url: media.url, checksum: mediaDigest(upload.bytes) });
             if (--remaining === 0) return;
         }
     }
 }
 
-export function resolvePromptImages(userRoot, references) {
+export function resolvePromptMedia(userRoot, references) {
     if (!references?.length) return [];
     const root = fs.realpathSync(userRoot);
     return references.map(reference => {
-        const image = readImage(root, reference.url);
-        if (!image || imageDigest(image.bytes) !== reference.checksum) {
-            throw new MultihogStateError('An image in the frozen prompt is missing or changed.', 'PROMPT_IMAGE_CHANGED', 409);
+        const type = reference.type || 'image';
+        const upload = readMedia(root, reference.url, type);
+        if (!upload || mediaDigest(upload.bytes) !== reference.checksum) {
+            throw new MultihogStateError('Media in the frozen prompt is missing or changed.', 'PROMPT_MEDIA_CHANGED', 409);
         }
-        return { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.bytes.toString('base64')}` } };
+        const data = upload.bytes.toString('base64');
+        if (type === 'audio') return { type: 'input_audio', input_audio: { data, format: upload.mime === 'audio/wav' ? 'wav' : 'mp3' } };
+        const partType = type === 'image' ? 'image_url' : 'video_url';
+        return { type: partType, [partType]: { url: `data:${upload.mime};base64,${data}` } };
     });
 }
 /** Freeze recent native text uploads into the owning messages before dispatch. */

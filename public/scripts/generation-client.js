@@ -167,7 +167,11 @@ export function buildGenerationProfileDraft(connection = {}) {
     const endpoint = String(connection.endpoint || settings.custom_url || '').trim();
     if (mapping.provider === 'custom' && !endpoint) return null;
     const config = { model, stream: true };
-    if (settings.media_inlining === true) config.inlineImages = true;
+    if (settings.media_inlining === true) {
+        if (connection.mediaCapabilities?.image !== false) config.inlineImages = true;
+        if (connection.mediaCapabilities?.audio === true) config.inlineAudio = true;
+        if (connection.mediaCapabilities?.video === true && mapping.provider === 'openrouter') config.inlineVideo = true;
+    }
     if (mapping.provider === 'openai' && connection.power_user?.request_token_probabilities === true) {
         config.tokenProbabilities = true;
     }

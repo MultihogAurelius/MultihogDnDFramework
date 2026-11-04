@@ -299,13 +299,19 @@ function redactedEndpoint(value) {
     }
 }
 
-/** Show request text and shape without credentials or inline image bytes. */
+/** Show request text and shape without credentials or inline media bytes. */
 export function providerRequestTrace(request, prepared, secrets = {}) {
     const body = prepared?.body || {};
     const messages = body.messages?.map(message => Array.isArray(message.content) ? {
         ...message,
-        content: message.content.map(part => part?.type === 'image_url' && part.image_url?.url?.startsWith('data:')
-            ? { ...part, image_url: { ...part.image_url, url: '[inline image omitted]' } } : part),
+        content: message.content.map(part => {
+            if (part?.type === 'input_audio') return { type: part.type, input_audio: { format: part.input_audio?.format, data: '[inline audio omitted]' } };
+            const key = part?.type;
+            if (['image_url', 'video_url'].includes(key) && String(part[key]?.url).startsWith('data:')) {
+                return { ...part, [key]: { ...part[key], url: '[inline media omitted]' } };
+            }
+            return part;
+        }),
     } : message);
     return redactSecrets({
         purpose: String(request?.purpose || 'generation'),

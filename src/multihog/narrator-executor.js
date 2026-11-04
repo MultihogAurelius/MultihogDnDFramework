@@ -1,5 +1,5 @@
 import { MultihogStateError } from './errors.js';
-import { resolvePromptImages } from './prompt-attachments.js';
+import { resolvePromptMedia } from './prompt-attachments.js';
 import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
 import { createNarratorDiceTools, DICE_TOOL_NAMES } from './dice-tools.js';
 import {
@@ -98,7 +98,7 @@ export async function executeNarratorJob({
     const invoke = (name) => testHooks[name]?.();
 
     let messages = composeNarratorMessages(run.promptSnapshot, {
-        resolveImages: references => resolvePromptImages(directories.root, references),
+        resolveMedia: references => resolvePromptMedia(directories.root, references),
     });
     for (const stored of readNarratorToolResults(repository.database, run.id)) {
         messages = appendToolMessages(messages, stored.call, stored.result);

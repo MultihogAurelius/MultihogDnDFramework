@@ -26,7 +26,7 @@ import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../loreboo
 import { composePromptContributions } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { buildDiceToolDefinitions } from '../../public/scripts/multihog/dice-tool-contract.js';
 import { loadPromptSources } from './prompt-sources.js';
-import { capturePromptAttachments, capturePromptImages } from './prompt-attachments.js';
+import { capturePromptAttachments, capturePromptMedia } from './prompt-attachments.js';
 import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
@@ -2310,7 +2310,9 @@ export class MultihogRepository {
                     payload: parse(row.payload_json, {}),
                 })).filter(row => queuedPrompt.mode !== 'swipe' || row.id !== queuedPrompt.targetMessageId);
                 capturePromptAttachments(this.userRoot, messages);
-                if (profile.config?.inlineImages === true) capturePromptImages(this.userRoot, messages);
+                if (profile.config?.inlineImages || profile.config?.inlineAudio || profile.config?.inlineVideo) {
+                    capturePromptMedia(this.userRoot, messages, profile.config);
+                }
                 const componentRows = this.database.prepare(`SELECT scope_type, scope_id, component_name, revision,
                 payload, checksum FROM multihog_components
                 WHERE (scope_type = 'global' AND scope_id = 'current')

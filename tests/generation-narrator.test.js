@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import fs from 'node:fs';
-import { resolvePromptImages } from '../src/multihog/prompt-attachments.js';
+import { resolvePromptMedia } from '../src/multihog/prompt-attachments.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -155,14 +155,20 @@ describe('server-owned Narrator execution', () => {
         expect(composeNarratorMessages(run.promptSnapshot).at(-1).content).toContain('The gate opens at dawn.');
     });
 
-    test('dispatches a frozen image reference as a provider part and records only its footprint', async () => {
+    test('dispatches frozen media references as provider parts and records only their footprint', async () => {
         const images = path.join(directories.root, 'user', 'images', 'Game Master');
         fs.mkdirSync(images, { recursive: true });
         const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jp1sAAAAASUVORK5CYII=', 'base64');
         fs.writeFileSync(path.join(images, 'map.png'), image);
+        const audio = Buffer.from('RIFF\x04\x00\x00\x00WAVE', 'latin1');
+        const video = Buffer.from('\x00\x00\x00\x10ftypisom', 'latin1');
+        fs.writeFileSync(path.join(images, 'notes.wav'), audio);
+        fs.writeFileSync(path.join(images, 'scene.mp4'), video);
         const url = '/user/images/Game Master/map.png';
-        const queued = queue({ profileConfig: { stream: false, inlineImages: true }, queue: {
+        const queued = queue({ profileConfig: { stream: false, inlineImages: true, inlineAudio: true, inlineVideo: true }, queue: {
             userMessage: { is_user: true, mes: '', extra: { media: [{ type: 'image', url },
+                { type: 'audio', url: '/user/images/Game Master/notes.wav' },
+                { type: 'video', url: '/user/images/Game Master/scene.mp4' },
                 { type: 'image', url: 'https://example.test/remote.png' }] } },
         } });
         const requests = [];
@@ -173,15 +179,19 @@ describe('server-owned Narrator execution', () => {
         await coordinator(provider).waitForIdle();
         const run = multihog.getGenerationRun(queued.runId);
         expect(requests[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
-            .filter(part => part.type === 'image_url')).toEqual([
+            .filter(part => part.type !== 'text')).toEqual([
             { type: 'image_url', image_url: { url: 'data:image/png;base64,' + image.toString('base64') } },
+            { type: 'input_audio', input_audio: { format: 'wav', data: audio.toString('base64') } },
+            { type: 'video_url', video_url: { url: 'data:video/mp4;base64,' + video.toString('base64') } },
         ]);
-        expect(run.promptSnapshot.chat.messages.at(-1).promptImages).toEqual([{ url, checksum: expect.any(String) }]);
-        expect(run.providerAccounting.find(row => row.footprint.media.image)?.footprint.media.image).toBe(1);
+        const references = run.promptSnapshot.chat.messages.at(-1).promptMedia;
+        expect(references[0]).toEqual({ type: 'image', url, checksum: expect.any(String) });
+        expect(run.providerAccounting.find(row => row.footprint.media.image)?.footprint.media)
+            .toMatchObject({ image: 1, audio: 1, video: 1 });
         expect(JSON.stringify(run)).not.toContain(image.toString('base64'));
         fs.appendFileSync(path.join(images, 'map.png'), 'changed');
-        expect(() => resolvePromptImages(directories.root, run.promptSnapshot.chat.messages.at(-1).promptImages))
-            .toThrow(expect.objectContaining({ code: 'PROMPT_IMAGE_CHANGED' }));
+        expect(() => resolvePromptMedia(directories.root, references))
+            .toThrow(expect.objectContaining({ code: 'PROMPT_MEDIA_CHANGED' }));
     });
 
     test('coordinator records each actual Narrator provider request and its usage under the owning job', async () => {

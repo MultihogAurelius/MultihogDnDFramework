@@ -109,6 +109,9 @@ import {
     openai_messages_count,
     chat_completion_sources,
     getChatCompletionModel,
+    isAudioInliningSupported,
+    isImageInliningSupported,
+    isVideoInliningSupported,
     proxies,
     loadProxyPresets,
     selected_proxy,
@@ -1975,6 +1978,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
                 chatCompletionSettings: oai_settings,
                 model: main_api === 'openai' ? getChatCompletionModel() : '',
                 power_user: { request_token_probabilities: power_user.request_token_probabilities },
+                mediaCapabilities: { image: isImageInliningSupported(), audio: isAudioInliningSupported(), video: isVideoInliningSupported() },
             },
             presetsByName,
         });

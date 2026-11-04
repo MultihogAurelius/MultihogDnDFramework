@@ -344,20 +344,20 @@ function lastUserIndex(messages) {
     return -1;
 }
 
-function chatMessages(snapshot, resolveImages) {
+function chatMessages(snapshot, resolveMedia) {
     return (snapshot.chat?.messages || []).map(message => {
         const payload = asObject(message.payload || message);
         if (snapshot.mode === 'continue' && message.id === snapshot.targetMessageId && typeof snapshot.continuationPrefix === 'string') {
             return { ...payload, mes: snapshot.continuationPrefix };
         }
-        const images = message.promptImages && resolveImages ? resolveImages(message.promptImages) : [];
-        return { ...payload, images, mes: [payload.mes, message.attachmentText].filter(Boolean).join('\n\n') };
+        const media = resolveMedia?.(message.promptMedia || message.promptImages) || [];
+        return { ...payload, media, mes: [payload.mes, message.attachmentText].filter(Boolean).join('\n\n') };
     })
         .filter(payload => text(payload.mes) || payload.is_user)
         .map(payload => ({
             role: payload.is_user ? 'user' : (payload.is_system ? 'system' : 'assistant'),
             content: String(payload.mes || ''),
-            ...(payload.images?.length ? { images: payload.images } : {}),
+            ...(payload.media?.length ? { media: payload.media } : {}),
         }));
 }
 
@@ -380,7 +380,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const userCore = contributions.filter(item => USER_CORE_CONTRIBUTION_KINDS.includes(item.kind));
     if (system.length) messages.push({ role: 'system', content: joinContents(system) });
     const settings = mergeSnapshotSettings(snapshot);
-    const rawHistory = chatMessages(snapshot, options.resolveImages);
+    const rawHistory = chatMessages(snapshot, options.resolveMedia);
     const history = isEffectiveSectionEnabled('CYOA_mode', settings) && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
         ? stripSupersededChoicesFromChatPrompt(rawHistory) : rawHistory;
     const userIndex = lastUserIndex(history);
@@ -396,8 +396,8 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
             content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`,
         });
     }
-    messages.push(...history.filter(message => text(message.content) || message.images?.length).map(({ images, ...message }) =>
-        images?.length ? { ...message, content: [...(message.content ? [{ type: 'text', text: message.content }] : []), ...images] } : message));
+    messages.push(...history.filter(message => text(message.content) || message.media?.length).map(({ media, ...message }) =>
+        media?.length ? { ...message, content: [...(message.content ? [{ type: 'text', text: message.content }] : []), ...media] } : message));
     if (postHistory.length) messages.push({ role: 'system', content: joinContents(postHistory) });
     if (snapshot.mode === 'continue') messages.push({ role: 'user',
         content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });

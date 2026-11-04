@@ -83,6 +83,7 @@ const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 const EVENT_LIMIT = 2_000;
 const MAX_COMPONENT_BYTES = 16 * 1024 * 1024;
 const FULL_GENERATION_RUN_LIMIT = 128;
+const FULL_GENERATION_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 const GENERATION_RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const GENERATION_MAINTENANCE_BATCH = 64;
 const MAX_UTILITY_REQUEST_BYTES = 2 * 1024 * 1024;
@@ -1653,15 +1654,21 @@ export class MultihogRepository {
             .all(preserveRunId, now - GENERATION_RUN_RETENTION_MS, GENERATION_MAINTENANCE_BATCH);
         const remove = this.database.prepare('DELETE FROM multihog_generation_runs WHERE id = ?');
         for (const row of removable) remove.run(row.id);
-        const compactable = this.database.prepare(`SELECT r.id FROM multihog_generation_runs r
-            WHERE ${terminal} AND r.id <> ?
-              AND r.id IN (SELECT id FROM multihog_generation_runs
-                  WHERE status IN ('finalized', 'aborted') ORDER BY updated_at DESC, id DESC
-                  LIMIT -1 OFFSET ?)
-              AND (r.profile_snapshot_json <> '{}' OR r.prompt_snapshot_json <> '{}'
-                  OR r.input_revisions_json <> '{}')
-            ORDER BY r.updated_at, r.id LIMIT ?`)
-            .all(preserveRunId, FULL_GENERATION_RUN_LIMIT, GENERATION_MAINTENANCE_BATCH);
+        const compactable = this.database.prepare(`WITH retained AS (
+            SELECT r.id, r.updated_at,
+                (r.profile_snapshot_json <> '{}' OR r.prompt_snapshot_json <> '{}'
+                    OR r.input_revisions_json <> '{}') AS has_snapshot,
+                row_number() OVER newest AS position,
+                sum(length(CAST(r.profile_snapshot_json AS BLOB))
+                    + length(CAST(r.prompt_snapshot_json AS BLOB))
+                    + length(CAST(r.input_revisions_json AS BLOB))) OVER newest AS bytes
+            FROM multihog_generation_runs r
+            WHERE ${terminal}
+            WINDOW newest AS (ORDER BY r.updated_at DESC, r.id DESC ROWS UNBOUNDED PRECEDING)
+        )
+        SELECT id FROM retained WHERE id <> ? AND has_snapshot AND (position > ? OR bytes > ?)
+            ORDER BY updated_at, id LIMIT ?`)
+            .all(preserveRunId, FULL_GENERATION_RUN_LIMIT, FULL_GENERATION_SNAPSHOT_BYTES, GENERATION_MAINTENANCE_BATCH);
         const compactRun = this.database.prepare(`UPDATE multihog_generation_runs SET
             profile_snapshot_json = '{}', prompt_snapshot_json = '{}', input_revisions_json = '{}',
             error_json = NULL WHERE id = ?`);

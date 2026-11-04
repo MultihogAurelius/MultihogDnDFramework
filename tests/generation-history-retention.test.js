@@ -78,6 +78,21 @@ describe('bounded terminal generation history', () => {
             WHERE prompt_snapshot_json = '{}' AND id LIKE 'run-%'`).get().count).toBe(4);
     });
 
+    test('compacts large terminal snapshots before the run-count threshold', () => {
+        const now = Date.now();
+        const payload = '世'.repeat(1024 * 1024);
+        for (let index = 0; index < 4; index++) {
+            insertRun(`large-${index}`, { updatedAt: now - 100 + index, payload });
+        }
+        insertRun('run-active', { status: 'queued', updatedAt: now, payload: '' });
+        multihog.abortGeneration('run-active');
+        expect(multihog.getGenerationRun('large-0').promptSnapshot).toEqual({});
+        expect(multihog.getGenerationRun('large-3').promptSnapshot.prompt).toHaveLength(payload.length);
+        const retained = chats.database.prepare(`SELECT sum(length(CAST(prompt_snapshot_json AS BLOB))
+            + length(CAST(profile_snapshot_json AS BLOB))) AS bytes FROM multihog_generation_runs`).get();
+        expect(retained.bytes).toBeLessThanOrEqual(16 * 1024 * 1024);
+    });
+
     test('replays removal of an expired run and its variant provenance after corruption', async () => {
         const oldRunId = 'expired-run';
         insertRun(oldRunId, { updatedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });

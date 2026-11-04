@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 import fs from 'node:fs';
+import { resolvePromptImages } from '../src/multihog/prompt-attachments.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -152,6 +153,35 @@ describe('server-owned Narrator execution', () => {
         const run = multihog.getGenerationRun(queued.runId);
         expect(run.assistantMessage.payload.mes).toBe('Narrated.');
         expect(composeNarratorMessages(run.promptSnapshot).at(-1).content).toContain('The gate opens at dawn.');
+    });
+
+    test('dispatches a frozen image reference as a provider part and records only its footprint', async () => {
+        const images = path.join(directories.root, 'user', 'images', 'Game Master');
+        fs.mkdirSync(images, { recursive: true });
+        const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jp1sAAAAASUVORK5CYII=', 'base64');
+        fs.writeFileSync(path.join(images, 'map.png'), image);
+        const url = '/user/images/Game Master/map.png';
+        const queued = queue({ profileConfig: { stream: false, inlineImages: true }, queue: {
+            userMessage: { is_user: true, mes: '', extra: { media: [{ type: 'image', url },
+                { type: 'image', url: 'https://example.test/remote.png' }] } },
+        } });
+        const requests = [];
+        const provider = createProviderDispatcher({ fetchImpl: async (_url, init) => {
+            requests.push(JSON.parse(init.body));
+            return Response.json({ choices: [{ message: { content: 'A map.' }, finish_reason: 'stop' }] });
+        } });
+        await coordinator(provider).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(requests[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
+            .filter(part => part.type === 'image_url')).toEqual([
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,' + image.toString('base64') } },
+        ]);
+        expect(run.promptSnapshot.chat.messages.at(-1).promptImages).toEqual([{ url, checksum: expect.any(String) }]);
+        expect(run.providerAccounting.find(row => row.footprint.media.image)?.footprint.media.image).toBe(1);
+        expect(JSON.stringify(run)).not.toContain(image.toString('base64'));
+        fs.appendFileSync(path.join(images, 'map.png'), 'changed');
+        expect(() => resolvePromptImages(directories.root, run.promptSnapshot.chat.messages.at(-1).promptImages))
+            .toThrow(expect.objectContaining({ code: 'PROMPT_IMAGE_CHANGED' }));
     });
 
     test('coordinator records each actual Narrator provider request and its usage under the owning job', async () => {

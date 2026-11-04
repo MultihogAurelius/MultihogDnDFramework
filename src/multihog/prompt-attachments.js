@@ -1,31 +1,81 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { USER_DIRECTORY_TEMPLATE } from '../constants.js';
+import { MultihogStateError } from './errors.js';
 
 const MAX_FILE_BYTES = 32 * 1024;
 const MAX_SNAPSHOT_BYTES = 128 * 1024;
 const MAX_REFERENCES = 32;
 
-function readAttachment(directory, url, maxBytes) {
-    if (typeof url !== 'string' || !/^\/user\/files\/[\w.-]+\.txt$/i.test(url)) return '';
-    const filename = path.join(directory, url.slice('/user/files/'.length));
+function readUpload(filename, maxBytes) {
     try {
-        if (fs.realpathSync(filename) !== filename || !fs.lstatSync(filename).isFile()) return '';
+        if (fs.realpathSync(filename) !== filename || !fs.lstatSync(filename).isFile()) return null;
         const fd = fs.openSync(filename, 'r');
         try {
-            if (fs.fstatSync(fd).size > maxBytes) return '';
+            if (fs.fstatSync(fd).size > maxBytes) return null;
             const buffer = Buffer.alloc(maxBytes + 1);
             const length = fs.readSync(fd, buffer);
-            if (length > maxBytes) return '';
-            return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
+            return length > maxBytes ? null : buffer.subarray(0, length);
         } finally {
             fs.closeSync(fd);
         }
+    } catch {
+        return null;
+    }
+}
+
+function readAttachment(directory, url, maxBytes) {
+    if (typeof url !== 'string' || !/^\/user\/files\/[\w.-]+\.txt$/i.test(url)) return '';
+    const bytes = readUpload(path.join(directory, url.slice('/user/files/'.length)), maxBytes);
+    try {
+        return bytes ? new TextDecoder('utf-8', { fatal: true }).decode(bytes) : '';
     } catch {
         return '';
     }
 }
 
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_IMAGES = 4;
+const imageDigest = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function readImage(userRoot, url) {
+    if (typeof url !== 'string' || !/^\/user\/images\/(?:[^/\\:%?#[\]<>|*"\x00-\x1f]+\/)?[\w.-]+\.(png|jpe?g|webp)$/i.test(url)) return null;
+    if (url.split('/').some(segment => segment === '.' || segment === '..')) return null;
+    const bytes = readUpload(path.join(userRoot, url.slice(1)), MAX_IMAGE_BYTES);
+    if (!bytes) return null;
+    const mime = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ? 'image/png'
+        : bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex')) ? 'image/jpeg'
+            : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : null;
+    return mime ? { bytes, mime } : null;
+}
+
+export function capturePromptImages(userRoot, messages) {
+    const root = fs.realpathSync(userRoot);
+    let remaining = MAX_IMAGES;
+    for (const message of messages.slice().reverse()) {
+        if (!message.payload?.is_user || !Array.isArray(message.payload.extra?.media)) continue;
+        for (const media of message.payload.extra.media.slice(0, MAX_REFERENCES)) {
+            if (media?.type !== 'image') continue;
+            const image = readImage(root, media.url);
+            if (!image) continue;
+            (message.promptImages ||= []).push({ url: media.url, checksum: imageDigest(image.bytes) });
+            if (--remaining === 0) return;
+        }
+    }
+}
+
+export function resolvePromptImages(userRoot, references) {
+    if (!references?.length) return [];
+    const root = fs.realpathSync(userRoot);
+    return references.map(reference => {
+        const image = readImage(root, reference.url);
+        if (!image || imageDigest(image.bytes) !== reference.checksum) {
+            throw new MultihogStateError('An image in the frozen prompt is missing or changed.', 'PROMPT_IMAGE_CHANGED', 409);
+        }
+        return { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.bytes.toString('base64')}` } };
+    });
+}
 /** Freeze recent native text uploads into the owning messages before dispatch. */
 export function capturePromptAttachments(userRoot, messages) {
     const directory = path.join(fs.realpathSync(userRoot), USER_DIRECTORY_TEMPLATE.files);

@@ -299,8 +299,14 @@ function redactedEndpoint(value) {
     }
 }
 
-/** Build the exact provider body shown in the server console without credentials. */
+/** Show request text and shape without credentials or inline image bytes. */
 export function providerRequestTrace(request, prepared, secrets = {}) {
+    const body = prepared?.body || {};
+    const messages = body.messages?.map(message => Array.isArray(message.content) ? {
+        ...message,
+        content: message.content.map(part => part?.type === 'image_url' && part.image_url?.url?.startsWith('data:')
+            ? { ...part, image_url: { ...part.image_url, url: '[inline image omitted]' } } : part),
+    } : message);
     return redactSecrets({
         purpose: String(request?.purpose || 'generation'),
         runId: request?.runId || null,
@@ -308,7 +314,7 @@ export function providerRequestTrace(request, prepared, secrets = {}) {
         url: redactedEndpoint(prepared?.url),
         provider: prepared?.publicRequest?.provider || null,
         model: prepared?.publicRequest?.model || null,
-        body: prepared?.body || {},
+        body: messages ? { ...body, messages } : body,
     }, secrets);
 }
 

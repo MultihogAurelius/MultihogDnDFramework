@@ -4606,23 +4606,6 @@ class TempResponseLength {
 }
 
 /**
- * Removes last message from the chat DOM.
- * @returns {Promise<void>} Resolves when the message is removed.
- */
-function removeLastMessage() {
-    return new Promise((resolve) => {
-        const lastMes = chatElement.children('.mes').last();
-        if (lastMes.length === 0) {
-            return resolve();
-        }
-        lastMes.hide(animation_duration, function () {
-            $(this).remove();
-            resolve();
-        });
-    });
-}
-
-/**
  * @typedef {object} JsonSchema
  * @property {string} name Name of the schema.
  * @property {object} value JSON schema value.
@@ -4682,6 +4665,9 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         return regenerateCommittedReply({ mode: type === 'swipe' ? 'regenerate' : type, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
             options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema, userInput } });
     }
+    if (!dryRun && type !== 'quiet') {
+        throw Object.assign(new Error('Unsupported generation intent.'), { code: 'GENERATION_OPTIONS_UNSUPPORTED' });
+    }
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();
@@ -4701,18 +4687,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
     const isImpersonate = type == 'impersonate';
 
-    if (!(dryRun || depth || type == 'regenerate' || type == 'swipe' || type == 'quiet')) {
-        const commandInput = typeof userInput === 'string' ? userInput : String($('#send_textarea').val());
-        const interruptedByCommand = await processCommands(commandInput);
-
-        if (interruptedByCommand) {
-            //$("#send_textarea").val('')[0].dispatchEvent(new Event('input', { bubbles:true }));
-            unblockGeneration(type);
-            return Promise.resolve();
-        }
-    }
-
-    // Occurs only if the generation is not aborted due to slash commands execution
     await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage }, dryRun);
 
     if (main_api == 'kobold' && kai_settings.streaming_kobold && !kai_flags.can_use_streaming) {
@@ -4738,8 +4712,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
 
         // Hide swipes if not in a dry run.
         hideSwipeButtons();
-        // If generated any message, set the flag to indicate it can't be recreated again.
-        chat_metadata.tainted = true;
     }
 
     if (selected_group && !is_group_generating) {
@@ -4788,72 +4760,13 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         return Promise.resolve();
     }
 
-    const lastMessage = chat[chat.length - 1];
-
-    let textareaText;
-    if (type !== 'regenerate' && type !== 'swipe' && type !== 'quiet' && !isImpersonate && !dryRun && !depth) {
-        is_send_press = true;
-        if (typeof userInput === 'string') {
-            textareaText = userInput;
-        } else {
-            textareaText = String($('#send_textarea').val());
-            $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
-        }
-    } else {
-        textareaText = '';
-        if (chat.length && lastMessage.is_user) {
-            //do nothing? why does this check exist?
-        } else if (type !== 'quiet' && type !== 'swipe' && !isImpersonate && !dryRun && !depth && chat.length) {
-            chat.length = chat.length - 1;
-            await removeLastMessage();
-            await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
-        }
-    }
-
-    const isContinue = type == 'continue';
-
-    // Rewrite the generation timer to account for the time passed for all the continuations.
-    if (isContinue && chat.length) {
-        const prevFinished = lastMessage.gen_finished;
-        const prevStarted = lastMessage.gen_started;
-
-        if (prevFinished && prevStarted) {
-            const timePassed = Number(prevFinished) - Number(prevStarted);
-            generation_started = new Date(Date.now() - timePassed);
-            lastMessage.gen_started = generation_started;
-        }
-    }
+    const isContinue = type === 'continue';
 
     if (!dryRun) {
         deactivateSendButtons();
     }
 
-    let { messageBias, promptBias, isUserPromptBias } = getBiasStrings(textareaText, type);
-
-    //*********************************
-    //PRE FORMATING STRING
-    //*********************************
-
-    // These generation types should not attach pending files to the chat
-    const noAttachTypes = [
-        'regenerate',
-        'swipe',
-        'impersonate',
-        'quiet',
-        'continue',
-    ];
-    //for normal messages sent from user..
-    if ((textareaText != '' || (hasPendingFileAttachment() && !noAttachTypes.includes(type))) && !automatic_trigger && type !== 'quiet' && !dryRun && !depth) {
-        // If user message contains no text other than bias - send as a system message
-        if (messageBias && !removeMacros(textareaText)) {
-            sendSystemMessage(system_message_types.GENERIC, ' ', { bias: messageBias });
-        } else {
-            await sendMessageAsUser(textareaText, messageBias);
-        }
-    } else if (textareaText == '' && !automatic_trigger && !dryRun && [undefined, 'normal'].includes(type) && main_api == 'openai' && oai_settings.send_if_empty.trim().length > 0 && !depth) {
-        // Use send_if_empty if set and the user message is empty. Only when sending messages normally
-        await sendMessageAsUser(oai_settings.send_if_empty.trim(), messageBias);
-    }
+    let { promptBias, isUserPromptBias } = getBiasStrings('', type);
 
     let {
         description,
@@ -4890,7 +4803,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
 
     // Collect messages with usable content
     const canUseTools = ToolManager.isToolCallingSupported();
-    const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
     let coreChat = chat.filter(x => !x.is_system || (canUseTools && Array.isArray(x.extra?.tool_invocations)));
     if (type === 'swipe') {
         coreChat.pop();
@@ -5378,8 +5290,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         }
     }
 
-    const originalType = type;
-
     if (!dryRun) {
         is_send_press = true;
     }
@@ -5712,225 +5622,31 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         return Promise.resolve();
     }
 
-    /**
-     * Saves itemized prompt bits and calls streaming or non-streaming generation API.
-     * @returns {Promise<void|*|Awaited<*>|String|{fromStream}|string|undefined|Object>}
-     * @throws {Error|object} Error with message text, or Error with response JSON (OAI/Horde), or the actual response JSON (novel|textgenerationwebui|kobold)
-     */
-    async function finishGenerating() {
-        if (power_user.console_log_prompts) {
-            console.log(generate_data.prompt);
-        }
-
-        console.debug('rungenerate calling API');
-
+    try {
+        if (power_user.console_log_prompts) console.log(generate_data.prompt);
         showStopButton();
-
-        if (isStreamingEnabled() && type !== 'quiet') {
-            continue_mag = promptReasoning.removePrefix(continue_mag);
-            streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning);
-            if (isContinue) {
-                // Save reply does add cycle text to the prompt, so it's not needed here
-                streamingProcessor.firstMessageText = '';
-            }
-
-            streamingProcessor.generator = await sendStreamingRequest(type, generate_data, { jsonSchema });
-
-            hideSwipeButtons();
-            let getMessage = await streamingProcessor.generate();
-            let messageChunk = cleanUpMessage({
-                getMessage: getMessage,
-                isImpersonate: isImpersonate,
-                isContinue: isContinue,
-                displayIncompleteSentences: false,
-            });
-
-            if (isContinue) {
-                getMessage = continue_mag + getMessage;
-            }
-
-            const isStreamFinished = streamingProcessor && !streamingProcessor.isStopped && streamingProcessor.isFinished;
-            const isStreamWithToolCalls = streamingProcessor && Array.isArray(streamingProcessor.toolCalls) && streamingProcessor.toolCalls.length;
-            if (canPerformToolCalls && isStreamFinished && isStreamWithToolCalls) {
-                const lastMessage = chat[chat.length - 1];
-                const hasToolCalls = ToolManager.hasToolCalls(streamingProcessor.toolCalls);
-                const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(lastMessage?.mes) && !lastMessage?.extra?.reasoning && ['', '...'].includes(streamingProcessor?.result);
-                if (hasToolCalls && shouldDeleteMessage) {
-                    await deleteLastMessage();
-                }
-                if (hasToolCalls && !shouldDeleteMessage) {
-                    await streamingProcessor.finalizeIntermediaryMessage(streamingProcessor.messageId, getMessage, { unlockUI: false });
-                    await saveChatConditional({ throwOnError: true });
-                }
-                const invocationResult = await ToolManager.invokeFunctionTools(streamingProcessor.toolCalls, {
-                    reasoningText: streamingProcessor.reasoningHandler.reasoning,
-                });
-                const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
-                if (hasToolCalls) {
-                    if (shouldStopGeneration) {
-                        if (Array.isArray(invocationResult.errors) && invocationResult.errors.length) {
-                            ToolManager.showToolCallError(invocationResult.errors);
-                        }
-                        unblockGeneration(type);
-                        streamingProcessor = null;
-                        return;
-                    }
-
-                    streamingProcessor = null;
-                    depth = depth + 1;
-                    await ToolManager.saveFunctionToolInvocations(invocationResult.invocations);
-                    return Generate('normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth }, dryRun);
-                }
-            }
-
-            if (isStreamFinished) {
-                await streamingProcessor.onFinishStreaming(streamingProcessor.messageId, getMessage);
-                streamingProcessor = null;
-                triggerAutoContinue(messageChunk, isImpersonate);
-                return Object.defineProperties(new String(getMessage), {
-                    'messageChunk': { value: messageChunk },
-                    'fromStream': { value: true },
-                });
-            }
-        } else {
-            return await sendGenerationRequest(type, generate_data, { jsonSchema });
-        }
-    }
-
-    return finishGenerating().then(onSuccess, onError);
-
-    /**
-     * Handles the successful response from the generation API.
-     * @param data
-     * @returns {Promise<String|{fromStream}|*|string|string|void|Awaited<*>|undefined>}
-     * @throws {Error} Throws an error if the response data contains an error message
-     */
-    async function onSuccess(data) {
+        const data = await sendGenerationRequest(type, generate_data, { jsonSchema });
         if (!data) return;
-
-        if (data?.fromStream) {
-            return data;
-        }
-
-        let messageChunk = '';
-
-        // if an error was returned in data (textgenwebui), show it and throw it
         if (data.error) {
-            unblockGeneration(type);
-
-            if (data?.response) {
-                toastr.error(data.response, t`API Error`, { preventDuplicates: true });
-            }
-            throw new Error(data?.response);
+            if (data.response) toastr.error(data.response, t`API Error`, { preventDuplicates: true });
+            throw new Error(data.response);
         }
-
-        if (jsonSchema) {
-            unblockGeneration(type);
-            return extractJsonFromData(data, { returnInvalidJson: jsonSchema.returnInvalid ?? false });
-        }
-
-        //const getData = await response.json();
-        let getMessage = extractMessageFromData(data);
-        let title = extractTitleFromData(data);
-        let reasoning = extractReasoningFromData(data);
-        let imageUrls = extractImagesFromData(data);
-        const reasoningSignature = extractReasoningSignatureFromData(data);
-        kobold_horde_model = title;
-
-        const swipes = extractMultiSwipes(data, type);
-
-        messageChunk = cleanUpMessage({
-            getMessage: getMessage,
-            isImpersonate: isImpersonate,
-            isContinue: isContinue,
-            displayIncompleteSentences: false,
+        if (jsonSchema) return extractJsonFromData(data, { returnInvalidJson: jsonSchema.returnInvalid ?? false });
+        kobold_horde_model = extractTitleFromData(data);
+        return cleanUpMessage({
+            getMessage: extractMessageFromData(data),
+            isImpersonate: false,
+            isContinue: false,
+            displayIncompleteSentences: !quietToLoud,
         });
-
-
-        reasoning = getRegexedString(reasoning, regex_placement.REASONING);
-
-        if (power_user.trim_spaces) {
-            reasoning = reasoning.trim();
-        }
-
-        if (isContinue) {
-            continue_mag = promptReasoning.removePrefix(continue_mag);
-            getMessage = continue_mag + getMessage;
-        }
-
-        //Formating
-        const displayIncomplete = type === 'quiet' && !quietToLoud;
-        getMessage = cleanUpMessage({
-            getMessage: getMessage,
-            isImpersonate: isImpersonate,
-            isContinue: isContinue,
-            displayIncompleteSentences: displayIncomplete,
-        });
-
-        if (isImpersonate) {
-            $('#send_textarea').val(getMessage)[0].dispatchEvent(new Event('input', { bubbles: true }));
-            await eventSource.emit(event_types.IMPERSONATE_READY, getMessage);
-        } else if (type == 'quiet') {
-            unblockGeneration(type);
-            return getMessage;
-        } else {
-            // Without streaming we'll be having a full message on continuation. Treat it as a last chunk.
-            if (originalType !== 'continue') {
-                ({ type, getMessage } = await saveReply({ type, getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
-            } else {
-                ({ type, getMessage } = await saveReply({ type: 'appendFinal', getMessage, title, swipes, reasoning, imageUrls, reasoningSignature }));
-            }
-
-            // This relies on `saveReply` having been called to add the message to the chat, so it must be last.
-            parseAndSaveLogprobs(data, continue_mag);
-        }
-
-        if (canPerformToolCalls) {
-            const hasToolCalls = ToolManager.hasToolCalls(data);
-            const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(getMessage) && !reasoning;
-            hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
-            const invocationResult = await ToolManager.invokeFunctionTools(data, { reasoningText: reasoning });
-            const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
-            if (hasToolCalls) {
-                if (shouldStopGeneration) {
-                    if (Array.isArray(invocationResult.errors) && invocationResult.errors.length) {
-                        ToolManager.showToolCallError(invocationResult.errors);
-                    }
-                    unblockGeneration(type);
-                    return;
-                }
-
-                depth = depth + 1;
-                await ToolManager.saveFunctionToolInvocations(invocationResult.invocations);
-                return Generate('normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, depth }, dryRun);
-            }
-        }
-
-        if (type !== 'quiet') {
-            playMessageSound();
-        }
-
-        const isAborted = abortController && abortController.signal.aborted;
-        if (!isAborted && power_user.auto_swipe && generatedTextFiltered(getMessage)) {
-            is_send_press = false;
-            return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
-        }
-
-        console.debug('/api/chats/save called by /Generate');
-        await saveChatConditional({ throwOnError: true });
+    } catch (error) {
+        return onError(error);
+    } finally {
         unblockGeneration(type);
-        streamingProcessor = null;
-
-        if (type !== 'quiet') {
-            triggerAutoContinue(messageChunk, isImpersonate);
-        }
-
-        // Don't break the API chain that expects a single string in return
-        return Object.defineProperty(new String(getMessage), 'messageChunk', { value: messageChunk });
     }
 
     /**
-     * Exception handler for finishGenerating
+     * Report errors from browser-owned quiet generation.
      * @param {Error|object} exception Error or response JSON
      * @throws {Error|object} Re-throws the exception
      */
@@ -5940,9 +5656,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
             toastr.error(exception.error.message, t`Text generation error`, { timeOut: 10000, extendedTimeOut: 20000 });
         }
 
-        unblockGeneration(type);
         console.log(exception);
-        streamingProcessor = null;
         throw exception;
     }
 }

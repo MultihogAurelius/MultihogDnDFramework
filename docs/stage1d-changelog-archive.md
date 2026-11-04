@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Removed the unreachable browser foreground save, streaming, tool recursion and message deletion branches from Generate. The remaining browser body admits quiet requests and dry-run previews. A source guard checks that this body has no calls to the former foreground transcript writers or streaming dispatcher. Focused Core checks passed 5 suites / 53 tests. Live quiet and dry-run verification remains open.
+
 Group Continue and swipe capture the committed target speaker from its original avatar. Group replies without avatar metadata retain their stored speaker name. The native slash regeneration path now creates a durable variant of the latest reply instead of deleting group messages. The group repository fixture continued and regenerated Ren under the same message ID and retained all three swipes. Focused Core checks passed 5 suites / 81 tests. Browser group acceptance remains open.
 
 Normal group sends and auto mode use the existing member selection order with one durable run per speaker. Only the first speaker receives the player input, while later speakers target the committed tail. The wrapper stops if a reply does not commit or the original view detaches. Core checks passed 4 suites / 69 tests, including a repository sequence that commits Player, Mira and Ren in order. Browser acceptance and group-specific Continue, swipe and regeneration remain open.

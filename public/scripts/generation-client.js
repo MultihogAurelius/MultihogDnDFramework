@@ -139,6 +139,7 @@ async function recoverQueuedGeneration(error, body, {
         const status = await getJson(statusUrl, { headers, fetchImpl });
         if (status?.failed?.length) throw barrierFailure(status);
         if (!status?.generationReady) continue;
+        assertBarrierTarget(body, signal);
         try {
             // Reuse the original mutation ID. The rejected transaction never
             // wrote a receipt, and an uncertain retry must remain idempotent.
@@ -665,6 +666,7 @@ export async function startServerGeneration({
     mode = 'append',
     targetMessageId = null,
     instruction,
+    callerSignal,
     name = 'Player',
     profileId = null,
     agentProfileIds = {},
@@ -696,12 +698,14 @@ export async function startServerGeneration({
         }),
     };
     await flushNativeSettingsSource();
-    assertBarrierTarget(body, signal);
+    callerSignal?.throwIfAborted();
+    const queueSignal = callerSignal ? AbortSignal.any([signal, callerSignal]) : signal;
+    assertBarrierTarget(body, queueSignal);
     let queued;
     try {
         queued = await postJson('/api/generation/start', body, { headers, fetchImpl });
     } catch (error) {
-        queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl, barrierPollIntervalMs, signal });
+        queued = await recoverQueuedGeneration(error, body, { headers, fetchImpl, barrierPollIntervalMs, signal: queueSignal });
     }
     const active = getChatIdentity();
     if (!signal.aborted && queued.chatId === identity.chatId && active.chatId === identity.chatId
@@ -712,7 +716,26 @@ export async function startServerGeneration({
     const stream = signal.aborted ? { close() {}, async *events() {} } : followGenerationEvents(queued.runId, {
         eventSourceFactory, onEvent, fetchImpl, headers, pollIntervalMs,
     });
-    return { ...queued, ...stream };
+    if (!callerSignal) return { ...queued, ...stream };
+    const cancel = async () => {
+        const request = { headers, fetchImpl };
+        const current = await getServerGeneration(queued.runId, request);
+        if (isTerminalGenerationStatus(current.status) || current.selectedVariantId) return;
+        await abortServerGeneration(queued.runId, { ...request, expectedRevision: current.chatRevision });
+    };
+    const onAbort = () => {
+        void cancel().catch(error => console.warn('Could not cancel the queued generation.', error));
+    };
+    callerSignal.addEventListener('abort', onAbort, { once: true });
+    if (callerSignal.aborted) onAbort();
+    const close = () => {
+        callerSignal.removeEventListener('abort', onAbort);
+        stream.close();
+    };
+    return { ...queued, close, async *events() {
+        try { yield* stream.events(); }
+        finally { close(); }
+    } };
 }
 
 

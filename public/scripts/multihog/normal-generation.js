@@ -6,10 +6,11 @@ export function submitNormalGeneration({ messages, identity, submit, text = '', 
     }
     const instruction = foregroundInstruction(options);
     if (typeof text !== 'string') throw new TypeError('Generation input must be text.');
-    if (text) return submit({ ...(instruction ? { instruction } : {}), source, text });
+    const request = { source, ...(instruction ? { instruction } : {}), ...(options.signal ? { callerSignal: options.signal } : {}) };
+    if (text) return submit({ ...request, text });
     const target = messages.at(-1);
     if (target && (target.is_system || typeof target.message_id !== 'string')) {
         throw Object.assign(new Error('A committed conversation target is required.'), { code: 'GENERATION_TARGET_REQUIRED' });
     }
-    return submit({ ...(instruction ? { instruction } : {}), source, mode: 'reply', targetMessageId: target?.message_id ?? null });
+    return submit({ ...request, mode: 'reply', targetMessageId: target?.message_id ?? null });
 }

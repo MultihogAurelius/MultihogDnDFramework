@@ -318,6 +318,25 @@ describe('browser generation subscriber', () => {
         started.close();
     });
 
+    test('caller abort during queue acknowledgement cancels the acknowledged run', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', revision: 2, loadToken: 'token-2' });
+        const caller = new AbortController();
+        const requests = [];
+        const started = await startServerGeneration({ text: 'Wait.', callerSignal: caller.signal,
+            eventSourceFactory: fakeEventSource, pollIntervalMs: 0, fetchImpl: async (url, init) => {
+                requests.push([url, init]);
+                if (url.endsWith('/start')) {
+                    caller.abort();
+                    return jsonResponse(202, { chatId: 'chat-1', revision: 3, runId: 'own-run', loadToken: 'token-3' });
+                }
+                return jsonResponse(200, { chatRevision: 3, status: 'streaming' });
+            } });
+        await new Promise(resolve => setImmediate(resolve));
+        const [, abort] = requests.find(([url]) => url === '/api/generation/own-run/abort');
+        expect(JSON.parse(abort.body)).toMatchObject({ expectedRevision: 3 });
+        started.close();
+    });
+
     test('adopts the authoritative chat revision committed by Narrator finalization', () => {
         setLoadedChatIdentity({ chatId: 'chat-1', name: 'Campaign', revision: 2, loadToken: 'token-2' });
         applyRunSnapshotToChatIdentity({

@@ -1939,7 +1939,7 @@ export async function openChatView(identity) {
     if (!signal.aborted && getChatIdentity().chatId === identity.chatId) await generationSession.open();
 }
 
-async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction }) {
+async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal }) {
     if (!canStartServerGeneration()) {
         const error = Object.assign(new Error('The chat does not have a valid SQLite load token. Reload it before generating.'),
             { code: 'LOAD_TOKEN_REQUIRED' });
@@ -1952,6 +1952,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         await flushNativeSettings();
         await flushFirstPartyMultihogState();
         if (signal.aborted) return { detached: true };
+        callerSignal?.throwIfAborted();
         const multihogSettings = await readFirstPartyGenerationConfiguration();
         if (signal.aborted) return { detached: true };
         const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
@@ -1979,7 +1980,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         });
         if (signal.aborted) return { detached: true };
         return await generationSession.submit({
-            text, source, mode, targetMessageId, instruction, name: name1, profileId, agentProfileIds,
+            text, source, mode, targetMessageId, instruction, callerSignal, name: name1, profileId, agentProfileIds,
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };
@@ -1993,7 +1994,7 @@ async function submitServerImpersonation(options) {
     if (is_send_press || activeImpersonation) throw new Error('This chat is already generating.');
     const view = getChatViewSignal();
     const controller = new AbortController();
-    const signal = AbortSignal.any([view, controller.signal]);
+    const signal = AbortSignal.any([view, controller.signal, ...(options.signal ? [options.signal] : [])]);
     const prefix = String($('#send_textarea').val() || '');
     activeImpersonation = controller;
     is_send_press = true;

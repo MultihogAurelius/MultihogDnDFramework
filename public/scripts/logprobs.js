@@ -9,7 +9,7 @@ import {
     is_send_press,
     isStreamingEnabled,
 } from '../script.js';
-import { debounce, delay, getStringHash } from './utils.js';
+import { debounce, delay } from './utils.js';
 import { decodeTextTokens, getTokenizerBestMatch } from './tokenizers.js';
 import { power_user } from './power-user.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
@@ -32,10 +32,7 @@ const REROLL_BUTTON = $('#logprobsReroll');
  * Logprob data for a single message
  * @typedef {Object} MessageLogprobData
  * @property {number} created - timestamp of when the message was generated
- * @property {number} hash - hash of the message object
- * @property {number} messageId - ID of the source message
- * @property {number} swipeId - ID of the source swipe on the source message
- * @property {string} api - API used to generate the message
+ * @property {string} key - source message UUID and text at capture time
  * @property {TokenLogprobs[]} messageLogprobs Logprob data for each token, by
  * its index in the message
  * @property {string | null} continueFrom - the 'continue' prefix used to
@@ -54,8 +51,8 @@ const REROLL_BUTTON = $('#logprobsReroll');
  * @typedef {Object} LogprobsState
  * @property {?TokenLogprobs} selectedTokenLogprobs Log probabilities for
  * currently-selected token.
- * @property {Map<number, MessageLogprobData>} messageLogprobs Log probabilities for
- * each message, keyed by message hash.
+ * @property {Map<string, MessageLogprobData>} messageLogprobs Log probabilities for
+ * each message, keyed by source UUID and text.
  */
 
 /**
@@ -79,7 +76,8 @@ function renderAlternativeTokensView() {
     state.selectedTokenLogprobs = null;
     renderTopLogprobs();
 
-    const { messageLogprobs, continueFrom } = getActiveMessageLogprobData() || {};
+    const source = getActiveMessageLogprobData();
+    const { messageLogprobs, continueFrom } = source || {};
     const usingSmoothStreaming = isStreamingEnabled() && power_user.smooth_streaming;
     if (!messageLogprobs?.length || usingSmoothStreaming) {
         const emptyState = $('<div></div>');
@@ -101,7 +99,7 @@ function renderAlternativeTokensView() {
     REROLL_BUTTON.toggle(!!prefix);
 
     if (prefix) {
-        REROLL_BUTTON.off('click').on('click', () => onPrefixClicked(prefix.length));
+        REROLL_BUTTON.off('click').on('click', () => onPrefixClicked(source, prefix.length));
 
         let cumulativeOffset = 0;
         const words = prefix.split(/\s+/);
@@ -115,7 +113,7 @@ function renderAlternativeTokensView() {
             span.attr('title', t`Reroll from this point`);
 
             let offset = cumulativeOffset;
-            span.on('click', () => onPrefixClicked(offset));
+            span.on('click', () => onPrefixClicked(source, offset));
             addKeyboardProps(span);
 
             tokenSpans.push(span);
@@ -173,11 +171,12 @@ function renderTopLogprobs() {
     const view = $('.logprobs_candidate_list');
     view.empty();
 
-    if (!state.selectedTokenLogprobs) {
+    const selected = state.selectedTokenLogprobs;
+    if (!selected) {
         return;
     }
 
-    const { token: selectedToken, topLogprobs } = state.selectedTokenLogprobs;
+    const { token: selectedToken, topLogprobs } = selected;
 
     let sum = 0;
     const nodes = [];
@@ -212,7 +211,7 @@ function renderTopLogprobs() {
         }
         addKeyboardProps(container);
         if (token !== '<others>') {
-            container.on('click', () => onAlternativeClicked(state.selectedTokenLogprobs, token.toString()));
+            container.on('click', () => onAlternativeClicked(selected, token.toString()));
         } else {
             container.prop('disabled', true);
         }
@@ -265,8 +264,11 @@ function onAlternativeClicked(tokenLogprobs, alternative) {
         return callGenericPopup(content, POPUP_TYPE.TEXT);
     }
 
-    const { messageLogprobs, continueFrom } = getActiveMessageLogprobData();
+    const source = getActiveMessageLogprobData();
+    if (!source) return;
+    const { messageLogprobs, continueFrom } = source;
     const replaceIndex = messageLogprobs.findIndex(x => x === tokenLogprobs);
+    if (replaceIndex < 0) return;
 
     const tokens = messageLogprobs.slice(0, replaceIndex + 1).map(({ token }) => token);
     tokens[replaceIndex] = String(alternative).replace(/^[▁Ġ]/g, ' ').replace(/Ċ/g, '\n');
@@ -284,16 +286,17 @@ function onAlternativeClicked(tokenLogprobs, alternative) {
  *
  * If no offset is provided, the entire prefix will be rerolled.
  *
+ * @param {MessageLogprobData} source - data used to render the control
  * @param {number} offset - index of the token in the prefix to reroll from
  * @returns {void}
  * @param offset
  */
-function onPrefixClicked(offset = undefined) {
-    if (!checkGenerateReady()) {
+function onPrefixClicked(source, offset = undefined) {
+    if (!source || source !== getActiveMessageLogprobData() || !checkGenerateReady()) {
         return;
     }
 
-    const { continueFrom } = getActiveMessageLogprobData() || {};
+    const { continueFrom } = source;
     const prefix = continueFrom ? continueFrom.substring(0, offset) : '';
     addGeneration(prefix);
 }
@@ -421,7 +424,8 @@ function withVirtualWhitespace(text, span) {
  * @param {string | null} continueFrom  - for 'continue' generations, the prompt
  */
 export function saveLogprobsForActiveMessage(logprobs, continueFrom) {
-    if (!logprobs) {
+    const key = getMessageKey(chat.at(-1));
+    if (!logprobs || !key) {
         // non-streaming APIs could return null data
         return;
     }
@@ -431,38 +435,27 @@ export function saveLogprobsForActiveMessage(logprobs, continueFrom) {
         convertTokenIdLogprobsToText(logprobs);
     }
 
-    const msgId = chat.length - 1;
     /** @type {MessageLogprobData} */
     const data = {
         created: new Date().getTime(),
-        api: getGeneratingApi(),
-        messageId: msgId,
-        swipeId: chat[msgId].swipe_id,
+        key,
         messageLogprobs: logprobs,
         continueFrom,
-        hash: getMessageHash(chat[msgId]),
     };
 
-    state.messageLogprobs.set(data.hash, data);
+    state.messageLogprobs.set(key, data);
 
     // Clean up old logprobs data
     const oldLogprobs = Array.from(state.messageLogprobs.values())
         .sort((a, b) => b.created - a.created)
         .slice(MAX_MESSAGE_LOGPROBS);
     for (const oldData of oldLogprobs) {
-        state.messageLogprobs.delete(oldData.hash);
+        state.messageLogprobs.delete(oldData.key);
     }
 }
 
-function getMessageHash(message) {
-    // We don't use the swipe ID as a hash component because it's not stable,
-    // deleting a swipe will change the ID of all subsequent swipes.
-    const hashParams = {
-        name: message.name,
-        mid: chat.indexOf(message),
-        text: message.mes,
-    };
-    return getStringHash(JSON.stringify(hashParams));
+function getMessageKey(message) {
+    return message?.message_id ? JSON.stringify([message.message_id, message.mes]) : null;
 }
 
 /**
@@ -475,8 +468,7 @@ function getActiveMessageLogprobData() {
         return null;
     }
 
-    const hash = getMessageHash(chat[chat.length - 1]);
-    return state.messageLogprobs.get(hash) || null;
+    return state.messageLogprobs.get(getMessageKey(chat.at(-1))) || null;
 }
 
 

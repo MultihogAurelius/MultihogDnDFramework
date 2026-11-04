@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Isolated HTTP restart at 6a7366bac used port 18082 and the disposable fixture root. After two injected State Tracker failures, process 432 stopped while run cbe10cf2-d366-4de0-94a1-de29ae317163 was waiting to retry. Process 29184 resumed and finalized the same run. Selected variant fc2aac3c-0a76-4b77-9d56-34fa42645a1c, assistant message UUID, chat revision and two variants were preserved. Four provider calls were observed: one Narrator and three tracker attempts. The fixture processes stopped. In-flight streaming restart and browser reload remain separate gates.
+
 Continue-with-stale-state confirmation now captures the inspected revision and failed job IDs inside the session action lock. Retry cannot race an open confirmation. A changed snapshot or detached chat invalidates consent. The navigation and concurrent action regression passed with the focused client/session run of 7 suites / 97 tests. Live browser acceptance remains open.
 
 Isolated HTTP Continue-with-stale-state at cfbb94d2f exercised real routes on port 18081 with a loopback fixture provider. After four State Tracker failures, run 4c9f0ef9-6590-45db-a271-96491f18dfc1 rejected stale input revisions with 409 and retained its blocked state. A valid request waived only the named failed job and kept the committed variant. The duplicate returned waiver b5b3454f-5abf-452a-ae8a-2032cccb2f25. Following run 25d15652-c9c0-4bc3-80b0-cd8eba9b495d finalized. Browser control acceptance remains open. The isolated server was stopped.

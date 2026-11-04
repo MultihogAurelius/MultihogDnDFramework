@@ -1911,7 +1911,17 @@ const generationSession = createGenerationSession({
             }
             if (displayed) updateMessageBlock(index, chat[index]);
             else addOneMessage(chat[index]);
-            if (run.selectedVariantId) void updateSwipeCounter(index, { message: chat[index] });
+            if (run.selectedVariantId) {
+                void updateSwipeCounter(index, { message: chat[index] });
+                const view = getChatViewSignal();
+                const type = ['swipe', 'continue'].includes(run.mode) ? run.mode : 'normal';
+                const ownsMessage = () => !view.aborted && chat[index]?.message_id === run.assistantMessageId;
+                void Promise.resolve().then(async () => {
+                    if (!ownsMessage()) return;
+                    await eventSource.emit(event_types.MESSAGE_RECEIVED, index, type);
+                    if (ownsMessage()) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, index, type);
+                }).catch(error => console.error('Committed message event failed.', error));
+            }
         },
         onActionError(error) { reportServerGenerationFailure(error); },
         onReload() { return reloadCurrentChat(); },

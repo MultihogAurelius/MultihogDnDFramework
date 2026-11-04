@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Restored native MESSAGE_RECEIVED and CHARACTER_MESSAGE_RENDERED notifications for newly committed durable replies. Draft snapshots and reattached finalized runs do not emit these events. Deferred dispatch verifies the original view and immutable message ID before each notification. Focused client and session checks passed 8 suites / 105 tests. Live bundled-extension acceptance remains open.
+
 Removed the uninstantiated browser StreamingProcessor and private image, logprob and multiswipe response parsers after foreground retirement. Extension context retains its null compatibility field. Focused Core checks passed 6 suites / 96 tests after rerunning with atomic fixture rename access. The prior full-suite baseline remains 5caef81ef.
 
 Full regression at 5caef81ef passed Core 142 suites / 2,081 tests (session 42290) and Browser 324 files / 2,057 tests (session 27476). Both processes exited 0 and both JSON reports recorded success. The isolated HTTP server was stopped after the group checks.

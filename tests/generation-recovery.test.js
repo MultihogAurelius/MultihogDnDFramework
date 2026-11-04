@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
@@ -240,22 +240,41 @@ describe('durable generation bookkeeping', () => {
     );
 
     test('expires four worker leases into an explicit barrier failure without a fifth attempt', () => {
-        const queued = queue();
-        for (let attempt = 1; attempt <= 4; attempt++) {
-            const job = multihog.claimNextJob();
-            expect(job.attempts).toBe(attempt);
-            multihog.database.prepare('UPDATE multihog_generation_jobs SET lease_expires_at = 0 WHERE id = ?').run(job.id);
-            expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken }))
-                .toThrow(expect.objectContaining({ code: 'GENERATION_JOB_LEASE_CONFLICT' }));
+        let now = Date.now();
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const queued = queue();
+            const retryDelays = [1_000, 5_000, 30_000];
+            for (let attempt = 1; attempt <= 4; attempt++) {
+                const job = multihog.claimNextJob({ leaseMs: 1_000 });
+                expect(job.attempts).toBe(attempt);
+                if (attempt === 1) {
+                    close();
+                    open();
+                }
+                now += 999;
+                expect(multihog.claimNextJob()).toBeNull();
+                expect(multihog.getGenerationRun(queued.runId).jobs.find(row => row.id === job.id).status)
+                    .toBe('running');
+                now += 1;
+                expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken }))
+                    .toThrow(expect.objectContaining({ code: 'GENERATION_JOB_LEASE_CONFLICT' }));
+                expect(multihog.claimNextJob()).toBeNull();
+                if (attempt <= retryDelays.length) {
+                    now += retryDelays[attempt - 1] - 1;
+                    expect(multihog.claimNextJob()).toBeNull();
+                    now += 1;
+                }
+            }
+            const run = multihog.getGenerationRun(queued.runId);
+            expect(run.status).toBe('barrier_failed');
+            expect(run.jobs.find(job => job.kind === 'pre-prompt-context')).toMatchObject({
+                status: 'failed', attempts: 4, error: { code: 'GENERATION_JOB_LEASE_EXPIRED' },
+            });
             expect(multihog.claimNextJob()).toBeNull();
-            multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+        } finally {
+            clock.mockRestore();
         }
-        const run = multihog.getGenerationRun(queued.runId);
-        expect(run.status).toBe('barrier_failed');
-        expect(run.jobs.find(job => job.kind === 'pre-prompt-context')).toMatchObject({
-            status: 'failed', attempts: 4, error: { code: 'GENERATION_JOB_LEASE_EXPIRED' },
-        });
-        expect(multihog.claimNextJob()).toBeNull();
     });
 
     test.each(['next-write', 'restart'])('finishes a committed job recovery marker on %s without a client retry', mode => {

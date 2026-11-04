@@ -21,7 +21,7 @@ test('navigation/revision changes reject a late suggestion', async () => {
 test('failed load, cancellation, empty output, and unsupported options fail closed', async () => {
     const controller = new AbortController(); controller.abort();
     for (const override of [{ capture: () => ({}) }, { signal: controller.signal },
-        { run: async () => ({ output: {} }) }, { options: { quiet_prompt: 'forged prompt' } }]) {
+        { run: async () => ({ output: {} }) }, { options: { force_chid: 12 } }]) {
         await expect(generateImpersonation({ ...defaults(), ...override })).rejects.toThrow();
     }
 });

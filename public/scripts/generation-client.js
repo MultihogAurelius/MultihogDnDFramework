@@ -664,6 +664,7 @@ export async function startServerGeneration({
     source = 'first-party',
     mode = 'append',
     targetMessageId = null,
+    instruction,
     name = 'Player',
     profileId = null,
     agentProfileIds = {},
@@ -689,6 +690,7 @@ export async function startServerGeneration({
         mutationId,
         profileId,
         ...(Object.keys(asObject(agentProfileIds)).length ? { agentProfileIds: structuredClone(agentProfileIds) } : {}),
+        ...(instruction !== undefined ? { instruction } : {}),
         ...(mode !== 'append' ? { mode, targetMessageId } : {
             userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
         }),

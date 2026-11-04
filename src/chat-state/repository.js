@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { validForegroundInstruction } from '../../public/scripts/multihog/foreground-instruction.js';
 import { assertNoCompanionRun, finishCompanionRun, owningCompanionRun, saveCompanionProgress } from '../multihog/companion-run.js';
 import { formatPlayerTurnCommentary } from '../../public/scripts/multihog/companion-contract.js';
 import fs from 'node:fs';
@@ -1556,7 +1557,7 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {} }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1568,9 +1569,14 @@ export class ChatStateRepository {
             || Object.keys(agentProfileIds).some(kind => !isGenerationAgentKind(kind))) {
             throw new ChatStateError('Agent profile bindings contain an unsupported job kind.', 'INVALID_AGENT_PROFILES', 400);
         }
+        if (instruction !== undefined && !validForegroundInstruction(instruction)) {
+            throw new ChatStateError('Invalid foreground instruction.', 'INVALID_GENERATION_INSTRUCTION', 400);
+        }
+        instruction = instruction?.trim();
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
             userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
+            ...(instruction ? { instruction } : {}),
             ...(companion ? { companionRunId: companion.runId } : {}) };
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
             // Receipts are checked before this transaction: a retry must not be
@@ -1666,7 +1672,8 @@ export class ChatStateRepository {
                 content: companion.content, progress: companion.progress, generationRunId: runId, mutationId });
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
-                mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions };
+                mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions,
+                ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at

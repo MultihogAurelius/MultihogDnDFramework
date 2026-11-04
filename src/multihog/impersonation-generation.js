@@ -1,8 +1,10 @@
+import { validForegroundInstruction } from '../../public/scripts/multihog/foreground-instruction.js';
 import { MultihogStateError } from './errors.js';
 import { loadPromptSources } from './prompt-sources.js';
 
 export function validateImpersonationIntent(intent) {
-    if (!intent || intent.kind !== 'chat-impersonation' || Object.keys(intent).some(key => !['kind', 'prefix'].includes(key))
+    if (!intent || intent.kind !== 'chat-impersonation' || Object.keys(intent).some(key => !['kind', 'prefix', 'instruction'].includes(key))
+        || (intent.instruction !== undefined && !validForegroundInstruction(intent.instruction))
         || typeof intent.prefix !== 'string' || Buffer.byteLength(intent.prefix) > 32 * 1024) {
         throw new MultihogStateError('Impersonation requires a bounded composer prefix.', 'INVALID_IMPERSONATION_INTENT', 400);
     }
@@ -31,7 +33,8 @@ export function buildImpersonationPayload(intent, _values, _main, { database, us
             custom,
         ].filter(Boolean).join('\n\n') }, ...history, { role: 'user', content: intent.prefix
             ? `Complete this player-message prefix. Return the complete proposed message including the prefix:\n${intent.prefix}`
-            : 'Suggest the next player message for the committed conversation.' }],
+            : 'Suggest the next player message for the committed conversation.' },
+            ...(intent.instruction ? [{ role: 'user', content: intent.instruction }] : [])],
         tools: [], policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true },
     };
 }

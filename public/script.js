@@ -1939,7 +1939,7 @@ export async function openChatView(identity) {
     if (!signal.aborted && getChatIdentity().chatId === identity.chatId) await generationSession.open();
 }
 
-async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null }) {
+async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction }) {
     if (!canStartServerGeneration()) {
         const error = Object.assign(new Error('The chat does not have a valid SQLite load token. Reload it before generating.'),
             { code: 'LOAD_TOKEN_REQUIRED' });
@@ -1979,7 +1979,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         });
         if (signal.aborted) return { detached: true };
         return await generationSession.submit({
-            text, source, mode, targetMessageId, name: name1, profileId, agentProfileIds,
+            text, source, mode, targetMessageId, instruction, name: name1, profileId, agentProfileIds,
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };

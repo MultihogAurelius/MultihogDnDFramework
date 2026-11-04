@@ -18,7 +18,7 @@ test.each([{ messages: [] }, { messages: [{ message_id: 'assistant-a', mes: 'Com
     });
 test('failed load, uncommitted target and unsupported options cannot dispatch', () => {
     const submit = jest.fn();
-    for (const override of [{ identity: { state: 'failed' } }, { messages: [{ mes: 'Draft' }] }, { options: { quiet_prompt: 'Custom' } }]) {
+    for (const override of [{ identity: { state: 'failed' } }, { messages: [{ mes: 'Draft' }] }, { options: { force_chid: 12 } }]) {
         expect(() => submitNormalGeneration({ messages: [], identity, submit, ...override })).toThrow();
     }
     expect(submit).not.toHaveBeenCalled();

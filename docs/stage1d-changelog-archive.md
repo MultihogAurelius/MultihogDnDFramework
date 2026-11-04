@@ -2,6 +2,10 @@
 
 Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 2026-10-24. Historical constraints, completion claims and deployment notes are not current instructions; use the active plan for present authority. Paragraph text is unchanged (line endings normalized). Dated records are grouped newest date first. Undated continuations inherit their associated checkpoint or uniquely matched commit date; within a day, original source order is retained because timestamps were not recorded. Source-paragraph comments make the move auditable. Original specifications and the two active user amendments remain in the active plan.
 
+## 2026-11-04
+
+Native foreground additional instructions now pass through the server queue and are frozen into the prompt snapshot. Impersonation carries the instruction in its utility intent. Continue and reply repository tests verify provider framing and mutation ID reuse. Caller cancellation and live acceptance of additional instructions remain open.
+
 ## 2026-11-03
 
 **Native normal/empty-send and Impersonate — 2026-11-03, local/unpushed7daf6c06d:** normal Generate defaults explicitly to normal and dispatches a captured typed intent before legacy prompt construction. Empty send queues reply against the latest committed UUID, or a null target only for an actually empty loaded chat; no fake user row is inserted. Direct swipe routes durable regeneration; recursive foreground browser entry fails closed. Impersonate uses native-impersonation/chat-impersonation utility intent with inspected chat/profile/global/campaign revisions, committed server persona/story and bounded composer prefix; no browser transcript/prompt is accepted. Successful result goes only to unchanged composer text in the same captured context. Stop/navigation cancellation and late queue-ack cancellation cannot cause a late composer write. Unknown options fail closed; advanced native options/group/logprobs and residual obsolete foreground branches remain explicit gates.

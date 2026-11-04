@@ -228,12 +228,14 @@ describe('server-owned Narrator execution', () => {
         const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'target-profile' });
         const request = { chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
-            mutationId: 'target-queue', mode, targetMessageId: target.message_id, profileId: profile.id };
+            mutationId: 'target-queue', mode, targetMessageId: target.message_id, profileId: profile.id, instruction: 'Keep the reply brief.' };
         const queued = chats.queueGeneration(request);
         expect(chats.queueGeneration(request).runId).toBe(queued.runId);
+        expect(() => chats.queueGeneration({ ...request, instruction: 'Different instruction.' })).toThrow();
         expect(chats.getChat(chat.chatId).messages).toEqual(before);
         const capture = {};
         await coordinator(scriptedProvider([{ type: 'delta', text: ' open.' }], capture)).waitForIdle();
+        expect(capture.requests[0].messages.at(-1)).toEqual({ role: 'user', content: 'Keep the reply brief.' });
         const after = chats.getChat(chat.chatId).messages;
         expect(after.filter(message => message.is_user)).toHaveLength(1);
         expect(after).toHaveLength(mode === 'continue' ? before.length : before.length + 1);
@@ -243,7 +245,7 @@ describe('server-owned Narrator execution', () => {
             expect(after.at(-1)).toMatchObject({ message_id: target.message_id, swipe_id: 1,
                 swipes: ['The gate is', 'The gate is open.'], unknown: { retained: true }, extra: { custom: 'keep' } });
             expect(capture.requests[0].messages).toContainEqual(expect.objectContaining({ role: 'assistant', content: 'The gate is' }));
-            expect(capture.requests[0].messages.at(-1)).toEqual({ role: 'user',
+            expect(capture.requests[0].messages.at(-2)).toEqual({ role: 'user',
                 content: expect.stringContaining('Output only the new continuation') });
         }
     });

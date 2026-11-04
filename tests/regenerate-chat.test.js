@@ -28,8 +28,15 @@ test('Continue captures the assistant UUID without editing committed text', asyn
 test('failed load and unsupported prompt overrides fail closed without a browser fallback', () => {
     const submit=jest.fn(),messages=[{message_id:'a'}];
     expect(() => regenerateCommittedReply({messages,identity:{state:'failed'},submit})).toThrow(expect.objectContaining({code:'LOAD_TOKEN_REQUIRED'}));
-    expect(() => regenerateCommittedReply({messages,identity,submit,options:{quiet_prompt:'Do not silently drop this'}})).toThrow(expect.objectContaining({code:'GENERATION_OPTIONS_UNSUPPORTED'}));
+    expect(() => regenerateCommittedReply({messages,identity,submit,options:{force_chid:12}})).toThrow(expect.objectContaining({code:'GENERATION_OPTIONS_UNSUPPORTED'}));
     expect(submit).not.toHaveBeenCalled();
+});
+test('native Continue forwards its trimmed additional instruction', () => {
+    const submit = jest.fn();
+    regenerateCommittedReply({ mode: 'continue', messages: [{ message_id: 'assistant-a' }], identity, submit,
+        options: { quiet_prompt: ' Keep it brief. ', quietToLoud: true } });
+    expect(submit).toHaveBeenCalledWith({ source: 'continue', mode: 'continue',
+        targetMessageId: 'assistant-a', instruction: 'Keep it brief.' });
 });
 test('the public Generate entry dispatches regeneration before browser prompt composition or mutation', () => {
     const source=fs.readFileSync(new URL('../public/script.js',import.meta.url),'utf8');

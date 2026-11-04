@@ -1913,8 +1913,9 @@ const generationSession = createGenerationSession({
                 });
                 return;
             }
-            if (displayed) updateMessageBlock(index, chat[index]);
-            else addOneMessage(chat[index]);
+            const render = { generationUpdate: true, streaming: !run.selectedVariantId && !isTerminalGenerationStatus(run.status) };
+            if (displayed) updateMessageBlock(index, chat[index], render);
+            else addOneMessage(chat[index], render);
             if (run.selectedVariantId || (isTerminalGenerationStatus(run.status) && ['swipe', 'continue'].includes(run.mode))) {
                 void updateSwipeCounter(index, { message: chat[index] });
             }
@@ -2393,7 +2394,7 @@ function insertSVGIcon(mes, extra) {
  * @param {object} [options={}] Optional arguments
  * @param {boolean} [options.rerenderMessage=true] Whether to re-render the message content (inside <c>.mes_text</c>)
  */
-export function updateMessageBlock(messageId, message, { rerenderMessage = true } = {}) {
+export function updateMessageBlock(messageId, message, { rerenderMessage = true, generationUpdate = false, streaming = false } = {}) {
     const messageElement = chatElement.find(`[mesid="${messageId}"]`);
     if (rerenderMessage) {
         const text = message?.extra?.display_text ?? message.mes;
@@ -2408,7 +2409,8 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true 
         messageElement: messageElement[0],
         messageId,
         message,
-        streaming: false,
+        generationUpdate,
+        streaming,
     });
 }
 
@@ -2913,7 +2915,7 @@ function getMessageTextHTML(message, { messageId = chat.indexOf(message) }) {
  * @param {boolean} [options.showSwipes=true] Whether to refresh the swipe buttons.
  * @returns {JQuery<HTMLElement>} The newly added message element
  */
-export function addOneMessage(mes, { type = undefined, insertAfter = null, scroll = true, insertBefore = null, forceId = null, showSwipes = true } = {}) {
+export function addOneMessage(mes, { type = undefined, insertAfter = null, scroll = true, insertBefore = null, forceId = null, showSwipes = true, generationUpdate = false, streaming = false } = {}) {
     // Callers push the new message to chat before calling addOneMessage
     const messageId = (() => {
         if (typeof forceId === 'number') {
@@ -2944,7 +2946,7 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
         messageElement = chatElement.find(`[mesid="${messageId}"]`);
         updateMessageElement(mes, { messageId, messageElement, adjustMediaScroll: scroll ? SCROLL_BEHAVIOR.ADJUST : SCROLL_BEHAVIOR.NONE });
     } else {
-        messageElement = updateMessageElement(mes, { messageId, adjustMediaScroll: scroll ? SCROLL_BEHAVIOR.ADJUST : SCROLL_BEHAVIOR.NONE });
+        messageElement = updateMessageElement(mes, { messageId, generationUpdate, streaming, adjustMediaScroll: scroll ? SCROLL_BEHAVIOR.ADJUST : SCROLL_BEHAVIOR.NONE });
         if (typeof insertAfter === 'number' && insertAfter >= 0) {
             const target = chatElement.find(`.mes[mesid="${insertAfter}"]`);
             $(messageElement).insertAfter(target);
@@ -2981,7 +2983,7 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
  * @param {SCROLL_BEHAVIOR} [options.adjustMediaScroll=SCROLL_BEHAVIOR.NONE] Scroll behavior option passed to appendMediaToMessage.
  * @returns {JQuery<HTMLElement>} Rendered HTMLElement.
  */
-export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone(), adjustMediaScroll = SCROLL_BEHAVIOR.NONE } = {}) {
+export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone(), adjustMediaScroll = SCROLL_BEHAVIOR.NONE, generationUpdate = false, streaming = false } = {}) {
     let avatarImg = getThumbnailUrl('persona', user_avatar);
 
     //for non-user messages
@@ -3064,7 +3066,8 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         messageElement: messageElement[0],
         messageId,
         message: mes,
-        streaming: false,
+        generationUpdate,
+        streaming,
     });
     addCopyToCodeBlocks(messageElement);
 
@@ -5310,10 +5313,6 @@ export function stopGeneration() {
         void generationSession.act('stop');
         return true;
     }
-    if (streamingProcessor) {
-        streamingProcessor.onStopStreaming();
-        stopped = true;
-    }
     if (abortController) {
         abortController.abort('Clicked stop button');
         hideStopButton();
@@ -5395,8 +5394,8 @@ function flushWIInjections() {
  * @param {string} [type] Generation type (optional)
  */
 function unblockGeneration(type) {
-    // Don't unblock if a parallel stream is still running
-    if (type === 'quiet' && streamingProcessor && !streamingProcessor.isFinished) {
+    // A quiet request can finish while the server still owns a foreground turn.
+    if (type === 'quiet' && (activeServerRunId || activeImpersonation)) {
         return;
     }
 
@@ -5825,19 +5824,18 @@ export async function sendGenerationRequest(type, data, options = {}) {
  * @returns {Promise<any>} Streaming generator
  */
 export async function sendStreamingRequest(type, data, options = {}) {
-    if (abortController?.signal?.aborted) {
-        throw new Error('Generation was aborted.');
-    }
+    const signal = abortController?.signal;
+    signal?.throwIfAborted();
 
     switch (main_api) {
         case 'openai':
-            return await sendOpenAIRequest(type, data.prompt, streamingProcessor.abortController.signal, options);
+            return await sendOpenAIRequest(type, data.prompt, signal, options);
         case 'textgenerationwebui':
-            return await generateTextGenWithStreaming(data, streamingProcessor.abortController.signal);
+            return await generateTextGenWithStreaming(data, signal);
         case 'novel':
-            return await generateNovelWithStreaming(data, streamingProcessor.abortController.signal);
+            return await generateNovelWithStreaming(data, signal);
         case 'kobold':
-            return await generateKoboldWithStreaming(data, streamingProcessor.abortController.signal);
+            return await generateKoboldWithStreaming(data, signal);
         default:
             throw new Error('Streaming is enabled, but the current API does not support streaming.');
     }
@@ -9965,10 +9963,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
     if (mesId === Number(this_edit_mes_id)) {
         closeMessageEditor();
     }
-    if (isStreamingEnabled() && streamingProcessor) {
-        streamingProcessor.onStopStreaming();
-    }
-
     if (isHordeGenerationNotAllowed()) {
         return unblockGeneration();
     }
@@ -12112,10 +12106,6 @@ jQuery(async function () {
 
     $(window).on('beforeunload', () => {
         cancelTtsPlay();
-        if (streamingProcessor) {
-            console.log('Page reloaded. Aborting streaming...');
-            streamingProcessor.onStopStreaming();
-        }
     });
 
 

@@ -4305,6 +4305,12 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     if (!dryRun && type !== 'quiet') {
         throw Object.assign(new Error('Unsupported generation intent.'), { code: 'GENERATION_OPTIONS_UNSUPPORTED' });
     }
+    signal?.throwIfAborted();
+    let requestSignal;
+    if (!dryRun) {
+        abortController = new AbortController();
+        requestSignal = signal ? AbortSignal.any([signal, abortController.signal]) : abortController.signal;
+    }
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();
@@ -4314,11 +4320,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
 
     // Occurs every time, even if the generation is aborted due to slash commands execution
     await eventSource.emit(event_types.GENERATION_STARTED, type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage }, dryRun);
-
-    // Don't recreate abort controller if signal is passed
-    if (!(abortController && signal)) {
-        abortController = new AbortController();
-    }
 
     // OpenAI doesn't need instruct mode. Use OAI main prompt instead.
     const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
@@ -4354,7 +4355,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     if (selected_group && !is_group_generating) {
         if (!dryRun) {
             // Returns the promise that generateGroupWrapper returns; resolves when generation is done
-            return generateGroupWrapper(false, type, { quiet_prompt, force_chid, signal: abortController.signal, quietImage, jsonSchema, userInput });
+            return generateGroupWrapper(false, type, { quiet_prompt, force_chid, signal: requestSignal, quietImage, jsonSchema, userInput });
         }
 
         const characterIndexMap = new Map(characters.map((char, index) => [char.avatar, index]));
@@ -5262,7 +5263,9 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     try {
         if (power_user.console_log_prompts) console.log(generate_data.prompt);
         showStopButton();
-        const data = await sendGenerationRequest(type, generate_data, { jsonSchema });
+        requestSignal.throwIfAborted();
+        const data = await sendGenerationRequest(type, generate_data, { jsonSchema, signal: requestSignal });
+        requestSignal.throwIfAborted();
         if (!data) return;
         if (data.error) {
             if (data.response) toastr.error(data.response, t`API Error`, { preventDuplicates: true });
@@ -5782,6 +5785,7 @@ function setInContextMessages(msgInContextCount, type) {
 /**
  * @typedef {object} AdditionalRequestOptions
  * @property {JsonSchema} [jsonSchema]
+ * @property {AbortSignal} [signal]
  */
 
 /**
@@ -5793,12 +5797,14 @@ function setInContextMessages(msgInContextCount, type) {
  * @throws {Error|object}
  */
 export async function sendGenerationRequest(type, data, options = {}) {
+    const signal = options.signal ?? abortController?.signal;
+    signal?.throwIfAborted();
     if (main_api === 'openai') {
-        return await sendOpenAIRequest(type, data.prompt, abortController.signal, options);
+        return await sendOpenAIRequest(type, data.prompt, signal, options);
     }
 
     if (main_api === 'koboldhorde') {
-        return await generateHorde(data.prompt, data, abortController.signal, true);
+        return await generateHorde(data.prompt, data, signal, true);
     }
 
     const response = await fetch(getGenerateUrl(main_api), {
@@ -5806,7 +5812,7 @@ export async function sendGenerationRequest(type, data, options = {}) {
         headers: getRequestHeaders(),
         cache: 'no-cache',
         body: JSON.stringify(data),
-        signal: abortController.signal,
+        signal,
     });
 
     if (!response.ok) {

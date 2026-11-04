@@ -51,3 +51,15 @@ test('swipe display and eligibility queries cannot fabricate persisted historica
     expect(picker.slice(picker.indexOf('export function canOpenSwipePickerForMessage('),
         picker.indexOf('export function canJumpToSwipeForMessage('))).not.toContain('ensureSwipes(');
 });
+
+test('native quiet dispatch binds its request signal and dry-run stops before dispatch', () => {
+    const core = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
+    const body = core.slice(core.indexOf('export async function Generate('), core.indexOf('//MARK: Generate() ends'));
+    const dispatch = body.indexOf('await sendGenerationRequest(type, generate_data, { jsonSchema, signal: requestSignal })');
+    expect(dispatch).toBeGreaterThan(0);
+    expect(body.slice(0, dispatch)).toMatch(/if \(dryRun\) \{\s*return Promise\.resolve\(\);/);
+    expect(body).toContain('AbortSignal.any([signal, abortController.signal])');
+    const request = core.slice(core.indexOf('export async function sendGenerationRequest('), core.indexOf('export async function sendStreamingRequest('));
+    expect(request).toContain('const signal = options.signal ?? abortController?.signal;');
+    expect(request).not.toContain('abortController.signal');
+});

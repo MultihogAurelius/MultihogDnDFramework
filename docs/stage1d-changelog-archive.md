@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Foreground generation now keeps its original chat revision and load token during profile preparation. A regression test verifies that a stale token-prefix request never reaches the queue. Composer command processing also checks its original chat view before proceeding. Core client and session checks passed 8 suites / 105 tests. Live verification remains open.
+
 Token reroll now submits a durable continuation against the committed assistant UUID. The chosen text prefix is frozen separately from the original message and is used for the provider prompt, draft and retry. Finalization retains the original swipe. The client no longer manufactures an intermediate swipe or triggers the swipe button. Core generation and swipe checks passed 7 suites / 111 tests. Live token-provider coverage and reasoning-token reroll compatibility remain open.
 
 Foreground caller cancellation now targets the acknowledged run using its server revision, including cancellation during the queue POST. Cancellation while waiting on a preceding turn prevents submission. Navigation detaches the viewer. A committed reply retains its required post-turn jobs. Focused Core client and session checks passed 8 suites / 104 tests. Live cancellation acceptance remains open.

@@ -1810,9 +1810,11 @@ export async function sendTextareaMessage({ inputText } = {}) {
     // message was sent from a character (not the user or the system).
     const hasProgrammaticInput = typeof inputText === 'string';
     const textareaText = hasProgrammaticInput ? inputText : String($('#send_textarea').val());
+    const sourceView = getChatViewSignal();
     // Native chat commands are actions, not Narrator input. Execute them before
     // profile resolution or queuing so failures cannot append command text as a turn.
     if (generateType === 'normal' && await processCommands(textareaText)) return;
+    if (sourceView.aborted) return { detached: true };
     const lastMessage = chat[chat.length - 1];
     if (power_user.continue_on_send &&
         !hasPendingFileAttachment() &&
@@ -1836,7 +1838,7 @@ export async function sendTextareaMessage({ inputText } = {}) {
         });
     }
 
-    let generation = await Generate(generateType, hasProgrammaticInput ? { userInput: inputText } : {});
+    let generation = await Generate(generateType, generateType === 'normal' && hasProgrammaticInput ? { userInput: inputText } : {});
     showSwipeButtons();
     return generation;
 }
@@ -1940,7 +1942,8 @@ export async function openChatView(identity) {
 }
 
 async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix }) {
-    if (!canStartServerGeneration()) {
+    const identity = getChatIdentity();
+    if (!canStartServerGeneration(identity)) {
         const error = Object.assign(new Error('The chat does not have a valid SQLite load token. Reload it before generating.'),
             { code: 'LOAD_TOKEN_REQUIRED' });
         reportServerGenerationFailure(error);
@@ -1980,7 +1983,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         });
         if (signal.aborted) return { detached: true };
         return await generationSession.submit({
-            text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, name: name1, profileId, agentProfileIds,
+            identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, name: name1, profileId, agentProfileIds,
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };
@@ -4653,8 +4656,10 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
             force_chid, signal, quietImage, quietName, jsonSchema, userInput });
     }
     if (!dryRun && !depth && type === 'normal') {
+        const sourceView = getChatViewSignal();
         const text = userInput === undefined ? String($('#send_textarea').val() || '') : userInput;
         if (typeof text === 'string' && await processCommands(text)) return;
+        if (sourceView.aborted) return { detached: true };
         return submitNormalGeneration({ messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration, text,
             source: userInput === undefined ? 'send' : 'generate:normal',
             options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema } });

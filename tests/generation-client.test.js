@@ -318,6 +318,17 @@ describe('browser generation subscriber', () => {
         started.close();
     });
 
+    test('a foreground intent cannot rebind to a revision committed during preparation', async () => {
+        setLoadedChatIdentity({ chatId: 'chat-1', revision: 2, loadToken: 'token-2' });
+        const identity = getChatIdentity();
+        setLoadedChatIdentity({ chatId: 'chat-1', revision: 3, loadToken: 'token-3' });
+        let requested = false;
+        await expect(startServerGeneration({ identity, mode: 'continue', targetMessageId: 'assistant-1',
+            continuationPrefix: 'The old prefix', fetchImpl: async () => { requested = true; } }))
+            .rejects.toMatchObject({ code: 'CHAT_CHANGED' });
+        expect(requested).toBe(false);
+    });
+
     test('caller abort during queue acknowledgement cancels the acknowledged run', async () => {
         setLoadedChatIdentity({ chatId: 'chat-1', revision: 2, loadToken: 'token-2' });
         const caller = new AbortController();

@@ -661,6 +661,7 @@ export function followGenerationEvents(runId, {
 }
 
 export async function startServerGeneration({
+    identity = getChatIdentity(),
     text,
     source = 'first-party',
     mode = 'append',
@@ -680,7 +681,6 @@ export async function startServerGeneration({
     barrierPollIntervalMs = 500,
     signal = getChatViewSignal(),
 } = {}) {
-    const identity = getChatIdentity();
     if (!canStartServerGeneration(identity)) {
         const error = new Error('A successfully loaded chat is required to start server generation.');
         error.code = 'LOAD_TOKEN_REQUIRED';

@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
+import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import {
     MultihogMutationReuseError,
     MultihogRevisionConflictError,
@@ -322,8 +323,7 @@ export class MultihogRepository {
     }
 
     assertHealthy() {
-        const failures = this.database.prepare('PRAGMA quick_check').all()
-            .filter(row => Object.values(row)[0] !== 'ok');
+        const failures = userStateQuickCheckFailures(this.database);
         if (failures.length) throw new MultihogStateError(`SQLite quick_check failed: ${serialize(failures)}`, 'DATABASE_CORRUPT', 503);
     }
 

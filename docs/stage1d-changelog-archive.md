@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+The FTS quick_check discrepancy reproduced in a minimal two-connection SQLite 3.50.4 WAL fixture. At the eighth short insert, the observer reported a malformed inverted index while the writer and fresh read-only connection passed and the observer's MATCH returned all eight rows. Repository health checks now verify that exact diagnostic on a fresh committed view before reporting corruption. The regression also deliberately damaged FTS shadow data and confirmed that persistent damage still fails. Focused quick-check and recovery suites passed 39 tests.
+
 At **f68567c1c**, the recovered growth fixture completed another 45 Narrator turns and crossed the real redo threshold at 67,981,671 bytes. The original long-lived inspection connection reported a malformed FTS inverted index during quick_check. After the repositories closed, a fresh connection passed quick_check, integrity_check and the chat FTS integrity command. The cause of the connection-specific discrepancy is unverified.
 
 Production recovery maintenance was then invoked directly on the disposable fixture. Both refreshed backup files passed quick_check and matched their coverage hashes and commit sequence 2,840. Covered redo dropped to zero bytes. A subsequent acknowledged memo edit wrote 2,944 bytes of redo. After deliberately damaging the disposable primary and base A, recovery selected base B and replayed through sequence 2,841. All 762 messages and the post-rotation memo survived, with quick_check passing and no foreign key violations. This verified threshold and rotation behavior without waiting for the periodic timer.

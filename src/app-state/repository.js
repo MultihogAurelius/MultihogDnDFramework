@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { MutationReuseError, RevisionConflictError } from './errors.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
+import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { pruneHistoryWithinTransaction, removeUnreferencedHistoryBlobs } from '../user-state/history-retention.js';
 
@@ -252,8 +253,7 @@ export class AppStateRepository {
     }
 
     assertHealthy() {
-        const result = this.database.prepare('PRAGMA quick_check').all();
-        const failures = result.filter(row => Object.values(row)[0] !== 'ok');
+        const failures = userStateQuickCheckFailures(this.database);
         if (failures.length) throw new Error(`SQLite quick_check failed: ${JSON.stringify(failures)}`);
     }
 

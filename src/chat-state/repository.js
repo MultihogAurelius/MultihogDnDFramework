@@ -18,6 +18,7 @@ import {
 } from './errors.js';
 import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
+import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { ensureMultihogSchema } from '../multihog/schema.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
@@ -321,8 +322,7 @@ export class ChatStateRepository {
     }
 
     assertHealthy() {
-        const failures = this.database.prepare('PRAGMA quick_check').all()
-            .filter(row => Object.values(row)[0] !== 'ok');
+        const failures = userStateQuickCheckFailures(this.database);
         if (failures.length) throw new ChatStateError(`SQLite quick_check failed: ${JSON.stringify(failures)}`, 'DATABASE_CORRUPT', 503);
     }
 

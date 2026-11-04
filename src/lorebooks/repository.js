@@ -5,6 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { userStateDatabasePath } from '../user-state/paths.js';
+import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { isSelectedVariantForChat, recordLoreEffect } from '../multihog/variant-effects.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
@@ -338,9 +339,7 @@ export class LorebookRepository {
     }
 
     assertHealthy() {
-        const failures = this.database.prepare('PRAGMA quick_check').all()
-            .map(row => Object.values(row)[0])
-            .filter(value => value !== 'ok');
+        const failures = userStateQuickCheckFailures(this.database).map(row => row.quick_check);
         if (failures.length) throw new Error(`Lorebook SQLite quick_check failed: ${JSON.stringify(failures)}`);
         return true;
     }

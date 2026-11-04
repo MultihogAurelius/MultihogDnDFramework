@@ -257,25 +257,27 @@ function onAlternativeClicked(tokenLogprobs, alternative) {
         return;
     }
 
-    if (getGeneratingApi() === 'openai') {
+    const source = getActiveMessageLogprobData();
+    if (!source) return;
+    const exact = source === chat.at(-1)?.extra?.tokenProbabilities;
+    if (!exact && getGeneratingApi() === 'openai') {
         const title = t`Feature unavailable`;
         const message = t`Due to API limitations, rerolling a token is not supported with OpenAI. Try switching to a different API.`;
         const content = `<h3>${title}</h3><p>${message}</p>`;
         return callGenericPopup(content, POPUP_TYPE.TEXT);
     }
 
-    const source = getActiveMessageLogprobData();
-    if (!source) return;
     const { messageLogprobs, continueFrom } = source;
     const replaceIndex = messageLogprobs.findIndex(x => x === tokenLogprobs);
-    if (replaceIndex < 0) return;
+    if (replaceIndex < 0 || !tokenLogprobs.topLogprobs.some(([token]) => token === alternative)) return;
 
     const tokens = messageLogprobs.slice(0, replaceIndex + 1).map(({ token }) => token);
     tokens[replaceIndex] = String(alternative).replace(/^[▁Ġ]/g, ' ').replace(/Ċ/g, '\n');
 
     const prefix = continueFrom || '';
+    if (exact) tokens[replaceIndex] = alternative;
     const prompt = prefix + tokens.join('');
-    addGeneration(prompt);
+    addGeneration(prompt, exact);
 }
 
 /**
@@ -298,7 +300,7 @@ function onPrefixClicked(source, offset = undefined) {
 
     const { continueFrom } = source;
     const prefix = continueFrom ? continueFrom.substring(0, offset) : '';
-    addGeneration(prefix);
+    addGeneration(prefix, source === chat.at(-1)?.extra?.tokenProbabilities);
 }
 
 function checkGenerateReady() {
@@ -313,15 +315,16 @@ function checkGenerateReady() {
  * Generates a new swipe as a continuation of the given prompt, when user selects
  * an alternative token or rerolls from a prefix.
  *
- * @param prompt
+ * @param {string} prompt
+ * @param {boolean} exact
  */
-async function addGeneration(prompt) {
-    const prefix = prompt ? cleanUpMessage({
+async function addGeneration(prompt, exact) {
+    const prefix = !exact && prompt ? cleanUpMessage({
         getMessage: prompt,
         isImpersonate: false,
         isContinue: false,
         displayIncompleteSentences: true,
-    }) : '';
+    }) : prompt;
     try { await regenerateFromTokenPrefix(prefix); }
     catch (error) { console.error('Token reroll failed.', error); }
 }

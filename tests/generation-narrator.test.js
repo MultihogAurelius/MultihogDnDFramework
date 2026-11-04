@@ -275,7 +275,7 @@ describe('server-owned Narrator execution', () => {
             send_date: run.createdAt });
     });
 
-    test.each([['continue', undefined], ['continue', 'The door is'], ['reply', undefined]])('%s targets a committed tail with prefix %s', async (mode, continuationPrefix) => {
+    test.each([['continue', undefined], ['continue', 'The door is'], ['continue', 'The door is\n  '], ['reply', undefined]])('%s targets a committed tail with prefix %s', async (mode, continuationPrefix) => {
         const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'seed-target', operations: [
                 { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Open the gate.' } },

@@ -2,6 +2,10 @@
 
 Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 2026-10-24. Historical constraints, completion claims and deployment notes are not current instructions; use the active plan for present authority. Paragraph text is unchanged (line endings normalized). Dated records are grouped newest date first. Undated continuations inherit their associated checkpoint or uniquely matched commit date; within a day, original source order is retained because timestamps were not recorded. Source-paragraph comments make the move auditable. Original specifications and the two active user amendments remain in the active plan.
 
+## 2026-11-05
+
+At **c5cc9caf1**, an isolated instance on port 18082 with data root `data/stage1d-media-20261105` accepted text, PNG, WAV-header and MP4-header fixture uploads through the native upload endpoints. An attachment-only request finalized run `d7c273d7-9371-4650-b88b-b5fd12a4fb54` as variant `f34c0685-5062-4a92-a674-40fe084b7ff7`. Reusing the mutation ID returned the same run. The loopback provider received text, image_url, input_audio and video_url parts. Reloading chat `4f84e0f7-6750-4619-8942-5327bab89653` returned one user message with all upload references and one assistant message. Durable accounting recorded one image, one audio and one video part and 31,280 wire bytes. SQLite quick_check passed with zero foreign key violations. The media fixtures prove wire serialization, not decoding by a real provider. Browser composer and real-provider acceptance remain open.
+
 ## 2026-11-04
 
 Terminal swipe and Continue snapshots now restore the committed payload even after the draft is removed. Restoration clears draft-only swipe arrays and metadata and refreshes the visible counter. Regressions cover both modes when the original reply has no swipe fields. Focused client checks passed 7 suites / 102 tests. Browser acceptance remains open.

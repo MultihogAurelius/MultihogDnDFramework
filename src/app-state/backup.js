@@ -77,10 +77,9 @@ export async function verifyDatabaseFile(filePath) {
     }
 }
 
-export async function createDatabaseBackup(repository, kind = 'manual') {
+export async function createDatabaseBackup(repository, kind = 'manual', now = new Date()) {
     const directory = backupDirectory(repository);
     fs.mkdirSync(directory, { recursive: true });
-    const now = new Date();
     const suffix = kind === 'daily' ? dateStamp(now)
         : kind === 'weekly' ? weekStamp(now)
             : now.toISOString().replace(/[:.]/g, '-');
@@ -207,10 +206,17 @@ function pruneQuarantines(directory) {
     }
 }
 
-export async function createScheduledBackups(repository) {
-    await createDatabaseBackup(repository, 'daily');
-    await createDatabaseBackup(repository, 'weekly');
+export async function createScheduledBackups(repository, now = new Date()) {
+    await createDatabaseBackup(repository, 'daily', now);
+    await createDatabaseBackup(repository, 'weekly', now);
     await maintainRecoveryBases(repository);
+    return dateStamp(now);
+}
+
+export async function maintainScheduledBackups(repository, lastBackupDay, now = new Date()) {
+    if (lastBackupDay !== dateStamp(now)) return createScheduledBackups(repository, now);
+    await maintainRecoveryBases(repository);
+    return lastBackupDay;
 }
 
 export async function maintainRecoveryBases(repository) {

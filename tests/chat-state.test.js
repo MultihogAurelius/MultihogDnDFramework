@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AppStateRepository } from '../src/app-state/repository.js';
-import { createDatabaseBackup, maintainRecoveryBases } from '../src/app-state/backup.js';
+import { createDatabaseBackup, maintainRecoveryBases, maintainScheduledBackups } from '../src/app-state/backup.js';
 import { ChatLoadTokenError, ChatRevisionConflictError } from '../src/chat-state/errors.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
@@ -367,5 +367,20 @@ describe('SQLite chat authority', () => {
         const repaired = await createDatabaseBackup(repository, 'daily');
         expect(repaired.createdAt).toBe(first.createdAt);
         expect(repaired.coverage.sequence).toBe(0);
+    });
+
+    test('scheduled maintenance rolls daily and weekly backups over without reopening the repository', async () => {
+        const directory = path.join(directories.root, 'backups', 'user-state');
+        const firstDay = await maintainScheduledBackups(repository, '', new Date('2026-11-01T23:59:00Z'));
+        expect(firstDay).toBe('2026-11-01');
+        create('Between scheduled backups');
+        expect(await maintainScheduledBackups(repository, firstDay, new Date('2026-11-01T23:59:59Z'))).toBe(firstDay);
+        const nextDay = await maintainScheduledBackups(repository, firstDay, new Date('2026-11-02T00:09:00Z'));
+        expect(nextDay).toBe('2026-11-02');
+        const names = fs.readdirSync(directory);
+        expect(names.filter(name => /^user-state-weekly-.*\.sqlite3$/.test(name))).toHaveLength(2);
+        const coverage = date => JSON.parse(fs.readFileSync(path.join(directory, `user-state-daily-${date}.sqlite3.coverage.json`), 'utf8'));
+        expect(coverage(firstDay).sequence).toBe(0);
+        expect(coverage(nextDay).sequence).toBeGreaterThan(0);
     });
 });

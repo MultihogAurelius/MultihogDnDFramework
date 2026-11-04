@@ -7,7 +7,7 @@ import bytes from 'bytes';
 import { getConfigValue } from '../util.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
-import { createDatabaseBackup, createScheduledBackups, listDatabaseBackups, maintainRecoveryBases } from '../app-state/backup.js';
+import { createDatabaseBackup, createScheduledBackups, listDatabaseBackups, maintainScheduledBackups } from '../app-state/backup.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { AppStateError } from '../app-state/errors.js';
 import { getAppStateRepository } from '../app-state/registry.js';
@@ -25,24 +25,30 @@ const REQUEST_COMPRESSION_TIMEOUT = Number(getConfigValue('performance.requestCo
 const BACKUP_INTERVAL = 10 * 60 * 1000;
 
 /**
- * One daily database-backup timer per user.
+ * One backup maintenance timer per user.
  * @type {Map<string, NodeJS.Timeout>}
  */
 const BACKUP_TIMERS = new Map();
 
 /**
- * Triggers autosave for a user every 10 minutes.
+ * Checks recovery coverage and calendar backup rollover every ten minutes.
  * @param {string} handle User handle
+ * @param {string} lastBackupDay UTC date of the last scheduled backup
  * @returns {void}
  */
-function scheduleBackups(handle) {
+function scheduleBackups(handle, lastBackupDay) {
     if (BACKUP_TIMERS.has(handle)) return;
+    let running = false;
     const run = async () => {
+        if (running) return;
+        running = true;
         try {
             const directories = getUserDirectories(handle);
-            await maintainRecoveryBases(getAppStateRepository(directories.root));
+            lastBackupDay = await maintainScheduledBackups(getAppStateRepository(directories.root), lastBackupDay);
         } catch (error) {
             console.error('[App State] Scheduled backup failed:', error);
+        } finally {
+            running = false;
         }
     };
     const timer = setInterval(() => void run(), BACKUP_INTERVAL);
@@ -254,7 +260,7 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
 export async function init() {
     for (const handle of await getAllUserHandles()) {
         const repository = getAppStateRepository(getUserDirectories(handle).root);
-        await createScheduledBackups(repository);
-        scheduleBackups(handle);
+        const backupDay = await createScheduledBackups(repository);
+        scheduleBackups(handle, backupDay);
     }
 }

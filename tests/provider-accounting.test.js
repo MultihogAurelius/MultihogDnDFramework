@@ -39,6 +39,22 @@ test.each([null, {}, { ...usage, total_tokens: 121 }, { ...usage, prompt_tokens:
     { ...usage, completion_tokens: -1 }, { ...usage, total_tokens: Infinity }, { ...usage, total_tokens: Number.MAX_SAFE_INTEGER + 1 }])(
     'missing/malformed usage is never fabricated: %j', value => expect(normalizeProviderUsage(value)).toBeNull());
 
+test('tool arguments and results have independent reference counts while old footprints remain readable', () => {
+    const args = '{"target":"vault"}';
+    const result = 'The vault opens.';
+    const metrics = measureProviderRequest({ messages: [
+        { role: 'assistant', tool_calls: [{ function: { name: 'unlock', arguments: args } }] },
+        { role: 'tool', content: result },
+    ] });
+    expect(metrics.text.utf8Bytes).toBe(0);
+    expect(metrics.toolArguments.utf8Bytes).toBe(Buffer.byteLength(args));
+    expect(metrics.toolResults.utf8Bytes).toBe(Buffer.byteLength(result));
+    expect(sanitizeProviderFootprint(metrics)).toEqual(metrics);
+    expect(sanitizeProviderFootprint({ ...metrics, toolResults: null })).toBeNull();
+    const { toolArguments, toolResults, ...oldMetrics } = metrics;
+    expect(sanitizeProviderFootprint({ ...oldMetrics, version: 1 })).toEqual({ ...oldMetrics, version: 1 });
+});
+
 test('reported zero is valid, details are allowlisted and bounded, and public metrics drop payload fields', () => {
     expect(normalizeProviderUsage({ prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }).totalTokens).toBe(0);
     const normalized = normalizeProviderUsage({ ...usage, prompt_tokens_details: { cached_tokens: 101, image_tokens: 40, secret: 'key' } });
@@ -64,7 +80,7 @@ test.each([true, false])('captures reported usage without adding output events (
         { type: 'delta', text: 'Done.' }, { type: 'done', finishReason: 'stop' }]);
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(records).toHaveLength(2);
-    expect(records[0]).toMatchObject({ phase: 'start', footprint: { version: 1 } });
+    expect(records[0]).toMatchObject({ phase: 'start', footprint: { version: 2 } });
     expect(records[1]).toMatchObject({ phase: 'finish', outcome: 'completed', usageStatus: 'reported', usage: normalizeProviderUsage(usage) });
     expect(records[0].requestId).toBe(records[1].requestId);
 });

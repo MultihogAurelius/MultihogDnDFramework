@@ -25,30 +25,47 @@ const textMetrics = text => {
     return { utf8Bytes: result.utf8Bytes, referenceTokens: result.textTokens };
 };
 
+function sumTextMetrics(texts) {
+    return texts.map(textMetrics).reduce((sum, row) => ({
+        utf8Bytes: sum.utf8Bytes + row.utf8Bytes,
+        referenceTokens: sum.referenceTokens + row.referenceTokens,
+    }), { utf8Bytes: 0, referenceTokens: 0 });
+}
+
 /** Counts the final wire body. JSON envelope/tool counts are reference text, not model protocol tokens. */
 export function measureProviderRequest(body) {
     const media = { image: 0, audio: 0, video: 0, file: 0, unknown: 0 };
     const texts = [];
+    const toolArguments = [];
+    const toolResults = [];
     const messages = (body.messages || []).map(message => {
-        if (typeof message.content === 'string') texts.push(message.content);
+        const contentTexts = message.role === 'tool' ? toolResults : texts;
+        if (typeof message.content === 'string') contentTexts.push(message.content);
         else for (const part of Array.isArray(message.content) ? message.content : []) {
-            if (part?.type === 'text' && typeof part.text === 'string') texts.push(part.text);
+            if (part?.type === 'text' && typeof part.text === 'string') contentTexts.push(part.text);
             else if (part?.type === 'image_url') media.image++;
             else if (['input_audio', 'audio'].includes(part?.type)) media.audio++;
             else if (['video', 'video_url'].includes(part?.type)) media.video++;
             else if (part?.type === 'file') media.file++;
             else media.unknown++;
         }
-        return { ...message, content: '' };
+        const framed = { ...message, content: '' };
+        if (Array.isArray(message.tool_calls)) {
+            framed.tool_calls = message.tool_calls.map(call => {
+                if (typeof call?.function?.arguments !== 'string') return call;
+                toolArguments.push(call.function.arguments);
+                return { ...call, function: { ...call.function, arguments: '' } };
+            });
+        }
+        return framed;
     });
     const tools = Array.isArray(body.tools) ? body.tools : [];
     const { tools: _tools, ...envelope } = body;
     // Count texts separately: concatenating them changes tokenizer boundaries.
-    const text = texts.map(textMetrics).reduce((sum, row) => ({ utf8Bytes: sum.utf8Bytes + row.utf8Bytes,
-        referenceTokens: sum.referenceTokens + row.referenceTokens }), { utf8Bytes: 0, referenceTokens: 0 });
-    return { version: 1, format: 'openai-chat-completions', tokenizer: 'cl100k_base', accuracy: 'wire-and-reference-text',
-        wireBytes: Buffer.byteLength(JSON.stringify(body)), messageCount: messages.length, text,
+    return { version: 2, format: 'openai-chat-completions', tokenizer: 'cl100k_base', accuracy: 'wire-and-reference-text',
+        wireBytes: Buffer.byteLength(JSON.stringify(body)), messageCount: messages.length, text: sumTextMetrics(texts),
         tools: { count: tools.length, ...textMetrics(tools.length ? JSON.stringify(tools) : '') },
+        toolArguments: sumTextMetrics(toolArguments), toolResults: sumTextMetrics(toolResults),
         envelope: textMetrics(JSON.stringify({ ...envelope, messages })), media };
 }
 
@@ -56,13 +73,15 @@ export function measureProviderRequest(body) {
 export function sanitizeProviderFootprint(value) {
     const pair = row => row && integer(row.utf8Bytes) && integer(row.referenceTokens)
         ? { utf8Bytes: row.utf8Bytes, referenceTokens: row.referenceTokens } : null;
-    if (value?.version !== 1 || value.format !== 'openai-chat-completions' || value.tokenizer !== 'cl100k_base'
+    if (![1, 2].includes(value?.version) || value.format !== 'openai-chat-completions' || value.tokenizer !== 'cl100k_base'
         || value.accuracy !== 'wire-and-reference-text' || !integer(value.wireBytes) || !integer(value.messageCount)
         || !pair(value.text) || !pair(value.envelope) || !pair(value.tools) || !integer(value.tools.count)
+        || (value.version === 2 && (!pair(value.toolArguments) || !pair(value.toolResults)))
         || !['image', 'audio', 'video', 'file', 'unknown'].every(key => integer(value.media?.[key]))) return null;
-    return { version: 1, format: value.format, tokenizer: value.tokenizer, accuracy: value.accuracy,
+    return { version: value.version, format: value.format, tokenizer: value.tokenizer, accuracy: value.accuracy,
         wireBytes: value.wireBytes, messageCount: value.messageCount, text: pair(value.text), envelope: pair(value.envelope),
         tools: { count: value.tools.count, ...pair(value.tools) },
+        ...(value.version === 2 ? { toolArguments: pair(value.toolArguments), toolResults: pair(value.toolResults) } : {}),
         media: Object.fromEntries(['image', 'audio', 'video', 'file', 'unknown'].map(key => [key, value.media[key]])) };
 }
 

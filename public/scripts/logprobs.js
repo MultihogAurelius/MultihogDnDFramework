@@ -180,7 +180,7 @@ function renderTopLogprobs() {
 
     let sum = 0;
     const nodes = [];
-    const candidates = topLogprobs
+    const candidates = [...topLogprobs]
         .sort(([, logA], [, logB]) => logB - logA)
         .map(([text, log]) => {
             if (log <= 0) {
@@ -464,11 +464,14 @@ function getMessageKey(message) {
  * @returns {MessageLogprobData|null}
  */
 function getActiveMessageLogprobData() {
-    if (chat.length === 0) {
-        return null;
+    const message = chat.at(-1);
+    const probabilities = message?.extra?.tokenProbabilities;
+    if (Array.isArray(probabilities?.messageLogprobs)
+        && probabilities.messageLogprobs.every(entry => typeof entry?.token === 'string' && Array.isArray(entry.topLogprobs))
+        && (probabilities.continueFrom || '') + probabilities.messageLogprobs.map(entry => entry?.token).join('') === message.mes) {
+        return probabilities;
     }
-
-    return state.messageLogprobs.get(getMessageKey(chat.at(-1))) || null;
+    return state.messageLogprobs.get(getMessageKey(message)) || null;
 }
 
 

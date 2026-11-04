@@ -11,6 +11,23 @@ async function collect(response, input = requestInput()) {
     return events;
 }
 
+test.each([true, false])('normalizes opt-in Narrator token probabilities (stream=%s)', async stream => {
+    const input = requestInput();
+    input.stream = stream;
+    input.purpose = 'narrator';
+    input.profile.config.tokenProbabilities = true;
+    const choice = { [stream ? 'delta' : 'message']: { content: 'Hello' }, finish_reason: 'stop',
+        logprobs: { content: [null, { token: 'Hello', logprob: -0.1,
+            top_logprobs: [{ token: 'test-key', logprob: -2 }] }] } };
+    const json = JSON.stringify({ choices: [choice] });
+    expect(buildProviderRequest(input).body).toMatchObject({ logprobs: true, top_logprobs: 5 });
+    expect(buildProviderRequest({ ...input, purpose: 'state-tracker' }).body).not.toHaveProperty('logprobs');
+    const events = await collect(new Response(stream ? `data: ${json}\n\n` : json), input);
+    expect(events).toContainEqual({ type: 'token_probabilities', tokens: [
+        { token: 'Hello', topLogprobs: [['[redacted]', -2], ['Hello', -0.1]] },
+    ] });
+});
+
 test('provider requests preserve snapshotted sampler policy', () => {
     const request = buildProviderRequest({
         profile: { provider: 'openrouter', config: { model: 'test/model', temperature: 0.2,

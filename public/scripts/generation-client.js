@@ -167,6 +167,9 @@ export function buildGenerationProfileDraft(connection = {}) {
     const endpoint = String(connection.endpoint || settings.custom_url || '').trim();
     if (mapping.provider === 'custom' && !endpoint) return null;
     const config = { model, stream: true };
+    if (mapping.provider === 'openai' && connection.power_user?.request_token_probabilities === true) {
+        config.tokenProbabilities = true;
+    }
     if (mapping.provider === 'custom') config.endpoint = endpoint;
     const temperature = connection.temperature ?? settings.temp_openai;
     const maxTokens = connection.max_tokens ?? settings.openai_max_tokens;

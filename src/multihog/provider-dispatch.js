@@ -110,7 +110,7 @@ export function resolveProviderEndpoint(profile) {
     return url;
 }
 
-export function buildProviderRequest({ profile, secrets, messages, tools = [], stream, responseFormat }) {
+export function buildProviderRequest({ profile, secrets, messages, tools = [], stream, responseFormat, purpose }) {
     const snapshot = asObject(profile);
     const config = asObject(snapshot.config);
     const url = resolveProviderEndpoint(snapshot);
@@ -150,6 +150,10 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [], s
     }
     const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);
     if (requestTools.length) body.tools = requestTools;
+    if (purpose === 'narrator' && snapshot.provider === 'openai' && config.tokenProbabilities === true) {
+        body.logprobs = true;
+        body.top_logprobs = 5;
+    }
     if (body.stream && String(snapshot.provider || '').toLowerCase() === 'openai') body.stream_options = { include_usage: true };
     return {
         url,
@@ -206,6 +210,22 @@ function completionEvents(message, finishReason) {
     }
     events.push({ type: 'done', finishReason: finishReason || 'stop' });
     return events;
+}
+
+function tokenProbabilityEvent(choice, secrets) {
+    const content = choice?.logprobs?.content;
+    if (!Array.isArray(content)) return null;
+    const tokens = content.slice(0, 4097).flatMap(entry => {
+        const { token, logprob, top_logprobs } = asObject(entry);
+        if (typeof token !== 'string' || token.length > 256 || !Number.isFinite(logprob)) return [];
+        const candidates = Array.isArray(top_logprobs) ? top_logprobs.slice(0, 5) : [];
+        const topLogprobs = candidates.filter(candidate => typeof candidate?.token === 'string'
+            && candidate.token.length <= 256 && Number.isFinite(candidate.logprob))
+            .map(candidate => [candidate.token, candidate.logprob]);
+        if (!topLogprobs.some(([candidate]) => candidate === token)) topLogprobs.push([token, logprob]);
+        return [{ token, topLogprobs }];
+    });
+    return tokens.length ? { type: 'token_probabilities', tokens: redactSecrets(tokens, secrets) } : null;
 }
 
 function parseSseFrame(frame) {
@@ -319,6 +339,7 @@ export function createProviderDispatcher({
                 tools: request.tools || [],
                 stream: request.stream,
                 responseFormat: request.responseFormat,
+                purpose: request.purpose,
             });
             request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
             logProviderRequest(request, prepared, secrets);
@@ -364,6 +385,8 @@ export function createProviderDispatcher({
                     }
                     const message = payload?.choices?.[0]?.message || {};
                     completed = true;
+                    const probabilities = prepared.body.logprobs && tokenProbabilityEvent(payload.choices[0], secrets);
+                    if (probabilities) yield probabilities;
                     for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield event;
                     return;
                 }
@@ -380,6 +403,8 @@ export function createProviderDispatcher({
                         return;
                     }
                     verifyCompletionPayload(payload, secrets);
+                    const probabilities = prepared.body.logprobs && tokenProbabilityEvent(payload?.choices?.[0], secrets);
+                    if (probabilities) yield probabilities;
                     const delta = payload?.choices?.[0]?.delta || {};
                     const deltaText = extractCompletionText(delta.content);
                     if (deltaText) {

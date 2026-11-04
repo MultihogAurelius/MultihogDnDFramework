@@ -4,6 +4,10 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+At **f5b8ba358**, disposable growth fixture `data/stage1d-growth-NahKqD` started with 600 messages and 504,000 bytes of seeded text. It completed 36 revisioned memo edits and 36 Narrator turns with fixture provider responses, Tracker enabled and Lorebook Agent disabled. At turns 0/12/24/36 the primary DB measured 3,743,744 / 13,840,384 / 22,581,248 / 23,351,296 bytes; WAL stayed at 3,782,192 bytes; redo measured 0 / 5,960,139 / 12,836,116 / 24,171,397 bytes. At turn 36, 22 full snapshots remained, run and job payloads measured 16,495,805 and 74,814 bytes respectively, and generation receipts had reached their 1,000-row cap. Redo had not reached the 64 MiB refresh threshold.
+
+After closing the fixture, the primary was deliberately corrupted. Recovery from its verified base and redo reproduced exact row hashes for 672 messages, two components, 36 generation runs, 468 jobs, 36 variant effect sets, 1,000 generation receipts, and 1,264 commit ledger records. SQLite quick_check passed and foreign_key_check returned no rows. This workload exercised the repository/coordinator directly, without HTTP or a real provider.
+
 The 16 MiB terminal generation history budget now accounts for job payloads, job outputs/errors, and Narrator tool transcripts/effects alongside run snapshots. Per-run lookup has a dedicated index and status totals report UTF-8 bytes. The 44-test retention/recovery run passed, followed by six retention tests after the status counter change. The budget governs compactable payloads and preserves the run being acknowledged and unresolved work.
 
 Terminal generation history now applies a 16 MiB UTF-8 budget to retained prompt, profile and input revision snapshots alongside the existing 128-run limit. Compaction keeps run identities, and maintenance still preserves the current transition and unresolved runs. A multibyte fixture crossed the budget in four runs and verified that older snapshots compacted while the newest remained readable. Core retention and recovery passed 43 tests.

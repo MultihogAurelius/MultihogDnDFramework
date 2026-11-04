@@ -34,8 +34,6 @@ import {
     generateTextGenWithStreaming,
     getTextGenGenerationData,
     textgen_types,
-    parseTextgenLogprobs,
-    parseTabbyLogprobs,
     initTextGenSettings,
 } from './scripts/textgen-settings.js';
 
@@ -124,7 +122,6 @@ import {
     loadNovelSettings,
     nai_settings,
     adjustNovelInstructionPrompt,
-    parseNovelAILogprobs,
     novelai_settings,
     novelai_setting_names,
     initNovelAISettings,
@@ -166,7 +163,6 @@ import {
     onlyUnique,
     getBase64Async,
     humanFileSize,
-    Stopwatch,
     isValidUrl,
     ensureImageFormatSupported,
     flashHighlight,
@@ -246,7 +242,7 @@ import { markdownUnderscoreExt } from './scripts/showdown-underscore.js';
 import { NOTE_MODULE_NAME, initAuthorsNote, metadata_keys, setFloatingPrompt, shouldWIAddPrompt } from './scripts/authors-note.js';
 import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { getRegexedString, regex_placement } from './scripts/extensions/regex/engine.js';
-import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
+import { initLogprobs } from './scripts/logprobs.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './scripts/filters.js';
 import { getCfgPrompt, getGuidanceScale, initCfg } from './scripts/cfg-scale.js';
 import {
@@ -296,7 +292,7 @@ import { initServerHistory } from './scripts/server-history.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
 import { initBulkEdit } from './scripts/bulk-edit.js';
 import { getContext } from './scripts/st-context.js';
-import { extractReasoningFromData, extractReasoningSignatureFromData, initReasoning, parseReasoningInSwipes, PromptReasoning, ReasoningHandler, removeReasoningFromString, updateReasoningUI } from './scripts/reasoning.js';
+import { initReasoning, parseReasoningInSwipes, PromptReasoning, removeReasoningFromString, updateReasoningUI } from './scripts/reasoning.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
@@ -487,8 +483,8 @@ let dialogueResolve = null;
 let dialogueCloseStop = false;
 /** @type {ChatMetadata} */
 export let chat_metadata = {};
-/** @type {StreamingProcessor} */
-export let streamingProcessor = null;
+// Compatibility field for extensions that inspect the retired browser stream.
+export const streamingProcessor = null;
 let crop_data = undefined;
 let is_delete_mode = false;
 let fav_ch_checked = false;
@@ -3894,388 +3890,6 @@ function hideStopButton({ emitEnded = true } = {}) {
     }
 }
 
-class StreamingProcessor {
-    /**
-     * Creates a new streaming processor.
-     * @param {string} type Generation type
-     * @param {boolean} forceName2 If true, force the use of name2
-     * @param {Date} timeStarted Date when generation was started
-     * @param {string} continueMessage Previous message if the type is 'continue'
-     * @param {PromptReasoning} promptReasoning Prompt reasoning instance
-     */
-    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning) {
-        this.result = '';
-        this.messageId = -1;
-        /** @type {HTMLElement} */
-        this.messageDom = null;
-        /** @type {HTMLElement} */
-        this.messageTextDom = null;
-        /** @type {HTMLElement} */
-        this.messageTimerDom = null;
-        /** @type {HTMLElement} */
-        this.messageTokenCounterDom = null;
-        /** @type {HTMLTextAreaElement} */
-        this.sendTextarea = document.querySelector('#send_textarea');
-        this.type = type;
-        this.force_name2 = forceName2;
-        this.isStopped = false;
-        this.isFinished = false;
-        this.generator = this.nullStreamingGeneration;
-        this.abortController = new AbortController();
-        this.firstMessageText = '...';
-        this.timeStarted = timeStarted;
-        /** @type {number?} */
-        this.timeToFirstToken = null;
-        this.createdAt = new Date();
-        this.continueMessage = type === 'continue' ? continueMessage : '';
-        this.swipes = [];
-        /** @type {import('./scripts/logprobs.js').TokenLogprobs[]} */
-        this.messageLogprobs = [];
-        this.toolCalls = [];
-        // Initialize reasoning in its own handler
-        this.reasoningHandler = new ReasoningHandler(timeStarted);
-        /** @type {PromptReasoning} */
-        this.promptReasoning = promptReasoning;
-        /** @type {string[]} */
-        this.images = [];
-        /** @type {string?} */
-        this.reasoningSignature = null;
-    }
-
-    /**
-     * Initializes DOM elements for the current message.
-     * @param {number} messageId Current message ID
-     * @param {boolean?} continueOnReasoning If continuing on reasoning
-     */
-    async #checkDomElements(messageId, continueOnReasoning = null) {
-        if (this.messageDom === null || this.messageTextDom === null) {
-            this.messageDom = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
-            this.messageTextDom = this.messageDom?.querySelector('.mes_text');
-            this.messageTimerDom = this.messageDom?.querySelector('.mes_timer');
-            this.messageTokenCounterDom = this.messageDom?.querySelector('.tokenCounterDisplay');
-        }
-        if (continueOnReasoning) {
-            await this.reasoningHandler.process(messageId, false, this.promptReasoning);
-        }
-        this.reasoningHandler.updateDom(messageId);
-    }
-
-    #updateMessageBlockVisibility() {
-        if (this.messageDom instanceof HTMLElement && Array.isArray(this.toolCalls) && this.toolCalls.length > 0) {
-            const shouldHide = ['', '...'].includes(this.result) && !this.reasoningHandler.reasoning;
-            this.messageDom.classList.toggle('displayNone', shouldHide);
-        }
-    }
-
-    markUIGenStarted() {
-        deactivateSendButtons();
-    }
-
-    markUIGenStopped() {
-        unblockGeneration();
-    }
-
-    async onStartStreaming(text) {
-        const continueOnReasoning = !!(this.type === 'continue' && this.promptReasoning.prefixReasoning);
-        if (continueOnReasoning) {
-            this.reasoningHandler.initContinue(this.promptReasoning);
-        }
-
-        let messageId = -1;
-
-        if (this.type == 'impersonate') {
-            this.sendTextarea.value = '';
-            this.sendTextarea.dispatchEvent(new Event('input', { bubbles: true }));
-        } else {
-            await saveReply({ type: this.type, getMessage: text, fromStreaming: true });
-            messageId = chat.length - 1;
-            ensureStableMessageIds([chat[messageId]]);
-            await this.#checkDomElements(messageId, continueOnReasoning);
-            this.markUIGenStarted();
-        }
-        hideSwipeButtons({ hideCounters: true });
-        scrollChatToBottom({ waitForFrame: true });
-        return messageId;
-    }
-
-    async onProgressStreaming(messageId, text, isFinal) {
-        const isImpersonate = this.type == 'impersonate';
-        const isContinue = this.type == 'continue';
-
-        if (!isImpersonate && !isContinue && Array.isArray(this.swipes) && this.swipes.length > 0) {
-            for (let i = 0; i < this.swipes.length; i++) {
-                this.swipes[i] = cleanUpMessage({
-                    getMessage: this.swipes[i],
-                    isImpersonate: false,
-                    isContinue: false,
-                    displayIncompleteSentences: true,
-                    stoppingStrings: this.stoppingStrings,
-                });
-            }
-        }
-
-        let processedText = cleanUpMessage({
-            getMessage: text,
-            isImpersonate: isImpersonate,
-            isContinue: isContinue,
-            displayIncompleteSentences: !isFinal,
-            stoppingStrings: this.stoppingStrings,
-        });
-
-        const charsToBalance = ['*', '"', '```', '~~~'];
-        for (const char of charsToBalance) {
-            if (!isFinal && isOdd(countOccurrences(processedText, char))) {
-                const separator = char.length > 1 ? '\n' : '';
-                processedText = processedText.trimEnd() + separator + char;
-            }
-        }
-
-        if (isImpersonate) {
-            this.sendTextarea.value = processedText;
-            this.sendTextarea.dispatchEvent(new Event('input', { bubbles: true }));
-        } else {
-            const mesChanged = chat[messageId].mes !== processedText;
-            await this.#checkDomElements(messageId);
-            this.#updateMessageBlockVisibility();
-            const currentTime = new Date();
-            chat[messageId].mes = processedText;
-            chat[messageId].gen_started = this.timeStarted;
-            chat[messageId].gen_finished = currentTime;
-            if (!chat[messageId].extra) {
-                chat[messageId].extra = {};
-            }
-            chat[messageId].extra.time_to_first_token = this.timeToFirstToken;
-
-            // Update reasoning
-            await this.reasoningHandler.process(messageId, mesChanged, this.promptReasoning);
-            processedText = chat[messageId].mes;
-
-            // Token count update.
-            const tokenCountText = this.reasoningHandler.reasoning + processedText;
-            const currentTokenCount = isFinal && power_user.message_token_count_enabled ? await getTokenCountAsync(tokenCountText, 0) : 0;
-            if (currentTokenCount) {
-                chat[messageId].extra.token_count = currentTokenCount;
-                if (this.messageTokenCounterDom instanceof HTMLElement) {
-                    this.messageTokenCounterDom.textContent = `${currentTokenCount}t`;
-                }
-            }
-
-            if ((this.type == 'swipe' || this.type === 'continue') && Array.isArray(chat[messageId].swipes)) {
-                chat[messageId].swipes[chat[messageId].swipe_id] = processedText;
-                chat[messageId].swipe_info[chat[messageId].swipe_id] = {
-                    'send_date': chat[messageId].send_date,
-                    'gen_started': chat[messageId].gen_started,
-                    'gen_finished': chat[messageId].gen_finished,
-                    'extra': structuredClone(chat[messageId].extra),
-                };
-            }
-
-            const formattedText = messageFormatting(
-                processedText,
-                chat[messageId].name,
-                chat[messageId].is_system,
-                chat[messageId].is_user,
-                messageId,
-                {},
-                false,
-            );
-            if (this.messageTextDom instanceof HTMLElement) {
-                if (power_user.stream_fade_in) {
-                    applyStreamFadeIn(this.messageTextDom, formattedText);
-                } else {
-                    this.messageTextDom.innerHTML = formattedText;
-                }
-                notifyMessageRendered({
-                    messageElement: this.messageDom,
-                    messageId,
-                    message: chat[messageId],
-                    streaming: !isFinal,
-                    generationUpdate: true,
-                });
-            }
-
-            const timePassed = formatGenerationTimer(this.timeStarted, currentTime, currentTokenCount, this.reasoningHandler.getDuration(), this.timeToFirstToken);
-            if (this.messageTimerDom instanceof HTMLElement) {
-                this.messageTimerDom.textContent = timePassed.timerValue;
-                this.messageTimerDom.title = timePassed.timerTitle;
-            }
-
-            this.setFirstSwipe(messageId);
-        }
-
-        if (!scrollLock) {
-            scrollChatToBottom({ waitForFrame: true });
-        }
-    }
-
-    /**
-     * Finalizes an intermediary message after generation is complete, or a tool call is performed.
-     * Performs essential message processing (code blocks, reasoning, swipes, attachments, events)
-     * without the heavier finish operations (UI unlock - optional, auto-swipe, sound, save chat).
-     * @param {number} messageId - The message ID to finalize.
-     * @param {string} text - The message text.
-     * @param {Object} options - Additional options for finalization.
-     * @param {boolean} options.unlockUI - Whether to unlock the generation UI.
-     */
-    async finalizeIntermediaryMessage(messageId, text, { unlockUI = true }) {
-        await this.onProgressStreaming(messageId, text, true);
-        const messageElement = chatElement.find(`.mes[mesid="${messageId}"]`);
-        const message = chat[messageId];
-        addCopyToCodeBlocks(messageElement);
-
-        await this.reasoningHandler.finish(messageId);
-
-        if (Array.isArray(this.swipes) && this.swipes.length > 0) {
-            const swipeInfoExtra = structuredClone(message.extra ?? {});
-            delete swipeInfoExtra.token_count;
-            delete swipeInfoExtra.reasoning;
-            delete swipeInfoExtra.reasoning_duration;
-            const swipeInfo = {
-                send_date: message.send_date,
-                gen_started: message.gen_started,
-                gen_finished: message.gen_finished,
-                extra: swipeInfoExtra,
-            };
-            const swipeInfoArray = Array(this.swipes.length).fill().map(() => structuredClone(swipeInfo));
-            parseReasoningInSwipes(this.swipes, swipeInfoArray, message.extra?.reasoning_duration);
-            message.swipes.push(...this.swipes);
-            message.swipe_info.push(...swipeInfoArray);
-        }
-
-        syncMesToSwipe(messageId);
-        saveLogprobsForActiveMessage(this.messageLogprobs.filter(Boolean), this.continueMessage);
-
-        if (Array.isArray(this.images) && this.images.length > 0) {
-            await processImageAttachment(message, { imageUrls: this.images });
-            appendMediaToMessage(message, $(this.messageDom));
-        }
-
-        // Store reasoning signature for models that support multi-turn context
-        if (this.reasoningSignature) {
-            message.extra = message.extra || {};
-            message.extra.reasoning_signature = this.reasoningSignature;
-        }
-
-        if (unlockUI) {
-            this.markUIGenStopped();
-        }
-
-        if (this.type !== 'impersonate') {
-            await eventSource.emit(event_types.MESSAGE_RECEIVED, this.messageId, this.type);
-            await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, this.messageId, this.type);
-        } else {
-            await eventSource.emit(event_types.IMPERSONATE_READY, text);
-        }
-
-        updateSwipeCounter(messageId, { message, messageElement });
-    }
-
-    async onFinishStreaming(messageId, text) {
-        await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: false });
-        await saveChatConditional({ throwOnError: true });
-        this.markUIGenStopped();
-
-        const isAborted = this.abortController.signal.aborted;
-        if (!isAborted && power_user.auto_swipe && generatedTextFiltered(text)) {
-            return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
-        }
-        playMessageSound();
-    }
-
-    onErrorStreaming() {
-        this.abortController.abort();
-        this.isStopped = true;
-
-        this.markUIGenStopped();
-
-        const noEmitTypes = ['swipe', 'impersonate', 'continue'];
-        if (!noEmitTypes.includes(this.type)) {
-            eventSource.emit(event_types.MESSAGE_RECEIVED, this.messageId, this.type);
-            eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, this.messageId, this.type);
-        }
-    }
-
-    setFirstSwipe(messageId) {
-        if (this.type !== 'swipe' && this.type !== 'impersonate') {
-            if (Array.isArray(chat[messageId].swipes) && chat[messageId].swipes.length === 1 && chat[messageId].swipe_id === 0) {
-                chat[messageId].swipes[0] = chat[messageId].mes;
-                chat[messageId].swipe_info[0] = {
-                    'send_date': chat[messageId].send_date,
-                    'gen_started': chat[messageId].gen_started,
-                    'gen_finished': chat[messageId].gen_finished,
-                    'extra': structuredClone(chat[messageId].extra),
-                };
-            }
-        }
-    }
-
-    onStopStreaming() {
-        this.abortController.abort();
-        this.isFinished = true;
-    }
-
-    /**
-     * @returns {AsyncGenerator<{ text: string, swipes: string[], logprobs: import('./scripts/logprobs.js').TokenLogprobs, toolCalls: any[], state: any }, void, void>}
-     */
-    async* nullStreamingGeneration() {
-        throw new Error('Generation function for streaming is not hooked up');
-    }
-
-    async generate() {
-        if (this.messageId == -1) {
-            this.messageId = await this.onStartStreaming(this.firstMessageText);
-            await delay(1); // delay for message to be rendered
-            scrollLock = false;
-        }
-
-        // Stopping strings are expensive to calculate, especially with macros enabled. To remove stopping strings
-        // when streaming, we cache the result of getStoppingStrings instead of calling it once per token.
-        const isImpersonate = this.type == 'impersonate';
-        const isContinue = this.type == 'continue';
-        this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
-
-        try {
-            const sw = new Stopwatch(1000 / power_user.streaming_fps);
-            const timestamps = [];
-            for await (const { text, swipes, logprobs, toolCalls, state } of this.generator()) {
-                const now = Date.now();
-                timestamps.push(now);
-                if (!this.timeToFirstToken) {
-                    this.timeToFirstToken = now - this.createdAt.getTime();
-                }
-                if (this.isStopped || this.abortController.signal.aborted) {
-                    return this.result;
-                }
-
-                this.toolCalls = toolCalls;
-                this.result = text;
-                this.swipes = Array.from(swipes ?? []);
-                if (logprobs) {
-                    this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
-                }
-                // Get the updated reasoning string into the handler
-                this.reasoningHandler.updateReasoning(this.messageId, state?.reasoning);
-                this.images = state?.images ?? [];
-                this.reasoningSignature = state?.signature ?? null;
-                await eventSource.emit(event_types.STREAM_TOKEN_RECEIVED, text);
-                await sw.tick(async () => await this.onProgressStreaming(this.messageId, this.continueMessage + text));
-            }
-            const seconds = (timestamps[timestamps.length - 1] - timestamps[0]) / 1000;
-            console.warn(`Stream stats: ${timestamps.length} tokens, ${seconds.toFixed(2)} seconds, rate: ${Number(timestamps.length / seconds).toFixed(2)} TPS`);
-        } catch (err) {
-            // in the case of a self-inflicted abort, we have already cleaned up
-            if (!this.isFinished) {
-                console.error(err);
-                this.onErrorStreaming();
-            }
-            return this.result;
-        }
-
-        this.isFinished = true;
-        return this.result;
-    }
-}
-
 /**
  * Constructs a prompt to be used for either Text Completion or Chat Completion. Input is format-agnostic.
  * @param {string | object[]} prompt Input prompt. Can be a string or an array of chat-style messages, i.e. [{role: '', content: ''}, ...]
@@ -6239,81 +5853,6 @@ function extractTitleFromData(data) {
 }
 
 /**
- * Extracts the image from the response data.
- * @param {object} data Response data
- * @param {object} [options] Extraction options
- * @param {string} [options.mainApi] Main API to use
- * @param {string} [options.chatCompletionSource] Chat completion source
- * @returns {string[]} Extracted images or empty array
- */
-function extractImagesFromData(data, { mainApi = null, chatCompletionSource = null } = {}) {
-    switch (mainApi ?? main_api) {
-        case 'openai': {
-            switch (chatCompletionSource ?? oai_settings.chat_completion_source) {
-                case chat_completion_sources.VERTEXAI:
-                case chat_completion_sources.MAKERSUITE: {
-                    const inlineData = data?.responseContent?.parts?.filter(x => x.inlineData && !x.thought)?.map(x => x.inlineData);
-                    if (Array.isArray(inlineData) && inlineData.length > 0) {
-                        return inlineData.map(x => `data:${x.mimeType};base64,${x.data}`).filter(isDataURL);
-                    }
-                } break;
-                case chat_completion_sources.OPENROUTER: {
-                    const imageUrl = data?.choices[0]?.message?.images?.filter(x => x.type === 'image_url')?.map(x => x?.image_url?.url);
-                    if (Array.isArray(imageUrl) && imageUrl.length > 0) {
-                        return imageUrl.filter(isDataURL);
-                    }
-                    // TODO: Handle remote URLs
-                }
-            }
-        } break;
-    }
-
-    return [];
-}
-
-/**
- * parseAndSaveLogprobs receives the full data response for a non-streaming
- * generation, parses logprobs for all tokens in the message, and saves them
- * to the currently active message.
- * @param {object} data - response data containing all tokens/logprobs
- * @param {string} continueFrom - for 'continue' generations, the prompt
- *  */
-function parseAndSaveLogprobs(data, continueFrom) {
-    /** @type {import('./scripts/logprobs.js').TokenLogprobs[] | null} */
-    let logprobs = null;
-
-    switch (main_api) {
-        case 'novel':
-            // parser only handles one token/logprob pair at a time
-            logprobs = data.logprobs?.map(parseNovelAILogprobs) || null;
-            break;
-        case 'openai':
-            // OAI and other chat completion APIs must handle this earlier in
-            // `sendOpenAIRequest`. `data` for these APIs is just a string with
-            // the text of the generated message, logprobs are not included.
-            return;
-        case 'textgenerationwebui':
-            switch (textgen_settings.type) {
-                case textgen_types.LLAMACPP: {
-                    logprobs = data?.completion_probabilities?.map(x => parseTextgenLogprobs(x.content, [x])) || null;
-                } break;
-                case textgen_types.KOBOLDCPP:
-                case textgen_types.VLLM:
-                case textgen_types.INFERMATICAI:
-                case textgen_types.APHRODITE:
-                case textgen_types.MANCER:
-                case textgen_types.TABBY: {
-                    logprobs = parseTabbyLogprobs(data) || null;
-                } break;
-            } break;
-        default:
-            return;
-    }
-
-    saveLogprobsForActiveMessage(logprobs, continueFrom);
-}
-
-/**
  * Extracts the message from the response data.
  * @param {object} data Response data
  * @param {string} activeApi If it's set, ignores active API
@@ -6409,66 +5948,6 @@ export function extractJsonFromData(data, { mainApi = null, chatCompletionSource
     }
 
     return JSON.stringify(result ?? {});
-}
-
-/**
- * Extracts multiswipe swipes from the response data.
- * @param {Object} data Response data
- * @param {string} type Type of generation
- * @returns {string[]} Array of extra swipes
- */
-function extractMultiSwipes(data, type) {
-    const swipes = [];
-
-    if (!data) {
-        return swipes;
-    }
-
-    if (type === 'continue' || type === 'impersonate' || type === 'quiet') {
-        return swipes;
-    }
-
-    if (main_api === 'textgenerationwebui' && textgen_settings.type === textgen_types.LLAMACPP) {
-        if (!Array.isArray(data)) {
-            return swipes;
-        }
-
-        const multiSwipeCount = data.length - 1;
-        if (multiSwipeCount <= 0) {
-            return swipes;
-        }
-
-        for (let i = 1; i < data.length; i++) {
-            const text = data?.[i]?.content ?? '';
-            swipes.push(text);
-        }
-    }
-
-    if (main_api === 'openai' || (main_api === 'textgenerationwebui' && [textgen_types.MANCER, textgen_types.VLLM, textgen_types.APHRODITE, textgen_types.TABBY, textgen_types.INFERMATICAI].includes(textgen_settings.type))) {
-        if (!Array.isArray(data.choices)) {
-            return swipes;
-        }
-
-        const multiSwipeCount = data.choices.length - 1;
-
-        if (multiSwipeCount <= 0) {
-            return swipes;
-        }
-
-        for (let i = 1; i < data.choices.length; i++) {
-            const text = data?.choices[i]?.message?.content ?? data?.choices[i]?.text ?? '';
-            swipes.push(text);
-        }
-    }
-
-    const cleanedSwipes = swipes.map(text => cleanUpMessage({
-        getMessage: text,
-        isImpersonate: false,
-        isContinue: false,
-        displayIncompleteSentences: false,
-    }));
-
-    return cleanedSwipes;
 }
 
 /**

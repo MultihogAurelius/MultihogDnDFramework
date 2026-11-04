@@ -32,6 +32,7 @@ test('direct normal Generate is intercepted before browser prompt construction',
     expect(source).toContain('Browser-owned foreground generation recursion is retired.');
     const browserBody = source.slice(source.indexOf("console.log('Generate entered')", start), source.indexOf('//MARK: Generate() ends', start));
     expect(browserBody).not.toMatch(/\b(?:saveReply|saveChatConditional|sendMessageAsUser|deleteLastMessage|sendStreamingRequest)\(/);
+    expect(source).not.toContain('class StreamingProcessor');
 });
 test('swipe display and eligibility queries cannot fabricate persisted historical edits', () => {
     const core = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');

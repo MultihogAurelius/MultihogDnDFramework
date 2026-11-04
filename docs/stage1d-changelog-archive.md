@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Removed the uninstantiated browser StreamingProcessor and private image, logprob and multiswipe response parsers after foreground retirement. Extension context retains its null compatibility field. Focused Core checks passed 6 suites / 96 tests after rerunning with atomic fixture rename access. The prior full-suite baseline remains 5caef81ef.
+
 Full regression at 5caef81ef passed Core 142 suites / 2,081 tests (session 42290) and Browser 324 files / 2,057 tests (session 27476). Both processes exited 0 and both JSON reports recorded success. The isolated HTTP server was stopped after the group checks.
 
 Isolated group HTTP acceptance at 5caef81ef used port 18081, disposable data root data/stage1d-http-smoke-20261104 and a loopback provider. Group fca275bf-35e0-43de-abcd-46f2c3d5aff2 finalized append a31838f3-5086-4b72-9a99-fa570b931a36, reply f5ad28f6-e619-41cd-bd0a-366d44ce7134 and Continue 950ad201-5e09-41f5-99cf-6a946b0296f8. The first two turns referenced the same user message. The provider saw both frozen character cards, and Continue retained the second message ID with two variants. All three reached finalized. Browser group controls remain open.

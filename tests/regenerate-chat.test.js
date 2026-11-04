@@ -28,7 +28,12 @@ test('Continue captures the assistant UUID without editing committed text', asyn
 test('failed load and unsupported prompt overrides fail closed without a browser fallback', () => {
     const submit=jest.fn(),messages=[{message_id:'a'}];
     expect(() => regenerateCommittedReply({messages,identity:{state:'failed'},submit})).toThrow(expect.objectContaining({code:'LOAD_TOKEN_REQUIRED'}));
-    expect(() => regenerateCommittedReply({messages,identity,submit,options:{force_chid:12}})).toThrow(expect.objectContaining({code:'GENERATION_OPTIONS_UNSUPPORTED'}));
+    expect(submit).not.toHaveBeenCalled();
+});
+test.each([0, 12])('regeneration rejects unsupported forced speaker index %i', force_chid => {
+    const submit = jest.fn();
+    expect(() => regenerateCommittedReply({ messages: [{ message_id: 'assistant-a' }], identity, submit,
+        options: { force_chid } })).toThrow(expect.objectContaining({ code: 'GENERATION_OPTIONS_UNSUPPORTED' }));
     expect(submit).not.toHaveBeenCalled();
 });
 test('native Continue forwards its trimmed additional instruction', () => {

@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Continue mode is now exposed in public run snapshots so the client renders it as a variant on reattachment. Focused checks passed 7 suites / 101 tests. In an isolated HTTP test, process 23572 stopped after checkpointing 2,200 streamed characters. The disposable Narrator lease was explicitly expired before process 33780 started. Run 75fbae70-12a5-4e70-954e-b54039b90837 returned the same mode, draft ID 7fd81e46-fb58-4992-b79f-268743a5c25a and draft text while the replay provider was held. Replay finalized variant 5f62b5e8-86ca-40fc-b9f6-b735aa667c88 on the original message and kept two swipes. Both isolated processes stopped. Natural lease timeout and browser reload were outside this check.
+
 Isolated HTTP restart at 6a7366bac used port 18082 and the disposable fixture root. After two injected State Tracker failures, process 432 stopped while run cbe10cf2-d366-4de0-94a1-de29ae317163 was waiting to retry. Process 29184 resumed and finalized the same run. Selected variant fc2aac3c-0a76-4b77-9d56-34fa42645a1c, assistant message UUID, chat revision and two variants were preserved. Four provider calls were observed: one Narrator and three tracker attempts. The fixture processes stopped. In-flight streaming restart and browser reload remain separate gates.
 
 Continue-with-stale-state confirmation now captures the inspected revision and failed job IDs inside the session action lock. Retry cannot race an open confirmation. A changed snapshot or detached chat invalidates consent. The navigation and concurrent action regression passed with the focused client/session run of 7 suites / 97 tests. Live browser acceptance remains open.

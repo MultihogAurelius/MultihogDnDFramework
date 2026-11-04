@@ -33,6 +33,12 @@ function responseRecorder() {
 }
 
 describe('durable generation event streams', () => {
+    test('publishes Continue mode so reattached clients render it as a variant', () => {
+        expect(publicGenerationRun({ id: 'continue', mode: 'continue', promptSnapshot: { continuationPrefix: 'private' } }))
+            .toMatchObject({ id: 'continue', mode: 'continue' });
+        expect(publicGenerationRun({ mode: 'continue' })).not.toHaveProperty('promptSnapshot');
+    });
+
     test('publishes the rebuild mode without its frozen profile or prompt payload', () => {
         const publicRun = publicGenerationRun({ id: 'rebuild', mode: 'rebuild', promptSnapshot: { mode: 'rebuild', private: 'hidden' } });
         expect(publicRun.mode).toBe('rebuild');

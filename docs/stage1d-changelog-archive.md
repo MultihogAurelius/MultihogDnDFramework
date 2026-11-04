@@ -4,6 +4,10 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Full regression at 5caef81ef passed Core 142 suites / 2,081 tests (session 42290) and Browser 324 files / 2,057 tests (session 27476). Both processes exited 0 and both JSON reports recorded success. The isolated HTTP server was stopped after the group checks.
+
+Isolated group HTTP acceptance at 5caef81ef used port 18081, disposable data root data/stage1d-http-smoke-20261104 and a loopback provider. Group fca275bf-35e0-43de-abcd-46f2c3d5aff2 finalized append a31838f3-5086-4b72-9a99-fa570b931a36, reply f5ad28f6-e619-41cd-bd0a-366d44ce7134 and Continue 950ad201-5e09-41f5-99cf-6a946b0296f8. The first two turns referenced the same user message. The provider saw both frozen character cards, and Continue retained the second message ID with two variants. All three reached finalized. Browser group controls remain open.
+
 Removed the unreachable browser foreground save, streaming, tool recursion and message deletion branches from Generate. The remaining browser body admits quiet requests and dry-run previews. A source guard checks that this body has no calls to the former foreground transcript writers or streaming dispatcher. Focused Core checks passed 5 suites / 53 tests. Live quiet and dry-run verification remains open.
 
 Group Continue and swipe capture the committed target speaker from its original avatar. Group replies without avatar metadata retain their stored speaker name. The native slash regeneration path now creates a durable variant of the latest reply instead of deleting group messages. The group repository fixture continued and regenerated Ren under the same message ID and retained all three swipes. Focused Core checks passed 5 suites / 81 tests. Browser group acceptance remains open.

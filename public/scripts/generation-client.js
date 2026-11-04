@@ -679,6 +679,7 @@ export async function startServerGeneration({
     skipWIAN,
     speakerAvatar,
     name = 'Player',
+    attachments,
     profileId = null,
     agentProfileIds = {},
     mutationId = crypto.randomUUID(),
@@ -707,7 +708,7 @@ export async function startServerGeneration({
         ...(skipWIAN !== undefined ? { skipWIAN } : {}),
         ...(speakerAvatar !== undefined ? { speakerAvatar } : {}),
         ...(mode !== 'append' ? { mode, targetMessageId } : {
-            userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { source } },
+            userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { ...attachments, source } },
         }),
     };
     await flushNativeSettingsSource();

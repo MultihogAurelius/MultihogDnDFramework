@@ -199,6 +199,7 @@ describe('browser generation subscriber', () => {
             text: 'Enter the mine.',
             source: 'multihog:test',
             name: 'Sera',
+            attachments: { files: [{ name: 'Notes', url: '/user/files/notes.txt' }] },
             profileId: 'profile-1',
             agentProfileIds: { 'state-tracker': 'tracker-profile' },
             mutationId: 'mut-1',
@@ -212,7 +213,8 @@ describe('browser generation subscriber', () => {
                 chatId: 'chat-1', expectedRevision: 2, loadToken: 'token-2', mutationId: 'mut-1',
                 profileId: 'profile-1',
                 agentProfileIds: { 'state-tracker': 'tracker-profile' },
-                userMessage: { name: 'Sera', is_user: true, mes: 'Enter the mine.', extra: { source: 'multihog:test' } },
+                userMessage: { name: 'Sera', is_user: true, mes: 'Enter the mine.',
+                    extra: { source: 'multihog:test', files: [{ name: 'Notes', url: '/user/files/notes.txt' }] } },
             },
         });
         expect(started.runId).toBe('run-1');

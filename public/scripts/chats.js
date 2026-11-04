@@ -196,14 +196,15 @@ export async function unhideChatMessage(messageId, _messageBlock) {
  * @param {ChatMessage} message Message object
  * @returns {Promise<void>} A promise that resolves when file is uploaded.
  */
-export async function populateFileAttachment(message, inputId = 'file_form_input') {
+export async function populateFileAttachment(message, inputId = 'file_form_input', { files } = {}) {
+    const characterName = name2;
     try {
         if (!message) return;
         if (!message.extra || typeof message.extra !== 'object') message.extra = {};
         const fileInput = document.getElementById(inputId);
-        if (!(fileInput instanceof HTMLInputElement)) return;
+        if (!files && !(fileInput instanceof HTMLInputElement)) return;
 
-        for (const file of fileInput.files) {
+        for (const file of files ?? fileInput.files) {
             const slug = getStringHash(file.name);
             const fileNamePrefix = `${Date.now()}_${slug}`;
             const fileBase64 = await getBase64Async(file);
@@ -212,7 +213,8 @@ export async function populateFileAttachment(message, inputId = 'file_form_input
 
             const mediaType = MEDIA_TYPE.getFromMime(file.type);
             if (mediaType) {
-                const imageUrl = await saveBase64AsFile(base64Data, name2, fileNamePrefix, extension);
+                const imageUrl = await saveBase64AsFile(base64Data, characterName, fileNamePrefix, extension);
+                if (files && !imageUrl) throw new Error('Could not upload the selected media.');
                 if (!Array.isArray(message.extra.media)) {
                     message.extra.media = [];
                 }
@@ -235,6 +237,7 @@ export async function populateFileAttachment(message, inputId = 'file_form_input
                         const fileText = await converter(file);
                         base64Data = convertTextToBase64(fileText);
                     } catch (error) {
+                        if (files) throw error;
                         toastr.error(String(error), t`Could not convert file`);
                         console.error('Could not convert file', error);
                     }
@@ -243,6 +246,7 @@ export async function populateFileAttachment(message, inputId = 'file_form_input
                 const fileUrl = await uploadFileAttachment(uniqueFileName, base64Data);
 
                 if (!fileUrl) {
+                    if (files) throw new Error('Could not upload the selected attachment.');
                     continue;
                 }
 
@@ -259,10 +263,11 @@ export async function populateFileAttachment(message, inputId = 'file_form_input
             }
         }
     } catch (error) {
+        if (files) throw error;
         console.error('Could not upload file', error);
         toastr.error(t`Either the file is corrupted or its format is not supported.`, t`Could not upload the file`);
     } finally {
-        $('#file_form').trigger('reset');
+        if (!files) $('#file_form').trigger('reset');
     }
 }
 

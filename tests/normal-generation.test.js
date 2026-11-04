@@ -23,6 +23,11 @@ test('failed load, uncommitted target and unsupported options cannot dispatch', 
     }
     expect(submit).not.toHaveBeenCalled();
 });
+test('an attachment-only send creates an append intent', () => {
+    const submit = jest.fn();
+    submitNormalGeneration({ messages: [], identity, submit, hasAttachments: true, source: 'send' });
+    expect(submit).toHaveBeenCalledWith({ source: 'send', text: '' });
+});
 test('direct normal Generate is intercepted before browser prompt construction', () => {
     const source = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
     const start = source.indexOf('export async function Generate(');

@@ -1823,11 +1823,12 @@ export async function sendTextareaMessage({ inputText } = {}) {
         generateType = 'continue';
     }
 
-    if (textareaText && !selected_group && this_chid === undefined && name2 !== neutralCharacterName) {
+    const hasComposerInput = textareaText || (!hasProgrammaticInput && hasPendingFileAttachment());
+    if (hasComposerInput && !selected_group && this_chid === undefined && name2 !== neutralCharacterName) {
         await newAssistantChat({ temporary: false });
     }
 
-    if (generateType === 'normal' && textareaText) {
+    if (generateType === 'normal' && hasComposerInput) {
         return submitThroughServerGeneration({
             text: textareaText,
             source: hasProgrammaticInput ? 'send:programmatic' : 'send',
@@ -1878,10 +1879,15 @@ const generationSession = createGenerationSession({
         onQueued(queued, options) {
             if (options.mode && options.mode !== 'append') return;
             if (options.source === 'send') clearSendTextarea();
+            const selectedFiles = document.getElementById('file_form_input')?.files;
+            if (options.composerFiles && selectedFiles?.length === options.composerFiles.length
+                && options.composerFiles.every((file, index) => selectedFiles[index] === file)) {
+                $('#file_form').trigger('reset');
+            }
             if (!chat.some(message => message.message_id === queued.userMessageId)) {
                 const userMessage = {
                     name: name1, is_user: true, is_system: false, mes: String(options.text ?? ''),
-                    send_date: Date.now(), extra: { source: options.source }, message_id: queued.userMessageId,
+                    send_date: Date.now(), extra: { ...options.attachments, source: options.source }, message_id: queued.userMessageId,
                 };
                 chat.push(userMessage);
                 addOneMessage(userMessage);
@@ -1940,6 +1946,8 @@ export async function openChatView(identity) {
 }
 
 async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar }) {
+    const composerFiles = source === 'send' && mode === 'append'
+        ? Array.from(document.getElementById('file_form_input')?.files ?? []) : [];
     const identity = getChatIdentity();
     if (!canStartServerGeneration(identity)) {
         const error = Object.assign(new Error('The chat does not have a valid SQLite load token. Reload it before generating.'),
@@ -1981,8 +1989,12 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
             headers: getRequestHeaders(),
         });
         if (signal.aborted) return { detached: true };
+        const attachmentMessage = {};
+        if (composerFiles.length) await populateFileAttachment(attachmentMessage, 'file_form_input', { files: composerFiles });
+        if (signal.aborted) return { detached: true };
         return await generationSession.submit({
             identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar, name: name1, profileId, agentProfileIds,
+            attachments: attachmentMessage.extra, composerFiles: composerFiles.length ? composerFiles : null,
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };
@@ -1995,7 +2007,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
 export function submitGroupMemberTurn({ speakerAvatar, text, fromComposer, options }) {
     if (!speakerAvatar) throw Object.assign(new Error('The requested group speaker is unavailable.'), { code: 'INVALID_GROUP_SPEAKER' });
     return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
-        text, source: fromComposer ? 'send' : 'group-turn', options });
+        text, source: fromComposer ? 'send' : 'group-turn', hasAttachments: fromComposer && hasPendingFileAttachment(), options });
 }
 
 /** Continue a token-selected prefix as a new server-owned variant. */
@@ -4276,6 +4288,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         }
         return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration, text,
             source: userInput === undefined ? 'send' : 'generate:normal',
+            hasAttachments: userInput === undefined && hasPendingFileAttachment(),
             options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid: speakerAvatar ? undefined : force_chid, signal, quietImage, quietName, jsonSchema } });
     }
     if (!dryRun && !depth && ['regenerate', 'continue', 'swipe'].includes(type)) {

@@ -80,7 +80,7 @@ import {
 } from '../script.js';
 import { printTagList, createTagMapFromList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, printTagFilters, tag_filter_type } from './tags.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
-import { isExternalMediaAllowed } from './chats.js';
+import { hasPendingFileAttachment, isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -960,7 +960,8 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         let activationText = '';
         let isUserInput = false;
 
-        if (userInput?.length && !byAutoMode) {
+        const hasComposerAttachment = !byAutoMode && (params.fromComposer ?? !hasProgrammaticInput) && hasPendingFileAttachment();
+        if ((userInput?.length || hasComposerAttachment) && !byAutoMode) {
             isUserInput = true;
             activationText = userInput;
         } else {
@@ -1000,7 +1001,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             activatedMembers = shuffle(enabledMembers).slice(0, 1).map(x => characters.findIndex(y => y.avatar === x)).filter(x => x !== -1);
         }
 
-        if (activatedMembers.length === 0 && userInput && !byAutoMode) {
+        if (activatedMembers.length === 0 && isUserInput) {
             //toastr.warning('All group members are disabled. Enable at least one to get a reply.');
 
             // Send user message as is

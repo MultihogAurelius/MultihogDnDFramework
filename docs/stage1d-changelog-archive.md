@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-04
 
+Isolated HTTP barrier acceptance at aa15ad5f3 used port 18081 and the disposable fixture root. A held required job on run 2c4d3dfb-5b77-4ab1-9108-90e968dc0cc2 yielded TURN_BARRIER_PENDING for the next submission. Releasing the job allowed the same request to queue once as 06691292-4cce-4980-a72b-73ea2c392841. Four fixture-provider failures on ed07efb4-8992-4273-9104-b44b41c205df left its committed reply intact and blocked the next turn with TURN_BARRIER_FAILED. Explicit Retry finalized that run and the following turn 1a0fc718-c89c-4509-9bfe-bfb6f2f0c2b8. Browser Retry and Continue-with-stale-state acceptance remain open. The isolated server was stopped.
+
 Restored native MESSAGE_RECEIVED and CHARACTER_MESSAGE_RENDERED notifications for newly committed durable replies. Draft snapshots and reattached finalized runs do not emit these events. Deferred dispatch verifies the original view and immutable message ID before each notification. Focused client and session checks passed 8 suites / 105 tests. Live bundled-extension acceptance remains open.
 
 Removed the uninstantiated browser StreamingProcessor and private image, logprob and multiswipe response parsers after foreground retirement. Extension context retains its null compatibility field. Focused Core checks passed 6 suites / 96 tests after rerunning with atomic fixture rename access. The prior full-suite baseline remains 5caef81ef.

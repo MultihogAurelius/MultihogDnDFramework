@@ -20,6 +20,7 @@ function asObject(value) {
 function speakerName(run) {
     const config = asObject(run.profile?.config);
     if (run.promptSnapshot?.groupSpeaker) return run.promptSnapshot.groupSpeaker.character.name;
+    if (run.promptSnapshot?.groupVariantName) return run.promptSnapshot.groupVariantName;
     return String(config.characterName || config.name || run.promptSnapshot?.character?.name || 'Narrator');
 }
 

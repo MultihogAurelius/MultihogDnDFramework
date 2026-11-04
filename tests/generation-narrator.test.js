@@ -201,6 +201,18 @@ describe('server-owned Narrator execution', () => {
             targetMessageId: head.messages.at(-1).message_id, speakerAvatar: 'ren.png', mutationId: 'group-second-speaker' });
         await coordinator(scriptedProvider([{ type: 'delta', text: 'I will untie the ferry.' }])).waitForIdle();
         expect(chats.getChat(group.chatId).messages.map(message => message.name)).toEqual(['Player', 'Mira', 'Ren']);
+        for (const mode of ['continue', 'swipe']) {
+            const current = chats.getChat(group.chatId);
+            const target = current.messages.at(-1);
+            chats.queueGeneration({ ...request, expectedRevision: current.revision, loadToken: current.loadToken,
+                targetMessageId: target.message_id, mode, mutationId: 'group-variant-' + mode });
+            await coordinator(scriptedProvider([{ type: 'delta', text: 'The ferry is ready.' }])).waitForIdle();
+            const messages = chats.getChat(group.chatId).messages;
+            expect(messages).toHaveLength(3);
+            expect(messages.at(-1)).toMatchObject({ message_id: target.message_id, name: 'Ren', original_avatar: 'ren.png' });
+        }
+        const tail = chats.getChat(group.chatId).messages.at(-1);
+        expect(chats.listMessageVariants({ chatId: group.chatId, messageId: tail.message_id }).variants).toHaveLength(3);
     });
 
     test('committed message names and timestamps survive reload instead of depending on UI placeholders', async () => {

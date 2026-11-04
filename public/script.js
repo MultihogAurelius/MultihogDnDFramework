@@ -64,7 +64,6 @@ import {
     is_group_generating,
     resetSelectedGroup,
     select_group_chats,
-    regenerateGroup,
     group_generation_id,
     getGroupChat,
     renameGroupMember,

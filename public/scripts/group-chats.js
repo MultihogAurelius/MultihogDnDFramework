@@ -46,7 +46,6 @@ import {
     online_status,
     talkativeness_default,
     selectRightMenuWithAnimation,
-    deleteLastMessage,
     showSwipeButtons,
     hideSwipeButtons,
     chat_metadata,
@@ -69,7 +68,6 @@ import {
     setCharacterSettingsOverrides,
     system_avatar,
     isChatSaving,
-    setExternalAbortController,
     baseChatReplace,
     createLazyFields,
     depth_prompt_depth_default,
@@ -176,26 +174,7 @@ async function _save(group, reload = true) {
 
 // Group chats
 async function regenerateGroup() {
-    let generationId = getLastMessageGenerationId();
-
-    while (chat.length > 0) {
-        const lastMes = chat[chat.length - 1];
-        const this_generationId = lastMes.extra?.gen_id;
-
-        // for new generations after the update
-        if ((generationId && this_generationId) && generationId !== this_generationId) {
-            break;
-        } else if (lastMes.is_user || lastMes.is_system) {
-            // legacy for generations before the update
-            break;
-        }
-
-        await deleteLastMessage();
-    }
-
-    const abortController = new AbortController();
-    setExternalAbortController(abortController);
-    return generateGroupWrapper(false, 'normal', { signal: abortController.signal });
+    return Generate('regenerate');
 }
 
 /**
@@ -1100,21 +1079,6 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
     }
 
     return Promise.resolve(textResult);
-}
-
-/**
- * Gets the generation ID of the last chat message.
- * @returns {number|null} Generation ID or null
- */
-function getLastMessageGenerationId() {
-    let generationId = null;
-    if (chat.length > 0) {
-        const lastMes = chat[chat.length - 1];
-        if (!lastMes.is_user && !lastMes.is_system && lastMes.extra) {
-            generationId = lastMes.extra.gen_id;
-        }
-    }
-    return generationId;
 }
 
 /**

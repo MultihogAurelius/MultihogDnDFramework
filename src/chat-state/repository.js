@@ -1616,7 +1616,6 @@ export class ChatStateRepository {
             if (pending.length) {
                 throw new ChatStateError('Required post-turn work is still running.', 'TURN_BARRIER_PENDING', 409, { jobs: pending });
             }
-            const groupSpeaker = speakerAvatar === undefined ? null : captureGroupSpeaker(this.userRoot, chat, speakerAvatar);
             const runId = crypto.randomUUID();
             const prePromptJobId = crypto.randomUUID();
             const promptSnapshotJobId = crypto.randomUUID();
@@ -1641,6 +1640,10 @@ export class ChatStateRepository {
                     WHERE chat_id = ? AND ordinal < ? AND json_extract(payload_json, '$.is_user') = 1
                     ORDER BY ordinal DESC LIMIT 1`).get(id, target.ordinal)?.message_id || null;
             }
+            const variantSpeaker = chat.owner_kind === 'group' && ['continue', 'swipe'].includes(mode)
+                ? targetPayload : null;
+            const groupAvatar = speakerAvatar ?? (variantSpeaker?.original_avatar || undefined);
+            const groupSpeaker = groupAvatar === undefined ? null : captureGroupSpeaker(this.userRoot, chat, groupAvatar);
             const draftId = crypto.randomUUID();
             const profile = companion ? { ...companion.profile, config_json: json(companion.profile.config), secret_refs_json: json(companion.profile.secretRefs) }
                 : profileId ? this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id = ?').get(profileId) : null;
@@ -1689,6 +1692,7 @@ export class ChatStateRepository {
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
                 mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions,
                 ...(groupSpeaker ? { groupSpeaker } : {}),
+                ...(variantSpeaker?.name && !groupSpeaker ? { groupVariantName: variantSpeaker.name } : {}),
                 ...prefixOption, ...worldInfoOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,

@@ -1966,6 +1966,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
                 mainApi: main_api,
                 chatCompletionSettings: oai_settings,
                 model: main_api === 'openai' ? getChatCompletionModel() : '',
+                power_user: { request_token_probabilities: power_user.request_token_probabilities },
             },
             presetsByName,
         });

@@ -78,7 +78,8 @@ function renderAlternativeTokensView() {
 
     const source = getActiveMessageLogprobData();
     const { messageLogprobs, continueFrom } = source || {};
-    const usingSmoothStreaming = isStreamingEnabled() && power_user.smooth_streaming;
+    const usingSmoothStreaming = isStreamingEnabled() && power_user.smooth_streaming
+        && source !== chat.at(-1)?.extra?.tokenProbabilities;
     if (!messageLogprobs?.length || usingSmoothStreaming) {
         const emptyState = $('<div></div>');
         const noTokensMsg = !power_user.request_token_probabilities

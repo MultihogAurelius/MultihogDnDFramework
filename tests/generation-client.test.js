@@ -535,6 +535,7 @@ describe('browser generation subscriber', () => {
                 mainApi: 'openai',
                 chatCompletionSource: 'openai',
                 model: 'gpt-4.1',
+                power_user: { request_token_probabilities: true },
             },
         })).resolves.toBe('st-connection');
         expect(requests[1]).toMatchObject({
@@ -542,6 +543,7 @@ describe('browser generation subscriber', () => {
             body: {
                 id: 'st-connection',
                 provider: 'openai',
+                config: { tokenProbabilities: true },
                 secretRefs: { apiKey: 'api_key_openai' },
                 expectedRevision: 0,
                 mutationId: 'mut-profile',

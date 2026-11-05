@@ -1,29 +1,16 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createPanelContentMode } from '../../../multihog/panel-content-mode.js';
 
 it('resets rebuilt panels to Tracker without reading a saved tab or any campaign', () => {
-    const storage = { getItem: vi.fn(() => 'agent'), setItem: vi.fn(), removeItem: vi.fn() };
-    const owner = createPanelContentMode({ storage: () => storage });
+    const owner = createPanelContentMode();
     expect(owner.read()).toBe('tracker');
     owner.set('agent'); expect(owner.read()).toBe('agent');
     expect(owner.reset()).toBe('tracker');
-    expect(storage.getItem).not.toHaveBeenCalled();
-    expect(storage.setItem).toHaveBeenCalledExactlyOnceWith('rpg_tracker_content_mode', 'agent');
-    expect(storage.removeItem).toHaveBeenCalledExactlyOnceWith('rpg_tracker_agent_visible');
+    expect(readFileSync(new URL('../../../multihog/panel-content-mode.js', import.meta.url), 'utf8')).not.toMatch(/Storage|setItem/);
 });
-it('keeps detached Agent visibility separate from transient main-pane painting', () => {
-    const storage = { setItem: vi.fn(), removeItem: vi.fn() };
-    const owner = createPanelContentMode({ storage: () => storage });
-    owner.set('agent');
-    owner.set('tracker', { persist: false }); expect(owner.read()).toBe('tracker');
-    owner.set('agent', { persist: false }); expect(owner.read()).toBe('agent');
-    expect(storage.setItem).toHaveBeenCalledTimes(1);
-    owner.set('tracker'); expect(owner.read()).toBe('tracker');
-    expect(storage.setItem).toHaveBeenLastCalledWith('rpg_tracker_content_mode', 'tracker');
-});
-it('rejects invalid views before changing state and works when UI storage is denied', () => {
-    const owner = createPanelContentMode({ storage: () => { throw new Error('Storage unavailable'); } });
+it('rejects invalid views before changing state', () => {
+    const owner = createPanelContentMode();
     owner.set('agent'); expect(owner.read()).toBe('agent');
     expect(() => owner.set('other')).toThrow('Unknown'); expect(owner.read()).toBe('agent');
     owner.reset(); expect(owner.read()).toBe('tracker');

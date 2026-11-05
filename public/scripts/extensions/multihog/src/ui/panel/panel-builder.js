@@ -2397,9 +2397,9 @@ export function createPanel(dependencies) {
                         }
                     }
 
-                    applyPanelContentMode('tracker', { skipPersist: true });
+                    applyPanelContentMode('tracker');
                     // The main pane is Tracker; the detached Agent remains visible.
-                    setPanelContentMode('agent', { persist: false });
+                    setPanelContentMode('agent');
                     applyViewState();
                 } else {
                     const chatOpen = panel.classList.contains('rt-tutorial-active');
@@ -2617,10 +2617,10 @@ export function createPanel(dependencies) {
     // View toggle (Raw ↔ Rendered)
     let _viewBtn = /** @type {HTMLElement} */ (panel.querySelector('#rpg-tracker-view-btn'));
 
-    function applyPanelContentMode(mode, options = {}) {
+    function applyPanelContentMode(mode) {
         const isAgentDetached = () => localStorage.getItem('rpg_tracker_agent_detached') === 'true';
         const effectiveMode = mode === 'agent' ? 'agent' : 'tracker';
-        setPanelContentMode(effectiveMode, { persist: !options.skipPersist });
+        setPanelContentMode(effectiveMode);
 
         const modeTrackerBtn = panel.querySelector('#rt-panel-mode-tracker');
         const modeAgentBtn = panel.querySelector('#rt-panel-mode-agent');

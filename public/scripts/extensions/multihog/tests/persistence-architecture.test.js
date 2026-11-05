@@ -12,6 +12,7 @@ function javascriptFiles(directory) {
 }
 
 const root = new URL('../', import.meta.url);
+const firstPartyRoot = new URL('../../../multihog/', import.meta.url);
 
 describe('SQLite-only persistence architecture', () => {
     it('owns prompt-release reset and acknowledgement through one typed server intent', () => {
@@ -52,13 +53,31 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).not.toMatch(/multihog_state_[ab]\.bin/);
     });
 
-    it('never writes campaign, prompt, lore, transcript, or recovery data to browser storage', () => {
-        const forbidden = /memo|campaign|prompt|lore|transcript|companion_by_chat|recovery|critical|schema_backup|state_[ab]/i;
-        for (const url of javascriptFiles(root)) {
+    it('limits Multihog browser writes to approved UI preferences and geometry owners', () => {
+        const keys = new Set([
+            'rpg_tracker_active_tab', 'rpg_tracker_agent_detached', 'rpg_tracker_benched_expanded',
+            'rpg_tracker_adventure_companion_collapsed', 'rpg_tracker_adventure_companion_detached',
+            'rpg_tracker_adventure_companion_open', 'rpg_tracker_collapsed', 'rpg_tracker_delta_height',
+            'rpg_tracker_detached', 'rpg_tracker_dungeon_map_detached', 'rpg_tracker_party_compact',
+            'rpg_tracker_geometry_adventure_companion', 'rpg_tracker_geometry_debug_viewer',
+            'rpg_tracker_geometry_lorebook_agent', 'rpg_tracker_visible',
+        ]);
+        // These owners build a geometry key for a panel or validate against the typed UI definitions.
+        const dynamic = new Map([
+            [new URL('ui-geometry.js', root).href, ['customKey', 'key']],
+            [new URL('src/ui/panel/detached-panel.js', root).href, ['geoKey']],
+            [new URL('panel-ui-state.js', firstPartyRoot).href, ['storageKey']],
+        ]);
+        for (const url of [...javascriptFiles(root), ...javascriptFiles(firstPartyRoot)]) {
             const source = readFileSync(url, 'utf8');
-            const calls = source.matchAll(/localStorage\.setItem\(([^,\n]+)/g);
-            for (const call of calls) {
-                expect(call[1], `${url.pathname}: ${call[0]}`).not.toMatch(forbidden);
+            expect(source, url.pathname).not.toMatch(/\bindexedDB\s*(?:\?\.)?\.?\s*open\s*\(|\bsessionStorage\s*\.\s*setItem\s*\(/);
+            const literals = new Map([...source.matchAll(/\bconst\s+(\w+)\s*=\s*['"]([^'"]+)['"]/g)]
+                .map(([, name, value]) => [name, value]));
+            for (const [, expression] of source.matchAll(/\.setItem\s*\(\s*([^,\n]+)/g)) {
+                const key = expression.trim();
+                if (dynamic.get(url.href)?.includes(key)) continue;
+                const value = literals.get(key) ?? key.replace(/^['"]|['"]$/g, '');
+                expect(keys.has(value), `${url.pathname}: ${key}`).toBe(true);
             }
         }
     });

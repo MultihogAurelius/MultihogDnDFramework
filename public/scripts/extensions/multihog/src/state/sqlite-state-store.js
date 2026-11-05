@@ -30,6 +30,7 @@ const RETIRED_LOCAL_KEYS = Object.freeze([
     'rpg_tracker_module_schema_backup', 'rpg_tracker_deleted_custom_tags',
     'rpg_tracker_critical_settings_backup', 'rpg_tracker_main_sysprompt_backup',
     'rpg_tracker_realtime_visualization_disabled', 'rpg_tracker_companion_by_chat_v1',
+    'rpg_tracker_content_mode', 'rpg_tracker_agent_visible',
 ]);
 
 let loreScopeRevision = 0;
@@ -256,8 +257,6 @@ function ensureDraftDrain() {
                         : { present: true, value: field.value },
                 ]));
                 await enqueueCampaignFieldOperations(chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, snapshot);
-                if (chatId === activeCampaignId) {
-                }
             } catch (error) {
                 for (const [key, field] of batch) {
                     if (!pendingDraftFields.has(key)) pendingDraftFields.set(key, field);

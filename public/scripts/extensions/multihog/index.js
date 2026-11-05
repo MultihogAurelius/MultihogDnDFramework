@@ -284,7 +284,6 @@ function resetTrackerUi(opts = {}) {
     localStorage.removeItem('rpg_tracker_agent_detached');
     localStorage.removeItem('rpg_tracker_adventure_companion_detached');
     localStorage.removeItem('rpg_tracker_dungeon_map_detached');
-    localStorage.removeItem('rpg_tracker_agent_visible');
     setPanelContentMode('tracker');
     localStorage.setItem('rpg_tracker_visible', 'true');
     for (const key of [...Object.keys(localStorage)]) {

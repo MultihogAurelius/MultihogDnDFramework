@@ -11,21 +11,35 @@ async function collect(response, input = requestInput()) {
     return events;
 }
 
-test.each([true, false])('normalizes opt-in Narrator token probabilities (stream=%s)', async stream => {
+test.each([['openai', true], ['openai', false], ['custom', true], ['custom', false]])(
+    'normalizes opt-in %s Narrator token probabilities (stream=%s)', async (provider, stream) => {
+        const input = requestInput();
+        input.profile.provider = provider;
+        if (provider === 'custom') input.profile.config.endpoint = 'http://localhost:1234/v1/chat/completions';
+        input.stream = stream;
+        input.purpose = 'narrator';
+        input.profile.config.tokenProbabilities = true;
+        const choice = { [stream ? 'delta' : 'message']: { content: 'Hello' }, finish_reason: 'stop',
+            logprobs: { content: [null, { token: 'Hello', logprob: -0.1,
+                top_logprobs: [{ token: 'test-key', logprob: -2 }] }] } };
+        const json = JSON.stringify({ choices: [choice] });
+        expect(buildProviderRequest(input).body).toMatchObject({ logprobs: true, top_logprobs: 5 });
+        expect(buildProviderRequest({ ...input, purpose: 'state-tracker' }).body).not.toHaveProperty('logprobs');
+        const events = await collect(new Response(stream ? `data: ${json}\n\n` : json), input);
+        expect(events).toContainEqual({ type: 'token_probabilities', tokens: [
+            { token: 'Hello', topLogprobs: [['[redacted]', -2], ['Hello', -0.1]] },
+        ] });
+    });
+
+test.each([
+    ['openai', 'gpt-5.6-terra'],
+    ['openrouter', 'openai/o3-mini'],
+    ['openai', 'gpt-4-vision-preview'],
+    ['groq', 'llama'],
+])('does not send logprob parameters to unsupported %s model %s', (provider, model) => {
     const input = requestInput();
-    input.stream = stream;
-    input.purpose = 'narrator';
-    input.profile.config.tokenProbabilities = true;
-    const choice = { [stream ? 'delta' : 'message']: { content: 'Hello' }, finish_reason: 'stop',
-        logprobs: { content: [null, { token: 'Hello', logprob: -0.1,
-            top_logprobs: [{ token: 'test-key', logprob: -2 }] }] } };
-    const json = JSON.stringify({ choices: [choice] });
-    expect(buildProviderRequest(input).body).toMatchObject({ logprobs: true, top_logprobs: 5 });
-    expect(buildProviderRequest({ ...input, purpose: 'state-tracker' }).body).not.toHaveProperty('logprobs');
-    const events = await collect(new Response(stream ? `data: ${json}\n\n` : json), input);
-    expect(events).toContainEqual({ type: 'token_probabilities', tokens: [
-        { token: 'Hello', topLogprobs: [['[redacted]', -2], ['Hello', -0.1]] },
-    ] });
+    input.profile = { provider, config: { model, tokenProbabilities: true } };
+    expect(buildProviderRequest({ ...input, purpose: 'narrator' }).body).not.toHaveProperty('logprobs');
 });
 
 test('provider requests preserve snapshotted sampler policy', () => {

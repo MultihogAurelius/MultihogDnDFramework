@@ -530,9 +530,9 @@ describe('browser generation subscriber', () => {
         ['http://localhost:1234/v1', 'http://localhost:1234/generate', 'http://localhost:1234/generate'],
     ])('captures a native Custom API base or explicit endpoint (%s, %s)', (customUrl, endpoint, expected) => {
         expect(buildGenerationProfileDraft({
-            mainApi: 'openai', endpoint,
+            mainApi: 'openai', endpoint, power_user: { request_token_probabilities: true },
             chatCompletionSettings: { chat_completion_source: 'custom', custom_url: customUrl, custom_model: 'fixture' },
-        })).toMatchObject({ provider: 'custom', config: { endpoint: expected, model: 'fixture' },
+        })).toMatchObject({ provider: 'custom', config: { endpoint: expected, model: 'fixture', tokenProbabilities: true },
             secretRefs: { apiKey: 'api_key_custom' } });
     });
 

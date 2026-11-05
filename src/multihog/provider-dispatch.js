@@ -1,4 +1,5 @@
 import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { supportsCompletionLogprobs } from '../../public/scripts/multihog/completion-model.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
 import { getConfigValue } from '../util.js';
 import { MultihogStateError } from './errors.js';
@@ -150,7 +151,7 @@ export function buildProviderRequest({ profile, secrets, messages, tools = [], s
     }
     const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);
     if (requestTools.length) body.tools = requestTools;
-    if (purpose === 'narrator' && snapshot.provider === 'openai' && config.tokenProbabilities === true) {
+    if (purpose === 'narrator' && config.tokenProbabilities === true && supportsCompletionLogprobs(snapshot.provider, model)) {
         body.logprobs = true;
         body.top_logprobs = 5;
     }
